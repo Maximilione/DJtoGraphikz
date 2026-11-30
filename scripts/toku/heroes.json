@@ -11,7 +11,7 @@
   "toku-hero-2.png"
  ],
  "encoding": "R = material * 40 (1 suit, 2 white, 3 visor, 4 gold, 5 ink, 6 energy), G = tone * 50 (1..5, ink 0)",
- "note": "hold = cells on the sheet per drawing: frames[i] is the first cell of drawing i and the next hold[i]-1 cells repeat it, so the first cell and the length of every action are the ones titanhand.frag and kaijustomp.frag already use",
+ "note": "hold = cells on the sheet per drawing: frames[i] is the first cell of drawing i and the next hold[i]-1 cells repeat it, so the first cell and the length of every action are the ones titanhand.frag and kaijustomp.frag already use; align = the mark ingest.py hangs every drawing of the action on, so that its frames share one anchor: head (the helmet stays put), feet (the planted feet do), mass (the weight does: tumbles, falls); level = the helmet also keeps its height (a run). look repeats the run until six drawings of the run looking back exist",
  "actions": {
   "stance": {
    "frames": [
@@ -34,8 +34,9 @@
     "stance",
     "stance_up",
     "stance",
-    "stance_dn"
-   ]
+    "stance_up"
+   ],
+   "align": "head"
   },
   "walk": {
    "frames": [
@@ -59,7 +60,8 @@
     "walk2",
     "walk3",
     "walk4"
-   ]
+   ],
+   "align": "head"
   },
   "run": {
    "frames": [
@@ -89,7 +91,9 @@
     "run4",
     "run5",
     "run6"
-   ]
+   ],
+   "align": "head",
+   "level": true
   },
   "look": {
    "frames": [
@@ -113,13 +117,15 @@
     132
    ],
    "drawings": [
-    "look1",
-    "look2",
-    "look3",
-    "look4",
-    "look5",
-    "look6"
-   ]
+    "run1",
+    "run2",
+    "run3",
+    "run4",
+    "run5",
+    "run6"
+   ],
+   "align": "head",
+   "level": true
   },
   "flip": {
    "frames": [
@@ -149,7 +155,8 @@
     "tuck2",
     "crouch",
     "rise"
-   ]
+   ],
+   "align": "mass"
   },
   "skid": {
    "frames": [
@@ -170,7 +177,8 @@
     "skid1",
     "skid2",
     "rise"
-   ]
+   ],
+   "align": "mass"
   },
   "knock": {
    "frames": [
@@ -194,7 +202,8 @@
     "fly",
     "land",
     "flat"
-   ]
+   ],
+   "align": "mass"
   },
   "getup": {
    "frames": [
@@ -221,7 +230,8 @@
     "kneel",
     "rise",
     "stance"
-   ]
+   ],
+   "align": "mass"
   },
   "pose": {
    "frames": [
@@ -245,7 +255,8 @@
     "windup",
     "pose_flash",
     "pose"
-   ]
+   ],
+   "align": "feet"
   },
   "punch": {
    "frames": [
@@ -278,7 +289,8 @@
     "cross_hit",
     "cross",
     "stance"
-   ]
+   ],
+   "align": "feet"
   },
   "kick": {
    "frames": [
@@ -311,7 +323,8 @@
     "round",
     "chamber",
     "stance"
-   ]
+   ],
+   "align": "mass"
   },
   "fkick": {
    "frames": [
@@ -341,7 +354,8 @@
     "flykick",
     "crouch",
     "stance"
-   ]
+   ],
+   "align": "mass"
   },
   "blast": {
    "frames": [
@@ -377,7 +391,8 @@
     "fire_fade",
     "fire",
     "stance"
-   ]
+   ],
+   "align": "feet"
   },
   "turn": {
    "frames": [
@@ -395,7 +410,8 @@
    "drawings": [
     "turn1",
     "turn2"
-   ]
+   ],
+   "align": "head"
   },
   "bolt": {
    "frames": [

@@ -14,12 +14,14 @@ they are all that is read. Every pose is cut
 out, classified pixel by pixel into the material and tone of the sheet encoding
 (R = material * 40, G = tone * 50, see heroes.json) and reduced by a majority
 vote of those classes, so no colour that is not in the encoding can appear.
-One scale for the whole character: the stance comes out STAND px tall.
+One scale per source sheet: hero0's stance comes out about STAND px tall, and
+every sheet is sized so that its helmet matches the stance's (see sprites()).
 
-Cells, holds and actions stay the ones of heroes.json. Each figure goes where
-the figure of the previous sheet was (art/layout-<char>.png, saved on the first
-run): same feet line, same centre. The FX pixels of the old cells (material 6)
-are carried over, the bolt cells are copied as they are.
+Cells, holds and actions stay the ones of heroes.json. Each figure is hung in
+its cell by the mark its action names there (helmet, feet or weight, see
+build()), never by its bounding box. The FX pixels of the cells of the previous
+sheet (art/layout-<char>.png, saved on the first run; material 6) are carried
+over, the bolt cells are copied as they are.
 """
 import json
 import pathlib
@@ -42,33 +44,37 @@ STAND = 100                     # height of the stance on the sheet, fin include
 SUIT, WHITE, VISOR, GOLD, INK, FX = 1, 2, 3, 4, 5, 6
 INKC = INK * 8                  # a class is material * 8 + tone
 INK_SHARE = 0.36
+HEAD_NEAR = 22                  # the centre of the helmet is this near the middle of the visor, in source pixels
+REF_SHEET = 1                   # the sheet every other is sized on: the one with the stance
+SHEET_FIX = 1.12                # the most a sheet is rescaled to match that helmet: past that it is the proportions that differ
 
 # drawing -> (source sheet, pose 0..7 in reading order). Optional third item, see build():
-# dx, dy  nudge the figure;  front: n  lay its leading edge n px from the old one's instead of centring
+# dx, dy  nudge the figure;  air: it is off the ground, as high as its weight was in the first drawing of the
+#         action;  lift: n  n px higher still
 # fxat    where the old cell's FX go: "tip" = moved as the striking fist or foot moved,
 #         (x, y) = their centre on that pixel of the reduced figure (its hands). Without it they stay put.
 POSES = {
-    "stance": (0, 0), "stance_up": (1, 0), "stance_dn": (1, 1),
+    "stance": (1, 1), "stance_up": (1, 0),
     "walk1": (1, 2), "walk2": (1, 3), "walk3": (1, 4), "walk4": (1, 5),
     "run1": (2, 0), "run2": (2, 1), "run3": (2, 2), "run4": (2, 3), "run5": (2, 4), "run6": (2, 5),
     "look1": (3, 0), "look2": (3, 1), "look3": (3, 2), "look4": (3, 3), "look5": (3, 4), "look6": (3, 5),
     "crouch": (3, 6), "rise": (3, 7),
-    "dive": (4, 0), "tuck1": (4, 1), "tuck2": (4, 2),
+    "dive": (4, 0, {"air": True}), "tuck1": (4, 1, {"air": True}), "tuck2": (4, 2, {"air": True}),
     "skid1": (2, 6), "skid2": (2, 7),
-    "hit": (4, 3), "fly": (4, 4), "land": (4, 5), "flat": (4, 6), "sit": (4, 7),
+    "hit": (4, 3), "fly": (4, 4, {"lift": 28}), "land": (4, 5), "flat": (4, 6), "sit": (4, 7),
     "kneel": (5, 0), "windup": (5, 1), "pose": (5, 2), "pose_flash": (5, 2, {"fxat": (76, 16)}),
     "jab": (5, 3), "jab_hit": (5, 3, {"fxat": "tip"}), "cross": (5, 4), "cross_hit": (5, 4, {"fxat": "tip"}),
     # the roundhouse of the art is lower and shorter than the old one: it steps in to reach the hand
-    "chamber": (5, 5, {"dx": 4}), "round": (5, 6, {"dx": 8}),
-    "round_hit": (5, 6, {"fxat": "tip", "dx": 8}), "round_fade": (5, 6, {"fxat": "tip", "dx": 8}),
-    "flykick1": (6, 0), "flykick2": (6, 1), "flykick": (6, 1),
+    "chamber": (5, 5, {"dx": 3}), "round": (5, 6, {"dx": 6}),
+    "round_hit": (5, 6, {"fxat": "tip", "dx": 6}), "round_fade": (5, 6, {"fxat": "tip", "dx": 6}),
+    "flykick1": (6, 0, {"air": True}), "flykick2": (6, 1, {"air": True}), "flykick": (6, 1, {"air": True}),
     "gather1": (6, 2, {"fxat": (13, 60)}), "gather2": (6, 3, {"fxat": (10, 57)}), "gather3": (6, 4, {"fxat": (13, 53)}),
     "fire": (6, 5), "fire_flash": (6, 5, {"fxat": "tip"}), "fire_fade": (6, 5, {"fxat": "tip"}),
     "turn1": (1, 6), "turn2": (1, 7),
 }
 # per character: the atlas, the pose that sets the scale, and what differs from POSES
 CHARS = {
-    "hero0": {"atlas": "toku-hero-0.png", "stand": (0, 0), "poses": {}},
+    "hero0": {"atlas": "toku-hero-0.png", "stand": (1, 0), "poses": {}},
     "hero1": {"atlas": "toku-hero-1.png", "poses": {}},
     "hero2": {"atlas": "toku-hero-2.png", "poses": {}},
 }
@@ -183,19 +189,76 @@ def reduce(fig, s):
 
 
 def scale():
-    """One factor for the three heroes, so their builds keep their proportions: hero0's stance is STAND tall."""
+    """One factor for the three heroes, so their builds keep their proportions: hero0, standing straight (stance_up), is STAND tall."""
     ref = CHARS["hero0"]["stand"]
     return STAND / figures(RAW / f"hero0-{ref[0]}.png")[ref[1]].shape[0]
 
 
+def label(m):
+    """Connected components of a mask (4-neighbours): every pixel gets the largest index of its blob."""
+    lab = np.where(m, np.arange(m.size).reshape(m.shape) + 1, 0)
+    while True:
+        p = np.pad(lab, 1)
+        n = np.maximum.reduce([p[1:-1, 1:-1], p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:]]) * m
+        if (n == lab).all():
+            return lab
+        lab = n
+
+
+def head(fig, visor=True):
+    """Centre (x, y) and radius of the helmet of a raw figure, in source pixels: the biggest disc that fits
+    in the silhouette with its centre near the visor. The visor is the largest solid patch of ink (the lines
+    are too thin to survive three erosions); a pose that shows none, a back view, has its head at the top."""
+    m = np.pad(fig[..., 3] > 128, 1)
+    ink = np.pad(classify(fig) == INKC, 1) & m
+    for i in range(3):
+        p = np.pad(ink, 1)
+        ink = p[1:-1, 1:-1] & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    lab = label(ink)
+    ids, n = np.unique(lab[lab > 0], return_counts=True)
+    near = np.zeros_like(m)
+    if visor and len(ids) and n.max() >= 60:
+        vy, vx = (int(v.mean()) for v in np.where(lab == ids[n.argmax()]))
+        near[max(vy - HEAD_NEAR, 0):vy + HEAD_NEAR, max(vx - HEAD_NEAR, 0):vx + HEAD_NEAR] = True
+    else:
+        near[:int(m.shape[0] * 0.33), :] = True
+        near[::2] = near[:, ::2] = False                    # a wide search: every other pixel will do
+    iy, ix = np.where(m & near)
+    oy, ox = np.where(~m[max(iy.min() - 90, 0):iy.max() + 90, max(ix.min() - 90, 0):ix.max() + 90])
+    oy, ox = oy + max(iy.min() - 90, 0), ox + max(ix.min() - 90, 0)
+    best = (0, 0, 0)
+    for k in range(0, len(iy), 256):
+        d = ((iy[k:k + 256, None] - oy[None]) ** 2 + (ix[k:k + 256, None] - ox[None]) ** 2).min(1)
+        j = d.argmax()
+        best = max(best, (d[j], iy[k + j], ix[k + j]))
+    return best[2] - 1 + 0.5, best[1] - 1 + 0.5, best[0] ** 0.5
+
+
 @store.staged
 def sprites(char):
-    """Every source pose of the character, reduced: {(sheet, pose): classes}."""
+    """Every source pose of the character, reduced: {(sheet, pose): classes}, and where its helmet is.
+
+    One size per sheet. The art was generated a sheet at a time and the sheets do not agree on the size of
+    the character: measured on the helmet, they differ by up to 25% (hero2), while within a sheet the helmet
+    holds to about 2%. So every sheet is scaled to the helmet of sheet 0, the one with the stance. Per sheet
+    and not per pose: from pose to pose it is the proportions that wander (head to body by 5 to 9%), and
+    a pose scaled on its own helmet would grow a body 9% taller than the stance it follows."""
     paths = sorted(RAW.glob(f"{char}-[0-9]*.png"))
     assert paths, f"no art for {char} in {RAW}"
     figs = {(int(p.stem.split("-")[1]), i): f for p in paths for i, f in enumerate(figures(p))}
     s = scale()
-    return {k: reduce(f, s) for k, f in figs.items()}
+    heads = {k: head(f) for k, f in figs.items()}
+    med = {n: float(np.median([h[2] for k, h in heads.items() if k[0] == n])) for n in sorted({k[0] for k in figs})}
+    for k, h in heads.items():                              # a disc that small was not on the helmet: some other patch of ink passed for the visor
+        if h[2] < 0.8 * med[k[0]]:
+            heads[k] = head(figs[k], visor=False)
+    fix = {n: float(np.clip(med[REF_SHEET] / r, 1 / SHEET_FIX, SHEET_FIX)) for n, r in med.items()}
+    out, where = {}, {}
+    for k, f in figs.items():
+        out[k] = reduce(f, s * fix[k[0]])
+        ky, kx = out[k].shape[0] / f.shape[0], out[k].shape[1] / f.shape[1]
+        where[f"{k[0]}-{k[1]}"] = [round(heads[k][0] * kx, 2), round(heads[k][1] * ky, 2), round(heads[k][2] * s * fix[k[0]], 2)]
+    return out, {"head": where, "sheet_scale": {str(n): round(v, 4) for n, v in fix.items()}, "helmet_radius_raw": {str(n): round(v, 2) for n, v in med.items()}}
 
 
 # ---------------------------------------------------------------- place
@@ -220,7 +283,26 @@ def tip(mask):
     return np.array([x, round(ys[up & (xs >= x - 3)].mean())])
 
 
+def marks(fig, hd):
+    """What a drawing can be held by, in its own pixels: the helmet, the weight, the feet on the ground
+    (x of each), and how high above its lowest row the helmet and the weight are."""
+    h = fig.shape[0]
+    ys, xs = np.where(fig > 0)
+    foot = (fig // 8 == WHITE) & (np.arange(h)[:, None] >= h - 8)
+    fx = np.where((foot if foot.any() else fig[-1:] > 0).any(0))[0]
+    return {"head": hd[0], "mass": xs.mean() + 0.5, "feet": (fx.min() + fx.max() + 1) / 2,
+            "head_up": h - hd[1], "mass_up": h - ys.mean() - 0.5}
+
+
 def build(char):
+    """The sheet. Where a figure goes in its cell is what makes an action hold still or shake, so nothing
+    is placed by its bounding box (an arm going out moves the box, and the body with it). The stance stands
+    where the old one stood, and every other drawing is hung on it by the mark its action names in
+    heroes.json ("align"): the helmet for what happens on the spot, the feet where they stay planted, the
+    weight for tumbles and falls. "level" also keeps the helmet at one height through the action (a run: the
+    long strides are the ones off the ground), and a drawing marked "air" in POSES rides as high as its
+    weight was in the first drawing of the action. So the same drawing sits in the same place in every
+    action with the same mark, and consecutive frames share their anchor."""
     cfg = CHARS[char]
     atlas = ASSETS / cfg["atlas"]
     layout = ART / f"layout-{char}.png"
@@ -229,11 +311,26 @@ def build(char):
     old = np.asarray(Image.open(layout).convert("RGBA"))
     assert old.shape == (ROWS * CH, COLS * CW, 4)
     spr = sprites(char)
+    heads, fix = (store.notes(char)[k] for k in ("head", "sheet_scale"))
     poses = {**POSES, **cfg["poses"]}
+
+    def mk(drawing):
+        src = poses[drawing]
+        return marks(spr[src[:2]], heads[f"{src[0]}-{src[1]}"])
+
+    # the stance stands on the anchor of heroes.json: its feet either side of it, so that a hero who turns
+    # round (the cell is mirrored about the anchor) keeps his feet where they were
+    ax, ground = META["actions"]["stance"]["anchor"][0], META["actions"]["stance"]["anchor"][1] + 1
+    ref = mk("stance")
+    ref = {k: ax - ref["feet"] + v for k, v in ref.items()}
     sheet = np.zeros_like(old)
     for name, act in META["actions"].items():
-        for first, hold, drawing in zip(act["frames"], act["hold"], act["drawings"]):
-            for cell in range(first, first + hold):
+        if name != "bolt":
+            hold_by = act["align"]
+            top = max(mk(d)["head_up"] for d in act["drawings"])
+            first = mk(act["drawings"][0])["mass_up"]
+        for first_cell, hold, drawing in zip(act["frames"], act["hold"], act["drawings"]):
+            for cell in range(first_cell, first_cell + hold):
                 cy, cx = cell // COLS * CH, cell % COLS * CW
                 oc = old[cy:cy + CH, cx:cx + CW]
                 if drawing == "bolt":
@@ -244,15 +341,17 @@ def build(char):
                 opt = src[2] if len(src) > 2 else {}
                 omat = (oc[..., 0].astype(int) + 20) // 40
                 fx = (oc[..., 3] > 127) & (omat == FX)
-                ob = bbox((oc[..., 3] > 127) & (omat != FX))
                 h, w = fig.shape
                 assert w <= CW - 2 and h <= CH - 2, f"{drawing}: {w}x{h} does not fit a cell"
-                # same bottom line and same centre as the old figure
-                x = (ob[0] + ob[2]) // 2 - w // 2 + opt.get("dx", 0)
-                if "front" in opt:                          # or the same leading edge, for a blow that has to land
-                    x = ob[2] - w + opt["front"]
-                y = ob[3] - h + opt.get("dy", 0)
-                x, y = min(max(x, 1), CW - 1 - w), min(max(y, 1), CH - 1 - h)
+                m = mk(drawing)
+                lift = opt.get("lift", 0)
+                if act.get("level"):
+                    lift += round(top - m["head_up"])
+                elif opt.get("air"):
+                    lift += max(0, round(first - m["mass_up"]))
+                x = round(ref[hold_by] - m[hold_by]) + opt.get("dx", 0)
+                y = ground - h - lift + opt.get("dy", 0)
+                assert 1 <= x <= CW - 1 - w and 1 <= y <= CH - 1 - h, f"{name}/{drawing}: at {x},{y} it leaves its cell"
                 out = np.zeros((CH, CW, 4), np.uint8)
                 fdx, fdy = 0, 0
                 if fx.any() and "fxat" in opt:
@@ -260,7 +359,8 @@ def build(char):
                         fdx, fdy = tip(fig > 0) + (x, y) - tip((oc[..., 3] > 127) & (omat != FX))
                     else:
                         fb = bbox(fx)
-                        fdx, fdy = opt["fxat"][0] + x - (fb[0] + fb[2]) // 2, opt["fxat"][1] + y - (fb[1] + fb[3]) // 2
+                        k = fix[str(src[0])]                # the hands were found on the sheet at its own scale
+                        fdx, fdy = round(opt["fxat"][0] * k) + x - (fb[0] + fb[2]) // 2, round(opt["fxat"][1] * k) + y - (fb[1] + fb[3]) // 2
                     ys, xs = np.where(fx)                   # never out of the cell
                     fdx = int(np.clip(fdx, 1 - xs.min(), CW - 2 - xs.max()))
                     fdy = int(np.clip(fdy, 1 - ys.min(), CH - 2 - ys.max()))

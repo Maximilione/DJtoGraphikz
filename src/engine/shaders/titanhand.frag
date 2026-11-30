@@ -414,7 +414,7 @@ vec3 render(vec2 iq) {
     float who = j == 0 ? 2.0 : j == 2 ? 0.0 : 1.0;
     if (j < 3 && gCrew < who + 0.5) continue;
     float ly = j == 0 ? -0.34 : j == 1 ? -0.36 : j == 2 ? -0.385 : gBolt.y - 60.0 * gVP;
-    if (j < 3) blob(p, vec2(hh.x, ly), j == 2 ? vec2(0.075, 0.013) : vec2(0.07, 0.012));
+    if (j < 3) blob(p, snapv(vec2(hh.x, ly)), j == 2 ? vec2(0.075, 0.013) : vec2(0.07, 0.012));   // on the grid, like the feet above it
     heroSprite(p, vec2(hh.x, ly + hh.y), hh.z, hh.w, who < 0.5 ? cA : who < 1.5 ? cB : cC, who);
   }
 
@@ -452,7 +452,8 @@ vec4 hero(int k, float xn) {
   float flee = clamp(k == 0 ? gSlamX : k == 1 ? gXd + gSide * min(1.08, room) : gXd - gSide * 0.32, -0.72, 0.72);
   float flee2 = k == 0 ? gXd + gSide * min(0.72, room - 0.08) : flee;
   float t1 = 0.3 + 0.025 * fk;
-  float a = kf(0.13 + 0.02 * fk, t1), c = kf(0.752 + 0.012 * fk, 0.86 + 0.004 * fk);
+  float a0 = 0.13 + 0.02 * fk, c0 = 0.752 + 0.012 * fk, c1 = 0.86 + 0.004 * fk;
+  float a = kf(a0, t1), c = kf(c0, c1);
   float j = k == 0 ? kf(0.455, 0.585) : 0.0;
   float x = mix(mix(mix(start, flee, ease(a)), flee2, ease(j)), next, ease(c));
   float bA = smoothstep(0.0, 0.1, a) * (1.0 - smoothstep(0.8, 0.96, a));
@@ -460,7 +461,9 @@ vec4 hero(int k, float xn) {
   float roll = k == 2 ? a : j;
   float wTum = (k == 1 ? 0.0 : 1.0) * smoothstep(0.0, 0.07, roll) * (1.0 - smoothstep(0.93, 1.0, roll));
   float wRun = (k == 2 ? 0.0 : bA) + bC;
-  float skid = (k == 2 ? 0.0 : smoothstep(0.78, 0.96, a) * (1.0 - kf(t1 + 0.012, t1 + 0.05))) + 0.8 * smoothstep(0.8, 1.0, c) * (1.0 - kf(0.866, 0.88));
+  // the skid is played once, forwards: from the last quarter of a run until he has stopped (a weight that rose
+  // and fell back took its drawings there and back again in a tenth of a second)
+  float sk = k == 2 ? 0.0 : kf(mix(a0, t1, 0.75), t1 + 0.04), sk2 = kf(mix(c0, c1, 0.72), 0.8775 + 0.006 * fk);
   float late = gTc - 0.87 - 0.006 * fk;
   float pp = gTc > 0.5 ? late / 0.075 : 1.0;
   float wPose = gTc > 0.5 ? smoothstep(0.0, 0.2, pp) : 1.0 - smoothstep(0.045 + 0.012 * fk, 0.08 + 0.012 * fk, gTc);
@@ -472,17 +475,22 @@ vec4 hero(int k, float xn) {
   float lb = k == 2 ? 0.0 : smoothstep(0.3, 0.42, a) * (1.0 - smoothstep(0.66, 0.8, a));
   float hop = k == 0 ? 0.14 * sin(j * 3.14159) : k == 2 ? 0.06 * sin(a * 3.14159) : 0.03 * sin(kf(0.5, 0.56) * 3.14159);
   // which drawing: the action that weighs most picks the animation, its progress the frame
-  float fr = F_STANCE + floor(fract(uBeatClock * 0.5 + fk * 0.31) * 8.0);
-  if (wRun > 0.35) fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(uBeatClock * 1.5 + fk * 0.37) * 12.0);
-  if (skid > 0.45) fr = F_SKID + floor(clamp((skid - 0.45) / 0.5, 0.0, 1.0) * 5.99);
-  if (wPose > 0.5) fr = F_POSE + floor(clamp(pp, 0.0, 1.0) * 11.99);
+  // the pace of the drawings: the guard breathes a drawing a beat, the run is its six drawings a beat (about
+  // 12 a second; at nine a beat each lasted three frames and the legs buzzed)
+  float fr = F_STANCE + floor(fract(uBeatClock * 0.25 + fk * 0.31) * 8.0);
+  if (wRun > 0.35) fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(uBeatClock + fk * 0.37) * 12.0);
+  if (sk > 0.001 && sk < 0.999) fr = F_SKID + floor(sk * 5.99);
+  if (sk2 > 0.001 && sk2 < 0.999) fr = F_SKID + floor(sk2 * 3.99);                         // straight into the pose: no getting up first
+  if (wPose > 0.5) fr = F_POSE + 1.0 + floor(clamp(pp, 0.0, 1.0) * 10.99);                 // from the wind-up: he comes out of a skid, not a guard
   if (wTum > 0.5) fr = F_FLIP + floor(roll * 11.99);
-  // a beat of turning round before each run: nobody flips like a card
-  if ((a > 0.001 && a < 0.07) || (c > 0.001 && c < 0.06)) fr = F_TURN + (a > 0.035 || c > 0.03 ? 1.0 : 0.0);
+  // a third of a beat facing the lens before a run that goes the other way: nobody flips like a card
+  // (one drawing held, and only when he does turn: two drawings in the first twentieth of a beat were a flash)
+  float tw = clamp(tempo, 0.25, 2.0) / 24.0;
+  if ((gTc > a0 - tw && gTc <= a0 && face * (flee - start) < 0.0) || (gTc > c0 - tw && gTc <= c0 && face * (next - flee2) < 0.0)) fr = F_TURN;
   // and they fight back, each with a move of his own
   if (k == 0) {
     // the first one lands a flying kick on the fist while it is still shaking
-    float fkp = kf(0.6, 0.675);
+    float fkp = kf(0.595, 0.71);
     if (fkp > 0.001 && fkp < 0.999) {
       fr = F_FKICK + floor(fkp * 7.99);
       face = -gSide;
@@ -492,20 +500,21 @@ vec4 hero(int k, float xn) {
   }
   if (k == 1) {
     // the second one fires an energy bolt at it while it gropes
-    float bp = kf(0.335, 0.435);
-    if (bp > 0.001 && bp < 0.999) { fr = F_BLAST + floor(bp * 9.99); face = -gSide; }
+    // he has a fifth of a second to gather: two drawings of it, not four; then the shot, on the bolt's time
+    float bp = kf(0.335, 0.47), bg = kf(0.335, 0.385);
+    if (bp > 0.001 && bp < 0.999) { fr = F_BLAST + (bg < 0.5 ? 1.0 : bg < 1.0 ? 3.0 : 5.0 + floor(kf(0.385, 0.47) * 4.99)); face = -gSide; }
     float fl = kf(0.385, 0.43);
     gBolt = vec4(mix(x - gSide * 0.2, gHit.x, fl), mix(-0.14, gHit.y, fl), step(0.001, fl) * step(fl, 0.999), -gSide);
     // the slam throws him off his feet; he is up again before the doors shut
-    float kd = kf(0.5, 0.56), up = kf(0.6, 0.72);
+    float kd = kf(0.5, 0.575), up = kf(0.6, 0.72);
     if (gTc >= 0.5 && gTc < 0.6) { fr = F_KNOCK + floor(kd * 7.99); face = -gSide; x += gSide * 0.07 * step(1.0, room) * ease(kd); hop = 0.0; }
     if (gTc >= 0.6 && gTc < 0.72) { fr = F_GETUP + floor(up * 9.99); face = -gSide; x += gSide * 0.07 * step(1.0, room); hop = 0.0; }
   }
   if (k == 2) {
     // the third one comes in under the arm with a roundhouse
-    float rk = kf(0.6, 0.68);
+    float rk = kf(0.6, 0.73);
     if (rk > 0.001 && rk < 0.999) { fr = F_KICK + floor(rk * 7.99); face = sign(gXd + gSide * 0.1 - x + 1e-3); }
-    if (gTc > 0.4 && gTc < 0.48) fr = F_PUNCH + floor(kf(0.4, 0.48) * 7.99);
+    if (gTc > 0.38 && gTc < 0.52) fr = F_PUNCH + floor(kf(0.38, 0.52) * 7.99);
   }
   return vec4(x, hop, face, fr);
 }
