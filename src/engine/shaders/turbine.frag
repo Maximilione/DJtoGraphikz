@@ -2,13 +2,8 @@ precision highp float;
 
 uniform float uTime;
 uniform float uBass;
-uniform float uMid;
-uniform float uHigh;
-uniform float uEnergy;
-uniform float uBeat;
 uniform float uBassHit;
 uniform float uBassTime;
-uniform float uBeatClock;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
 uniform vec3 uColor3;
@@ -16,7 +11,6 @@ uniform vec2 uResolution;
 
 varying vec2 vUv;
 
-uniform float speed;
 uniform float strobe;
 uniform float blades;
 
@@ -150,8 +144,7 @@ vec3 shade(vec3 ro, vec3 rd, float t) {
 }
 
 // Analytic stand-in for spin blur: a soft, angularly-blurred band at the
-// rotor's plane. Width grows with rotation speed (fast spin reads blurrier);
-// it fades out as the strobe takes over the crisp raymarched frame.
+// rotor's plane; it fades out as the strobe takes over the crisp raymarched frame.
 vec3 bladeGlow(vec3 ro, vec3 rd) {
   if (rd.z >= -0.001) return vec3(0.0);
   float tp = (HUB.z - ro.z) / rd.z;
@@ -163,9 +156,7 @@ vec3 bladeGlow(vec3 ro, vec3 rd) {
                  (1.0 - smoothstep(HUB_R + BLADE_LEN - 0.4, HUB_R + BLADE_LEN + 0.2, r));
   if (radial <= 0.0) return vec3(0.0); // outside the annulus: no atan/cos/pow
   float ang = atan(q.y, q.x) - gAngle;
-  float spd = clamp(speed, 0.1, 3.0);
-  float sharpness = mix(9.0, 1.6, clamp(spd / 3.0, 0.0, 1.0));
-  float band = pow(0.5 + 0.5 * cos(gNB * ang), sharpness);
+  float band = pow(0.5 + 0.5 * cos(gNB * ang), 6.3);
   float still = 1.0 - gKick * 0.85;
   return mix(uColor1, uColor2, 0.4) * band * radial * 0.22 * still;
 }
@@ -176,8 +167,8 @@ void main() {
   gNB = floor(clamp(blades, 3.0, 8.0) + 0.5);
   gSector = TAU / gNB;
   gInvSector = gNB / TAU;
-  float rot = clamp(speed, 0.1, 3.0);
-  gAngle = uTime * rot * 1.6 + uBassTime * 0.05;
+  // the speed slider runs uTime (the engine integrates it): no factor here
+  gAngle = uTime * 1.76 + uBassTime * 0.05;
 
   vec3 ro = vec3(0.6 + 0.35 * sin(uTime * 0.09), 0.25, 2.2);
   vec3 rd = normalize(vec3(uv, -1.35));

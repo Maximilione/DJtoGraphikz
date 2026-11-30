@@ -2,13 +2,9 @@ precision highp float;
 
 uniform float uTime;
 uniform float uBass;
-uniform float uMid;
-uniform float uHigh;
 uniform float uEnergy;
-uniform float uBeat;
 uniform float uBassHit;
 uniform float uBassTime;
-uniform float uBeatClock;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
 uniform vec3 uColor3;
@@ -16,7 +12,6 @@ uniform vec2 uResolution;
 
 varying vec2 vUv;
 
-uniform float speed;
 uniform float rings;
 uniform float glow;
 
@@ -124,7 +119,7 @@ vec3 shade(vec3 ro, vec3 rd, float t) {
   float r = length(p.xy);
   // idle flow: an always-on travelling brightness so the rings read as alive
   // in total silence, not just lit by the kick
-  float flow = 0.5 + 0.5 * sin(r * 2.2 - uTime * 0.8 * clamp(speed, 0.2, 3.0) - uBassTime * 0.3);
+  float flow = 0.5 + 0.5 * sin(r * 2.2 - uTime * 0.8 - uBassTime * 0.3);
   vec3 base = mix(uColor2, uColor1, flow) * 0.5;
   vec3 c = base * (0.3 + 0.5 * uEnergy);
 

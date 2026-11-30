@@ -44,28 +44,39 @@ float hash12(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+// Everything here scrolls upward for ever, so the world repeats every YP rows:
+// each scroll is wrapped at YP and each hash sees the row folded into
+// [-YP/2, YP/2). A clock that wraps then changes nothing on screen (wrapping
+// the clock itself re-rolled every animal and made the water jump).
+const float YP = 2048.0;
+float foldY(float y) { return mod(y + 0.5 * YP, YP) - 0.5 * YP; }
+
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0));
-  float c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
+  float y0 = foldY(i.y), y1 = foldY(i.y + 1.0);
+  float a = hash12(vec2(i.x, y0)), b = hash12(vec2(i.x + 1.0, y0));
+  float c = hash12(vec2(i.x, y1)), d = hash12(vec2(i.x + 1.0, y1));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float fbm3(vec2 p) {
-  float s = 0.0, a = 0.5;
+// sy = how far the field has scrolled down, wrapped per octave at its own scale
+float fbm3(vec2 p, float sy) {
+  float s = 0.0, a = 0.5, f = 1.0;
   for (int i = 0; i < 3; i++) {
-    s += a * vnoise(p);
+    s += a * vnoise(p - vec2(0.0, mod(sy * f, YP)));
     p = p * 2.03 + vec2(5.2, 1.3);
+    f *= 2.03;
     a *= 0.5;
   }
   return s;
 }
 
 // a sparse field of plankton motes, one candidate point per cell
-float plankton(vec2 p, float scale, float seed, float tw) {
-  vec2 g = p * scale;
+float plankton(vec2 p, float sy, float scale, float seed, float tw) {
+  vec2 g = p * scale - vec2(0.0, mod(sy * scale, YP));
   vec2 id = floor(g);
+  id.y = foldY(id.y);
   float h = hash12(id + seed);
   if (h < 0.9) return 0.0;
   vec2 pos = vec2(hash12(id + seed + 1.7), hash12(id + seed + 4.1)) * 0.6 + 0.2;
@@ -76,15 +87,15 @@ float plankton(vec2 p, float scale, float seed, float tw) {
 
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
-  float tm = mod(uTime, 600.0);
-  float T = tm * drift;
-  float bc = mod(uBeatClock, 512.0);
+  float T = uTime * drift;                    // only ever used wrapped: see YP
+  float Ts = mod(T, 125.663706);              // 40 pi: a whole period of every sin(T * k) below
+  float bc = mod(uBeatClock, 8.0 * YP);       // the rise is 1/8 row per beat: wraps by YP rows
   float cnt = clamp(count, 0.2, 1.0);
   float tl = clamp(tentacles, 0.5, 2.0);
   float gl = clamp(glow, 0.0, 2.0);
 
   // deep water: lighter towards the surface, with a slow low-res haze
-  float fog = fbm3(p * 1.2 + vec2(0.0, -T * 0.05));
+  float fog = fbm3(p * 1.2, T * 0.05);
   // the water fills the frame, so it shades along the palette, 2 in the deep,
   // 3, then 1 near the surface, instead of being colour 3 everywhere
   vec3 water = pal3(0.45 + 0.45 * vUv.y + 0.06 * fog);
@@ -104,9 +115,9 @@ void main() {
     // one push per beat, continuous: a step that eases in, then stays
     float bcl = bc + fl * 0.15;
     float rise = 0.125 * floor(bcl) + 0.125 * smoothstep(0.0, 0.35, fract(bcl));
-    vec2 q = p * sc + vec2(float(L) * 7.3, -T * mix(0.15, 0.4, fl) - rise);
+    vec2 q = p * sc + vec2(float(L) * 7.3, -mod(T * mix(0.15, 0.4, fl) + rise, YP));
     // cells further down the screen must not see a world that slides sideways
-    q.x += 0.35 * sin(T * 0.15 + float(L) * 2.0) * (0.4 + fl);
+    q.x += 0.35 * sin(Ts * 0.15 + float(L) * 2.0) * (0.4 + fl);
 
     vec3 layerCol = vec3(0.0);
     float layerA = 0.0;
@@ -118,14 +129,15 @@ void main() {
       float idy = floor(q.y) + float(k);
       float sx = 0.5 * mod(idy, 2.0);
       vec2 id = vec2(floor(q.x + sx), idy);
-      float h = hash12(id + float(L) * 31.0);
+      vec2 hid = vec2(id.x, foldY(idy));   // what the hashes see; id still places the animal
+      float h = hash12(hid + float(L) * 31.0);
       if (h > cnt) continue;
 
       // everything (bell + halo) stays inside the cell's own column and below
       // its top edge: neighbours never evaluate this animal.
-      vec2 center = id + vec2(0.5 - sx + (hash12(id + 3.1) - 0.5) * 0.24, 0.45 + 0.25 * hash12(id + 7.7))
-                  + vec2(0.04 * sin(T * 0.6 + h * 20.0), 0.0);
-      float rad = 0.24 * (0.8 + 0.4 * hash12(id + 9.0));
+      vec2 center = id + vec2(0.5 - sx + (hash12(hid + 3.1) - 0.5) * 0.24, 0.45 + 0.25 * hash12(hid + 7.7))
+                  + vec2(0.04 * sin(Ts * 0.6 + h * 20.0), 0.0);
+      float rad = 0.24 * (0.8 + 0.4 * hash12(hid + 9.0));
       vec2 lp = (q - center) / rad;
       vec2 fq = q - id + vec2(sx, 0.0);   // 0..1 inside the animal's cell
       if (abs(lp.x) > 2.4 || lp.y > 1.6 || lp.y < -2.6 * tl * 1.3) continue;
@@ -163,7 +175,7 @@ void main() {
         for (int i = 0; i < 5; i++) {
           float fi = float(i);
           float x0 = (fi / 4.0 - 0.5) * 1.4 * wx;
-          float len = 2.6 * tl * (0.7 + 0.5 * hash12(id + fi));
+          float len = 2.6 * tl * (0.7 + 0.5 * hash12(hid + fi));
           if (y > len) continue;
           float u = y / len;
           float xc = x0 * (1.0 - 0.25 * u)
@@ -178,7 +190,7 @@ void main() {
       tent = min(tent, 1.0);
 
       // each bell its own palette colour (colour 3 too: it was only the water)
-      vec3 jc = pal3(hash12(id + 5.0));
+      vec3 jc = pal3(hash12(hid + 5.0));
       vec3 c = jc * (fill * 0.6 + gon * 0.7)
              + mix(jc, vec3(1.0), 0.3) * rim
              + jc * tent * 0.8
@@ -202,8 +214,8 @@ void main() {
   }
 
   // plankton motes drifting up, twinkling with the highs
-  vec2 pp = p + vec2(0.03 * sin(T * 0.2), -T * 0.02);
-  float pl = plankton(pp, 40.0, 11.0, uTime) + plankton(pp + 3.3, 70.0, 23.0, uTime * 1.3);
+  vec2 pp = p + vec2(0.03 * sin(Ts * 0.2), 0.0);
+  float pl = plankton(pp, T * 0.02, 40.0, 11.0, uTime) + plankton(pp + 3.3, T * 0.02, 70.0, 23.0, uTime * 1.3);
   col += mix(uColor2, vec3(1.0), 0.5) * pl * (0.3 + 1.2 * uHigh) * 0.6;
 
   float vig = 1.0 / (1.0 + 0.6 * dot(p, p));

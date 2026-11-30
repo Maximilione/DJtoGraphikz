@@ -37,6 +37,8 @@ const float SIN_IRIS = 0.426; // iris half-angle on the ball (0.46 / RB)
 const vec2 BALL = vec2(0.0, 0.08);
 const float LAT = 0.31;     // lattice rotation, radians
 
+// x * x, not pow(x, 2.0): pow of a negative base is undefined in GLSL ES
+float sqr(float x) { return x * x; }
 float hash11(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -289,7 +291,7 @@ void main() {
       vec3 inner = mix(uColor1, uColor2, 0.45 + 0.55 * h3);
       vec3 ic = mix(inner, uColor1, smoothstep(rc - 0.07, rc + 0.12, rI));
       ic *= 0.22 + 2.1 * fib;
-      ic += inner * 0.35 * exp(-pow((rI - rc) / 0.07, 2.0)) * fb;
+      ic += inner * 0.35 * exp(-sqr((rI - rc) / 0.07)) * fb;
       ic *= 1.0 - 0.8 * smoothstep(0.76, 1.0, rI);          // limbal ring
       // the iris is a dish: it lights up on the side away from the lamp
       ic *= 0.8 + 0.5 * dot(io / SIN_IRIS, -normalize(LL.xy));
@@ -331,7 +333,7 @@ void main() {
     float s2 = dot(nc, normalize(vec3(l2, 0.9)));
     ball += uColor3 * smoothstep(0.9990, 0.9996, s2) * (0.3 + 0.5 * hit + 0.4 * uHigh) * onI;
     // tear line along the lower lid
-    float tear = exp(-pow((dL - 0.028) / 0.014, 2.0)) * par;
+    float tear = exp(-sqr((dL - 0.028) / 0.014)) * par;
     ball += keyC * tear * (0.10 + 0.55 * uHigh) * (0.45 + 0.55 * sin(x * 21.0 + he * 40.0 + kj));
 
     col = ball * slit;
@@ -353,15 +355,15 @@ void main() {
     float eU = -dU;
     float ec = 0.64 * (1.0 - 0.8 * x * x) + 0.02 - y;
     float plat = smoothstep(0.0, 0.04, ec);
-    float amtU = mix(0.55 * exp(ec / 0.22), 1.0, plat) * (1.0 - 0.75 * exp(-pow(ec / 0.03, 2.0)));
+    float amtU = mix(0.55 * exp(ec / 0.22), 1.0, plat) * (1.0 - 0.75 * exp(-sqr(ec / 0.03)));
     amtU *= smoothstep(0.0, 0.035, eU) * 0.85 + 0.15;                 // dark underside of the margin
-    float edgeU = exp(-pow((eU - 0.03) / 0.015, 2.0)) * plat;
+    float edgeU = exp(-sqr((eU - 0.03) / 0.015)) * plat;
     float lashU = lashes(x, eU, 27.0, 0.15, he, px, lean) * (1.0 - closed);
     // lower lid
     float eD = -dL;
     float wl = (1.0 - smoothstep(0.035, 0.06, eD)) * (1.0 - closed);  // waterline
-    float amtD = mix(mix(0.75, 1.0, closed) * exp(-eD / mix(0.2, 0.32, closed)), 1.0, wl) * (1.0 - 0.45 * exp(-pow((eD - 0.22) / 0.035, 2.0)));
-    float edgeD = 0.5 * exp(-pow((eD - 0.03) / 0.02, 2.0)) * (1.0 - closed);
+    float amtD = mix(mix(0.75, 1.0, closed) * exp(-eD / mix(0.2, 0.32, closed)), 1.0, wl) * (1.0 - 0.45 * exp(-sqr((eD - 0.22) / 0.035)));
+    float edgeD = 0.5 * exp(-sqr((eD - 0.03) / 0.02)) * (1.0 - closed);
     // shut, the upper lashes lie over the lower lid
     float lashD = max(lashes(x, eD - 0.05, 16.0, 0.08, he + 0.3, px, lean) * (1.0 - closed) * 0.7,
                       lashes(x, eD, 27.0, 0.15, he, px, lean) * closed);

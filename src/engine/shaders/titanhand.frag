@@ -46,6 +46,8 @@ const float FY = -0.2;                   // where the facade meets the plaza
 const float TAU = 6.2831853;
 const vec3 INK = vec3(0.04, 0.03, 0.08);
 
+// x * x, not pow(x, 2.0): pow of a negative base is undefined in GLSL ES
+float sqr(float x) { return x * x; }
 float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(27.17, 91.43))) * 43758.5453); }
 float vn(vec2 p) {
@@ -387,7 +389,7 @@ vec3 render(vec2 iq) {
   // smoke machine: a low bank along the foot of the wall
   float hz = fbm(vec2(p.x * 3.0 - uTime * 0.07, p.y * 24.0));
   vec3 hazeC = mix(vec3(0.66, 0.7, 0.76), gGlow, 0.15);
-  puff(exp(-pow((p.y - FY + 0.02) / 0.07, 2.0)) * hz * hz * 1.15, hazeC, mix(hazeC, vec3(0.93, 0.94, 0.96), 0.5));
+  puff(exp(-sqr((p.y - FY + 0.02) / 0.07)) * hz * hz * 1.15, hazeC, mix(hazeC, vec3(0.93, 0.94, 0.96), 0.5));
   // shadow of the hand before it lands: a checker while it is high, solid as it comes down
   vec2 sq = (p - vec2(gSlamX, -0.265)) / vec2(0.24, 0.03);
   float ss = dot(sq, sq);
@@ -551,7 +553,7 @@ void main() {
   // the hand: out, grope, wind up, slam, fist, gone. ca = where the cut end of the arm is along the
   // wall, from the middle of the bay: the middle of the hand is 0.5 further out, the fingertips 0.87
   vec2 d1 = normalize(vec2(gSide * 0.55, -1.0)), d4 = normalize(vec2(gSide * 0.9, -0.45)), d5 = normalize(vec2(gSide * 0.25, 1.0));
-  float pat = exp(-pow((gTc - 0.25) / 0.012, 2.0)) + exp(-pow((gTc - 0.375) / 0.012, 2.0));
+  float pat = exp(-sqr((gTc - 0.25) / 0.012)) + exp(-sqr((gTc - 0.375) / 0.012));
   gPat1 = gXd + gSide * 0.24;
   gPat2 = gXd + gSide * 0.33;
   float o1 = kf(0.125, 0.185);

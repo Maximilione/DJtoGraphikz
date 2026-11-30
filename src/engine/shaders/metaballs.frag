@@ -99,7 +99,8 @@ void main() {
     vec3 n = normalize(vec3(grad * 0.5 / ((1.0 + field) * (1.0 + field)), 1.0));
     float dif = 0.35 + 0.65 * max(dot(n, normalize(vec3(-0.4, 0.5, 0.75))), 0.0);
     float spec = pow(max(dot(n, normalize(vec3(-0.3, 0.45, 0.85))), 0.0), 40.0);
-    float fres = pow(1.0 - n.z, 2.0);
+    float fz = 1.0 - n.z;
+    float fres = fz * fz; // not pow(fz, 2.0): fz can round below 0 (undefined)
 
     color = baseColor * edge * dif * (0.6 + interior * 0.4)
           + vec3(1.0) * spec * edge * (0.5 + uHigh)

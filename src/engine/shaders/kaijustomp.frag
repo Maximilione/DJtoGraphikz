@@ -46,6 +46,8 @@ const float SY = -0.2;                   // far kerb
 const float TAU = 6.2831853;
 const vec3 INK = vec3(0.04, 0.03, 0.08);
 
+// x * x, not pow(x, 2.0): pow of a negative base is undefined in GLSL ES
+float sqr(float x) { return x * x; }
 float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(27.17, 91.43))) * 43758.5453); }
 float vn(vec2 p) {
@@ -388,7 +390,7 @@ vec3 render(vec2 iq) {
     float ci = floor(X / 0.9);
     // the nearer the toes, the further the car is thrown, and it turns over in the air
     float carx = (ci + 0.5) * 0.9 - S1 * gVP;
-    float near = exp(-pow((carx - fx - 1.0) / 0.45, 2.0));
+    float near = exp(-sqr((carx - fx - 1.0) / 0.45));
     float jp = clamp(gImpAge * 2.2 - 0.2 * h11(ci), 0.0, 1.0);
     float jump = sn(sin(jp * 3.14159) * (0.04 + 0.22 * near));
     vec2 c = (vec2(mod(X, 0.9) - 0.45, p.y - sn(SY) - sn(0.012) - jump)) / 0.085 - vec2(0.0, 0.35);
@@ -435,7 +437,7 @@ vec3 render(vec2 iq) {
   int nh = gHaze * exp(-hy * hy) > 0.31 ? 1 : 0;
   for (int i = 0; i < nh; i++) {
     float hz = fbm(vec2((gQ.x + nv(gSc * 1.2)) * gVP * 2.2 - uTime * 0.05, p.y * 13.0));
-    puff(gHaze * (0.5 + 0.5 * exp(-gImpAge * 2.0)) * exp(-pow((p.y + 0.27) / 0.14, 2.0)) * hz * hz, hazeC, mix(hazeC, vec3(0.95, 0.94, 0.9), 0.5));
+    puff(gHaze * (0.5 + 0.5 * exp(-gImpAge * 2.0)) * exp(-sqr((p.y + 0.27) / 0.14)) * hz * hz, hazeC, mix(hazeC, vec3(0.95, 0.94, 0.9), 0.5));
   }
 
   // ---- the feet ----

@@ -1,14 +1,7 @@
 precision highp float;
 
 uniform float uTime;
-uniform float uBass;
-uniform float uMid;
-uniform float uHigh;
-uniform float uEnergy;
-uniform float uBeat;
 uniform float uBassHit;
-uniform float uBassTime;
-uniform float uBeatClock;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
 uniform vec3 uColor3;
@@ -17,8 +10,6 @@ uniform sampler2D uPipes;   // the pipework, see engine/pipesWalk.ts
 
 varying vec2 vUv;
 
-uniform float speed;
-uniform float density;
 uniform float glow;
 
 // Pipes: the Windows "3D Pipes" screensaver, as it actually looked — a fixed

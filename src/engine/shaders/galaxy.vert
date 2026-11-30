@@ -46,7 +46,9 @@ void main() {
   float nArms = floor(clamp(arms, 1.0, 6.0) + 0.5);
   float kick = clamp(uBassHit, 0.0, 1.0);
   // bass-driven clock: a breakdown freezes the spin instead of coasting
-  float clk = mod(uBassTime * 0.6 + uTime * 0.12, 6283.0);
+  // wrapped at 1000 turns: the spin rates below are whole thousandths, so every
+  // star lands on a whole number of turns there and the wrap is not seen
+  float clk = mod(uBassTime * 0.6 + uTime * 0.12, 6283.18531);
 
   // ~2% of the points are big soft halos: the glow of the core and of the arms,
   // always there, spread over the disc by area (the stars crowd the core)
@@ -64,7 +66,7 @@ void main() {
 
   float arm = floor(h.y * nArms);
   // differential rotation: angular speed falls with radius
-  float spin = clk * 1.6 / (0.35 + r);
+  float spin = clk * floor(1600.0 / (0.35 + r) + 0.5) * 0.001;
   float scatter = (g.z - 0.5) * 2.5 / (0.6 + 4.0 * r);
   float a = arm * 6.2831853 / nArms + r * twist * 2.4 + scatter + spin;
 

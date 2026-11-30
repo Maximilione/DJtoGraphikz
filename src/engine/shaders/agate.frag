@@ -98,14 +98,18 @@ void main() {
   nb = 18.0;
 #endif
 
-  float t = mod(uTime, 1000.0) * 0.05 * fl + uBassTime * 0.02;
+  // wrapped at 80 pi, where everything it drives closes: the light angle (t * 2)
+  // and the two noise offsets, which run round a circle of radius 40 instead of
+  // along a line (the noise is not periodic, a straight scroll cannot wrap)
+  float t = mod(uTime * 0.05 * fl + uBassTime * 0.02, 251.327412);
+  vec2 drift = 40.0 * vec2(1.0 - cos(t / 40.0), sin(t / 40.0));   // (0, t) near 0
   float bc = mod(uBeatClock, 4096.0);
   float B = bc / 8.0;
   vec2 c = 0.25 * vec2(sin(B * 0.11), cos(B * 0.07));
 
   vec2 s = p * 1.6;
   // q at 3 octaves (iGPU budget): it only steers the warp, detail comes later
-  vec2 q = vec2(fbm3(s + vec2(0.0, t)), fbm3(s + vec2(5.2, 1.3) - t * 0.7));
+  vec2 q = vec2(fbm3(s + drift), fbm3(s + vec2(5.2, 1.3) - 0.7 * vec2(drift.y - drift.x, drift.y + drift.x)));
   float k = (1.2 + 0.8 * uBass) * wp;
   vec2 sk = s + k * q;
   // r steers the warp like q: 3 octaves are enough
@@ -180,7 +184,7 @@ void main() {
     float dd = length(fract(g2) - 0.5 - (hash2(id) - 0.5) * 0.5);
     float hid = hash(id);
     sparkle = step(0.75, hid) * exp(-dd * dd * 160.0) * (0.4 + 1.6 * (uHigh + 0.5 * uHighHit))
-            * (0.5 + 0.5 * sin(tw * 8.0 + hid * 50.0)) * inner;
+            * (0.5 + 0.5 * sin(tw * 7.998495 + hid * 50.0)) * inner;
   }
 
   col = col * diff + veinCol * vein * 0.9 + vec3(1.0) * spec * 0.6
