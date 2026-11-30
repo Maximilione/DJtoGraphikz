@@ -28,7 +28,7 @@ export function NumberInput({
   const cancelled = useRef(false)
 
   const clamp = useCallback((v: number) => {
-    return Math.round(Math.min(max, Math.max(min, v)) / step) * step
+    return Math.min(max, Math.max(min, Math.round(v / step) * step))
   }, [min, max, step])
 
   // Start editing on double-click

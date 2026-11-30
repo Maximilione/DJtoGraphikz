@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { readJson, writeJson } from '../../storage'
 import { TRANSITIONS } from '../../catalog'
-import type { Engine, Preset, EffectId, PostId, TransitionType } from '@engine/Engine'
+import type { Engine, Preset, EffectId, TransitionType } from '@engine/Engine'
 import { loadLooks, makeThumb, type SavedLook } from '../../looks'
 import {
   migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval,
@@ -525,6 +525,8 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
                   <div
                     key={i}
                     draggable
+                    // a press on a field must select text or move the slider, not drag the row
+                    onPointerDownCapture={e => { e.currentTarget.draggable = !(e.target as HTMLElement).closest('input, select, textarea') }}
                     onDragStart={() => { dragFrom.current = i }}
                     onDragOver={e => { e.preventDefault(); setDragOver(i) }}
                     onDragLeave={() => setDragOver(-1)}

@@ -1,19 +1,18 @@
 import React, { useState, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { addUserPalette, allPalettes, userPalettes } from '../../palettes'
+import { addUserPalette, allPalettes, onPalettes, userPalettes } from '../../palettes'
 import { DEFAULT_GRADE, type Engine, type EffectId, type PostId, type TransitionType, type Grade } from '@engine/Engine'
 import type { EffectParam } from '@engine/EffectParams'
 import { loadISF } from '@engine/IsfLoader'
-import { NumberInput } from '../NumberInput/NumberInput'
 import { ParamControls } from '../ParamControls/ParamControls'
 import { pickEffect } from '../../autoMapping'
-import { getThumb, useFxThumbs, thumbBackground } from '../../fxThumbs'
+import { useFxThumbs } from '../../fxThumbs'
 import { IsfBrowser } from './IsfBrowser'
 import { EffectGrid } from '../EffectGrid/EffectGrid'
 import { PaletteGrid, warnDesaturated, warnPaletteLimit } from '../PaletteGrid/PaletteGrid'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { pushToast } from '../Toasts/Toasts'
-import { EFFECT_CATEGORIES, POST_CATEGORIES, COLOR_PRESETS, EFFECT_COUNT, TRANSITIONS, effectLabel, postLabel } from '../../catalog'
+import { POST_CATEGORIES, EFFECT_COUNT, TRANSITIONS, effectLabel, postLabel } from '../../catalog'
 
 interface EffectPanelProps {
   engine: Engine | null
@@ -86,6 +85,27 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
   const [cycleInterval, setCycleInterval] = useState(8)
   const [cycleBeats, setCycleBeats] = useState(16)
   const [cycleSelection, setCycleSelection] = useState<Set<number>>(() => new Set(allPalettes().map((_, i) => i)))
+
+  // activeColorPreset and cycleSelection are positions in allPalettes():
+  // adding or removing a palette shifts them, so follow each one by its colours
+  const activeColorRef = useRef(activeColorPreset)
+  activeColorRef.current = activeColorPreset
+  React.useEffect(() => {
+    let prev = allPalettes()
+    return onPalettes(() => {
+      const old = prev, now = allPalettes()
+      prev = now
+      const moved = (i: number) => old[i] ? now.findIndex(p => p.colors.join() === old[i].colors.join()) : -1
+      const active = activeColorRef.current
+      if (active !== CUSTOM_INDEX) {
+        const idx = moved(active)
+        // the active palette was removed: its colours are still on screen, as the custom ones
+        if (idx < 0 && old[active]) setCustomColors(old[active].colors)
+        setActiveColorPreset(idx < 0 ? CUSTOM_INDEX : idx)
+      }
+      setCycleSelection(sel => new Set([...sel].map(moved).filter(i => i >= 0)))
+    })
+  }, [])
 
   // Sync from engine on mount (boot restore may not emit), then subscribe:
   // state changes come from ANY surface (phone remote, AutoVJ, hotkeys, presets)

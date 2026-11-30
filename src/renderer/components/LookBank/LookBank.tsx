@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { shouldIgnoreHotkey } from '../../hotkeys'
 import { momentary } from '../../momentary'
-import type { Engine, Preset } from '@engine/Engine'
+import type { Engine } from '@engine/Engine'
 import { pushToast } from '../Toasts/Toasts'
 import { loadLooks, persistLooks, makeThumb, SLOTS, type SavedLook } from '../../looks'
 import { Panel } from '../Panel/Panel'

@@ -217,7 +217,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       }
       // automatic recovery gave up (permission denied): say why instead of "Audio fermo"
       const fatal = engine.audioAnalyzer.lastError
-      if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? audioErrorHelp({ name: fatal.split(':')[0] }, 'Errore audio'))
+      if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? audioErrorHelp({ name: fatal.split(':')[0], message: fatal.replace(/: $/, '') }, 'Errore audio'))
       const lbl = engine.audioAnalyzer.currentLabel
       setActiveLabel(prev => (prev === lbl ? prev : lbl))
       // the restore in App (or Onboarding) may start on another input than the
@@ -471,7 +471,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     <>
         {/* what is on right now, before any control */}
         <div className="u-row" style={{ minWidth: 0 }}>
-          <div className={`status-dot${audioActive ? ' on' : ''}`} />
+          <div className={`status-dot ${audioActive ? 'on' : 'off'}`} />
           <span className="u-hint" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             color: audioActive ? 'var(--text-primary)' : undefined }}>
             {!audioActive ? 'Audio fermo'

@@ -88,7 +88,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
 
   // I4: the reel is an output too — the one for the phone
   const [reel, setReel] = useState<ReelSettings>(loadReelSettings)
-  const setReelCfg = (patch: Partial<ReelSettings>) => setReel(prev => { const next = { ...prev, ...patch }; saveReelSettings(next); return next })
+  const setReelCfg = (patch: Partial<ReelSettings>) => { const next = { ...reel, ...patch }; saveReelSettings(next); setReel(next) }
 
   return (
     <Panel id="outputs" title="Uscite" defaultCollapsed group="right" active={outputs.length > 1}>
@@ -98,7 +98,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
           scegli lo schermo, la risoluzione vera del pannello e che pezzo della scena mostra.
         </div>
         {heavy && (
-          <div className="u-hint" style={{ color: 'var(--warn, #e0a030)' }}>
+          <div className="u-hint" style={{ color: 'var(--warning)' }}>
             Attenzione: ogni uscita è un render completo. Con questi pixel totali una GPU da
             portatile non regge 60 fps — abbassa la risoluzione di un'uscita.
           </div>

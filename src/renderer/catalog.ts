@@ -238,7 +238,7 @@ export const COLOR_PRESETS: { label: string; colors: [string, string, string] }[
 ]
 
 
-/** Flat list, panel order — the order the hotkeys 1-0 follow */
+/** Flat list, panel order (the hotkeys 1-0 use their own fixed list, `HOTKEY_EFFECTS` in App.tsx) */
 export const ALL_EFFECTS = EFFECT_CATEGORIES.flatMap(c =>
   c.effects.map(fx => ({ ...fx, category: c.name })))
 
@@ -275,9 +275,9 @@ export const TRANSITIONS: { id: TransitionType; label: string }[] = [
 ]
 
 /**
- * The ten genres, named once. Simple mode listed them from `GENRE_CONFIGS`
+ * The eleven genres, named once. Simple mode listed them from `GENRE_CONFIGS`
  * with bare labels while the Auto VJ panel kept its own array with one-line
- * descriptions — the same ten, described in one place and not the other.
+ * descriptions — the same list, described in one place and not the other.
  */
 export const GENRES: { id: Genre; label: string; desc: string }[] = [
   { id: 'acid-techno', label: 'Acid Techno', desc: 'Veloce, psichedelico, neon' },
