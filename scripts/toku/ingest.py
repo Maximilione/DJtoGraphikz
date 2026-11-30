@@ -5,9 +5,12 @@
     python3 scripts/toku/ingest.py hero0 --strip out.png    the sheet, coloured as heroSprite() does
     python3 scripts/toku/ingest.py hero0 --strip out.png --action punch   one action, enlarged
     python3 scripts/toku/ingest.py hero0 --poses out.png    every source pose after reduction
+    python3 scripts/toku/ingest.py hero0 --reduce           the same, from the raw art (see store.py)
 
-Source: scripts/toku/art/<char>-<n>.png, 8 poses each on a 4x2 grid ("fake"
-pixel art: soft edges, pixels about 5 source pixels wide). Every pose is cut
+Source: the raw art, <char>-<n>.png, 8 poses each on a 4x2 grid ("fake"
+pixel art: soft edges, pixels about 5 source pixels wide). It is not in the
+repository: its reduced poses are (scripts/toku/poses/), and without --reduce
+they are all that is read. Every pose is cut
 out, classified pixel by pixel into the material and tone of the sheet encoding
 (R = material * 40, G = tone * 50, see heroes.json) and reduced by a majority
 vote of those classes, so no colour that is not in the encoding can appear.
@@ -25,6 +28,9 @@ import sys
 
 import numpy as np
 from PIL import Image
+
+import store
+from store import RAW
 
 HERE = pathlib.Path(__file__).resolve().parent
 ART = HERE / "art"
@@ -179,13 +185,14 @@ def reduce(fig, s):
 def scale():
     """One factor for the three heroes, so their builds keep their proportions: hero0's stance is STAND tall."""
     ref = CHARS["hero0"]["stand"]
-    return STAND / figures(ART / f"hero0-{ref[0]}.png")[ref[1]].shape[0]
+    return STAND / figures(RAW / f"hero0-{ref[0]}.png")[ref[1]].shape[0]
 
 
+@store.staged
 def sprites(char):
     """Every source pose of the character, reduced: {(sheet, pose): classes}."""
-    paths = sorted(ART.glob(f"{char}-[0-9]*.png"))
-    assert paths, f"no art for {char} in {ART}"
+    paths = sorted(RAW.glob(f"{char}-[0-9]*.png"))
+    assert paths, f"no art for {char} in {RAW}"
     figs = {(int(p.stem.split("-")[1]), i): f for p in paths for i, f in enumerate(figures(p))}
     s = scale()
     return {k: reduce(f, s) for k, f in figs.items()}

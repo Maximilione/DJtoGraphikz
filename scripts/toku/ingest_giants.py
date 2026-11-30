@@ -5,8 +5,9 @@
     python3 scripts/toku/ingest_giants.py foot                  writes src/engine/assets/toku-foot.png
     python3 scripts/toku/ingest_giants.py hand --strip out.png  the sheet as the shader shows it, on a flat ground
     python3 scripts/toku/ingest_giants.py hand --poses out.png  every source pose after reduction, x2
+    python3 scripts/toku/ingest_giants.py hand --reduce         the sheet, from the raw art (see store.py); else from scripts/toku/poses/
 
-Source: scripts/toku/art/hand-<n>.png and foot-0.png, 6 poses each on a 3x2 grid
+Source: the raw art, hand-<n>.png and foot-0.png, 6 poses each on a 3x2 grid
 ("fake" pixel art, pixels about 4 source pixels wide; hand-1 comes on an opaque
 pale ground and is keyed on colour). The steps are the ones of ingest.py, whose
 helpers are used: every source pixel is classified into a material and a tone,
@@ -35,6 +36,8 @@ import numpy as np
 from PIL import Image
 
 import ingest as ing
+import store
+from store import RAW
 
 HERE = pathlib.Path(__file__).resolve().parent
 ART = HERE / "art"
@@ -187,7 +190,7 @@ def sprites(char):
     out = {}
     PAD, TRIM = 16, 8                                       # an open end (the arm, the leg) is drawn on past the cut
     for si, name in enumerate(cfg["sheets"]):
-        rgb, mask = load(ART / f"{name}.png")
+        rgb, mask = load(RAW / f"{name}.png")
         cls = classes(char, rgb, mask)
         for pi, ((y0, y1, x0, x1), full) in enumerate(split(mask)):
             fig = np.zeros((y1 - y0, x1 - x0, 4), np.uint8)
@@ -224,7 +227,7 @@ def palette(char):
     """Sheet colour (0..255) of every class: the mean colour the class has in the art."""
     acc = {}
     for name in CHARS[char]["sheets"]:
-        rgb, mask = load(ART / f"{name}.png")
+        rgb, mask = load(RAW / f"{name}.png")
         cls = classes(char, rgb, mask)
         for k in np.unique(cls[mask]):
             s, n = acc.get(k, (0, 0))
@@ -241,12 +244,26 @@ def paint(cls, pal):
     return out
 
 
+@store.staged
+def reduced(char):
+    """Everything the sheet takes from the art: the poses of sprites(), and the palette as rows of class, r, g, b."""
+    pal = palette(char)
+    return {**sprites(char), ("palette",): np.array([[k, *pal[k]] for k in sorted(pal)])}
+
+
+def stored(char):
+    """sprites(char) and palette(char), as stage one left them."""
+    spr = reduced(char)
+    pal = {k: np.array(c, np.uint8) for k, *c in spr.pop(("palette",)).tolist()}
+    return spr, pal
+
+
 # ---------------------------------------------------------------- place
 def build_hand():
     meta = json.loads((HERE / "hand.json").read_text())
     CW, CH = meta["cell"]
     cols = meta["cols"]
-    spr, pal = sprites("hand"), palette("hand")
+    spr, pal = stored("hand")
     rows = -(-len(meta["drawings"]) // cols)
     sheet = np.zeros((rows * CH, cols * CW, 4), np.uint8)
     for cell, drawing in enumerate(meta["drawings"]):
@@ -273,7 +290,7 @@ def build_foot():
     if not layout.exists():                                 # the sheet being replaced is the layout reference
         shutil.copyfile(atlas, layout)
     old = np.asarray(Image.open(layout).convert("RGBA"))
-    spr, pal = sprites("foot"), palette("foot")
+    spr, pal = stored("foot")
     sheet = np.zeros((2 * CH, cols * CW, 4), np.uint8)
     for cell, pose in enumerate(FOOT):
         fig = spr[(0, pose)]
@@ -308,9 +325,8 @@ def main():
     if not args or args[0] not in CHARS:
         sys.exit(__doc__)
     char = args[0]
-    pal = palette(char)
+    spr, pal = stored(char)
     if "--poses" in args:
-        spr = sprites(char)
         ch = max(f.shape[0] for f in spr.values()) + 8
         cw = max(f.shape[1] for f in spr.values()) + 8
         n = max(k[0] for k in spr) + 1
