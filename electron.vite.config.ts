@@ -4,8 +4,8 @@ import { resolve } from 'path'
 
 export default defineConfig({
   main: {
-    // V8 bytecode in production: the main process and the preload ship as
-    // .jsc, not as readable JavaScript (closed source since v0.53)
+    // V8 bytecode in production: the main process ships as .jsc, not as
+    // readable JavaScript (closed source since v0.53). Not the preload, see below
     plugins: [externalizeDepsPlugin(), bytecodePlugin()],
     build: {
       rollupOptions: {
@@ -18,7 +18,7 @@ export default defineConfig({
   preload: {
     // no bytecode here: the renderers are sandboxed (Electron's default with a
     // preload) and a sandboxed preload cannot run the bytecode loader. The
-    // preload is the IPC bridge, forty lines of channel names: nothing to hide.
+    // preload is the IPC bridge, only channel names: nothing to hide.
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {

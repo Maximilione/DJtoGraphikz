@@ -450,8 +450,6 @@ export const RECOMMENDED: Record<string, Record<string, Recommendation>> = {
     twist: { source: 'lfo-sine', depth: 0.3, lfoRate: 32, value: 1.4 },
     arms: { source: 'lfo-square', depth: 0.2, lfoRate: 64 },
   },
-  // Non ancora in EFFECT_PARAMS su main: la voce aspetta l'effetto, il check
-  // la valida senza pretendere le chiavi (e senza `value`, range ignoto).
   spaceghost: {
     glow: { source: 'bass', depth: 0.2, value: 30 },
     folds: { source: 'lfo-square', depth: 0.25, lfoRate: 32 },

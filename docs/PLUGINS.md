@@ -12,13 +12,13 @@ Dal pannello **Preset & Scalette > Plugin**: elenco, attiva/spegni (un plugin nu
 |---|---|---|
 | `id` | string | `[a-z0-9-]`, 1-32 caratteri, unico fra i plugin (il secondo con lo stesso id e' rifiutato) |
 | `name`, `author` | string | 1-60 caratteri |
-| `version` | string | `X.Y.Z` |
+| `version` | string | `X.Y.Z`, con suffisso opzionale `-beta.1` / `+build` |
 | `description` | string | opzionale, max 300 |
 | `effects` | lista | `{ id, name, file, description? }` — `file`: `.fs` `.frag` `.glsl`, ISF (generator) con header `/*{...}*/` che dichiara i parametri |
 | `palettes` | lista | `{ id, name (max 14), colors: [3 x "#rrggbb"] }` |
 | `presets` | lista | `{ id, file }` — JSON di un preset, stesso formato dell'export Preset |
 | `sequences` | lista | `{ id, file }` — JSON di una scaletta (o lista: la prima), come `docs/scalette/live-4h.json` |
-| `mappings` | lista | `{ effect, params: { <param>: { source, depth, lfoRate?, value? } } }` — mapping consigliati, applicati quando scegli l'effetto. `effect` e' l'id locale di un effetto dello stesso plugin; `source`: `none bass mid high energy beat lfo-sine lfo-saw lfo-square`; `depth` -1..1 |
+| `mappings` | lista | `{ effect, params: { <param>: { source, depth, lfoRate?, value? } } }` — mapping consigliati, applicati quando scegli l'effetto. `effect` e' l'id locale di un effetto dello stesso plugin; `source`: `none bass mid high energy beat lfo-sine lfo-saw lfo-square`; `depth` -1..1; `lfoRate` 0.25..64 |
 
 Ogni elemento ha un `id` locale (stessa regola dell'id plugin, unico nel plugin); l'id globale e' `plugin:<id-plugin>/<id>`.
 

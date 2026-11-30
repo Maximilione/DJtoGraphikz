@@ -18,7 +18,7 @@ DJtoGraphikz is an Electron desktop app that generates real-time audio-reactive 
 │  └─────────────┘                 └──────────────┘  │
 │                                                     │
 │  Permissions: microphone, media                     │
-│  File I/O: templates, assets                        │
+│  File I/O: library, plugins, assets                 │
 └─────────────────────────────────────────────────────┘
 ```
 
@@ -37,11 +37,11 @@ MediaStreamSource
     │        │
     │        ├──► AnalyserNode (FFT)
     │        │       │
-    │        │       ├── getByteFrequencyData() → 7 frequency bands
-    │        │       ├── Spectral flux → beat detection
+    │        │       ├── getByteFrequencyData() → 5 frequency bands
+    │        │       ├── BeatTracker → beats, beat/bar phase, own tempo
     │        │       └── Energy computation
     │        │
-    │        └──► AudioWorkletNode (realtime-bpm-analyzer)
+    │        └──► AudioWorkletNode (realtime-bpm-analyzer, optional)
     │                │
     │                ├── 'bpm' event → candidate BPM
     │                └── 'bpmStable' event → confirmed BPM
@@ -55,39 +55,35 @@ MediaStreamSource
 |------|-------|-----|
 | Sub | 20–60 Hz | Deep bass, sub-bass |
 | Bass | 60–250 Hz | Kick drum, bass line |
-| Low Mid | 250–500 Hz | Lower harmonics |
 | Mid | 500–2000 Hz | Vocals, synths |
-| High Mid | 2000–4000 Hz | Presence |
 | High | 4000–8000 Hz | Hi-hats, cymbals |
 | Presence | 8000–20000 Hz | Air, brilliance |
 
 ### Beat Detection Algorithm
 
-**Spectral Flux** measures the frame-to-frame increase in spectral energy:
+`BeatTracker` (`src/engine/audio/BeatTracker.ts`) is pure DSP, no Web Audio, so `yarn check:beat` tests it on synthetic patterns. **Spectral flux** on the log-compressed spectrum, against the max of the previous frame's ±2 bins (SuperFlux):
 
 ```
-flux = Σ max(0, current[i] - previous[i]) * weight[i]
+flux = Σ max(0, log1p(8·current[i]) - max(previous[i-2..i+2])) * weight[i]
 ```
 
-Weights: low bins 3x, low-mid 2x, mid 1x, high 0.5x. This ensures kick drums dominate detection while still working on laptop mics where bass is attenuated.
+Weights: lowest eighth of the bins 3x, then 2x, 1x, top half 0.5x. This ensures kick drums dominate detection while still working on laptop mics where bass is attenuated.
 
-**Adaptive threshold**: `mean(flux_history) + stddev(flux_history) * sensitivity`
+**Adaptive threshold**: `median(flux_history) + 1.4826 * MAD(flux_history) * 1.5 * sensitivity`, with a peak picked one frame late.
 
-**Cooldown**: time-based, 55% of beat interval at current BPM. Prevents double-triggers while allowing slightly early beats.
+**Phase**: a PLL free-runs on the tempo and is pulled onto accepted onsets; an onset counts only near the expected beat and at least 40% of a beat after the last one.
 
 ### BPM Detection
 
-Delegated to `realtime-bpm-analyzer` v5, which:
-1. Runs in an AudioWorklet (off main thread)
-2. Applies a low-pass biquad filter to isolate rhythm
-3. Detects peaks at multiple threshold levels (0.95 down to 0.2)
-4. Builds candidate BPM list with confidence scores
-5. Emits `bpm` events continuously and `bpmStable` when confident
+Two estimates run side by side:
+1. `BeatTracker`'s own autocorrelation of the onset envelope (fixed 100 Hz grid, kick band and full band voting, 70–190 BPM), twice a second
+2. `realtime-bpm-analyzer` v5 in an AudioWorklet, loaded in the background: `bpm` events continuously, `bpmStable` when confident. If it fails to load the tracker's estimate is used alone
 
-Three BPM modes are available:
-- **Auto**: uses the library's output, falls back to manual value
+Five BPM modes are available:
+- **Auto**: the library's stable value, else the tracker's estimate when confident, else the manual value
 - **Tap**: calculates BPM from user tap intervals (rolling 4-second window)
 - **Manual**: direct numeric input
+- **MIDI** / **Pro DJ Link**: tempo and phase from a MIDI clock or from Pioneer players on the network
 
 ## Render Pipeline
 
@@ -288,21 +284,34 @@ Post-processing shaders receive `tDiffuse` (input texture) plus relevant audio u
 
 | Channel | Direction | Data |
 |---------|-----------|------|
-| `engine:state-update` | control → output | `{ activeEffect, activePost, colors, beatPulse, energy, bpm }` |
-| `audio:data` | control → output | `{ bass, mid, high, energy, beatPulse, bpm, beatDetected }` |
+The full list is `src/preload/index.ts`; the main ones:
+
+| Channel | Direction | Data |
+|---------|-----------|------|
+| `engine:state-update` | control → output | the `EngineState` of `Engine.stateSnapshot()`, applied by `applyRemoteState()` |
+| `audio:data` | control → output | the `AudioData` of the frame (bands, hits, beat, phases, bpm, packed spectrum) |
 | `overlay:add` | control → output | `{ id, name, dataUrl, opacity, scale, offsetX, offsetY, visible }` |
 | `overlay:remove` | control → output | overlay id |
 | `overlay:update` | control → output | `{ id, ...updates }` |
-| `output:toggle-fullscreen` | control → output | — |
-| `output:move-to-display` | control → output | display id |
+| `outputs:set`, `output:slice` | control → main → output | the list of output windows, and each window's slice of the frame |
+| `output:toggle-fullscreen`, `output:move-to-display`, `output:set-resolution`, `output:reopen` | control → main | output window id, display id, size |
+| `output:changed`, `output:display-hz`, `displays:changed` | main → control | output and display state |
+| `dmx:frame`, `pixelmap:frame` | control → main | lighting data sent on the network |
+| `remote:defs/looks/thumbs/vj/seq/ext` | control → main | what the phone remote shows; `remote:cmd` comes back |
+| `prolink:enable`, `prolink:beat/devices/track` | control ↔ main | Pioneer Pro DJ Link |
+| `update:available`, `update:open`, `log:open`, `log:renderer` | both | update notice, log file |
 
 ### Invoke (request/response)
 
 | Channel | Description |
 |---------|-------------|
-| `displays:list` | Returns available displays |
-| `template:save/load/list/delete` | Template persistence |
+| `displays:list`, `output:info`, `output:probe` | Displays, output window state, a probe of the painted frame |
+| `library:save/save-copy/list/delete` | Media library persistence |
+| `plugins:list/open-folder` | Plugins found on disk |
+| `isf:list/browse/import-online/import-file` | ISF shader import |
 | `asset:import` | Opens file dialog, returns base64 data URLs |
+| `asset:pick-sequence/pick-video/pick-model/pick-image`, `asset:read-file` | File pickers returning paths, and the bytes of one |
+| `remote:info/reset`, `dmx:probe`, `disk:free`, `log:path` | Phone remote address and code, Art-Net probe, free disk, log file |
 
 ## GIF Overlay System
 
@@ -330,6 +339,7 @@ Post-processing shaders receive `tDiffuse` (input texture) plus relevant audio u
 
 - **electron-vite**: Vite-based build for main, preload, and renderer
 - **Three separate Vite builds**: main (SSR/Node), preload (SSR/Node), renderer (client)
+- **Closed source build**: the main process ships as V8 bytecode (`bytecodePlugin`); the preload stays plain JavaScript (a sandboxed preload cannot load bytecode); `scripts/obfuscate.mjs` then scrambles the renderer chunks, leaving `three`, `vendor` and `qrcode` alone
 - **Renderer has two entry points**: `index.html` (control) and `output.html` (output)
 - **Path aliases**: `@engine` → `src/engine/`, `@renderer` → `src/renderer/`
 - **electron-builder**: packages the built output into platform installers
