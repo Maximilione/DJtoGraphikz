@@ -35,6 +35,12 @@ TONE = ("\nvec4 djgTone(vec3 c, float a) {\n"
         "}\n")
 
 
+def atlas_file(name: str) -> str:
+    if name not in ATLAS:
+        sys.exit(f"shader-preview: no sprite sheet known for uAtlas{name}: add it to ATLAS in {__file__}")
+    return ATLAS[name]
+
+
 def to_es300_vert(src: str) -> str:
     """three.js rewrites attribute/varying for WebGL2; the preview must match."""
     src = (src.replace("attribute", "in").replace("varying", "out")
@@ -109,7 +115,7 @@ def build_page(effect: str, t: float, audio: list[float]) -> pathlib.Path:
         "buf": (re.search(r"uniform sampler2D tBuffer(\w+)", sim).group(1) if sim else "A"),
         "pipes": pipes_texture(t) if "uniform sampler2D uPipes" in frag_src else None,
         # sprite sheets (uniform sampler2D uAtlasXxx): the PNGs the Engine loads, as data URLs
-        "atlas": {m: "data:image/png;base64," + base64.b64encode((REPO / "src/engine/assets" / ATLAS[m]).read_bytes()).decode()
+        "atlas": {m: "data:image/png;base64," + base64.b64encode((REPO / "src/engine/assets" / atlas_file(m)).read_bytes()).decode()
                   for m in re.findall(r"uniform sampler2D uAtlas(\w+)", frag_src)},
     }
 
@@ -146,6 +152,7 @@ in vec2 p; out vec2 vUv;
 void main(){ vUv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }`;
 
 function fail(msg) {
+  document.title = 'DJG-SHADER-ERROR';   // main() reads it back through --dump-dom
   document.body.innerHTML = '<pre style="background:#300;color:#fbb;font:14px monospace;' +
     'padding:12px;white-space:pre-wrap">' + msg + '</pre>';
 }
@@ -381,15 +388,20 @@ def main() -> int:
     cfg_h = int(os.environ.get("DJG_H", 540))
     page = build_page(effect, t, audio)
     for attempt in range(4):
-        subprocess.run([CHROME, "--headless=new", "--disable-gpu-sandbox", "--no-sandbox",
-                        "--use-angle=metal", "--virtual-time-budget=8000", f"--screenshot={out}",
-                        f"--window-size={cfg_w},{cfg_h}", "--hide-scrollbars", f"file://{page}"],
-                       capture_output=True, timeout=120)
+        run = subprocess.run([CHROME, "--headless=new", "--disable-gpu-sandbox", "--no-sandbox",
+                              "--use-angle=metal", "--virtual-time-budget=8000", f"--screenshot={out}",
+                              "--dump-dom",
+                              f"--window-size={cfg_w},{cfg_h}", "--hide-scrollbars", f"file://{page}"],
+                             capture_output=True, timeout=120)
         # a page with sprite sheets draws after its images decode: now and then
         # the screenshot is taken first and comes back blank. Take it again
         if "uAtlas" not in page.read_text() or not blank(out):
             break
     print("shot:", out)
+    # the error is painted into the PNG too, but a caller cannot read a picture
+    if b"<title>DJG-SHADER-ERROR</title>" in run.stdout:
+        print("shader-preview: compile/link error, see", out, file=sys.stderr)
+        return 1
     return 0
 
 

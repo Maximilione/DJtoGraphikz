@@ -262,7 +262,7 @@
     "swipe_fx",
     "swipe_fx2",
     "swipe_end",
-    "coil",
+    "swipe_back",
     "idle_a"
    ]
   },
@@ -334,7 +334,7 @@
   ],
   "encoding": "colour",
   "gain": 2,
-  "note": "built by scripts/toku/ingest_giants.py from art/foot-0.png. The sheet holds half the colour (footSprite multiplies by 2). Cells: 0 raised, 1 coming down, 2 squashed, 3 and 4 planted, 5 heel lifting, 6 lifted clear, 7 spare (planted).",
+  "note": "built by scripts/toku/ingest_giants.py from foot-0.png of the raw art, kept outside the repo ($DJG_TOKU_ART or ../DJtoGraphikz-toku-art). The sheet holds half the colour (footSprite multiplies by 2). Cells: 0 raised, 1 coming down, 2 squashed, 3 and 4 planted, 5 heel lifting, 6 lifted clear, 7 spare (planted).",
   "actions": {
    "descend": {
     "frames": [
@@ -380,7 +380,7 @@
   96,
   65
  ],
- "source": "scripts/toku/ingest_duel.py from scripts/toku/art/kaiju-*.png (table KAIJU: cell name -> sheet, pose); stance 166 px",
+ "source": "scripts/toku/ingest_duel.py from kaiju-*.png of the raw art, kept outside the repo ($DJG_TOKU_ART or ../DJtoGraphikz-toku-art) (table KAIJU: cell name -> sheet, pose); stance 166 px. \"cells\" below is a copy of KAIJU_CELLS in ingest_duel.py, which is the one read",
  "cells": [
   "idle_a",
   "idle_b",

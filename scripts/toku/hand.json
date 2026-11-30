@@ -6,7 +6,7 @@
  "cols": 6,
  "atlas": "src/engine/assets/toku-hand.png",
  "encoding": "colour",
- "note": "built by scripts/toku/ingest_giants.py from art/hand-*.png. The arm comes in from the left (mirrored by the shader for a reach to the left). anchor = the middle of the forearm's cut end; in pat, slam1 and slam2 the hand instead touches the ground on row 205.",
+ "note": "built by scripts/toku/ingest_giants.py from hand-*.png of the raw art, kept outside the repo ($DJG_TOKU_ART or ../DJtoGraphikz-toku-art). The arm comes in from the left (mirrored by the shader for a reach to the left). anchor = the middle of the forearm's cut end; in pat, slam1 and slam2 the hand instead touches the ground on row 205.",
  "drawings": [
   "open",
   "grope1",

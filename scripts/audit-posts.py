@@ -29,6 +29,7 @@ def main() -> int:
     rows = []
     for post in POSTS:
         p = OUT / f"{post}.png"
+        p.unlink(missing_ok=True)   # never score the previous run's image
         subprocess.run([sys.executable, str(REPO / "scripts/post-preview.py"), post, str(p)],
                         capture_output=True, timeout=90)
         if not p.exists() or p.stat().st_size < 500:

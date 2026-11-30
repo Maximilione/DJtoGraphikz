@@ -4,7 +4,7 @@ or flat? Launches the built app once with DJG_SELFTEST_SWEEP, which walks all
 of them in the real pipeline and probes the output window after each; this
 reads the lines back and fails on the first wall nobody wants.
 
-    yarn build && python3 scripts/check-sweep.py          # ~5 min, one launch
+    yarn build && python3 scripts/check-sweep.py          # one launch, gives up after 21.5 min
     DJG_SWEEP_DEV=1 python3 scripts/check-sweep.py         # against yarn dev
 """
 import os
@@ -13,8 +13,6 @@ import re
 import subprocess
 import sys
 import time
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 LOG_DIR = pathlib.Path.home() / ".djtographikz" / "logs"

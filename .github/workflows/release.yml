@@ -39,12 +39,17 @@ jobs:
 
       - run: yarn typecheck
 
-      # suite pure (node, nessun hardware): beat, clock, link, storage, loader,
-      # sequenze, Auto VJ, GIF, OBS, pixel map
+      # suite pure (node, nessun hardware, niente app, GPU, ffmpeg o file audio):
+      # tutte le check:* di package.json tranne quelle che avviano l'app, Electron o Chrome
+      # (output, sweep, ui, dryrun, palette-use, shaders, posts, deckmix), glsl
+      # (vuole glslangValidator) e phases (vuole tracce audio)
       - name: Suite offline
         shell: bash
         run: |
-          for s in beat midiclock prodjlink storage loaders sequenza sequences autovj gif obs pixelmap; do
+          for s in beat midiclock prodjlink storage loaders sequenza sequences autovj gif obs pixelmap \
+                   audiorecovery colorsync audiodevice gamepad plugins momentary intensity presence \
+                   lineboost pipes fxpicks simpleflow mappings phone phoneseq venues outputs reactivity \
+                   key idle palette soundcheck reel contrast buttons videodeck trackchange hap; do
             echo "== check:$s"; yarn -s "check:$s" || exit 1
           done
 

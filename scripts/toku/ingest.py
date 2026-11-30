@@ -240,7 +240,7 @@ def sprites(char):
 
     One size per sheet. The art was generated a sheet at a time and the sheets do not agree on the size of
     the character: measured on the helmet, they differ by up to 25% (hero2), while within a sheet the helmet
-    holds to about 2%. So every sheet is scaled to the helmet of sheet 0, the one with the stance. Per sheet
+    holds to about 2%. So every sheet is scaled to the helmet of sheet REF_SHEET (1), the one with the stance. Per sheet
     and not per pose: from pose to pose it is the proportions that wander (head to body by 5 to 9%), and
     a pose scaled on its own helmet would grow a body 9% taller than the stance it follows."""
     paths = sorted(RAW.glob(f"{char}-[0-9]*.png"))
