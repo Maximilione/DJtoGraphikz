@@ -4,8 +4,9 @@
     python3 scripts/toku/ingest_teeth.py                 writes src/engine/assets/toku-teeth.png + scripts/toku/teeth.json
     python3 scripts/toku/ingest_teeth.py --strip out.png the sheet as the shader paints it, 3x, nothing written
     python3 scripts/toku/ingest_teeth.py --glsl          the constants chatter.frag carries, nothing written
+    python3 scripts/toku/ingest_teeth.py --reduce        the sheet, from the raw art (see store.py); else from scripts/toku/poses/
 
-Source: scripts/toku/art/teeth-0.png (the toy, 8 poses) and teeth-1.png (the
+Source: the raw art, teeth-0.png (the toy, 8 poses) and teeth-1.png (the
 small toy for the far ranks, the giant, loose teeth, dust). The cut-out is
 ingest.figures(); the reduction is the one of ingest.py (every output pixel
 takes the class most of its source pixels have, then a one-pixel ink line
@@ -25,7 +26,8 @@ import sys
 import numpy as np
 from PIL import Image
 
-from ingest import ART, ASSETS, figures
+import store
+from ingest import ASSETS, figures
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = ASSETS / "toku-teeth.png"
@@ -143,15 +145,25 @@ def split(cls):
     return out
 
 
-def sprites():
-    """{group: [classes per cell]} and {group: column of the middle of the gums in each cell}."""
-    src = {n: figures(ART / f"teeth-{n}.png") for n in (0, 1)}
-    cells, axes = {}, {}
+@store.staged
+def reduced(_):
+    """Every source pose, reduced at the scale of its group: {(group, n): classes}."""
+    src = {n: figures(store.RAW / f"teeth-{n}.png") for n in (0, 1)}
+    out = {}
     for name, (sheet, poses, height, kind) in GROUPS.items():
         figs = [src[sheet][i] for i in poses]
         s = height / figs[0].shape[0]
         # the small toy is drawn with lines as thick as its eyes are wide: there a line needs more of a pixel to win
-        red = [reduce(f, s, 0.43 if name == "small" else INK_SHARE) for f in figs]
+        out.update({(name, n): reduce(f, s, 0.43 if name == "small" else INK_SHARE) for n, f in enumerate(figs)})
+    return out
+
+
+def sprites():
+    """{group: [classes per cell]} and {group: column of the middle of the gums in each cell}."""
+    all_red = reduced("teeth")
+    cells, axes = {}, {}
+    for name, (sheet, poses, height, kind) in GROUPS.items():
+        red = [all_red[name, n] for n in range(len(poses))]
         if kind == "toy":
             red = [split(c) for c in red]
             ax = []

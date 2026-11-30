@@ -3,8 +3,9 @@
 
     python3 scripts/toku/ingest_tube.py                 writes src/engine/assets/toku-tube.png and tube.json
     python3 scripts/toku/ingest_tube.py --view out.png  the sheet, flat-coloured, 3x (nothing is written)
+    python3 scripts/toku/ingest_tube.py --reduce        the sheet, from the raw art (see store.py); else from scripts/toku/poses/
 
-Source: scripts/toku/art/tube-0.png and tube-1.png, 8 poses each. Cut out and
+Source: the raw art, tube-0.png and tube-1.png, 8 poses each. Cut out and
 reduced with the helpers of ingest.py (majority vote of classes, binary alpha,
 one-pixel ink line), all at one scale: the standing pose with its blower comes
 out STAND px tall. Encoding as the other toku sheets: R = material * 40,
@@ -20,6 +21,7 @@ import numpy as np
 from PIL import Image
 
 import ingest
+import store
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = ingest.ASSETS / "toku-tube.png"
@@ -62,13 +64,20 @@ def blower_box(cls):
     return x0, x1, rows.min()
 
 
-def sprites():
+@store.staged
+def reduced(_):
+    """Every source pose, reduced: {(sheet, pose): classes}."""
     ingest.classify = classify                              # reduce() votes on these classes
-    figs = [f for n in range(2) for f in ingest.figures(ingest.ART / f"tube-{n}.png")]
+    figs = [f for n in range(2) for f in ingest.figures(store.RAW / f"tube-{n}.png")]
     s = STAND / figs[NAMES.index("stand")].shape[0]
+    return {k: ingest.reduce(fig, s) for k, fig in zip(POSES, figs)}
+
+
+def sprites():
+    red = reduced("tube")
     out = []
-    for name, fig in zip(NAMES, figs):
-        cls = ingest.reduce(fig, s)
+    for name, k in zip(NAMES, POSES):
+        cls = red[k]
         box = None if name in LOOSE else blower_box(cls)
         assert box or name in LOOSE, f"{name}: no blower found"
         # grey away from the blower is the soft edge of an eye: white or line, never metal

@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.83.1-beta] — 2026-11-30
+
+### Changed
+- **Sorgenti degli sprite nel repo**: `yarn gen:sprites` non ha piu' bisogno degli 83 MB di fogli generati. Le pose gia' ridotte stanno in `scripts/toku/poses/` (0,8 MB) e i nove fogli escono identici byte per byte; `yarn gen:poses` rifa' la riduzione per chi ha i fogli originali (cartella `DJtoGraphikz-toku-art` accanto al repo, o `DJG_TOKU_ART`).
+
 ## [0.83.0-beta] — 2026-11-27
 
 ### Added

@@ -6,7 +6,8 @@
     python3 scripts/toku/ingest_duel.py robo --strip out.png  the sheet, coloured as duelSprite() does
     python3 scripts/toku/ingest_duel.py robo --strip out.png --cells 10-15   those cells, enlarged
     python3 scripts/toku/ingest_duel.py robo --poses out.png  every source pose after reduction
-    python3 scripts/toku/ingest_duel.py robo --stats          sizes, scales and the mean art colour of every tone
+    python3 scripts/toku/ingest_duel.py robo --stats          sizes, scales and the mean art colour of every tone (needs the raw art)
+    python3 scripts/toku/ingest_duel.py robo --reduce         the sheet, from the raw art (see store.py); else from scripts/toku/poses/
 
 Same job as ingest.py does for the heroes, same approach (cut out, classify every source
 pixel into material and tone, reduce by a vote of those classes, place against the sheet
@@ -30,6 +31,9 @@ import sys
 
 import numpy as np
 from PIL import Image
+
+import store
+from store import RAW
 
 HERE = pathlib.Path(__file__).resolve().parent
 ART = HERE / "art"
@@ -200,8 +204,8 @@ def body(fig, char):
 
 def load(char):
     """{(sheet, pose): source figure facing +x} and {(sheet, pose): scale}."""
-    paths = sorted(ART.glob(f"{char}-[0-9].png"))
-    assert paths, f"no art for {char} in {ART}"
+    paths = sorted(RAW.glob(f"{char}-[0-9].png"))
+    assert paths, f"no art for {char} in {RAW}"
     figs = {(int(p.stem.split("-")[1]), i): (f[:, ::-1] if char == "kaiju" else f) for p in paths for i, f in enumerate(figures(p))}
     old = np.asarray(Image.open(ART / f"layout-{char}.png").convert("RGBA"))[:224, :288]
     stand = np.ptp(np.where((old[..., 3] > 127) & ((old[..., 0].astype(int) + 16) // 32 != FX))[0]) + 1
@@ -212,7 +216,9 @@ def load(char):
     return figs, scale
 
 
+@store.staged
 def sprites(char):
+    """Every source pose of the character, reduced at its own scale: {(sheet, pose): classes}."""
     figs, scale = load(char)
     return {k: reduce(f, scale[k], char, sword=(char, k[0]) == ("robo", 5)) for k, f in figs.items()}
 
