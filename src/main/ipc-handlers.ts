@@ -71,7 +71,7 @@ function safeName(name: string): string {
 // Only the entries `want` asks for are inflated, and never past 4MB: a shader
 // source is kilobytes, and a corrupt or hostile zip must not expand in main.
 const UNZIP_MAX_ENTRY = 4 * 1024 * 1024
-function unzipEntries(buf: Buffer, want: (name: string) => boolean): { name: string; data: Buffer }[] {
+export function unzipEntries(buf: Buffer, want: (name: string) => boolean): { name: string; data: Buffer }[] {
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
   if (eocd < 0) throw new Error('ZIP non valido')
   const count = buf.readUInt16LE(eocd + 10)

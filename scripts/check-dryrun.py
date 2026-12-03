@@ -27,6 +27,13 @@ import wave
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 LOG_DIR = pathlib.Path.home() / ".djtographikz" / "logs"
+
+
+def session_text(log) -> str:
+    """Every file of the session `log` belongs to, in order: a full log file
+    is continued in <name>-2.log, <name>-3.log (src/main/debug-log.ts)."""
+    parts = sorted(LOG_DIR.glob(log.name[:15] + "*.log"), key=lambda p: int(p.stem[16:] or 1))
+    return "".join(p.read_text(errors="replace") for p in parts)
 SR = 44100
 SECONDS = 30
 SETTLE_MS = 26000
@@ -131,7 +138,7 @@ def main() -> int:
                           capture_output=True, text=True, timeout=180)
 
     log = newest_log(started)
-    text = (log.read_text(errors="replace") if log else "") + proc.stdout
+    text = (session_text(log) if log else "") + proc.stdout
     rows = re.findall(
         r"\[DryRun\] t=([\d.]+)s bpm=(\d+) conf=([\d.]+) beats=(\d+) energy=([\d.]+) bass=([\d.]+)",
         text)

@@ -7,7 +7,7 @@ rilascio legge, e l'elenco di cosa finisce oggi nel log e non può uscire.
 Il logger esiste già (`src/main/debug-log.ts`, 109 righe a v0.35, 166 oggi).
 Queste fasi lo **estendono**, non lo sostituiscono.
 
-**Stato reale al 2026-12-03 (v0.83.1-beta): traccia aperta, 2 caselle su 16.**
+**Stato reale al 2026-12-03 (v0.83.1-beta): traccia aperta, 2 caselle su 16** (8 su 16 dopo l'aggiornamento qui sotto).
 Nessuna delle tre fasi è stata fatta come batch, ma una parte di B1 è entrata nel
 codice per altre strade. C'è: scritture a lotti ogni 250 ms senza `statSync` per
 riga (`appendFile`, non uno stream); errori non gestiti e rejection del renderer
@@ -24,6 +24,26 @@ B2 e B3 non sono iniziate: nessuna redazione, nessun pacchetto diagnostico,
 nessun invio remoto; `getLogPath()` e `log:path` restano senza chiamanti, e il
 codice di accoppiamento è ancora nel log in chiaro (`remote-server.ts:341`).
 I canali IPC sono sempre tre: `log:path`, `log:open`, `log:renderer`.
+
+**Aggiornamento 2026-12-03 (branch `fix/priorita-alta`, `scripts/check-log.mjs`).**
+Fatti: rotazione a segmenti (`<sessione>.log`, `-2.log`, … 5 file da 5 MB al
+massimo, poi solo i `fatal`; la potatura a 10 sessioni conta le sessioni, non i
+file); riga rigorosa `HH:MM:SS.mmm [tag] messaggio` con tag `[A-Za-z0-9_/.-]`,
+newline del messaggio resi ` ⏎ `, caratteri di controllo tolti, intestazione
+compresa; un renderer non può più scrivere sotto `main/*`, `log`, `displays`,
+`window`, `show` né `*/fatal` (diventa `renderer/<tag>`); `Error` nel main con
+lo stack; redazione nell'unico punto di scrittura (home → `~`, codice di
+accoppiamento, `token=`, `Bearer`); pacchetto diagnostico (`log:bundle`,
+preload `saveDiagnostics()`); riga di contesto `[show]` (`log:show`, preload
+`logShow()`, una ogni 20 s al massimo). I canali IPC sono ora cinque.
+**JSON Lines non fatto, per scelta**: il file lo leggono una persona e tre gate
+(`check-output.py`, `check-sweep.py`, `check-dryrun.py`); il formato testuale
+reso rigoroso si analizza con una sola espressione regolare e non obbliga a
+riscrivere i gate né `Engine.health()`. I tre gate ora leggono tutti i file
+della sessione più recente. Restano aperti: livelli `info`/`debug`, `src`
+deciso da `event.sender`, mascheramento degli IP, i due livelli di redazione,
+l'enumerazione dei `console.warn|error`, il lato renderer (voce di menu per il
+pacchetto, chiamata periodica di `logShow`) e tutta B3.
 
 ---
 
@@ -109,26 +129,27 @@ allora affiancata da un `healthData(): Record<string, unknown>` — senza toccar
 - [ ] `yarn check:output` verde. Se si è scelta la strada (b), il gate è stato
       modificato **e** riprovato nello stesso batch. *(aperto: nessuna delle due
       strade è stata scelta, il formato del log non è cambiato)*
-- [ ] Una sessione nuova produce un file dove **ogni riga è JSON valido**:
-      `node -e "require('fs').readFileSync(f,'utf8').split('\n').filter(Boolean).forEach(JSON.parse)"`
-      *(aperto: il file è ancora testo semplice)*
+- [x] ~~Ogni riga è JSON valido~~ → sostituita il 2026-12-03 con: **ogni riga
+      rispetta `^\d\d:\d\d:\d\d\.\d{3} \[[\w/.-]{1,64}\] ` e non contiene
+      newline né caratteri di controllo**. JSON Lines scartato: tre gate e una
+      persona leggono il testo; vedi l'aggiornamento in testa. Provato da
+      `scripts/check-log.mjs`, non su una sessione vera.
 - [x] Un errore lanciato apposta nel renderer di controllo compare nel log
       **con lo stack**, non come `[object Object]`. — verificato il 2026-12-03
       nel codice: `src/renderer/main.tsx` registra `error` e
       `unhandledrejection` e passa `stack` a `logToFile`. Non provato lanciando
       un errore nell'app.
-- [ ] Superata la soglia di rotazione, la sessione **continua** a loggare su un
-      nuovo segmento. Verificare abbassando il tetto a 64 KB per la prova.
-      *(aperto: nessuna rotazione; oltre i 5 MB il log lo dichiara con una riga
-      e poi scrive solo i `fatal`)*
+- [x] Superata la soglia di rotazione, la sessione **continua** a loggare su un
+      nuovo segmento. — 2026-12-03: `check-log.mjs` con segmenti da 16 KB,
+      nessuna riga persa o fuori ordine tra i file, tetto totale rispettato,
+      i `fatal` passano ancora. Non provato su una sessione vera da 5 MB.
 - [x] `grep -c "RENDERER ERROR" <log>` = 0: il doppione è sparito. —
       verificato il 2026-12-03: la stringa non compare più in `src/`, `logWindow`
       è l'unico punto che registra la console dei renderer, e l'ultimo log di
       sessione (v0.83.0-beta) dà 0.
-- [ ] Un renderer che chiama `logToFile('main/log', 'x\ny')` **non** produce due
-      righe né un evento con `src: 'main'`. *(aperto, fatto a metà: i newline
-      sono tolti dal **tag** ma non dal messaggio, e un renderer può ancora
-      scrivere il tag `main/log`)*
+- [x] Un renderer che chiama `logToFile('main/log', 'x\ny')` **non** produce due
+      righe né una riga `[main/…]`. — 2026-12-03: scrive una riga
+      `[renderer/main.log] x ⏎ y` (`check-log.mjs`).
 
 ### ⛔ Guardie contro gli anti-pattern
 - Non aggiungere una dipendenza di logging. `update-check.ts` mostra che questa
@@ -181,20 +202,28 @@ lista va messa nel commit. Senza, la redazione non si può dire completa — e
 dirlo lo stesso sarebbe la disonestà che l'audit ha già rilevato altrove.
 
 ### Lista di verifica
-- [ ] `grep -E "pairing code [0-9]{6}" <log>` = 0 righe, su una sessione nuova.
-      *(aperto: `remote-server.ts:341` lo scrive ancora, e l'ultimo log di
-      sessione ne contiene una riga)*
-- [ ] `grep -c "$(whoami)" <log>` = 0 nel file destinato a uscire.
+- [x] `grep -E "pairing code [0-9]{6}" <log>` = 0 righe, su una sessione nuova.
+      — 2026-12-03: tolto alla sorgente in `remote-server.ts` e mascherato
+      comunque alla scrittura (`redact`). Provato in `check-log.mjs`, non su
+      una sessione vera.
+- [x] `grep -c "$(whoami)" <log>` = 0 nel file destinato a uscire. —
+      2026-12-03: la home diventa `~` alla scrittura e di nuovo sui file messi
+      nello zip. Resta fuori il nome dentro un'etichetta scelta dal sistema
+      (es. "Microfono di <nome>"), che non è un percorso.
 - [ ] Enumerazione completa dei `console.warn|error` di renderer ed engine
       allegata al commit, con la decisione presa per ognuno.
-- [ ] Il pacchetto diagnostico si apre, contiene i segmenti attesi, e nessuno
-      dei pattern sopra. *(aperto: il pacchetto non esiste; nel menu Aiuto c'è
-      solo "Apri log della sessione")*
+- [x] Il pacchetto diagnostico si apre, contiene i segmenti attesi, e nessuno
+      dei pattern sopra. — 2026-12-03: `check-log.mjs` lo apre con
+      `unzipEntries` e con `unzip -t`. **Manca la voce nel menu Aiuto**: il
+      preload espone `saveDiagnostics()`, nessuno la chiama ancora.
 - [ ] `yarn check:output` verde.
 
 ---
 
 ## B3 — Invio remoto, acceso dall'utente
+
+**Non implementata, di proposito (2026-12-03):** fa uscire dati dalla macchina
+e richiede una decisione di prodotto. Tutte le caselle restano aperte.
 
 ### Cosa implementare
 
