@@ -102,4 +102,63 @@ reset(); a = new AudioAnalyzer(); devices = [{ kind: 'audioinput', deviceId: 'u'
 navigator.mediaDevices.enumerateDevices = async () => devices
 gumImpl = async () => mkStream('AirPods Pro'); await a.start(undefined); const g3 = gum.length
 await devchange(); assert.equal(gum.length, g3, 'headset: no forced switch')
+
+// 9. the chosen card drops and comes back. Fallback is flagged and logged by name; the return clears it.
+const dev = (deviceId, label) => ({ kind: 'audioinput', deviceId, label })
+const MIC = dev('m', 'MacBook Pro Microphone'), CARD = dev('c', 'Scarlett 2i2 USB')
+const warns = []; console.warn = (...x) => { warns.push(x.join(' ')) }; console.error = console.warn
+// getUserMedia as the list says: an id that is not listed is refused, no id is the first entry
+const byList = async c => {
+  const id = c.audio.deviceId?.exact
+  const d = id ? devices.find(x => x.deviceId === id) : devices[0]
+  if (!d) throw err('OverconstrainedError')
+  return mkStream(d.label)
+}
+const drop = async () => {   // on CARD, the card is pulled: track ended, restart, fallback to the room mic
+  reset(); warns.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList
+  await a.start('c'); assert.equal(a.fallbackFrom, null, 'on the chosen input: no warning')
+  devices = [MIC]; streams.at(-1).t.onended(); await timers.shift()(); await tick()
+  assert.equal(a.currentLabel, 'MacBook Pro Microphone'); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB', 'fallback names what was lost')
+}
+await drop()
+assert.ok(!gum.some((c, i) => i > 0 && c.audio.deviceId?.exact === 'c'), 'an id gone from the list is not asked for again')
+assert.ok(warns.some(w => /input in use: "MacBook Pro Microphone" — FALLBACK, lost "Scarlett 2i2 USB", built-in/.test(w)), 'the log says which input and why')
+assert.ok(warns.some(w => /input in use: "Scarlett 2i2 USB" — chosen$/.test(w)))
+assert.ok(!warns.some(w => /"c"|exact/.test(w)), 'no deviceId in the log')
+// same id back: one restart, warning gone, a second devicechange does nothing
+devices = [MIC, CARD]; let g9 = gum.length
+await devchange(); assert.equal(gum.length, g9 + 1); assert.equal(a.currentLabel, 'Scarlett 2i2 USB')
+assert.equal(a.currentDeviceId, 'c'); assert.equal(a.fallbackFrom, null, 'back: the warning clears')
+await devchange(); await devchange(); assert.equal(gum.length, g9 + 1, 'back on it: no storm')
+assert.equal(open(), 1); assert.equal(live(), 1)
+// new id, same label (USB re-enumeration)
+await drop(); devices = [MIC, dev('c2', 'Scarlett 2i2 USB')]; g9 = gum.length
+await devchange(); assert.equal(a.currentDeviceId, 'c2'); assert.equal(a.fallbackFrom, null)
+await devchange(); assert.equal(gum.length, g9 + 1, 'new id: no storm')
+// still gone: devicechange for something else (a headset) does not restart anything
+await drop(); devices = [MIC, dev('bt', 'AirPods Pro')]; g9 = gum.length
+await devchange(); await devchange(); assert.equal(gum.length, g9, 'card still gone: no restart'); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB')
+// the user picks another input by hand during the fallback: the card coming back does not take it away
+const OTHER = dev('o', 'DJM-900NXS2')
+await drop(); devices = [MIC, OTHER]; await a.start('o'); assert.equal(a.fallbackFrom, null, 'a choice by hand ends the fallback')
+devices = [MIC, OTHER, CARD]; g9 = gum.length
+await devchange(); assert.equal(gum.length, g9, 'hand pick is not overridden'); assert.equal(a.currentLabel, 'DJM-900NXS2')
+// fallback on another card (not the room mic): the chosen one still wins when it is back
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD, OTHER]; gumImpl = byList; await a.start('o')
+devices = [MIC, CARD]; streams.at(-1).t.onended(); await timers.shift()(); await tick()
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB'); assert.equal(a.fallbackFrom, 'DJM-900NXS2')
+devices = [MIC, CARD, OTHER]; await devchange(); assert.equal(a.currentLabel, 'DJM-900NXS2'); assert.equal(a.fallbackFrom, null)
+// the card comes back while the fallback is still being opened: that devicechange is not lost
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList; await a.start('c')
+let relMic; gumImpl = c => c.audio.deviceId ? byList(c) : new Promise(r => { relMic = () => r(mkStream('MacBook Pro Microphone')) })
+devices = [MIC]; streams.at(-1).t.onended(); const rst = timers.shift()(); await tick()
+devices = [MIC, CARD]; await devchange(); relMic(); await rst; await tick(); await tick()
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'devicechange during the open is honoured'); assert.equal(a.fallbackFrom, null)
+assert.equal(open(), 1); assert.equal(live(), 1)
+// Stop during a fallback: no warning, and a card coming back opens nothing
+await drop(); a.stop(); assert.equal(a.fallbackFrom, null); devices = [MIC, CARD]; g9 = gum.length
+await devchange(); assert.equal(gum.length, g9, 'stopped: the returning card is ignored')
+// the error line carries name and message, not "[object …]"
+reset(); warns.length = 0; a = new AudioAnalyzer(); gumImpl = async () => { throw err('NotReadableError') }
+await assert.rejects(a.start('x')); assert.ok(warns.some(w => w.includes('getUserMedia failed: NotReadableError: NotReadableError')))
 console.log('audio recovery ok')

@@ -4,7 +4,7 @@ import { KeyDetector, type Key } from './KeyDetector'
 import { BeatTracker } from './BeatTracker'
 import { MidiClock } from './MidiClock'
 import { ProDjLinkClock } from './ProDjLinkClock'
-import { findExternal, isBuiltInLabel, isVirtualCallLabel, restartPlan } from '../../shared/audioInput'
+import { findExternal, findWanted, inputName, isBuiltInLabel, isVirtualCallLabel, restartPlan } from '../../shared/audioInput'
 
 export interface AudioData {
   sub: number
@@ -139,12 +139,31 @@ export class AudioAnalyzer {
   private fatal = ''
   get lastError() { return this.fatal }
 
-  /** Id of an external (non built-in) card plugged in now, if any. */
-  private async externalInputId(): Promise<string | undefined> {
+  /** The input last opened by its id, and its name: what a fallback has to find again. */
+  private opened: { deviceId: string; label: string } | null = null
+  /**
+   * Set while the input in use is not the one that was chosen: the one that was lost.
+   * Cleared when it is open again, and by start() — a start from outside is a new choice.
+   */
+  private wanted: { deviceId: string; label: string } | null = null
+  /** Name of the chosen input we fell back from ('' if it was never read); null when not on a fallback. */
+  get fallbackFrom(): string | null {
+    return this.running && this.sourceKind === 'device' && this.wanted ? this.wanted.label : null
+  }
+  private lose(deviceId: string) {
+    this.wanted ??= { deviceId, label: this.opened?.deviceId === deviceId ? this.opened.label : '' }
+  }
+
+  private async inputs(): Promise<MediaDeviceInfo[]> {
     try {
-      const all = await navigator.mediaDevices.enumerateDevices()
-      return findExternal(all.filter(d => d.kind === 'audioinput'))?.deviceId
-    } catch { return undefined }
+      return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput')
+    } catch { return [] }
+  }
+
+  /** Where to go without a usable id: the lost input if it is back (same id, or same name), else an external card. */
+  private bestInputId(ins: MediaDeviceInfo[], not?: string): string | undefined {
+    ins = ins.filter(d => d.deviceId !== not)
+    return ((this.wanted && findWanted(ins, this.wanted)) || findExternal(ins))?.deviceId
   }
 
   /**
@@ -165,15 +184,25 @@ export class AudioAnalyzer {
     } finally { this.devChangeBusy = false }
   }
 
+  /** A devicechange that landed while an input was being opened: looked at once the open is done. */
+  private devChangeMissed = false
+
   private async handleDeviceChange(): Promise<void> {
     if (this.userStopped || this.sourceKind === 'file') return
     const recovering = !!this.restartTimer
-    if (!recovering && !(this.running && isBuiltInLabel(this.activeLabel))) return
-    const id = await this.externalInputId()
+    // Mid-open (a card that drops for a second comes back right while the fallback
+    // is being opened): this event used to be dropped, and no other one follows.
+    if (!recovering && !this.running) { this.devChangeMissed = true; return }
+    const onRoomMic = isBuiltInLabel(this.activeLabel)
+    if (!recovering && !onRoomMic && !this.wanted) return
+    const ins = await this.inputs()
+    // The lost input wins wherever we are; any other card only over the room mic
+    const id = (this.wanted && findWanted(ins, this.wanted)?.deviceId)
+      || (recovering || onRoomMic ? findExternal(ins)?.deviceId : undefined)
     if (!id || this.userStopped) return
     if (id === this.lastDeviceId && this.running) return   // already on it
-    console.log('[AudioAnalyzer] external card available — switching to it')
-    this.start(id).then(() => { this.restartAttempts = 0 }).catch(err => {
+    console.warn('[AudioAnalyzer] input available again — switching to it')
+    this.begin(id).then(() => { this.restartAttempts = 0 }).catch(err => {
       if (!this.giveUp(err)) this.scheduleRestart('switch failed')
     })
   }
@@ -204,11 +233,12 @@ export class AudioAnalyzer {
       this.restartTimer = 0
       // After enough failures the remembered id is not the way back: one try on the default
       const plan = restartPlan(this.restartAttempts)
-      // No remembered id (we fell back before): prefer a card over the room mic
-      const id = plan.tryDefault ? undefined : (this.lastDeviceId ?? await this.externalInputId())
+      if (plan.tryDefault && this.lastDeviceId) this.lose(this.lastDeviceId)
+      // No remembered id (we fell back before): prefer the lost input, then a card, over the room mic
+      const id = plan.tryDefault ? undefined : (this.lastDeviceId ?? this.bestInputId(await this.inputs()))
       // Stop (or another start) may have come in while the cards were being listed
       if (this.userStopped || this.restartTimer) return
-      this.start(id)
+      this.begin(id)
         .then(() => { this.restartAttempts = 0 })
         .catch(err => {
           if (this.userStopped || this.giveUp(err)) return
@@ -233,8 +263,16 @@ export class AudioAnalyzer {
   }
 
   async start(deviceId?: string): Promise<void> {
+    // From outside (panel, restore, onboarding) this is a choice: nothing lost is wanted back
+    this.wanted = null
+    return this.begin(deviceId)
+  }
+
+  /** start() for the automatic paths (recovery, devicechange): keeps what was lost. */
+  private async begin(deviceId?: string): Promise<void> {
     this.stop()
     const gen = this.gen
+    this.devChangeMissed = false
     this.userStopped = false
     this.fatal = ''
     this.lastDeviceId = deviceId
@@ -254,19 +292,23 @@ export class AudioAnalyzer {
       throw err
     }
     // Superseded while the last await was in flight: the stream we opened is ours to drop.
-    if (gen !== this.gen) opened.forEach(o => o.getTracks().forEach(t => t.stop()))
+    if (gen !== this.gen) { opened.forEach(o => o.getTracks().forEach(t => t.stop())); return }
+    if (this.devChangeMissed) { this.devChangeMissed = false; void this.onDeviceChange() }
   }
 
   private async open(deviceId: string | undefined, gen: number, got: (s: MediaStream) => void): Promise<void> {
     // no id = system default; when that is a call app's virtual mic (Teams, Zoom...)
     // opening it wakes the app's microphone, so take the first real input instead
-    if (!deviceId) {
-      try {
-        const ins = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput')
-        if (ins[0] && isVirtualCallLabel(ins[0].label)) deviceId = ins.find(d => !isVirtualCallLabel(d.label))?.deviceId
-      } catch { /* keep the default */ }
-    }
     const stale = () => gen !== this.gen
+    const ins = await this.inputs()
+    if (stale()) return
+    if (!deviceId) {
+      if (ins[0] && isVirtualCallLabel(ins[0].label)) deviceId = ins.find(d => !isVirtualCallLabel(d.label))?.deviceId
+    }
+    // An id that is not in a readable list is gone: asking for it anyway costs about
+    // a second of silence before the same answer. (No labels = no permission yet: not a list to trust.)
+    const gone = !!deviceId && deviceId !== 'default' && deviceId !== 'communications'
+      && ins.some(d => d.label) && !ins.some(d => d.deviceId === deviceId)
 
     // Native device rate — forcing 44100 on 48k hardware goes through a
     // resampler that is a known source of AudioContext device errors
@@ -293,27 +335,30 @@ export class AudioAnalyzer {
       audio: deviceId ? { deviceId: { exact: deviceId }, ...raw } : raw
     }
 
-    console.log('[AudioAnalyzer] Requesting getUserMedia with constraints:', JSON.stringify(constraints))
     let stream: MediaStream
     try {
+      if (gone) throw new DOMException('not in the device list', 'NotFoundError')
       stream = await navigator.mediaDevices.getUserMedia(constraints)
     } catch (err) {
-      console.error('[AudioAnalyzer] getUserMedia failed:', err)
+      // name and message spelled out: the session log prints an Error object as "[object …]"
+      if (!gone) console.error(`[AudioAnalyzer] getUserMedia failed: ${(err as Error)?.name}: ${(err as Error)?.message}`)
       // Stale deviceId (card replugged → new id): retrying the same exact id
       // loops forever. Fall back to the system default and forget the id.
       // A denied permission is not a stale id: no fallback, the error goes up.
       const name = (err as DOMException)?.name
       if (stale() || !deviceId || (name !== 'OverconstrainedError' && name !== 'NotFoundError')) throw err
-      // Another card may be plugged in under a new id: take it over the room mic
-      const extId = await this.externalInputId()
+      // (an id we substituted for a call app's default was nobody's choice)
+      if (deviceId === this.lastDeviceId) this.lose(deviceId)
+      // The same card may be back under a new id, or another one plugged in: take it over the room mic
+      const extId = this.bestInputId(gone ? ins : await this.inputs(), deviceId)
       let fallback: MediaStream | null = null
       if (extId && !stale()) {
         try {
           fallback = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: extId }, ...raw } })
           got(fallback)
           if (!stale()) this.lastDeviceId = extId
-          console.warn('[AudioAnalyzer] device id gone — using the external card found')
-        } catch (e2) { console.warn('[AudioAnalyzer] external card failed:', e2) }
+          console.warn('[AudioAnalyzer] device id gone — using the card found')
+        } catch (e2) { console.warn(`[AudioAnalyzer] card found failed: ${(e2 as Error)?.name}: ${(e2 as Error)?.message}`) }
       }
       if (stale()) return
       if (!fallback) {
@@ -327,18 +372,26 @@ export class AudioAnalyzer {
     got(stream)
     if (stale()) return   // start() drops the stream we opened
     this.stream = stream
-    console.log('[AudioAnalyzer] Got stream, tracks:', stream.getAudioTracks().map(t => `${t.label} (${t.readyState})`))
 
     // Device yanked / OS revoked the track → recover instead of going silent
     const track = stream.getAudioTracks()[0]
     this.activeLabel = track?.label ?? ''
+    const name = inputName(this.activeLabel)
+    if (this.lastDeviceId) this.opened = { deviceId: this.lastDeviceId, label: name }
+    // Back on the lost input — by id, or by name (new id, or the system default being that very card)
+    const w = this.wanted
+    if (w && (w.deviceId === this.lastDeviceId || (!!w.label && w.label === name))) this.wanted = null
+    // warn, not log: the session log keeps warnings and up, and "which input was the
+    // night on" is the one thing it could not answer. Names only, never ids.
+    console.warn(`[AudioAnalyzer] input in use: "${name || '?'}" — `
+      + (this.wanted ? `FALLBACK, lost "${this.wanted.label || '?'}"` : this.lastDeviceId ? 'chosen' : 'system default')
+      + (isBuiltInLabel(this.activeLabel) ? ', built-in microphone' : ''))
     if (track) track.onended = () => { if (this.stream === stream) this.scheduleRestart('track ended') }
 
     this.source = context.createMediaStreamSource(stream)
     this.wireGraph()
 
-    console.log('[AudioAnalyzer] Started with device:', deviceId || 'default',
-      'sample rate:', context.sampleRate,
+    console.log('[AudioAnalyzer] Started, sample rate:', context.sampleRate,
       'bins:', this.analyser?.frequencyBinCount)
   }
 
@@ -357,6 +410,7 @@ export class AudioAnalyzer {
     this.fatal = ''
     try {
       this.sourceKind = 'file'
+      this.wanted = null
       this.fileName = file.name
 
       this.context = new AudioContext()

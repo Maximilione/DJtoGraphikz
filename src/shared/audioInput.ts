@@ -33,6 +33,21 @@ export function isVirtualCallLabel(label: string): boolean {
   return VIRTUAL_CALL.test(label)
 }
 
+/** A label without Chromium's "Default - " alias: the same card reads the same either way. */
+export function inputName(label: string): string {
+  return label.replace(DEFAULT_PREFIX, '')
+}
+
+/**
+ * The lost input, if it is back in the list: by deviceId, or by name — a USB
+ * interface that dropped for a second re-enumerates with the same label and a
+ * new id. (The "Default - X" alias never matches a name: it is not the card.)
+ */
+export function findWanted<T extends Dev>(devices: T[], wanted: Dev): T | undefined {
+  return devices.find(d => d.deviceId === wanted.deviceId)
+    ?? (wanted.label ? devices.find(d => d.label === wanted.label) : undefined)
+}
+
 /** First real external card. Unlabelled entries (no mic permission yet) and headsets are not trusted. */
 export function findExternal<T extends Dev>(devices: T[]): T | undefined {
   return devices.find(d => d.label && !isBuiltIn(d) && !isBluetoothLabel(d.label) && !isVirtualCallLabel(d.label))

@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 await build({ entryPoints: ['src/shared/audioInput.ts'], bundle: true, format: 'esm', outfile: '/tmp/djg-ad.mjs', logLevel: 'error' })
-const { pickInput, findExternal, isBuiltInLabel, isBluetoothLabel, isVirtualCallLabel, restartPlan } = await import(pathToFileURL('/tmp/djg-ad.mjs').href)
+const { pickInput, findExternal, findWanted, inputName, isBuiltInLabel, isBluetoothLabel, isVirtualCallLabel, restartPlan } = await import(pathToFileURL('/tmp/djg-ad.mjs').href)
 const d = (deviceId, label) => ({ deviceId, label, kind: 'audioinput' })
 const mac = [d('default', 'Default - MacBook Pro Microphone'), d('a1', 'MacBook Pro Microphone'), d('b2', 'Behringer UMC202HD (1397:0507)')]
 const win = [d('default', 'Predefinito - Microphone (Realtek)'), d('communications', 'Communications - Microphone (Realtek)'), d('c3', 'Microphone (Focusrite USB Audio)')]
@@ -58,4 +58,11 @@ assert.equal(isBluetoothLabel('AirPods Pro'), true)
 const onlyBt = [d('default', 'Default - MacBook Pro Microphone'), d('bt', 'AirPods Pro')]
 assert.equal(findExternal(onlyBt), undefined, 'solo cuffie: nessuno switch dal microfono')
 assert.equal(pickInput(onlyBt), 'default')
+// ingresso perso che ritorna: prima per id, poi per nome (la USB si ripresenta con un id nuovo); l'alias "Default - " non e' la scheda
+const lost = { deviceId: 'b2', label: 'Behringer UMC202HD (1397:0507)' }
+assert.equal(findWanted(mac, lost).deviceId, 'b2', 'stesso id')
+assert.equal(findWanted([d('default', 'Default - Behringer UMC202HD (1397:0507)'), d('n9', 'Behringer UMC202HD (1397:0507)')], lost).deviceId, 'n9', 'id nuovo, stesso nome')
+assert.equal(findWanted(solo, lost), undefined, 'non ancora tornata')
+assert.equal(findWanted([d('q', '')], { deviceId: 'gone', label: '' }), undefined, 'nome mai letto: nessun abbinamento su etichette vuote')
+assert.equal(inputName('Default - Scarlett 2i2 USB'), 'Scarlett 2i2 USB')
 console.log('controlli ok')

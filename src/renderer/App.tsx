@@ -43,6 +43,7 @@ import { sanitizeCmd, stepPalette, type Known } from './phoneCmd'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
+import { isBuiltInLabel } from '../shared/audioInput'
 import { shouldIgnoreHotkey } from './hotkeys'
 import { momentary } from './momentary'
 import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
@@ -283,6 +284,8 @@ export function App() {
   // U1.2 — beat dot (flashed via direct DOM mutation, no setState per frame) + audio status
   const beatDotRef = useRef<HTMLSpanElement>(null)
   const [audioStatus, setAudioStatus] = useState<'running' | 'reconnecting' | 'stopped'>('stopped')
+  /** standing warning while the input in use is not the chosen one ('' = none) */
+  const [audioFallback, setAudioFallback] = useState('')
   // a lost WebGL context froze the preview with one line in the console; the Engine handles the restore
   const [gpuLost, setGpuLost] = useState(false)
 
@@ -674,6 +677,12 @@ export function App() {
   useVisibleInterval(() => {
     if (!engine) return
     setAudioStatus(engine.audioAnalyzer.getStatus())
+    // The night of the three drops ran four hours on a fallback input and nothing said so
+    const lost = engine.audioAnalyzer.fallbackFrom
+    const now = engine.audioAnalyzer.currentLabel
+    setAudioFallback(lost === null ? '' :
+      `⚠ ${lost ? `Ingresso audio perso: «${lost}»` : 'L’ingresso audio scelto non è disponibile'}. In ascolto da «${now || 'ingresso predefinito'}»`
+      + `${isBuiltInLabel(now) ? ' (microfono del computer: segue il rumore della sala, non il mixer)' : ''} — torna da solo appena ricompare`)
     setBpm(Math.round(engine.audioAnalyzer.getData().bpm) || 0)
   }, engine ? 1000 : null)
   useVisibleInterval(() => {
@@ -1796,6 +1805,8 @@ export function App() {
       {audioStatus === 'reconnecting' && (
         <div className="audio-banner">⚠ Audio perso — riconnessione in corso…</div>
       )}
+      {/* a standing condition, so a banner and not a toast; clears by itself when the input is back */}
+      {audioFallback && <div className="audio-banner">{audioFallback}</div>}
       {/* Live has no Audio panel: an input that never came up (permission,
           card busy) had only a grey dot. A stop by the user is not a condition. */}
       {mode === 'live' && engine && audioStatus === 'stopped' && !engine.audioAnalyzer.isUserStopped() && (
