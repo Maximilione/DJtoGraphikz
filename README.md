@@ -52,7 +52,7 @@ Optional: **📱** in the top bar → scan the QR → 6-digit code, and the phon
 
 ### Tempo and audio
 
-A beat tracker built for club music (spectral flux, phase-locked loop, genre-aware tempo prior) with tap, manual, ×½/×2, **MIDI Clock** and **Pro DJ Link** (tempo, beat and master deck from Pioneer CDJs on the booth LAN) as alternatives. Auto-gain, noise gate, recovery if the audio device drops. **Track-change detection** from the CDJ or from the audio itself drives setlists. With the Auto VJ off, **silence** fades the wall to a calm effect and the music brings the look back.
+A beat tracker built for club music (spectral flux, phase-locked loop, genre-aware tempo prior) with tap, manual, ×½/×2, **MIDI Clock** and **Pro DJ Link** (tempo, beat and master deck from Pioneer CDJs on the booth LAN) as alternatives. Auto-gain, noise gate, recovery if the audio device drops: the chosen interface is taken back as soon as it reappears, and while the app listens from a fallback (for example the computer's microphone) a standing warning says so in every mode. From the Help menu, **Save diagnostic bundle** puts a zip of the session logs in Downloads, without user names or codes. **Track-change detection** from the CDJ or from the audio itself drives setlists. With the Auto VJ off, **silence** fades the wall to a calm effect and the music brings the look back.
 
 ### Live control
 
@@ -60,7 +60,7 @@ Everything is on the keyboard (table below) and **hold = momentary**: a tap latc
 
 ### Setlists and media
 
-**Setlists**: an ordered list of looks, each with its own duration (seconds, beats, per song, or by hand with `N` / `Shift+N`) and transition, and its own graphics per step: images, GIFs and text that appear with the step and leave with the next. Ready-made 80-minute sets for hard tekno, bounce techno and techno are in `docs/scalette/live-4h.json` (Setlists > Import). **Media** panel: images (PNG, JPEG, GIF/APNG, WebP, AVIF, SVG, BMP, ICO; on macOS also HEIC, TIFF, PSD, RAW, JPEG 2000), video (mp4, mov, webm, mkv, ogv, 3gp), webcam, image sequences (a folder of numbered frames, e.g. a TouchDesigner render) and text as overlays with the full post chain. **Deck B** with crossfader: a second effect (5 blend modes, split/radial/luma/audio **masks**) or a **video deck**, a playlist of mp4/webm/**HAP** (Hap1/Hap5, the common VJ-pack codec — decoded straight to GPU, no conversion needed) clips locked to the BPM.
+**Setlists**: an ordered list of looks, each with its own duration (seconds, beats, per song, or by hand with `N` / `Shift+N`) and transition, and its own graphics per step: images, GIFs and text that appear with the step and leave with the next. Ready-made 80-minute sets for hard tekno, bounce techno and techno are in `docs/scalette/live-4h.json` (Setlists > Import). **Export** puts the step images and GIFs inside the file: a setlist moved to another computer arrives with its graphics. **Media** panel: images (PNG, JPEG, GIF/APNG, WebP, AVIF, SVG, BMP, ICO; on macOS also HEIC, TIFF, PSD, RAW, JPEG 2000), video (mp4, mov, webm, mkv, ogv, 3gp), webcam, image sequences (a folder of numbered frames, e.g. a TouchDesigner render) and text as overlays with the full post chain. **Deck B** with crossfader: a second effect (5 blend modes, split/radial/luma/audio **masks**) or a **video deck**, a playlist of mp4/webm/**HAP** (Hap1/Hap5, the common VJ-pack codec — decoded straight to GPU, no conversion needed) clips locked to the BPM.
 
 ### Outputs
 

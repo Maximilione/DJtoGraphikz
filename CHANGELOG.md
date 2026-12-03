@@ -4,6 +4,33 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.85.0-beta] — 2026-12-03
+
+Nato dal log della serata del 28 novembre (5 ore e mezza a 1080p) e dalle voci di codice del TODO.
+
+### Added
+- **Clock integrato per parametro**: un parametro che fa da velocità riceve dal motore il suo clock (`<chiave>Clock`). Muovere il cursore, la macro Intensità o cambiare scena non fa più saltare l'immagine di una quantità che cresceva col tempo. 35 parametri convertiti in 37 effetti; suite `check:rateclock`.
+- **Post di manipolazione del fotogramma nelle scene Auto VJ**: feedback da 25 a 61 scene, rgb-delay da 1 a 65, displace, frame-glitch e mirror da 1 a 39, outline da 1 a 33, con una regola per fase e per genere.
+- **Scalette portabili**: l'export porta dentro le immagini e le GIF dei passi; i vecchi file si importano ancora.
+- **Pacchetto diagnostico** (menu Aiuto): zip in Download con i log della sessione e della precedente, senza nomi utente, codici o token.
+- **Riga di contesto nel log** ogni 30 s: BPM, Auto VJ, fase, ingresso audio, passo della scaletta.
+- **Grafica dell'installer Windows** nella stessa identità del dmg.
+
+### Changed
+- **Pulsar e Lissajous** costano la metà a 1080p (da 11,7 a 5,8 ms e da 12,5 a 6,2 ms): in serata giravano al 65–70% e al 52% di scala.
+- **Pistons**: il cursore Velocità cambia il ritmo dei pistoni, sempre guidato dal battito. **Turbine**: la sfocatura segue il cursore.
+- **Kaiju Stomp**: `pace` cambia la frequenza dei passi invece della lunghezza della falcata. **Static**: la banda di sincronismo sta a un'altra altezza e non salta più.
+- **Aegis, Aurora, Isocontour, Matrix, Ringworld, Singularity, Tribal**: il cursore non scala più la parte di moto spinta dai bassi; a zero l'immagine non si ferma del tutto.
+- **Cambio canzone**: dopo un cambio rilevato da tempo o tonalità, un drop fa avanzare la scaletta una volta, se la sua pausa è iniziata dopo quel cambio.
+- **Log**: oltre i 5 MB la sessione continua su un secondo file; righe non falsificabili da un renderer.
+- **Lingua**: `lang="it"`, 15 accenti corretti nelle stringhe a schermo.
+
+### Fixed
+- **Scheda audio persa**: in serata è caduta tre volte e l'app è rimasta sull'ingresso di default senza dirlo. Ora ricorda l'ingresso scelto, lo riprende al ritorno anche con un id nuovo, e mostra un avviso fisso con il nome dell'ingresso in uso.
+- **Icona di Windows e Linux**: `build/icon.png` era, da v0.13.0, lo screenshot di una pagina di errore di Chrome.
+- **Codice di abbinamento** del telefono non più scritto nel log di sessione.
+- **Palette rimossa** tolta subito dal ciclo colori, anche a pannello chiuso.
+
 ## [0.84.1-beta] — 2026-12-03
 
 ### Fixed
