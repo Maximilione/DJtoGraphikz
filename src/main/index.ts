@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, protocol, screen, session, systemPreferences } from 'electron'
-import { writeFileSync } from 'fs'
+import { statSync, writeFileSync } from 'fs'
 
 // Menu/dock/notifications name (the bold macOS menu-bar name in dev still reads
 // "Electron" from the dev binary's Info.plist — the packaged app shows this)
@@ -579,6 +579,8 @@ app.whenReady().then(async () => {
       const path = new URL(req.url).searchParams.get('p')
       // images too: the library thumbnails, which used to cross IPC whole
       if (!path || !(VIDEO_EXT.test(path) || AUDIO_EXT.test(path) || SEQ_RE.test(path) || IMAGE_RE.test(path))) return new Response('', { status: 400 })
+      // regular files only: a device or a FIFO with a media name would never end
+      if (!statSync(path).isFile()) return new Response('', { status: 400 })
       return await net.fetch(pathToFileURL(path).toString())
     } catch {
       return new Response('', { status: 404 })

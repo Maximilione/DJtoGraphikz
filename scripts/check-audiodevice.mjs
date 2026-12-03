@@ -65,4 +65,10 @@ assert.equal(findWanted([d('default', 'Default - Behringer UMC202HD (1397:0507)'
 assert.equal(findWanted(solo, lost), undefined, 'non ancora tornata')
 assert.equal(findWanted([d('q', '')], { deviceId: 'gone', label: '' }), undefined, 'nome mai letto: nessun abbinamento su etichette vuote')
 assert.equal(inputName('Default - Scarlett 2i2 USB'), 'Scarlett 2i2 USB')
+// due interfacce identiche: la gemella gia' presente prima della caduta non e' quella persa; due sconosciute con lo stesso nome sono un'ipotesi
+const codec = { deviceId: 'a', label: 'USB Audio CODEC' }
+assert.equal(findWanted([d('b', 'USB Audio CODEC')], codec, new Set(['b'])), undefined, 'la gemella nota non viene presa per quella persa')
+assert.equal(findWanted([d('b', 'USB Audio CODEC'), d('a', 'USB Audio CODEC')], codec, new Set(['b'])).deviceId, 'a', 'quella vera torna: presa per id')
+assert.equal(findWanted([d('b', 'USB Audio CODEC'), d('a2', 'USB Audio CODEC')], codec, new Set(['b'])).deviceId, 'a2', 'id nuovo accanto alla gemella nota: e\' lei')
+assert.equal(findWanted([d('x', 'USB Audio CODEC'), d('y', 'USB Audio CODEC')], codec), undefined, 'due id sconosciuti con lo stesso nome: ambiguo')
 console.log('controlli ok')

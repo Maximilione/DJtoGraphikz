@@ -17,6 +17,7 @@ uniform vec2 uResolution;
 varying vec2 vUv;
 
 uniform float pace;
+uniform float paceClock;
 uniform float pyro;
 uniform float haze;
 uniform float tape;
@@ -520,8 +521,10 @@ void main() {
   eR = mix(cB, vec3(0.3, 0.9, 1.0), 0.35);
   eK = mix(cC, vec3(1.0, 0.35, 0.2), 0.35);
 
-  // the fight keeps to the beat: half, normal or double time, never in between
-  gB = uBeatClock * (pace < 0.75 ? 0.5 : pace < 1.5 ? 1.0 : 2.0);
+  // paceClock (beats * pace, integrated), not uBeatClock times a half/normal/double step: crossing a step cut
+  // to another moment of the fight, clock * delta away. A shader keeps no memory, so three fixed speeds cannot
+  // change without that cut; the fight now runs at any pace, on the beat at 0.5, 1 and 2
+  gB = paceClock;
   float s = floor(gB * 0.5), u = fract(gB * 0.5);
   vec3 d = slotDef(s), dp = slotDef(s - 1.0);
   float thrown = dp.y == M_GRAB ? 1.0 : 0.0;

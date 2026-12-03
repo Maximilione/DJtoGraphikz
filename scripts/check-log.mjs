@@ -5,6 +5,8 @@
  * it, so it has to keep going all night, stay one event per line, and not
  * carry the user name, the pairing code or the output token out of the
  * machine. This runs the real src/main/debug-log.ts against a temporary home.
+ * A renderer that floods must not cost the rest of the night: repeats are
+ * counted, a tag has a budget, and at the cap the start and the end are kept.
  *
  *     node scripts/check-log.mjs
  */
@@ -12,7 +14,8 @@ import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, hostname, userInfo } from 'node:os'
+import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -32,6 +35,9 @@ for (let i = 1; i <= 12; i++) writeFileSync(join(LOGS, `202001${String(i).padSta
 writeFileSync(join(LOGS, '20200103-000000-2.log'), 'x\n')
 writeFileSync(join(LOGS, '20200103-000000-3.log'), 'x\n')
 writeFileSync(join(LOGS, '20200112-000000-2.log'), `00:00:01.000 [main/log] [Remote] pairing code 123456 in ${HOME}/x\n`)
+// not ours: never counted as a session, never pruned, never zipped
+const STRAYS = ['notes.log', 'zzz.log', '20200101-000000-copy.log', '20200112-000000-copy.log']
+for (const f of STRAYS) writeFileSync(join(LOGS, f), 'stray\n')
 
 const ipc = {}
 const appEvents = {}
@@ -45,7 +51,7 @@ globalThis.__electron = {
     getPrimaryDisplay: () => ({ id: 1 }),
     getAllDisplays: () => [{ id: 1, label: 'Proiettore di Mario', size: { width: 1920, height: 1080 }, scaleFactor: 2, rotation: 0, displayFrequency: 60, internal: true }],
   },
-  shell: { showItemInFolder: p => { globalThis.__electron.shown = p } },
+  shell: { showItemInFolder: p => { globalThis.__electron.shown = p; globalThis.__electron.shownTimes = (globalThis.__electron.shownTimes || 0) + 1 } },
   ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
   BrowserWindow: class {},
   dialog: {}, net: {},
@@ -79,7 +85,8 @@ log.setLogLimitsForTest(16384, 3)
 log.setupDebugLog()
 
 const flushed = async () => { appEvents['before-quit'](); await sleep(60) }
-const session = () => readdirSync(LOGS).filter(f => !f.startsWith('2020')).sort((a, b) => (parseInt(a.slice(16)) || 1) - (parseInt(b.slice(16)) || 1))
+const SESSION_FILE = /^\d{8}-\d{6}(-\d+)?\.log$/
+const session = () => readdirSync(LOGS).filter(f => SESSION_FILE.test(f) && !f.startsWith('2020')).sort((a, b) => (parseInt(a.slice(16)) || 1) - (parseInt(b.slice(16)) || 1))
 const text = () => session().map(f => readFileSync(join(LOGS, f), 'utf8')).join('')
 const lines = () => text().split('\n').filter(Boolean)
 const fromRenderer = (tag, msg) => ipc['log:renderer']({}, tag, msg)
@@ -96,8 +103,10 @@ const check = async (name, fn) => {
 say('check-log')
 
 await check('housekeeping: 10 sessions kept, a pruned session loses all of its files', async () => {
-  const ids = [...new Set(readdirSync(LOGS).map(f => f.slice(0, 15)))]
-  assert.equal(ids.length, 10, 'nine old sessions and this one')
+  const ids = [...new Set(readdirSync(LOGS).filter(f => SESSION_FILE.test(f)).map(f => f.slice(0, 15)))]
+  assert.equal(ids.length, 10, 'nine old sessions and this one: a stray file is not a session')
+  for (const f of STRAYS) assert.ok(readdirSync(LOGS).includes(f), `${f} is not ours to delete`)
+  assert.ok(!readdirSync(LOGS).includes('20200101-000000.log'), 'the session next to a stray copy is still pruned')
   assert.deepEqual(readdirSync(LOGS).filter(f => f.startsWith('20200103')), [], 'the three files of 03 went together')
   assert.ok(readdirSync(LOGS).includes('20200112-000000-2.log'), 'a kept session keeps its second file')
 })
@@ -157,27 +166,163 @@ await check('[show]: fields in fixed order, one line every 20s at most', async (
   assert.ok(show[1].includes('phase=break'))
 })
 
-await check('rotation: the session goes on in -2 and -3, then the total cap holds', async () => {
+await check('tag spoofing: a cut that ends in /fatal, capitals, a bare fatal — none passes as main or as a fatal', async () => {
+  fromRenderer('x'.repeat(58) + '/fatalZZ', 'spoofed')
+  fromRenderer('Main/error', 'spoof2')
+  fromRenderer('output/FATAL', 'spoof3')
+  fromRenderer('fatal', 'spoof4')
+  fromRenderer('LOG', 'spoof5')
+  await flushed()
+  const l = lines().filter(x => x.includes('spoof'))
+  assert.equal(l.length, 5)
+  assert.ok(l.every(x => LINE.test(x) && / \[renderer\/[\w.]+\] spoof/.test(x)), l.join('\n'))
+  assert.ok(!l.some(x => /fatal\] /i.test(x) && !x.includes('[renderer/')), 'no renderer line carries the fatal level')
+  assert.ok(l.some(x => x.includes('[renderer/Main.error] spoof2')))
+})
+
+await check('redaction: device labels (it/en), host and user name, Windows name with a space, cookie; URLs left alone', async () => {
+  const R = log.redact
+  const cases = [
+    ['input in use: "Microfono di iPhone di Massimiliano" — chosen', 'input in use: "Microfono di iPhone di •••" — chosen'],
+    ['audio="AirPods di Massimiliano Fergnani"', 'audio="AirPods di •••"'],
+    ['lost "MacBook Pro di Massimiliano"', 'lost "MacBook Pro di •••"'],
+    ['input in use: "Massimiliano\'s AirPods Pro" — FALLBACK, lost "Anna Maria’s iPhone Microphone"',
+      'input in use: "•••\'s AirPods Pro" — FALLBACK, lost "•••’s iPhone Microphone"'],
+    ['input in use: "BlackHole 2ch" — chosen', 'input in use: "BlackHole 2ch" — chosen'],
+    ['C:\\Users\\Mario Rossi\\Videos\\clip.mp4', 'C:\\Users\\~\\Videos\\clip.mp4'],
+    [JSON.stringify({ p: 'C:\\Users\\Mario Rossi\\clip.mov' }), '{"p":"C:\\\\Users\\\\~\\\\clip.mov"}'],
+    ['Set-Cookie: djg-out=deadbeefcafe; Path=/', 'Set-Cookie: djg-out=•••; Path=/'],
+    ['http://192.168.1.5:9120/home/index.html GET /home/anna/x', 'http://192.168.1.5:9120/home/index.html GET /home/~/x'],
+    ['https://example.org/Users/guide?token=abc123', 'https://example.org/Users/guide?token=•••'],
+    ['/Volumes/SSD di Mario/sets/a.mp4', '/Volumes/SSD di Mario/sets/a.mp4'],
+  ]
+  for (const [input, want] of cases) {
+    assert.equal(R(input), want)
+    assert.equal(R(R(input)), want, 'idempotent: ' + input)
+  }
+  // this machine's own names, whatever they are here
+  const host = hostname(), user = userInfo().username
+  const ordinary = n => n.length < 4 || /^(user|admin|root|home|guest|test|main|output|control|localhost)$/i.test(n)
+  for (const n of new Set([host, host.replace(/\.(local|lan|home)$/i, ''), user])) {
+    assert.equal(R(`/Volumes/${n}/sets/a.mp4`), '/Volumes/•••/sets/a.mp4', 'a volume named like the machine or the user')
+    if (ordinary(n)) continue
+    assert.equal(R(`lost on ${n}, again ${n.toUpperCase()}.`), 'lost on •••, again •••.')
+    assert.equal(R(`x${n}x`), `x${n}x`, 'whole words only')
+  }
+  // and through the one place that writes
+  log.logLine('main/warn', '[AudioAnalyzer] input in use: "Microfono di iPhone di Massimiliano" — FALLBACK, lost "Massimiliano\'s AirPods"')
+  await flushed()
+  assert.ok(!text().includes('Massimiliano') && !text().includes('Rossi'))
+  assert.ok(lines().some(x => x.endsWith('input in use: "Microfono di iPhone di •••" — FALLBACK, lost "•••\'s AirPods"')))
+})
+
+// From here on the clock is ours: windows of 10 s and of a minute are stepped, not waited for.
+let T = Date.now() + 1_000_000
+Date.now = () => T
+const count = re => lines().filter(x => re.test(x)).length
+
+await check('repeats: the same line is written once and counted, a different number is a different line', async () => {
+  for (let i = 0; i < 500; i++) fromRenderer('control/warn', 'THREE.WebGLRenderer: same warning 123')
+  T += 5000
+  for (let i = 0; i < 100; i++) fromRenderer('control/warn', 'THREE.WebGLRenderer: same warning 123')
+  fromRenderer('control/warn', 'frame 1 slow'); fromRenderer('control/warn', 'frame 2 slow')
+  for (let i = 0; i < 3; i++) log.logLine('main/warn', 'dup from main')
+  for (let i = 0; i < 3; i++) fromRenderer('output/health', 'frames=77 fps=0 stuck')
+  await flushed()   // quitting closes every window
+  assert.equal(count(/same warning 123$/), 1, 'the first one, at the time it happened')
+  assert.equal(count(/\[control\/warn\] THREE\.WebGLRenderer: same warning 123 \(×600 in 10 s\)$/), 1)
+  assert.equal(count(/frame \d slow$/), 2)
+  assert.equal(count(/\[main\/warn\] dup from main \(×3 in 10 s\)$/), 1)
+  assert.equal(count(/frames=77 fps=0 stuck$/), 3, 'health beats are never collapsed: the gates compare them')
+  // the window closes by itself, at the next line of any kind
+  for (let i = 0; i < 50; i++) fromRenderer('control/warn', 'second burst')
+  T += 11_000
+  fromRenderer('idle', 'anything else')
+  await sleep(350)   // the ordinary flush, not the one at quit
+  assert.equal(count(/second burst \(×50 in 10 s\)$/), 1)
+  assert.ok(lines().every(x => LINE.test(x)))
+})
+
+await check('budget: a renderer tag trips at 32 KB a minute, says so once, the others go on, and it recovers', async () => {
+  T += 61_000
+  for (let i = 0; i < 100; i++) { fromRenderer('noisy', `n=${i} ${'w'.repeat(1000)}`); if (i === 60) fromRenderer('quiet', 'still here') }
+  await flushed()
+  const kept = count(/ \[noisy\] n=\d+ /)
+  assert.ok(kept >= 28 && kept <= 32, `about 32 KB of it: ${kept} lines`)
+  assert.equal(count(/ \[log\] tag noisy rate-limited/), 1)
+  assert.equal(count(/ \[quiet\] still here$/), 1)
+  T += 61_000
+  fromRenderer('noisy', 'back')
+  await flushed()
+  assert.equal(count(new RegExp(` \\[log\\] tag noisy rate-limit finito: ${100 - kept} righe scartate$`)), 1)
+  assert.equal(count(/ \[noisy\] back$/), 1)
+  // a window's console is a renderer too
+  const on = {}
+  log.logWindow({ webContents: { on: (ev, fn) => { on[ev] = fn } } }, 'fakewin')
+  for (let i = 0; i < 100; i++) on['console-message']({}, 2, `c=${i} ${'w'.repeat(1000)}`, 7, 'file:///a/b.js')
+  on['console-message']({}, 1, 'an info line', 7, 'file:///a/b.js')
+  await flushed()
+  assert.equal(count(/ \[log\] tag fakewin\/warn rate-limited/), 1)
+  assert.ok(count(/ \[fakewin\/warn\] c=\d+ w+ \(b\.js:7\)$/) <= 32)
+  assert.ok(!text().includes('an info line'))
+})
+
+const header = () => readFileSync(join(LOGS, session()[0]), 'utf8').split('\n')[0]
+
+await check('a flooded night: past the cap the first file and the end are kept, [show] and a main warning still land', async () => {
+  const first = session()[0]
+  assert.match(first, /^\d{8}-\d{6}\.log$/)
+  assert.ok(header().includes('[log] DJtoGraphikz 9.9.9-test'))
+  // six minutes of one warning per frame, each one different: the budget lets 32 KB a minute through
+  for (let m = 0; m < 6; m++) {
+    T += 61_000
+    for (let i = 0; i < 3600; i++) fromRenderer('control/warn', `frame ${m}.${i} late ${'.'.repeat(120)}`)
+  }
+  T += 61_000
+  ipc['log:show']({}, { bpm: 128, genre: 'afterflood', audio: 'AirPods di Massimiliano' })
+  fromRenderer('output/health', 'frames=1 NOSIGNAL')
+  console.warn('[AudioAnalyzer] input in use: "MacBook" — FALLBACK')
+  await flushed()
+  const files = session()
+  assert.equal(files.length, 3, 'the cap is three files here: ' + files.join(' '))
+  assert.equal(files[0], first, 'the first file is never the one deleted')
+  assert.ok(header().includes('[log] DJtoGraphikz 9.9.9-test'), 'the session header is still the first line')
+  assert.ok(parseInt(files[2].slice(16)) > 3, 'the middle was rolled: ' + files.join(' '))
+  const sizes = files.map(f => readFileSync(join(LOGS, f)).length)
+  assert.ok(sizes.every(s => s < 16384 + 400), 'no file grows past its size: ' + sizes)
+  const l = lines()
+  assert.ok(l.every(x => LINE.test(x)))
+  assert.ok(l.some(x => / \[log\] seguito di .* eliminato \d{8}-\d{6}-\d+\.log, restano l'inizio/.test(x)), 'the roll is declared')
+  const tail = readFileSync(join(LOGS, files[2]), 'utf8')
+  assert.match(tail, / \[show\] bpm=128 genre=afterflood audio="AirPods di •••"\n/)
+  assert.match(tail, / \[output\/health\] frames=1 NOSIGNAL\n/)
+  assert.match(tail, / \[main\/warn\] \[AudioAnalyzer\] input in use: "MacBook" — FALLBACK\n/)
+  assert.ok(count(/ \[log\] tag control\/warn rate-limited/) >= 1)
+})
+
+await check('rotation from main: nothing lost or reordered in what is kept, a fatal is the last line', async () => {
   for (let i = 0; i < 1000; i++) log.logLine('output/health', `frames=${i} ${'.'.repeat(60)}`)
   log.logLine('output/fatal', 'render process gone: crashed')
   await flushed()
   const files = session()
   assert.equal(files.length, 3, files.join(' '))
-  assert.match(files[1], /^\d{8}-\d{6}-2\.log$/)
-  assert.match(files[2], /^\d{8}-\d{6}-3\.log$/)
+  assert.match(files[0], /^\d{8}-\d{6}\.log$/)
+  assert.ok(header().includes('[log] DJtoGraphikz 9.9.9-test'))
+  const n = files.map(f => parseInt(f.slice(16)) || 1)
+  assert.equal(n[2], n[1] + 1, 'the last two files follow each other')
   const sizes = files.map(f => readFileSync(join(LOGS, f)).length)
   assert.ok(sizes.every(s => s < 16384 + 400), 'no file grows past its size: ' + sizes)
-  const l = lines()
+  const l = files.slice(1).flatMap(f => readFileSync(join(LOGS, f), 'utf8').split('\n').filter(Boolean))
   assert.ok(l.every(x => LINE.test(x)))
-  const frames = l.filter(x => x.startsWith('[output/health] frames=', 13)).map(x => +x.split('frames=')[1].split(' ')[0])
-  assert.ok(frames.length > 300 && frames.length < 1000, `stopped at the cap (${frames.length} of 1000)`)
-  assert.deepEqual(frames, frames.map((_, i) => i), 'nothing lost or reordered across files')
-  assert.ok(l.some(x => x.includes('solo i fatal')), 'the cap is declared')
-  assert.ok(l.at(-1).includes('[output/fatal] render process gone'), 'a fatal still gets through')
+  const frames = l.filter(x => x.startsWith('[output/health] frames=', 13) && x.endsWith('.'.repeat(60))).map(x => +x.split('frames=')[1].split(' ')[0])
+  assert.ok(frames.length > 150 && frames.length < 1000, `the last two files of it (${frames.length} of 1000)`)
+  assert.deepEqual(frames, frames.map((_, i) => 1000 - frames.length + i), 'the end, whole and in order')
+  assert.ok(l.at(-1).includes('[output/fatal] render process gone'), 'a fatal goes straight to disk')
   assert.equal(await ipc['log:path'](), join(LOGS, files[2]), 'log:path is the file being written')
 })
 
 await check('diagnostic zip: opens with the app\'s own reader, holds this session, the previous one and info.json', async () => {
+  writeFileSync(join(LOGS, session()[0].replace('.log', '-copy.log')), 'stray\n')   // not a file of this session
   const out = await ipc['log:bundle']()
   assert.match(out.slice(DOWNLOADS.length + 1), /^djtographikz-diagnostica-\d{8}-\d{6}\.zip$/)
   assert.equal(globalThis.__electron.shown, out)
@@ -193,9 +338,44 @@ await check('diagnostic zip: opens with the app\'s own reader, holds this sessio
   assert.deepEqual(info.displays, [{ size: { width: 1920, height: 1080 }, scale: 2, rotation: 0, hz: 60, internal: true, primary: true }])
   assert.deepEqual(info.gpu, [{ vendorId: 1, deviceId: 2, active: true }])
   // and a stock unzip agrees with ours on the CRC, where there is one
-  const { spawnSync } = await import('node:child_process')
   const r = spawnSync('unzip', ['-tq', out], { encoding: 'utf8' })
   if (!r.error) assert.equal(r.status, 0, r.stdout + r.stderr)
+})
+
+await check('diagnostic zip: a second request within 5 s gets the same file, no second zip and no second window', async () => {
+  const zips = () => readdirSync(DOWNLOADS).filter(f => f.endsWith('.zip'))
+  const before = globalThis.__electron.shown
+  assert.equal(globalThis.__electron.shownTimes, 1)
+  const again = await Promise.all([ipc['log:bundle'](), ipc['log:bundle']()])
+  assert.deepEqual(again, [before, before])
+  assert.equal(globalThis.__electron.shownTimes, 1)
+  assert.equal(zips().length, 1)
+  T += 6000
+  await sleep(1100)   // the name has the second in it
+  const later = await ipc['log:bundle']()
+  assert.notEqual(later, before)
+  assert.equal(globalThis.__electron.shownTimes, 2)
+  assert.equal(zips().length, 2)
+})
+
+await check('the Python gates read a session with a stray file next to it', async () => {
+  const dir = join(dirname(dirname(HOME)), 'pylogs')
+  mkdirSync(dir)
+  for (const [f, body] of [['20261203-100000.log', 'one\n'], ['20261203-100000-2.log', 'two\n'], ['20261203-100000-10.log', 'ten\n'],
+    ['20261203-100000-copy.log', 'COPY\n'], ['notes.log', 'NOTES\n']]) writeFileSync(join(dir, f), body)
+  const py = `
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1]).read_text()
+LOG_DIR = pathlib.Path(sys.argv[2])
+exec(re.search(r"def session_text\\(log\\).*?\\n(?=\\n|\\S)", src, re.S).group(0))
+for name in ["20261203-100000-10.log", "20261203-100000.log"]:
+    assert session_text(LOG_DIR / name) == "one\\ntwo\\nten\\n", repr(session_text(LOG_DIR / name))
+print("ok")
+`
+  for (const script of ['check-output.py', 'check-sweep.py', 'check-dryrun.py']) {
+    const r = spawnSync('python3', ['-I', '-c', py, join(REPO, 'scripts', script), dir], { encoding: 'utf8' })
+    assert.equal(r.stdout?.trim(), 'ok', `${script}: ${r.error || r.stderr}`)
+  }
 })
 
 rmSync(dirname(dirname(HOME)), { recursive: true, force: true })

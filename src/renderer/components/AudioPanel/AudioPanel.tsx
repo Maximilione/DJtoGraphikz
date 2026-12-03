@@ -167,6 +167,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
   // AudioAnalyzer's job — it listens to devicechange itself, panel mounted or not.
   // What the OS really opened (track label), and an external card we could use instead
   const [activeLabel, setActiveLabel] = useState('')
+  // name of the chosen input the analyser fell back from ('' = never read), null when not on a fallback
+  const [fallbackFrom, setFallbackFrom] = useState<string | null>(null)
   const externalCard = findExternal(devices)
   const onRoomMic = audioActive && !file.name && !!activeLabel && isBuiltInLabel(activeLabel) && !!externalCard
 
@@ -219,6 +221,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? audioErrorHelp({ name: fatal.split(':')[0], message: fatal.replace(/: $/, '') }, 'Errore audio'))
       const lbl = engine.audioAnalyzer.currentLabel
       setActiveLabel(prev => (prev === lbl ? prev : lbl))
+      setFallbackFrom(engine.audioAnalyzer.fallbackFrom)
       // the restore in App (or Onboarding) may start on another input than the
       // saved one: the dropdown shows the device the music really comes in on
       const dev = engine.audioAnalyzer.currentDeviceId
@@ -565,6 +568,20 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
               </option>
             ))}
           </select>
+          {/* The menu already sits on the fallback input: picking it again fires no change,
+              and Stop/Start was the only way to say "yes, this one" */}
+          {fallbackFrom !== null && (
+            <div className="u-row" style={{ gap: 'var(--s2)', minWidth: 0, marginTop: 'var(--s2)' }}>
+              <span className="u-hint" style={{ minWidth: 0, flex: 1 }}>
+                {fallbackFrom ? `Ripiego: «${fallbackFrom}» non è disponibile.` : 'Ripiego: l’ingresso scelto non è disponibile.'}
+              </span>
+              <button
+                className="btn btn-sm"
+                title="Conferma l’ingresso in uso come quello scelto: l’avviso si chiude e l’app non torna più da sola a quello perso"
+                onClick={() => { engine?.audioAnalyzer.acceptInput(); setFallbackFrom(null) }}
+              >Usa questo</button>
+            </div>
+          )}
         </div>
   )
   const fileButtons = (

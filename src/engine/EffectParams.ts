@@ -426,8 +426,8 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'glow', label: 'Bagliore', min: 0, max: 2, default: 1 },
   ],
   pistons: [
-    // rams: speedClock * 0.5 = 0.75 cycles per beat at the default
-    { key: 'speed', label: 'Velocità', min: 0.5, max: 3, default: 1.5, clock: 'beat' },
+    // rams: speed picks 1/4, 1/2, 3/4 (default), 1 or 3/2 slams per beat; `clock` only so the plain value reaches the shader
+    { key: 'speed', label: 'Velocità', min: 0.5, max: 3, default: 1.5, clock: 'time' },
     { key: 'haze', label: 'Nebbia', min: 0.3, max: 2, default: 1 },
     { key: 'stagger', label: 'Sfasamento', min: 0, max: 2, default: 1 },
   ],
@@ -560,7 +560,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'tape', label: 'Nastro VHS', min: 0, max: 1, default: 0 },
   ],
   robokaiju: [
-    { key: 'pace', label: 'Ritmo', min: 0.5, max: 2, default: 1 },
+    { key: 'pace', label: 'Ritmo', min: 0.5, max: 2, default: 1, clock: 'beat' },
     { key: 'pyro', label: 'Pirotecnica', min: 0, max: 2, default: 1 },
     { key: 'haze', label: 'Fumo', min: 0, max: 2, default: 1 },
     { key: 'tape', label: 'Nastro VHS', min: 0, max: 1, default: 0 },

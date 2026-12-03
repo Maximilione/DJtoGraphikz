@@ -66,24 +66,54 @@ check('effetto nuovo: parte da zero, qualunque fosse il clock base', () => {
   near(stepRateClock(0, time, 2, DT, DB), 2 * DT, 'primo frame')
 })
 
+const SHADERS = join(REPO, 'src/engine/shaders')
+const sources = id => readdirSync(SHADERS).filter(f => f.startsWith(id + '.')).map(f => readFileSync(join(SHADERS, f), 'utf8')).join('\n')
+const effects = Object.entries(EFFECT_PARAMS).filter(([id]) => existsSync(join(SHADERS, id + '.frag')))
+
 check('dichiarazioni e shader coincidono', () => {
-  const dir = join(REPO, 'src/engine/shaders')
   assert.ok(!COMMON_PARAMS.some(d => d.clock), 'i parametri comuni non hanno uniform: niente clock')
-  const sources = id => readdirSync(dir).filter(f => f.startsWith(id + '.')).map(f => readFileSync(join(dir, f), 'utf8')).join('\n')
-  for (const [id, defs] of Object.entries(EFFECT_PARAMS)) {
-    if (!existsSync(join(dir, id + '.frag'))) continue
+  for (const [id, defs] of effects) {
     const src = sources(id)
-    const declared = new Set([...src.matchAll(/uniform\s+float\s+(\w+)Clock\s*;/g)].map(m => m[1]).filter(k => k !== 'uBeat'))
+    // with or without a precision qualifier: `uniform highp float xClock;` is the same uniform
+    const declared = new Set([...src.matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?float\s+(\w+)Clock\s*;/g)].map(m => m[1]).filter(k => k !== 'uBeat'))
     for (const d of defs) {
       if (!d.clock) continue
       assert.ok(['time', 'beat'].includes(d.clock), `${id}.${d.key}: clock '${d.clock}'`)
-      // an own speed may carry `clock` only to receive the plain value
-      if (d.key !== 'speed') assert.ok(declared.has(d.key), `${id}: '${d.key}' ha clock ma lo shader non dichiara ${clockUniform(d.key)}`)
+      // an own speed may carry `clock: 'time'` only to receive the plain value (its clock would be uTime);
+      // on 'beat' its clock is the reason it is there, like any other key
+      if (d.key === 'speed' && d.clock === 'time') continue
+      assert.ok(declared.has(d.key), `${id}: '${d.key}' ha clock ma lo shader non dichiara ${clockUniform(d.key)}`)
     }
     for (const k of declared) {
       assert.ok(defs.some(d => d.key === k && d.clock), `${id}: lo shader legge ${clockUniform(k)} ma '${k}' non ha clock in EffectParams (resterebbe a 0)`)
     }
   }
+})
+
+// The rule itself: no running clock times a param, with or without `clock` in
+// its def. Direct products only, either order, the clock by name or through a
+// plain alias (`float t = uTime;`); a product hidden behind other arithmetic is
+// not seen. The exceptions step a whole count on purpose and wrap it, so a
+// moving param reshuffles a pattern that is random anyway:
+const PRODUCT_ALLOWED = {
+  'glitch.fps': 'floor(t * fps): the stutter frame counter, a hash seed',
+  'truchet.flip': 'floor(uBeatClock * flip): the generation counter of the tile flips, a hash seed',
+}
+check('nessun clock moltiplicato per un parametro', () => {
+  const BASE = ['uTime', 'uBeatClock', 'uBassTime', 'uHighTime']
+  const seen = new Set()
+  for (const [id, defs] of effects) {
+    const src = sources(id).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    const alias = [...src.matchAll(new RegExp(`\\bfloat\\s+(\\w+)\\s*=\\s*(?:${BASE.join('|')})\\s*;`, 'g'))].map(m => m[1])
+    const clk = `(?:${[...BASE, ...alias].join('|')})`
+    for (const d of defs) {
+      const hit = src.match(new RegExp(`\\b${clk}\\s*\\*\\s*${d.key}\\b|\\b${d.key}\\s*\\*\\s*${clk}\\b`))
+      if (!hit) continue
+      seen.add(`${id}.${d.key}`)
+      assert.ok(PRODUCT_ALLOWED[`${id}.${d.key}`], `${id}: '${hit[0]}' moltiplica un clock per il parametro '${d.key}': salta di clock * delta quando il parametro si muove. Usare ${clockUniform(d.key)} (clock nel def) o tenere il parametro fuori dal clock`)
+    }
+  }
+  for (const k of Object.keys(PRODUCT_ALLOWED)) assert.ok(seen.has(k), `eccezione '${k}' non piu' usata: toglierla da PRODUCT_ALLOWED`)
 })
 
 console.log(`check-rateclock: ${checks} ok`)

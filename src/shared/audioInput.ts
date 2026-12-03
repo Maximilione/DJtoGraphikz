@@ -42,10 +42,17 @@ export function inputName(label: string): string {
  * The lost input, if it is back in the list: by deviceId, or by name — a USB
  * interface that dropped for a second re-enumerates with the same label and a
  * new id. (The "Default - X" alias never matches a name: it is not the card.)
+ *
+ * A name is only proof when it points at one device. `twins` are the ids that
+ * carried that name while the lost input was still there (two identical
+ * interfaces): they are its siblings, never it. And two unknown ids with the
+ * name are a guess, not a match: undefined, the caller stays on its fallback.
  */
-export function findWanted<T extends Dev>(devices: T[], wanted: Dev): T | undefined {
-  return devices.find(d => d.deviceId === wanted.deviceId)
-    ?? (wanted.label ? devices.find(d => d.label === wanted.label) : undefined)
+export function findWanted<T extends Dev>(devices: T[], wanted: Dev, twins?: { has(id: string): boolean }): T | undefined {
+  const same = devices.find(d => d.deviceId === wanted.deviceId)
+  if (same || !wanted.label) return same
+  const named = devices.filter(d => d.label === wanted.label && !twins?.has(d.deviceId))
+  return named.length === 1 ? named[0] : undefined
 }
 
 /** First real external card. Unlabelled entries (no mic permission yet) and headsets are not trusted. */

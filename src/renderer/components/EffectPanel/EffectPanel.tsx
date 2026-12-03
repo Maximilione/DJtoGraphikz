@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { addUserPalette, allPalettes, onPalettes, userPalettes } from '../../palettes'
+import { addUserPalette, allPalettes, onPalettes, paletteIndexOf, paletteMover, selectionFollower, userPalettes } from '../../palettes'
 import { DEFAULT_GRADE, type Engine, type EffectId, type PostId, type TransitionType, type Grade } from '@engine/Engine'
 import type { EffectParam } from '@engine/EffectParams'
 import { loadISF } from '@engine/IsfLoader'
@@ -90,29 +90,32 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
   // adding or removing a palette shifts them, so follow each one by its colours
   const activeColorRef = useRef(activeColorPreset)
   activeColorRef.current = activeColorPreset
+  const cycleSelRef = useRef(cycleSelection)
+  cycleSelRef.current = cycleSelection
   React.useEffect(() => {
     let prev = allPalettes()
+    const follow = selectionFollower()
     return onPalettes(() => {
       const old = prev, now = allPalettes()
       prev = now
-      const moved = (i: number) => old[i] ? now.findIndex(p => p.colors.join() === old[i].colors.join()) : -1
       const active = activeColorRef.current
-      if (active !== CUSTOM_INDEX) {
-        const idx = moved(active)
-        // the active palette was removed: its colours are still on screen, as the custom ones
-        if (idx < 0 && old[active]) setCustomColors(old[active].colors)
-        setActiveColorPreset(idx < 0 ? CUSTOM_INDEX : idx)
-      }
-      setCycleSelection(sel => new Set([...sel].map(moved).filter(i => i >= 0)))
+      // on Custom the colours on screen decide: "Annulla" on the palette that was active lights its tile again
+      const idx = paletteMover(old, now)(active, engine?.getCurrentColors())
+      // the active palette was removed: its colours are still on screen, as the custom ones
+      if (idx < 0 && old[active]) setCustomColors(old[active].colors)
+      // the refs too: a second change can arrive before the next render
+      setActiveColorPreset(activeColorRef.current = idx < 0 ? CUSTOM_INDEX : idx)
+      // outside the updater: the follower remembers, and StrictMode runs updaters twice
+      setCycleSelection(cycleSelRef.current = follow(cycleSelRef.current))
     })
-  }, [])
+  }, [engine])
 
   // Sync from engine on mount (boot restore may not emit), then subscribe:
   // state changes come from ANY surface (phone remote, AutoVJ, hotkeys, presets)
   React.useEffect(() => {
     if (!engine) return
     const syncColors = (colors: [string, string, string]) => {
-      const idx = allPalettes().findIndex(p => p.colors.every((c, i) => c === colors[i]))
+      const idx = paletteIndexOf(colors)
       if (idx >= 0) {
         setActiveColorPreset(idx)
       } else {

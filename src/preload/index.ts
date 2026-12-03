@@ -121,6 +121,11 @@ const api = {
   sendRemoteSeq: (seq: unknown) => ipcRenderer.send('remote:seq', seq),
   sendRemoteExt: (ext: unknown) => ipcRenderer.send('remote:ext', ext),
 
+  // OSC listener: off by default, switched from the Remote window. port 0 = not listening
+  getOsc: (): Promise<{ enabled: boolean; allow: string; port: number }> => ipcRenderer.invoke('osc:get'),
+  setOsc: (next: { enabled?: boolean; allow?: string }): Promise<{ enabled: boolean; allow: string; port: number }> =>
+    ipcRenderer.invoke('osc:set', next),
+
   // Pro DJ Link (CDJ tempo over the booth LAN) — off until the renderer asks
   setProLink: (on: boolean) => ipcRenderer.send('prolink:enable', on),
   onProLinkBeat: (callback: (beat: { device: number; name: string; bpm: number; pitch: number; beatInBar: number; master?: boolean }) => void) => {

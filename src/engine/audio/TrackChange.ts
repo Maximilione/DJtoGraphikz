@@ -13,15 +13,22 @@
  *   (c) a break of 20 s or more ending in a drop — the classic blend.
  *   One audio detection per minute at most: a mix changes track every 2–6
  *   minutes, and a second hit inside the minute is the same change heard
- *   twice. The drop is the exception, once: tempo and key wobble, the drop
- *   is the signal to trust and the moment the playlist is for. After a tempo
- *   or key detection, a drop whose whole pause began after that detection
- *   (so 20 s later at least) turns the page too, and starts a full minute of
- *   its own. A drop whose pause was already running when the tempo or key
- *   fired is the same blend heard twice, and a drop after a drop is the same
- *   track's second one: both stay swallowed. While Pro DJ Link is talking
- *   the audio side stays quiet for 30 s, drop included: it would only echo
- *   what the deck already said.
+ *   twice.
+ *
+ *   The page should turn on the drop, not at an arbitrary point of the blend:
+ *   a tempo or key detection that matures inside a break is held, and comes
+ *   out on the frame that break ends (the drop, when there is one) or 45 s
+ *   later if the break goes on. One event either way, and the minute starts
+ *   from it. Outside a break tempo and key report at once.
+ *
+ *   A pause of more than two minutes is not a breakdown, it is the silence
+ *   between two sets: the music that comes back is not a drop, and the
+ *   detector starts clean (`reset()`), so the new set's tempo and key are a
+ *   first lock and not a change.
+ *
+ *   While Pro DJ Link is talking the audio side stays quiet: 30 s after each
+ *   new track id, and for as long as the frames say the link is alive
+ *   (`proLinkAlive`) plus 30 s. It would only echo what the deck already said.
  *
  * Pure, clock in milliseconds (`performance.now()` in the app, the frame
  * clock in `scripts/check-phases.mjs`), so `scripts/check-trackchange.mjs`
@@ -48,6 +55,8 @@ export interface TrackChangeFrame {
   bpmConfidence: number
   key: Key | null
   phase: Phase
+  /** Pro DJ Link beats are arriving: the deck names the track changes, the audio side keeps quiet */
+  proLinkAlive?: boolean
 }
 
 // The thresholds, in one table so `scripts/check-phases.mjs --keyHoldMs 20000
@@ -70,6 +79,13 @@ export const TRACK_CHANGE = {
   keyHoldMs: 20000,
   /** a break shorter than this followed by a drop is the same track's drop */
   breakMinMs: 20000,
+  // The header's own figure: a mix changes track every 2–6 minutes. A pause as
+  // long as the shortest track is no part of one; a long breakdown is 32–64
+  // bars, 60–120 s at 130 BPM.
+  /** a pause longer than this is silence between sets: no drop when it ends, clean start */
+  breakMaxMs: 120000,
+  /** a tempo/key change held for the drop comes out after this long anyway */
+  holdMaxMs: 45000,
   audioCooldownMs: 60000,
   prolinkQuietMs: 30000,
 }
@@ -87,28 +103,56 @@ export class TrackChangeDetector {
   private candKeySince = 0
   private lastPhase: Phase = 'groove'
   private pauseSince = -1
-  /** when the pause of the drop reported this frame began */
-  private dropPauseSince = 0
   private quietUntil = -Infinity
-  /** time of the tempo/key detection that started the running cooldown; -1 = a drop or the deck did, no way through */
-  private weakAt = -1
+  /** a tempo/key change that matured inside a break, waiting for the break to end */
+  private held: string | null = null
+  private heldAt = 0
   private lastTrackId = 0
   /** the most recent event, for the panel */
   last: TrackChangeEvent | null = null
 
+  /**
+   * Forget the audio side: references, the running pause, the cooldown, a held
+   * change. For audio start/stop, a new source, a playlist starting. The last
+   * Pro DJ Link id stays, or the deck re-announcing the track it is still
+   * playing would turn a page; `last` stays for the panel.
+   */
+  reset(): void {
+    this.refBpm = 0
+    this.candBpm = 0
+    this.refKey = null
+    this.candKey = null
+    this.lastPhase = 'groove'
+    this.pauseSince = -1
+    this.quietUntil = -Infinity
+    this.held = null
+  }
+
   /** Call every frame. Returns the event the frame produced, or null. */
   update(f: TrackChangeFrame): TrackChangeEvent | null {
+    const paused = f.phase === 'break' || f.phase === 'build'
+    // silence between sets is over (a held change is 45 s old at most: it goes out below instead)
+    if (!paused && !this.held && this.pauseSince >= 0 && f.t - this.pauseSince > TRACK_CHANGE.breakMaxMs) this.reset()
     // all three run every frame: each keeps its own reference up to date
     const bpm = this.trackBpm(f)
     const key = this.trackKey(f)
     const drop = this.trackDrop(f)
-    const reason = drop ?? bpm ?? key
-    // a change that matured while quiet is absorbed: the reference moved, nobody is told
-    // — except a drop whose whole pause came after a tempo/key detection (see the header)
-    const dropThrough = !!drop && this.weakAt >= 0 && this.dropPauseSince >= this.weakAt
-    if (!reason || (f.t < this.quietUntil && !dropThrough)) return null
+    if (f.proLinkAlive) {
+      this.quietUntil = Math.max(this.quietUntil, f.t + TRACK_CHANGE.prolinkQuietMs)
+      this.held = null
+    }
+    let reason = drop ?? bpm ?? key
+    if (this.held) {
+      // the break goes on: whatever else matures meanwhile is the same change
+      if (paused && f.t - this.heldAt < TRACK_CHANGE.holdMaxMs) return null
+      reason = drop ?? this.held
+      this.held = null
+    } else {
+      // a change that matured while quiet is absorbed: the reference moved, nobody is told
+      if (!reason || f.t < this.quietUntil) return null
+      if (!drop && paused) { this.held = reason; this.heldAt = f.t; return null }
+    }
     this.quietUntil = f.t + TRACK_CHANGE.audioCooldownMs
-    this.weakAt = drop ? -1 : f.t
     return (this.last = { at: f.t, source: 'audio', reason })
   }
 
@@ -117,7 +161,7 @@ export class TrackChangeDetector {
     if (!trackId || trackId === this.lastTrackId) return null
     this.lastTrackId = trackId
     this.quietUntil = Math.max(this.quietUntil, t + TRACK_CHANGE.prolinkQuietMs)
-    this.weakAt = -1
+    this.held = null
     // The deck said it: the audio references belong to the old track. Kept,
     // a candidate maturing after the quiet window reported the same change a
     // second time and the playlist turned two pages.
@@ -167,7 +211,6 @@ export class TrackChangeDetector {
     if (paused && !wasPaused) { this.pauseSince = f.t; return null }
     if (paused || !wasPaused) return null
     const held = this.pauseSince >= 0 ? f.t - this.pauseSince : 0
-    this.dropPauseSince = this.pauseSince
     this.pauseSince = -1
     return f.phase === 'peak' && held >= TRACK_CHANGE.breakMinMs ? `drop dopo ${Math.round(held / 1000)} s di pausa` : null
   }

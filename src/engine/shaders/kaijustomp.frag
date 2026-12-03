@@ -246,7 +246,7 @@ vec3 tapeLook(vec3 c0, vec3 cl, vec2 fc, float amt, float hi) {
 }
 // ---- end of the tokusatsu kit ----
 
-float gCad, gFit, gKick, gSc, gU, gM, gImpAge, gHaze, gPy;
+float gSb, gPc, gFit, gKick, gSc, gU, gM, gImpAge, gHaze, gPy;
 vec2 gShake;
 vec3 gSkin;
 vec4 gS0, gS1, gS2;                      // per hero: x, y, lane, frame on the sheet
@@ -256,7 +256,9 @@ vec4 gBolt;                              // the energy bolt: x, y, on, which way
 float ease(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 float land(float m) { return -1.3 + 0.1 * h11(m * 3.3 + 0.7); } // heel of stomp m, on screen at impact: the claws (1.08 on) end just short of the team
 // where stomp m's heel is now: it rides the road, and the road scrolls in whole pixels
-float heel(float m) { return sn(land(m) + m * 0.8) - sn(gSc); }
+// (its place on the road is the road now, less what runs by in the (gSb - m) stomps between: pace times a
+// few stomps, never times the clock, so a moving pace slides the print by a fraction of a stride)
+float heel(float m) { return sn(land(m) + gSc + (m - gSb) * 0.8 * gPc) - sn(gSc); }
 
 // chunks of road thrown up by the toes
 void rubble(vec2 q, float age, float seed) {
@@ -481,9 +483,9 @@ vec4 hero(int k) {
   x += 0.06 * sin(dv * 3.14159);
   float lb = k == 2 ? 0.0 : smoothstep(0.5 + 0.06 * fk, 0.6 + 0.06 * fk, gU) * (1.0 - smoothstep(0.84, 0.92, gU));
   // the six drawings of the run in a beat, about 12 a second (at nine a beat each lasted three frames and the legs buzzed)
-  // on the walk's own clock, so the dive and the turn always start on the same drawing; gCad keeps the run near
-  // six drawings a beat of music at any pace, in whole cycles a stomp
-  float fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(paceClock * gCad + fk * 0.37) * 12.0);
+  // on the music's beat like the stomps (four cycles a stomp), so the dive and the turn always start on the
+  // same drawing, at any pace
+  float fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(uBeatClock + fk * 0.37) * 12.0);
   if (wT > 0.5) fr = F_FLIP + floor(dv * 11.99);
   if (k == 1) {
     // on the stomps with no charges, the second one turns and puts a bolt into the toes
@@ -494,7 +496,7 @@ vec4 hero(int k) {
     float act = step(0.001, bp) * step(bp, 0.999);
     if (act > 0.5) fr = bp < 0.12 || bp > 0.88 ? F_TURN : F_BLAST + floor(clamp((bp - 0.12) / 0.76, 0.0, 1.0) * 9.99);
     float fl = clamp((bp - 0.52) / 0.4, 0.0, 1.0);
-    float toe = land(gM) - gU * 4.0 * 0.2 + 1.0;
+    float toe = land(gM) - gU * 4.0 * 0.2 * gPc + 1.0;
     gBolt = vec4(mix(x - 0.2, toe, fl), mix(-0.22, -0.24, fl), step(0.001, fl) * step(fl, 0.999) * on, act > 0.5 ? -1.0 : 1.0);
   }
   return vec4(x, ly + hop, ly, fr);
@@ -514,16 +516,16 @@ void main() {
   cC = mix(uColor3, vec3(1.0), 0.1);
   gSkin = vec3(0.34, 0.4, 0.49);                                         // the tail: the hide of the foot's sheet
 
-  // The whole walk hangs from paceClock (beats * pace, integrated): the road, the stomps (one every four of its
-  // beats, a stride of 0.8 of road) and the team. uBeatClock * pace threw the road and every footprint forward by
-  // clock * delta when pace moved; now pace changes how fast the walk goes, never where it is
-  float pc = clamp(pace, 0.3, 3.0);
-  gCad = pc < 0.707 ? 2.0 : pc < 1.414 ? 1.0 : pc < 2.83 ? 0.5 : 0.25;
+  // The stomps fall on the music: one every four beats of uBeatClock, at any pace. Pace is the stride: the road
+  // runs on paceClock (beats * pace, integrated), 0.8 * pace of it between two stomps. uBeatClock * pace threw
+  // the road and every footprint forward by clock * delta when pace moved; with the stomps on paceClock as well
+  // they left the beat at any pace but 0.5, 1 and 2
+  gPc = clamp(pace, 0.3, 3.0);
   gSc = paceClock * 0.2;
-  float sb = paceClock / 4.0;
-  gM = floor(sb);
-  gU = fract(sb);
-  gImpAge = gU * 4.0 * 0.47 / pc;                                        // seconds since the stomp at 128 BPM, whatever the pace
+  gSb = uBeatClock / 4.0;
+  gM = floor(gSb);
+  gU = fract(gSb);
+  gImpAge = gU * 4.0 * 0.47;                                             // seconds since the stomp at 128 BPM
 
   gS0 = hero(0);
   gS1 = hero(1);

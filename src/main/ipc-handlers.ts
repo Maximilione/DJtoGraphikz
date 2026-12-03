@@ -62,8 +62,82 @@ function ensureDirs() {
 }
 
 /** Filenames only — no separators, no traversal */
-function safeName(name: string): string {
-  return basename(name).replace(/[^\w.\- ]/g, '_')
+export function safeName(name: string): string {
+  return basename(String(name)).replace(/[^\w.\- ]/g, '_')
+}
+
+// ---------------------------------------------------------------------------
+// What the renderer may read and write through this file. The renderer is not
+// trusted with paths: a setlist file from somebody else put `/etc/hosts` in a
+// step and the next export carried it out, and `/dev/zero` made readFile grow
+// until the app was killed. Regular files only, of a media type, within a size.
+// ---------------------------------------------------------------------------
+const extRe = (l: string[]) => new RegExp(`\\.(${l.join('|')})$`, 'i')
+/** asset:read-file callers: step graphics and the library (images), imgbeat pictures, the mesh model */
+const READ_RE = extRe([...IMAGE_NATIVE, ...IMAGE_CONVERT, ...MODEL_EXT])
+/** Everything the library is ever given: pictures, clips, models */
+const LIBRARY_RE = extRe([...IMAGE_NATIVE, ...IMAGE_CONVERT, ...VIDEO_EXT, ...MODEL_EXT])
+/** The largest thing read whole into memory is a 3D model; clips stream over djg-media and never come through here */
+export const ASSET_READ_MAX = 256 * 1024 * 1024
+/** A data URL crosses IPC as one string and is decoded in one go on the main thread */
+export const LIBRARY_SAVE_MAX = 128 * 1024 * 1024
+
+/** A regular file — not a device, FIFO, socket or folder — and how big it is */
+async function regularFileSize(path: string): Promise<number> {
+  const st = await stat(path)
+  if (!st.isFile()) throw new Error('non è un file')
+  return st.size
+}
+
+export async function readAsset(filePath: unknown): Promise<Buffer> {
+  if (typeof filePath !== 'string' || !READ_RE.test(filePath)) throw new Error('tipo di file non ammesso')
+  if (await regularFileSize(filePath) > ASSET_READ_MAX) throw new Error('file troppo grande')
+  return readFile(filePath)
+}
+
+function libraryName(raw: unknown): string {
+  const name = safeName(String(raw))
+  if (name.startsWith('.') || !LIBRARY_RE.test(name)) throw new Error('tipo di file non ammesso nella libreria')
+  return name
+}
+
+/**
+ * A data URL → a file in `dir`, never over somebody else's file. The name is
+ * matched without regard to case (the usual macOS and Windows disks would
+ * write LOGO.PNG over logo.png). Same name and the same bytes: it is already
+ * here, nothing is written. Same name, other bytes: saved beside it as
+ * `name-2.ext`. `overwrite` is for a caller that means to replace the file.
+ * `created` tells the caller which files it may remove again if it gives up.
+ */
+export async function saveToLibrary(dir: string, rawName: unknown, dataUrl: unknown, overwrite = false):
+  Promise<{ name: string; path: string; created: boolean }> {
+  const name = libraryName(rawName)
+  const head = typeof dataUrl === 'string' ? /^data:[^;,]+;base64,/.exec(dataUrl.slice(0, 160)) : null
+  if (!head) throw new Error('expected base64 data URL')
+  const b64 = (dataUrl as string).length - head[0].length
+  // before decoding: the size is in the length of the string
+  if (b64 * 3 / 4 > LIBRARY_SAVE_MAX) throw new Error('file troppo grande')
+  const buf = Buffer.from((dataUrl as string).slice(head[0].length), 'base64')
+  const existing = await readdir(dir)
+  const dot = name.lastIndexOf('.')
+  for (let n = 1; n < 1000; n++) {
+    const candidate = n === 1 ? name : `${name.slice(0, dot)}-${n}${name.slice(dot)}`
+    const hit = existing.find(f => f.toLowerCase() === candidate.toLowerCase())
+    const file = join(dir, hit ?? candidate)
+    if (!hit) {
+      // wx: if the file appeared since readdir, fail instead of writing over it
+      try { await writeFile(file, buf, { flag: 'wx' }) } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
+        throw e
+      }
+      return { name: candidate, path: file, created: true }
+    }
+    if (overwrite) { await writeFile(file, buf); return { name: hit, path: file, created: false } }
+    try {
+      if (await regularFileSize(file) === buf.length && (await readFile(file)).equals(buf)) return { name: hit, path: file, created: false }
+    } catch { /* unreadable: not ours to touch, try the next name */ }
+  }
+  throw new Error('troppi file con lo stesso nome')
 }
 
 // ponytail: minimal ZIP reader (stored + deflate) — the ISF site ships .fs/.vs
@@ -119,26 +193,30 @@ export function setupIpcHandlers(
   })
 
   // Media library: assets copied under ~/.djtographikz/assets survive restarts
-  ipcMain.handle('library:save', async (_e, name: string, dataUrl: string) => {
-    const file = join(ASSETS_DIR, safeName(name))
-    const m = /^data:([^;]+);base64,(.+)$/.exec(dataUrl)
-    if (!m) throw new Error('expected base64 data URL')
-    await writeFile(file, Buffer.from(m[2], 'base64'))
-    return { name: safeName(name), path: file }
-  })
+  ipcMain.handle('library:save', (_e, name: string, dataUrl: string, overwrite?: boolean) =>
+    saveToLibrary(ASSETS_DIR, name, dataUrl, overwrite === true))
 
   // copyFile: the kernel moves the bytes, a 1GB clip no longer passes through
-  // main's heap and the thread stays free while a USB stick is read
+  // main's heap and the thread stays free while a USB stick is read.
+  // Only media, only regular files: this used to copy any path the renderer
+  // named, /dev/zero included, to a place asset:read-file would then serve.
   ipcMain.handle('library:save-copy', async (_e, name: string, sourcePath: string) => {
-    const file = join(ASSETS_DIR, safeName(name))
+    const safe = libraryName(name)
+    if (typeof sourcePath !== 'string' || !LIBRARY_RE.test(sourcePath)) throw new Error('tipo di file non ammesso nella libreria')
+    await regularFileSize(sourcePath)
+    const file = join(ASSETS_DIR, safe)
     await copyFile(sourcePath, file)
-    return { name: safeName(name), path: file }
+    return { name: safe, path: file }
   })
 
+  // `size` lets the setlist export leave an oversized file out without reading it
   ipcMain.handle('library:list', async () => {
-    return readdirSync(ASSETS_DIR)
-      .filter(f => !f.startsWith('.'))
-      .map(f => ({ name: f, path: join(ASSETS_DIR, f) }))
+    const names = (await readdir(ASSETS_DIR)).filter(f => !f.startsWith('.'))
+    return Promise.all(names.map(async f => {
+      const path = join(ASSETS_DIR, f)
+      const size = await regularFileSize(path).catch(() => undefined)
+      return { name: f, path, size }
+    }))
   })
 
   ipcMain.handle('library:delete', async (_e, name: string) => {
@@ -340,9 +418,7 @@ export function setupIpcHandlers(
     return { name, dir, paths: pngs, note: 'frame convertiti in PNG a 8 bit (sips)' }
   })
 
-  ipcMain.handle('asset:read-file', async (_event, filePath: string) => {
-    return readFile(filePath)
-  })
+  ipcMain.handle('asset:read-file', (_event, filePath: string) => readAsset(filePath))
 
   // Asset import via dialog
   ipcMain.handle('asset:import', async () => {

@@ -45,6 +45,27 @@ deciso da `event.sender`, mascheramento degli IP, i due livelli di redazione,
 l'enumerazione dei `console.warn|error`, il lato renderer (voce di menu per il
 pacchetto, chiamata periodica di `logShow`) e tutta B3.
 
+**Secondo aggiornamento 2026-12-03 (dopo l'audit indipendente, stesso branch).**
+Un renderer rumoroso non zittisce più il resto della notte. Tre strati in
+`debug-log.ts`: (a) una riga identica (stesso tag, stesso messaggio) entro 10 s
+è contata e scritta una volta come `… (×N in 10 s)`, `output/health` escluso
+perché i gate confrontano battiti consecutivi; (b) 32 KB al minuto per tag
+quando il testo lo decide un renderer (`log:renderer` e `console-message`), con
+una riga `[log] tag X rate-limited` allo scatto e una `rate-limit finito: N
+righe scartate` alla ripresa; (c) al tetto la sessione **non smette**: si
+elimina il file più vecchio che non è il primo e si continua, quindi restano
+sempre l'inizio e la fine. "Poi solo i `fatal`" qui sopra non vale più. Caso
+peggiore su disco invariato: 25 MB a sessione, 250 MB per 10 sessioni.
+Redazione: etichette dei dispositivi (`AirPods di •••`, `•••'s iPhone`), nome
+della macchina e utente del sistema come parole intere, nome utente Windows con
+spazi, cookie `djg-out=`, percorsi dentro URL `http(s)` lasciati stare. Tag: la
+validazione legge il tag già tagliato a 64, senza distinguere maiuscole, e un
+renderer non scrive mai un `fatal`. I file `*.log` che non hanno il nome di una
+sessione non sono contati, potati né messi nello zip, e i tre gate Python li
+ignorano. `log:bundle`: una seconda richiesta entro 5 s riceve lo stesso file.
+Tutto provato in `scripts/check-log.mjs` (13 controlli), niente su una sessione
+vera.
+
 ---
 
 ## B1 — Logger strutturato locale
@@ -143,6 +164,9 @@ allora affiancata da un `healthData(): Record<string, unknown>` — senza toccar
       nuovo segmento. — 2026-12-03: `check-log.mjs` con segmenti da 16 KB,
       nessuna riga persa o fuori ordine tra i file, tetto totale rispettato,
       i `fatal` passano ancora. Non provato su una sessione vera da 5 MB.
+      Dal secondo aggiornamento il tetto non ferma la sessione: 6 minuti di un
+      avviso per fotogramma, poi `[show]`, `output/health NOSIGNAL` e un avviso
+      del main sono nell'ultimo file, e il primo file ha ancora l'intestazione.
 - [x] `grep -c "RENDERER ERROR" <log>` = 0: il doppione è sparito. —
       verificato il 2026-12-03: la stringa non compare più in `src/`, `logWindow`
       è l'unico punto che registra la console dei renderer, e l'ultimo log di
@@ -208,8 +232,12 @@ dirlo lo stesso sarebbe la disonestà che l'audit ha già rilevato altrove.
       una sessione vera.
 - [x] `grep -c "$(whoami)" <log>` = 0 nel file destinato a uscire. —
       2026-12-03: la home diventa `~` alla scrittura e di nuovo sui file messi
-      nello zip. Resta fuori il nome dentro un'etichetta scelta dal sistema
-      (es. "Microfono di <nome>"), che non è un percorso.
+      nello zip. ~~Resta fuori il nome dentro un'etichetta scelta dal sistema
+      (es. "Microfono di <nome>"), che non è un percorso.~~ Dal secondo
+      aggiornamento sono mascherati anche le etichette dei dispositivi Apple
+      (italiano e inglese), il nome della macchina e l'utente del sistema.
+      Restano fuori: etichette in altre lingue o di altri marchi, un nome
+      utente sotto le 4 lettere o che è una parola comune.
 - [ ] Enumerazione completa dei `console.warn|error` di renderer ed engine
       allegata al commit, con la decisione presa per ognuno.
 - [x] Il pacchetto diagnostico si apre, contiene i segmenti attesi, e nessuno

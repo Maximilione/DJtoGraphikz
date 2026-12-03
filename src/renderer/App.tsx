@@ -38,7 +38,7 @@ import { ALL_EFFECTS, POST_CATEGORIES, TRANSITIONS, effectLabel } from './catalo
 import { SOURCE_META } from './components/ParamControls/ParamControls'
 import { allThumbs, onThumbs } from './fxThumbs'
 import { getFavs, setPickContext } from './fxPicks'
-import { allPalettes, cycleWithout, onPalettes } from './palettes'
+import { allPalettes, cycleFollower, onPalettes } from './palettes'
 import { sanitizeCmd, stepPalette, type Known } from './phoneCmd'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
@@ -683,6 +683,7 @@ export function App() {
     const now = engine.audioAnalyzer.currentLabel
     setAudioFallback(lost === null ? '' :
       `⚠ ${lost ? `Ingresso audio perso: «${lost}»` : 'L’ingresso audio scelto non è disponibile'}. In ascolto da «${now || 'ingresso predefinito'}»`
+      + `${engine.audioAnalyzer.fallbackSameName ? ' (un’altra scheda con lo stesso nome, non quella scelta)' : ''}`
       + `${isBuiltInLabel(now) ? ' (microfono del computer: segue il rumore della sala, non il mixer)' : ''} — torna da solo appena ricompare`)
     setBpm(Math.round(engine.audioAnalyzer.getData().bpm) || 0)
   }, engine ? 1000 : null)
@@ -966,12 +967,10 @@ export function App() {
   // runs in the engine whether that panel is open or not.
   useEffect(() => {
     if (!engine) return
-    let prev = allPalettes()
+    const follow = cycleFollower()
     return onPalettes(() => {
-      const old = prev
-      prev = allPalettes()
       const cycle = engine.getCyclePalettes()
-      const next = cycleWithout(cycle, old, prev)
+      const next = follow(cycle)
       if (next === cycle) return
       engine.setCyclePalettes(next)
       if (next.length < 2 && engine.isCycleEnabled()) pushToast('Ciclo colori fermo: scegli almeno 2 palette', 'cycle-min', undefined, 'err')

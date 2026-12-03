@@ -125,8 +125,10 @@ void main() {
   float dr = (rad - ringR) * 4.0;
   h -= uBassHit * 0.35 * exp(-dr * dr);
 
-  float ph = bc * 0.004;   // not scaled by flow: a beat count times a slider jumps
-  float hb = (h - ph) * nb;
+  // the bands drift 0.036 of a band a beat (0.004 of h at the default 9 bands), added after the band count:
+  // (h - drift) * nb slid the bands by up to 16 when the slider moved.
+  // not scaled by flow either: a beat count times a slider jumps
+  float hb = h * nb - bc * 0.036;
   float idx = floor(hb);
   float fr = fract(hb);
   float aa = fwidth(hb) * 1.2;

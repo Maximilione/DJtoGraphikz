@@ -110,7 +110,8 @@ void main() {
   // past `reach` from a line nothing is left of it: ink and core end at 2.8 lw
   // (under 0.02), the glow is down to e^-10 (measured: 1/255 at most)
   float reach = 10.0 / glowInv;
-  float lowCut = min(0.25, reach);
+  // (not capped: at 0.25 it cut the glow under a line while the beat was over 0.71, reach wider than the cap)
+  float lowCut = reach;
   float kMax = (hMax - eye) * FOCAL;
   float dC = HORIZON - p.y;
   // dMax is linear in the slice index: on the flat sides (kMax < 0) the near

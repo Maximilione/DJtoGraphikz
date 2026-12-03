@@ -23,8 +23,6 @@ varying vec2 vUv;
 
 // Squared distance to a segment: sampling the curve as POINTS left visible
 // gaps at higher frequencies (it looked like scattered dots, not a curve).
-// Squared because only the minimum is needed: one sqrt after the loop
-// instead of one per segment.
 float segDist2(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a, ba = b - a;
   float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
@@ -33,35 +31,33 @@ float segDist2(vec2 p, vec2 a, vec2 b) {
 }
 
 // The curve being measured, shared by main() and walk()
-vec2 gUv, gFr, gSn0, gCs0, gSd, gCd;
-float gAmp, gDs, gSegs, gMinD2, gClosest;
+vec2 gUv, gFr, gPh;
+float gAmp, gDs, gSegs, gMinD, gClosest;
 
-// Distance to the segments covering the stretch [s0, s1] of the curve. The
-// first vertex comes from the curve's start by angle addition, the rest by the
-// recurrence that used to walk the whole curve: 4 trig per stretch instead of
-// 2 per segment.
+// Two laps of a curve that retraces itself (3:3, 2:4 in silence) are the same
+// points up to float rounding (a few 1e-6): distances this close are a tie
+#define TIE 2e-5
+
+// Vertex i of the polyline, from the closed form at its own index: a vertex
+// has the same bits whichever stretch reaches it. (A recurrence restarted per
+// stretch gave each stretch its own rounding, and on overlapping laps the
+// nearest segment was noise: comet and hue in broken dashes.)
+vec2 vert(float i) { return gAmp * sin(gFr * (i * gDs) + gPh); }
+
+// Distance to the segments covering the stretch [s0, s1] of the curve
 void walk(float s0, float s1) {
   float i0 = clamp(floor(s0 / gDs - 1e-3), 0.0, gSegs - 1.0);
   float i1 = clamp(floor(s1 / gDs + 1e-3), 0.0, gSegs - 1.0);
-  vec2 a = gFr * (i0 * gDs);
-  vec2 sa = sin(a), ca = cos(a);
-  vec2 sn = gSn0 * ca + gCs0 * sa;
-  vec2 cs = gCs0 * ca - gSn0 * sa;
-  vec2 prev = sn * gAmp;
+  vec2 prev = vert(i0);
   for (int j = 0; j < 160; j++) {
     float fi = i0 + float(j);
     if (fi > i1) break;
-    vec2 sn2 = sn * gCd + cs * gSd;
-    cs = cs * gCd - sn * gSd;
-    sn = sn2;
-    vec2 cur = sn * gAmp;
-    float d2 = segDist2(gUv, prev, cur);
-    // on the outer side of a corner the two segments that meet there are at the
-    // same distance: the lower index wins, in whatever order the stretches come
-    if (d2 < gMinD2 * 0.99999 || (d2 < gMinD2 * 1.00001 && fi + 1.0 < gClosest)) {
-      gMinD2 = min(gMinD2, d2);
-      gClosest = fi + 1.0;
-    }
+    vec2 cur = vert(fi + 1.0);
+    float d = sqrt(segDist2(gUv, prev, cur));
+    // within TIE the lower index wins, in whatever order the stretches come:
+    // the outer side of a corner, and every lap of a retraced curve
+    if (d < gMinD - TIE || (d < gMinD + TIE && fi + 1.0 < gClosest)) gClosest = fi + 1.0;
+    gMinD = min(gMinD, d);
     prev = cur;
   }
 }
@@ -94,11 +90,9 @@ void main() {
     float ds = TAU / segs;
     gUv = uv; gAmp = amplitude; gDs = ds; gSegs = segs;
     gFr = vec2(freqA, freqB);
-    gSn0 = sin(vec2(phase, phase * 0.7));
-    gCs0 = cos(vec2(phase, phase * 0.7));
-    gSd = sin(gFr * ds);
-    gCd = cos(gFr * ds);
-    gMinD2 = 1e4;
+    vec2 sn0 = sin(vec2(phase, phase * 0.7));
+    vec2 cs0 = cos(vec2(phase, phase * 0.7));
+    gMinD = 1e2;
     gClosest = 0.0;
 
     // Measuring every segment for every pixel was the whole cost of this
@@ -109,7 +103,8 @@ void main() {
     bool sw = freqB < freqA;
     float f1 = sw ? freqB : freqA, f2 = sw ? freqA : freqB;
     float u1 = sw ? uv.y : uv.x, u2 = sw ? uv.x : uv.y;
-    vec2 ph0 = atan(gSn0, gCs0);               // the phases, brought back to -PI..PI
+    vec2 ph0 = atan(sn0, cs0);                 // the phases, brought back to -PI..PI: full precision at any uptime
+    gPh = ph0;
     float p1 = sw ? ph0.y : ph0.x, p2 = sw ? ph0.x : ph0.y;
     float invA = 1.0 / amplitude;
     // a chord is never farther from its arc than this
@@ -153,10 +148,8 @@ void main() {
       if (sA.x <= sB.x && (min(tx.x, tx.y) <= wd.y || max(tx.x, tx.y) + dl.x >= TAU)) walk(sA.x, sB.x);
       if (sA.y <= sB.y && (min(ty.x, ty.y) <= wd.y || max(ty.x, ty.y) + dl.y >= TAU)) walk(sA.y, sB.y);
     }
-    float minD2 = gMinD2;
-    float closestI = gClosest;
-    float minDist = sqrt(minD2);
-    float closestT = closestI / segs;
+    float minDist = gMinD;
+    float closestT = gClosest / segs;
 
     // beam dwell: the CRT spot lingers where the curve turns, so turning points burn hot
     float s = closestT * TAU;

@@ -7,7 +7,8 @@
  * into sequences whose steps all inherit the list-wide interval.
  */
 import type { Preset, TransitionType, GifSyncMode } from '@engine/Engine'
-import { imageMime } from '../../../shared/mediaFormats'
+import { imageMime, IMAGE_RE } from '../../../shared/mediaFormats'
+import { OVERLAY_DEFAULTS } from './sequencePlayer'
 
 /**
  * A graphic that comes up with a step: image, GIF (an image with gifSync) or
@@ -19,6 +20,8 @@ export interface StepOverlay {
   name: string
   dataUrl?: string
   path?: string
+  /** Only inside an exported file: the key of this picture in the bundle's `media` */
+  media?: string
   text?: string
   color?: string
   opacity: number
@@ -99,6 +102,52 @@ const okPreset = (p: unknown): p is Preset => {
   return !!x && typeof x === 'object' && Array.isArray(x.post) && Array.isArray(x.colors) && x.colors.length >= 3
 }
 
+const KINDS = new Set(['image', 'gif', 'text'])
+const DATA_IMAGE_HEAD = /^data:image\/[\w.+-]+;base64,/
+const B64_TAIL = /^[A-Za-z0-9+/]*={0,2}$/
+
+/**
+ * A base64 picture, judged by its two ends only. The whole-string regex this
+ * replaces took 734 ms on one export and froze the window that runs the audio
+ * analysis; main decodes leniently anyway, so the middle needs no reading.
+ */
+export function isImageDataUrl(v: unknown): v is string {
+  if (typeof v !== 'string') return false
+  const head = DATA_IMAGE_HEAD.exec(v.slice(0, 96))
+  if (!head) return false
+  const from = head[0].length
+  return v.length > from && B64_TAIL.test(v.slice(from, from + 64).replace(/=+$/, ''))
+    && B64_TAIL.test(v.slice(Math.max(from, v.length - 64)))
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
+const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+
+/**
+ * One stored graphic → a StepOverlay, or null. A setlist file is somebody
+ * else's data: a `null` in the list threw on export, and a `dataUrl` that was
+ * really an http address made the step fetch it.
+ */
+function cleanOverlay(o: unknown): StepOverlay | null {
+  const x = o as Partial<StepOverlay> | null
+  if (!x || typeof x !== 'object' || !KINDS.has(x.kind as string) || typeof x.name !== 'string') return null
+  const ov: StepOverlay = {
+    kind: x.kind!, name: x.name,
+    opacity: num(x.opacity, OVERLAY_DEFAULTS.opacity), scale: num(x.scale, OVERLAY_DEFAULTS.scale),
+    offsetX: num(x.offsetX, OVERLAY_DEFAULTS.offsetX), offsetY: num(x.offsetY, OVERLAY_DEFAULTS.offsetY),
+  }
+  if (x.kind === 'text') {
+    if (str(x.text)) ov.text = x.text
+    if (str(x.color)) ov.color = x.color
+  } else {
+    if (isImageDataUrl(x.dataUrl)) ov.dataUrl = x.dataUrl
+    if (str(x.path)) ov.path = x.path
+    if (str(x.media)) ov.media = x.media
+    if (str(x.gifSync)) ov.gifSync = x.gifSync as GifSyncMode
+  }
+  return ov
+}
+
 /** One stored entry → a sequence, whatever version wrote it */
 export function migrate(raw: StoredSequence): Sequence {
   const stored = raw.mode ?? raw.advanceMode
@@ -110,7 +159,9 @@ export function migrate(raw: StoredSequence): Sequence {
       .map(s => ({
         ...s,
         name: typeof s.name === 'string' ? s.name : (s.preset.name ?? 'Senza nome'),
-        overlays: Array.isArray(s.overlays) ? s.overlays : undefined,
+        // rendered as <img src>: anything but an inline picture would be a request to somebody's server
+        thumb: typeof s.thumb === 'string' && s.thumb.startsWith('data:image/') ? s.thumb : undefined,
+        overlays: Array.isArray(s.overlays) ? s.overlays.map(cleanOverlay).filter((o): o is StepOverlay => !!o) : undefined,
         hold: clampHold(s.hold ?? defaultHold, mode),
       }))
     // legacy playlist: every preset held for the one list-wide interval
@@ -194,9 +245,15 @@ export function totalHold(seq: Sequence): number {
 // ---------------------------------------------------------------------------
 // Portable export (S12). A step graphic is a path into THIS computer's media
 // library: a plain export loses every image on another machine. The exported
-// file therefore carries the images and GIFs once each, keyed by name, next to
-// the sequences; the steps themselves are written exactly as they are stored.
+// file therefore carries the images and GIFs once each next to the sequences,
+// and every step graphic names its picture with `media` instead of a path.
 // A file from before this (a bare array of sequences) still imports.
+//
+// The rule for paths: a step graphic is read only out of the app's library.
+// Export embeds library files and nothing else; import trusts no path in the
+// file — a graphic ends up pointing at a picture saved from the file, at a
+// file already in this library, or it is dropped. An imported `/etc/hosts`
+// used to be embedded by the next export, and `/dev/zero` never stopped reading.
 // ---------------------------------------------------------------------------
 
 export const BUNDLE_FORMAT = 'djtographikz-scalette'
@@ -204,91 +261,194 @@ export const BUNDLE_FORMAT = 'djtographikz-scalette'
 export const MEDIA_CAP_BYTES = 8 * 1024 * 1024
 /** All media together: past this the file is too big to be parsed back reliably */
 export const MEDIA_TOTAL_CAP_BYTES = 96 * 1024 * 1024
+/** A file to import above this is refused unread: the media cap in base64, plus room for the sequences */
+export const BUNDLE_FILE_CAP_BYTES = Math.ceil(MEDIA_TOTAL_CAP_BYTES * 4 / 3) + 16 * 1024 * 1024
 
 export interface SequenceBundle {
   format: typeof BUNDLE_FORMAT
   version: 2
   sequences: Sequence[]
-  /** file name in the library → data URL */
+  /** media key → data URL */
   media: Record<string, string>
 }
 
-const DATA_IMAGE_RE = /^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]*={0,2}$/
+/** What export and import need to know of a library file */
+export interface LibraryFile { name?: string; path: string; size?: number }
 
-function toDataUrl(bytes: Uint8Array, name: string): string {
-  let bin = ''
-  // in slices: one fromCharCode(...bytes) on megabytes overflows the stack
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return `data:${imageMime(name)};base64,${btoa(bin)}`
-}
+/** Bytes turned to base64 between two yields: 3-aligned, so the pieces join into one valid string */
+const B64_SLICE = 3 * 0x10000
+
+/** Lets the window paint, analyse audio and run the Auto VJ between two pieces of work */
+export const nextTask = (): Promise<void> => new Promise(r => setTimeout(r))
 
 /** Decoded size of a base64 data URL, without decoding it */
 export function dataUrlBytes(dataUrl: string): number {
-  const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
-  const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0
-  return Math.floor(b64.length * 3 / 4) - pad
+  const b64 = dataUrl.length - dataUrl.indexOf(',') - 1
+  const pad = dataUrl.endsWith('==') ? 2 : dataUrl.endsWith('=') ? 1 : 0
+  return Math.floor(b64 * 3 / 4) - pad
+}
+
+/** `logo.png` → `logo-2.png`, `logo-3.png`… the first one not in `taken`, whatever the case */
+export function freeName(name: string, taken: string[]): string {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : ''
+  const low = new Set(taken.map(t => t.toLowerCase()))
+  for (let n = 2; ; n++) {
+    const candidate = `${stem}-${n}${ext}`
+    if (!low.has(candidate.toLowerCase())) return candidate
+  }
+}
+
+export interface PackOptions {
+  /** This computer's library: only these paths are ever read; `size` spares reading a file that is over the cap */
+  library: LibraryFile[]
+  cap?: number
+  totalCap?: number
+  tick?: () => Promise<void>
+  onProgress?: (done: number, total: number) => void
 }
 
 /**
- * Sequences → the object to write to disk. `read` returns the bytes of a
- * library file. A file that is unreadable, over `cap`, or that would take the
- * total past `totalCap` is left out and named in `skipped`: its steps keep
- * the path, as before.
+ * Sequences → the pieces of the file to write (`new Blob(parts)`). `read`
+ * returns the bytes of a library file. A file that is unreadable, over `cap`,
+ * or that would take the total past `totalCap` is left out and named in
+ * `skipped`; a graphic whose path is not in the library is never read at all
+ * and is counted in `outside`. Both keep their path in the file, which only
+ * means something on this computer.
+ *
+ * The work is cut in slices with a yield after each: twelve 8 MB GIFs used to
+ * hold the control window for 280 ms each and then 0.5 s in JSON.stringify.
  */
 export async function packSequences(
   seqs: Sequence[],
   read: (path: string) => Promise<ArrayBuffer | Uint8Array>,
-  cap = MEDIA_CAP_BYTES,
-  totalCap = MEDIA_TOTAL_CAP_BYTES,
-): Promise<{ bundle: SequenceBundle; skipped: string[] }> {
-  const media: Record<string, string> = {}
-  const skipped = new Set<string>()
-  let total = 0
+  { library, cap = MEDIA_CAP_BYTES, totalCap = MEDIA_TOTAL_CAP_BYTES, tick = nextTask, onProgress }: PackOptions,
+): Promise<{ parts: BlobPart[]; embedded: number; skipped: string[]; outside: number }> {
+  const sizes = new Map(library.map(f => [f.path, f.size]))
+  const wanted: { path: string; name: string }[] = []
+  const seen = new Set<string>()
+  let outside = 0
   for (const seq of seqs) for (const step of seq.steps) for (const ov of step.overlays ?? []) {
-    if (ov.kind === 'text' || !ov.path || ov.dataUrl || ov.name in media || skipped.has(ov.name)) continue
+    if (ov.kind === 'text' || !ov.path || ov.dataUrl) continue
+    if (!sizes.has(ov.path)) { outside++; continue }
+    if (!seen.has(ov.path)) { seen.add(ov.path); wanted.push({ path: ov.path, name: ov.name }) }
+  }
+
+  // keyed by path, not by name: two different files called logo.png used to
+  // collapse into one picture, and a file called `toString` was "already there"
+  const keyOf = new Map<string, string>()
+  const skipped: string[] = []
+  const media: BlobPart[] = []
+  let total = 0
+  for (let i = 0; i < wanted.length; i++) {
+    const { path, name } = wanted[i]
+    onProgress?.(i + 1, wanted.length)
+    const known = sizes.get(path)
     try {
-      const bytes = new Uint8Array(await read(ov.path))
-      if (bytes.length > cap || total + bytes.length > totalCap) { skipped.add(ov.name); continue }
+      if (known !== undefined && (known > cap || total + known > totalCap)) throw new Error('over the cap')
+      const buf = await read(path)
+      const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf)
+      if (bytes.length > cap || total + bytes.length > totalCap) throw new Error('over the cap')
+      const key = [...keyOf.values()].some(k => k.toLowerCase() === name.toLowerCase()) ? freeName(name, [...keyOf.values()]) : name
+      const pieces: string[] = [`${keyOf.size ? ',' : ''}${JSON.stringify(key)}:"data:${imageMime(name)};base64,`]
+      for (let at = 0; at < bytes.length; at += B64_SLICE) {
+        let bin = ''
+        // in slices: one fromCharCode(...bytes) on megabytes overflows the stack
+        for (let j = at, end = Math.min(bytes.length, at + B64_SLICE); j < end; j += 0x8000) bin += String.fromCharCode(...bytes.subarray(j, Math.min(end, j + 0x8000)))
+        pieces.push(btoa(bin))
+        await tick()
+      }
+      pieces.push('"')
+      // a Blob per file: the final Blob then joins Blobs by reference instead of encoding 130 MB of text in one go
+      media.push(new Blob(pieces))
       total += bytes.length
-      media[ov.name] = toDataUrl(bytes, ov.name)
+      keyOf.set(path, key)
     } catch {
-      skipped.add(ov.name)
+      skipped.push(name)
     }
+    await tick()
   }
-  return { bundle: { format: BUNDLE_FORMAT, version: 2, sequences: seqs, media }, skipped: [...skipped] }
-}
 
-/** A parsed export file, new or old → sequences plus the media it carries (none in an old file) */
-export function unpackSequences(raw: unknown): { sequences: Sequence[]; media: Record<string, string> } {
-  if (Array.isArray(raw)) return { sequences: migrateAll(raw), media: {} }
-  const b = raw as Partial<SequenceBundle> | null
-  if (!b || typeof b !== 'object') return { sequences: [], media: {} }
-  const media: Record<string, string> = {}
-  if (b.media && typeof b.media === 'object') {
-    for (const [name, url] of Object.entries(b.media)) {
-      if (typeof url === 'string' && DATA_IMAGE_RE.test(url)) media[name] = url
-    }
-  }
-  return { sequences: migrateAll(b.sequences), media }
-}
-
-/** `logo.png` → `logo-2.png`, `logo-3.png`… the first one not in `taken` */
-export function freeName(name: string, taken: string[]): string {
-  const dot = name.lastIndexOf('.')
-  const stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : ''
-  for (let n = 2; ; n++) {
-    const candidate = `${stem}-${n}${ext}`
-    if (!taken.includes(candidate)) return candidate
-  }
-}
-
-/** Point the imported steps at where their media now lives (`saved`: name → local path) */
-export function repointMedia(seqs: Sequence[], saved: Record<string, string>): Sequence[] {
-  return seqs.map(seq => ({
+  const out = seqs.map(seq => ({
     ...seq,
     steps: seq.steps.map(step => step.overlays ? {
       ...step,
-      overlays: step.overlays.map(ov => (ov.kind !== 'text' && !ov.dataUrl && Object.hasOwn(saved, ov.name) ? { ...ov, path: saved[ov.name] } : ov)),
+      overlays: step.overlays.map(ov => {
+        const key = ov.kind !== 'text' && !ov.dataUrl && ov.path ? keyOf.get(ov.path) : undefined
+        if (key === undefined) return ov
+        const { path: _local, ...rest } = ov
+        return { ...rest, media: key }
+      }),
     } : step),
   }))
+  return {
+    parts: [`{"format":${JSON.stringify(BUNDLE_FORMAT)},"version":2,"sequences":${JSON.stringify(out)},"media":{`, ...media, '}}'],
+    embedded: keyOf.size, skipped, outside,
+  }
+}
+
+/**
+ * A parsed export file, new or old → sequences plus the pictures it carries
+ * (none in an old file). `refused` names what will not go near the library:
+ * not a base64 image, not an image file name, over `cap`, or past `totalCap`.
+ * Sizes are read off the string length: nothing is decoded here.
+ */
+export function unpackSequences(
+  raw: unknown, cap = MEDIA_CAP_BYTES, totalCap = MEDIA_TOTAL_CAP_BYTES,
+): { sequences: Sequence[]; media: Map<string, string>; refused: string[] } {
+  const media = new Map<string, string>()
+  const refused: string[] = []
+  if (Array.isArray(raw)) return { sequences: migrateAll(raw), media, refused }
+  const b = raw as Partial<SequenceBundle> | null
+  if (!b || typeof b !== 'object') return { sequences: [], media, refused }
+  if (b.media && typeof b.media === 'object') {
+    let total = 0
+    for (const [key, url] of Object.entries(b.media)) {
+      const size = isImageDataUrl(url) && IMAGE_RE.test(key) ? dataUrlBytes(url) : Infinity
+      if (size > cap || total + size > totalCap) { refused.push(key); continue }
+      total += size
+      media.set(key, url)
+    }
+  }
+  return { sequences: migrateAll(b.sequences), media, refused }
+}
+
+/** The media keys the steps actually use: a picture no step shows is not worth a place in the library */
+export function usedMedia(seqs: Sequence[]): Set<string> {
+  const used = new Set<string>()
+  for (const seq of seqs) for (const step of seq.steps) for (const ov of step.overlays ?? []) {
+    if (ov.kind !== 'text' && !ov.dataUrl) used.add(ov.media ?? ov.name)
+  }
+  return used
+}
+
+/**
+ * Imported sequences → sequences that only point into this computer's library.
+ * `saved`: media key → where main wrote it; `library`: every path the library
+ * lists. Per graphic, in this order: an inline picture within `cap` stays
+ * inline; a picture saved from the file is `repointed`; a path that is one of
+ * this library's own files is `kept`; anything else is `dropped` — the graphic
+ * goes, the step stays. No path from the file survives on its own word.
+ */
+export function localizeSequences(
+  seqs: Sequence[], saved: Map<string, string>, library: Set<string>, cap = MEDIA_CAP_BYTES,
+): { sequences: Sequence[]; repointed: number; kept: number; dropped: number } {
+  let repointed = 0, kept = 0, dropped = 0
+  const local = (ov: StepOverlay): StepOverlay | null => {
+    const { path, media, dataUrl, ...rest } = ov
+    if (ov.kind === 'text') return rest
+    if (dataUrl && dataUrlBytes(dataUrl) <= cap) return { ...rest, dataUrl }
+    const here = saved.get(media ?? ov.name)
+    if (here) { repointed++; return { ...rest, path: here } }
+    if (path && library.has(path)) { kept++; return { ...rest, path } }
+    dropped++
+    return null
+  }
+  const sequences = seqs.map(seq => ({
+    ...seq,
+    steps: seq.steps.map(step => step.overlays
+      ? { ...step, overlays: step.overlays.map(local).filter((o): o is StepOverlay => !!o) }
+      : step),
+  }))
+  return { sequences, repointed, kept, dropped }
 }
