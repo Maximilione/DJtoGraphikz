@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { pushToast } from '../Toasts/Toasts'
 import { NO_NETWORK_HINT } from '../../soundcheck'
+import { useModal } from '../../useModal'
 
 interface RemoteModalProps {
   onClose: () => void
@@ -31,18 +32,11 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
   useEffect(() => { load().catch(e => setErr((e as Error).message)) }, [])
   const noNetwork = !!info?.url && /\/\/127\./.test(info.url)
 
-  // Escape closes: without it a modal could only be dismissed with the mouse.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
+  const dialog = useModal<HTMLDivElement>(onClose)
 
   return (
     <div className="onboarding-backdrop" onClick={onClose}>
-      {/* shortcut: no aria-modal and no focus trap, add both together when a modal gets focus management */}
-      <div className="onboarding-card" role="dialog" aria-label="Remote dal telefono" style={{ width: '340px', alignItems: 'center', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+      <div ref={dialog} tabIndex={-1} className="onboarding-card" role="dialog" aria-modal="true" aria-label="Remote dal telefono" style={{ width: '340px', alignItems: 'center', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
         <h2>Remote dal telefono</h2>
         <p className="onboarding-hint">
           Telefono sulla <b>stessa rete wifi</b>: inquadra il QR, poi inserisci il codice di abbinamento.

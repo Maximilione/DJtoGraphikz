@@ -24,8 +24,10 @@ const MAX_SESSIONS = 4
 
 let pairingCode = ''
 let sessionTokens: string[] = []   // up to MAX_SESSIONS phones paired at once
-let failedAttempts = 0
-let lockedUntil = 0
+// Wrong codes and lockout per client address: one host on the LAN must not
+// keep pairing locked for everyone. Bounded: the oldest entry goes first.
+const MAX_PAIR_CLIENTS = 64
+const pairFailures = new Map<string, { fails: number; lockedUntil: number }>()
 let port = BASE_PORT
 /**
  * The last engine snapshot as it arrived (30Hz while anything moves) and
@@ -246,24 +248,30 @@ export function setupRemoteServer(
 
     if (req.method === 'POST' && url === '/pair') {
       const now = Date.now()
-      if (now < lockedUntil) {
-        json(res, 429, { error: `Troppi tentativi. Riprova tra ${Math.ceil((lockedUntil - now) / 1000)}s` })
+      const client = req.socket.remoteAddress ?? ''
+      const failed = pairFailures.get(client)
+      if (failed && now < failed.lockedUntil) {
+        json(res, 429, { error: `Troppi tentativi. Riprova tra ${Math.ceil((failed.lockedUntil - now) / 1000)}s` })
         return
       }
       try {
         const { code } = JSON.parse(await readBody(req))
         if (typeof code === 'string' && safeEqual(code, pairingCode)) {
-          failedAttempts = 0
+          pairFailures.delete(client)
           const token = randomBytes(24).toString('hex')
           sessionTokens.push(token)
           if (sessionTokens.length > MAX_SESSIONS) sessionTokens.shift()   // drop oldest
           json(res, 200, { token })
         } else {
-          failedAttempts++
-          if (failedAttempts >= MAX_PAIR_ATTEMPTS) {
-            lockedUntil = now + LOCKOUT_MS
-            failedAttempts = 0
+          const f = failed ?? { fails: 0, lockedUntil: 0 }
+          f.fails++
+          if (f.fails >= MAX_PAIR_ATTEMPTS) {
+            f.lockedUntil = now + LOCKOUT_MS
+            f.fails = 0
           }
+          pairFailures.delete(client)   // re-insert: the map stays ordered oldest first
+          pairFailures.set(client, f)
+          if (pairFailures.size > MAX_PAIR_CLIENTS) pairFailures.delete(pairFailures.keys().next().value!)
           json(res, 401, { error: 'Codice errato' })
         }
       } catch {

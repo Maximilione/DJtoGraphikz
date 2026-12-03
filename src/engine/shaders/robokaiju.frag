@@ -39,6 +39,8 @@ uniform float tape;
 // specular. That is what makes latex read as latex.
 const float TAU = 6.2831853;
 
+// x * x, not pow(x, 2.0): pow of a negative base is undefined in GLSL ES
+float sqr(float x) { return x * x; }
 float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(27.17, 91.43))) * 43758.5453); }
 float vn(vec2 p) {
@@ -84,9 +86,10 @@ vec3 smin3(vec3 a, vec3 b, float k) {
   float h = clamp(0.5 + 0.5 * (b.x - a.x) / k, 0.0, 1.0);
   return vec3(mix(b.x, a.x, h) - k * h * (1.0 - h), mix(b.yz, a.yz, h));
 }
+// a == b (a spark too slow to have a tail) must give the distance to the point, not 0/0
 float sdSeg(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a, ba = b - a;
-  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+  return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0));
 }
 
 // light a field as a rounded solid. rad = how far in the surface keeps
@@ -100,7 +103,7 @@ void lit(vec3 dg, float rad, vec3 alb, float gloss, vec2 bn) {
   vec3 n = normalize(vec3(dg.yz * (1.0 - t) + bn, z + 0.06));
   float dif = max(dot(n, gL) * 0.8 + 0.2, 0.0);
   float sp = pow(max(dot(n, normalize(gL + vec3(0.0, 0.0, 1.0))), 0.0), mix(10.0, 110.0, gloss)) * gloss * (0.35 + 2.2 * gloss);
-  float rim = pow(1.0 - n.z, 2.2) * max(dot(n.xy, -normalize(gL.xy)) * 0.6 + 0.6, 0.0);
+  float rim = pow(max(1.0 - n.z, 0.0), 2.2) * max(dot(n.xy, -normalize(gL.xy)) * 0.6 + 0.6, 0.0);
   vec3 c = alb * (gAmb + gKey * dif) + gKey * sp + gRim * rim * (0.2 + 0.6 * alb + 0.3 * gloss);
   c *= 0.5 + 0.5 * smoothstep(0.0, 0.3, t);
   gCol = mix(gCol, c, aa(d) * gAlpha);
@@ -494,7 +497,7 @@ vec3 render(vec2 fc) {
   // ---- smoke machine along the street ----
   // it drifts a whole pixel at a time: solid wisps in two flat tones, with a checkerboard rim
   float hz = fbm(vec2((q.x + gCam - floor(uTime * 3.4)) * 0.012, q.y * 0.03));
-  float hv = gHaze * 0.75 * exp(-pow((q.y - GY - 6.0) / 22.0, 2.0)) * (0.3 + hz);
+  float hv = gHaze * 0.75 * exp(-sqr((q.y - GY - 6.0) / 22.0)) * (0.3 + hz);
   if (hv > 0.62 || (hv > 0.46 && bayer2(gVQ) < 0.4)) gCol = mix(dusk * 0.6, vec3(0.3, 0.28, 0.4), 0.5) * (hv > 0.85 ? 1.25 : 1.0);
   return gCol;
 }

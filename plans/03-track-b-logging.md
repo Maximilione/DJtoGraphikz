@@ -4,8 +4,26 @@ Tre fasi. **Leggere `plans/00-allowed-apis.md §0.7` prima di ognuna**: contiene
 la superficie attuale del logger, i quattro contratti di stringa che il gate di
 rilascio legge, e l'elenco di cosa finisce oggi nel log e non può uscire.
 
-Il logger esiste già (`src/main/debug-log.ts`, 109 righe). Queste fasi lo
-**estendono**, non lo sostituiscono.
+Il logger esiste già (`src/main/debug-log.ts`, 109 righe a v0.35, 166 oggi).
+Queste fasi lo **estendono**, non lo sostituiscono.
+
+**Stato reale al 2026-12-03 (v0.83.1-beta): traccia aperta, 2 caselle su 16.**
+Nessuna delle tre fasi è stata fatta come batch, ma una parte di B1 è entrata nel
+codice per altre strade. C'è: scritture a lotti ogni 250 ms senza `statSync` per
+riga (`appendFile`, non uno stream); errori non gestiti e rejection del renderer
+di controllo nel log con lo stack (`src/renderer/main.tsx`, più `PanelBoundary` e
+`safeListener`); il renderer di controllo che logga (`App.tsx`, `sweep.ts`); il
+doppione degli errori tolto; `log:renderer` che accetta solo stringhe, toglie i
+newline dal tag e lo taglia a 64 caratteri, con tetto di 4000 caratteri per riga.
+Non c'è: il formato JSON Lines (il file è ancora testo `HH:MM:SS.mmm [tag]
+messaggio`, e `check-output.py` lo legge così), la rotazione (a 5 MB il log si
+ferma, scrive una riga che lo dice e da lì passano solo i `fatal`), i livelli
+`info`/`debug`, l'`Error` nel main (passa ancora da `JSON.stringify`), la lista
+consentita dei tag e il `src` deciso dal main, la pulizia dei newline in `msg`.
+B2 e B3 non sono iniziate: nessuna redazione, nessun pacchetto diagnostico,
+nessun invio remoto; `getLogPath()` e `log:path` restano senza chiamanti, e il
+codice di accoppiamento è ancora nel log in chiaro (`remote-server.ts:341`).
+I canali IPC sono sempre tre: `log:path`, `log:open`, `log:renderer`.
 
 ---
 
@@ -89,16 +107,28 @@ allora affiancata da un `healthData(): Record<string, unknown>` — senza toccar
 
 ### Lista di verifica
 - [ ] `yarn check:output` verde. Se si è scelta la strada (b), il gate è stato
-      modificato **e** riprovato nello stesso batch.
+      modificato **e** riprovato nello stesso batch. *(aperto: nessuna delle due
+      strade è stata scelta, il formato del log non è cambiato)*
 - [ ] Una sessione nuova produce un file dove **ogni riga è JSON valido**:
       `node -e "require('fs').readFileSync(f,'utf8').split('\n').filter(Boolean).forEach(JSON.parse)"`
-- [ ] Un errore lanciato apposta nel renderer di controllo compare nel log
-      **con lo stack**, non come `[object Object]`.
+      *(aperto: il file è ancora testo semplice)*
+- [x] Un errore lanciato apposta nel renderer di controllo compare nel log
+      **con lo stack**, non come `[object Object]`. — verificato il 2026-12-03
+      nel codice: `src/renderer/main.tsx` registra `error` e
+      `unhandledrejection` e passa `stack` a `logToFile`. Non provato lanciando
+      un errore nell'app.
 - [ ] Superata la soglia di rotazione, la sessione **continua** a loggare su un
       nuovo segmento. Verificare abbassando il tetto a 64 KB per la prova.
-- [ ] `grep -c "RENDERER ERROR" <log>` = 0: il doppione è sparito.
+      *(aperto: nessuna rotazione; oltre i 5 MB il log lo dichiara con una riga
+      e poi scrive solo i `fatal`)*
+- [x] `grep -c "RENDERER ERROR" <log>` = 0: il doppione è sparito. —
+      verificato il 2026-12-03: la stringa non compare più in `src/`, `logWindow`
+      è l'unico punto che registra la console dei renderer, e l'ultimo log di
+      sessione (v0.83.0-beta) dà 0.
 - [ ] Un renderer che chiama `logToFile('main/log', 'x\ny')` **non** produce due
-      righe né un evento con `src: 'main'`.
+      righe né un evento con `src: 'main'`. *(aperto, fatto a metà: i newline
+      sono tolti dal **tag** ma non dal messaggio, e un renderer può ancora
+      scrivere il tag `main/log`)*
 
 ### ⛔ Guardie contro gli anti-pattern
 - Non aggiungere una dipendenza di logging. `update-check.ts` mostra che questa
@@ -152,11 +182,14 @@ dirlo lo stesso sarebbe la disonestà che l'audit ha già rilevato altrove.
 
 ### Lista di verifica
 - [ ] `grep -E "pairing code [0-9]{6}" <log>` = 0 righe, su una sessione nuova.
+      *(aperto: `remote-server.ts:341` lo scrive ancora, e l'ultimo log di
+      sessione ne contiene una riga)*
 - [ ] `grep -c "$(whoami)" <log>` = 0 nel file destinato a uscire.
 - [ ] Enumerazione completa dei `console.warn|error` di renderer ed engine
       allegata al commit, con la decisione presa per ognuno.
 - [ ] Il pacchetto diagnostico si apre, contiene i segmenti attesi, e nessuno
-      dei pattern sopra.
+      dei pattern sopra. *(aperto: il pacchetto non esiste; nel menu Aiuto c'è
+      solo "Apri log della sessione")*
 - [ ] `yarn check:output` verde.
 
 ---
@@ -197,7 +230,8 @@ dirlo lo stesso sarebbe la disonestà che l'audit ha già rilevato altrove.
 
 ### Lista di verifica
 - [ ] Con l'invio spento — cioè di default — **zero pacchetti** verso l'esterno.
-      Verificare con `tcpdump` o un proxy, non leggendo il codice.
+      Verificare con `tcpdump` o un proxy, non leggendo il codice. *(controllo
+      manuale; oggi l'invio remoto non esiste affatto)*
 - [ ] Con la rete staccata l'app non rallenta e non mostra errori; la coda
       cresce e si svuota al ritorno della rete.
 - [ ] Quello che arriva all'endpoint non contiene nessuno dei pattern di B2.

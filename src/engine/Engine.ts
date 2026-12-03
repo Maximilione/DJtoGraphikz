@@ -566,9 +566,6 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
     passes: [{ frag: swarmSimFrag, buffer: 'P', rows: 192, cols: 192, nearest: true }],
     build: (u) => buildPointCloud(u, 192, swarmVert, swarmFrag),
   },
-  // 768x768 = 589,824 points, positioned analytically in the vertex shader:
-  // no simulation buffer, so the cost is vertex ALU plus additive fill. The
-  // count is the ceiling on integrated GPUs; the sprites are 1.5-8 px.
   cathedral: cathedralFrag,
   chrome: chromeFrag,
   crystals: crystalsFrag,
@@ -621,6 +618,9 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   // buffer alone was 4.7 Mpx). Same framing (uResolution is the buffer's),
   // a quarter of the GPU work, softer — the upscale sharpens a touch.
   mandelbulb: { passes: [{ frag: mandelbulbFrag, buffer: 'M', scale: 0.5 }], main: upscaleFrag },
+  // 768x768 = 589,824 points, positioned analytically in the vertex shader:
+  // no simulation buffer, so the cost is vertex ALU plus additive fill. The
+  // count is the ceiling on integrated GPUs; the sprites are 1.5-8 px.
   galaxy: { build: (u) => buildPointCloud(u, 768, galaxyVert, galaxyFrag) },
   // a loaded 3D model (or the procedural default); see meshModel.ts
   mesh: { build: buildMesh },
@@ -1637,7 +1637,8 @@ export class Engine {
       this.startTransition(id)
       return
     }
-    if (id === this.currentEffect) return
+    // re-picking what is on air cancels a queued effect, or it fires on the next beat
+    if (id === this.currentEffect) { this.transitionPending = null; return }
 
     // If beat-sync is on and no beat right now, queue the transition
     if (this.transitionBeatSync) {
@@ -1811,6 +1812,7 @@ export class Engine {
 
       // Cancel any in-progress transition
       this.cancelCurrentTransition()
+      this.perfCeil = 1   // a new effect: the ceiling the old one hit is not its own (see startTransition)
       this.disposeEffectMaterial(this.mainMaterial)
       this.mainMaterial = mat
       if (chain) this.chains.set(mat, chain)
@@ -2582,9 +2584,7 @@ export class Engine {
       this.rollWallStart = performance.now()
       this.rollEffectBase = this.effectTime
       this.rollBeatBase = this.beatClock
-    } else if (division > 0) {
-      // changing the division mid-roll keeps the same start
-    }
+    }   // changing the division mid-roll keeps the same start
     this.rollDivision = division
     this.emitState()
   }
@@ -2660,7 +2660,7 @@ export class Engine {
   // ---- Remote (output window) API ----
 
   /** Feed audio received over IPC. Beats are latched so each one is consumed exactly once. */
-  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; spectrum?: Uint8Array }) {
+  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; bassTime?: number; highTime?: number; spectrum?: Uint8Array }) {
     this.smoothBass = data.bass || 0
     this.smoothMid = data.mid || 0
     this.smoothHigh = data.high || 0
@@ -2680,6 +2680,8 @@ export class Engine {
       if (this.spectrumTex) this.spectrumTex.needsUpdate = true
     }
     if (typeof data.effectTime === 'number') this.effectTime = data.effectTime
+    if (typeof data.bassTime === 'number') this.bassTime = data.bassTime
+    if (typeof data.highTime === 'number') this.highTime = data.highTime
     if (data.phase) this.phase = data.phase
     if (data.beatDetected) this.pendingBeat = true
   }
@@ -3109,11 +3111,8 @@ export class Engine {
       effect: this.currentEffect,
       post: this.postChain.map(p => p.id),
       postAmounts: amounts,
-      colors: [
-        '#' + this.colors[0].getHexString(),
-        '#' + this.colors[1].getHexString(),
-        '#' + this.colors[2].getHexString(),
-      ],
+      // the target palette, as stateSnapshot: saved mid-lerp it was neither the old nor the new one
+      colors: this.targetColors.map(c => '#' + c.getHexString()) as [string, string, string],
       grade: { ...this.grade },
       motionBlur: this.motionBlur,
       deckBEffect: this.deckBEffect,
@@ -3970,6 +3969,9 @@ export class Engine {
   /** Render a fullscreen material into a target (null = screen) */
   private renderPass(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
     this.postQuad.material = mat
+    // a target that drew the mesh keeps its depth (rtA): a fullscreen pass must
+    // not test against it, or it skips the pixels where the model is nearer
+    mat.depthTest = false
     this.renderer.setRenderTarget(target)
     // no clear: the opaque fullscreen quad overwrites every pixel
     this.renderer.render(this.postScene, this.camera)
@@ -4142,6 +4144,8 @@ export class Engine {
         // value is the authority, local accumulation just fills the gaps
         beatClock: this.beatClock,
         effectTime: this.effectTime,
+        bassTime: this.bassTime,
+        highTime: this.highTime,
         // the packed texture bytes, not the raw bins: the projector gets
         // exactly the picture the control window is drawing, no second pack
         spectrum: this.spectrumPixels,

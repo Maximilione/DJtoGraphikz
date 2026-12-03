@@ -47,6 +47,8 @@ const float VR = 2.8;
 const float SW = 13.0;
 const float SK = 4.5;
 
+// x * x, not pow(x, 2.0): pow of a negative base is undefined in GLSL ES
+float sqr(float x) { return x * x; }
 float hash11(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float rh(float n, float k) { return hash11(mod(n, 997.0) + k * 31.0); }
@@ -372,7 +374,7 @@ void main() {
       float e = 2.0 * sl * sqrt(1.0 - sl * sl);
       ch = e > 0.0 ? mix(vec3(0.9, 0.92, 0.96), vec3(0.12, 0.14, 0.22), smoothstep(0.0, 0.85, e))
                    : mix(vec3(0.01), vec3(0.17, 0.18, 0.22), smoothstep(0.0, -0.95, e));
-      ch += vec3(0.5) * exp(-pow((sl + 0.45) / 0.07, 2.0));
+      ch += vec3(0.5) * exp(-sqr((sl + 0.45) / 0.07));
       ch *= 0.72 + 0.28 * g.y;
       ch += c1 * 0.2 * neonI * exp(-u * 5.0);
       // highs: glints that hop along the bezel
@@ -486,17 +488,17 @@ void main() {
       rc += vec3(1.0) * hot * pulse * 0.22 * exp(-max(dHot, 0.0) * 5.0) * step(abs(lx), half_);
       // the cylinder: falls off toward the top and bottom, one soft band of light above centre
       rc *= 0.12 + 0.88 * pow(cosT, 1.4);
-      rc += vec3(0.75, 0.8, 0.9) * 0.07 * exp(-pow((th - 0.62) / 0.13, 2.0)) * step(abs(lx), half_);
+      rc += vec3(0.75, 0.8, 0.9) * 0.07 * exp(-sqr((th - 0.62) / 0.13)) * step(abs(lx), half_);
       rc *= 0.75 + 0.25 * smoothstep(half_, half_ - 0.03, abs(lx));
       // dividers between the reels
       float dv = smoothstep(half_ - px, half_ + px, abs(lx));
-      vec3 post = vec3(0.05, 0.052, 0.06) + vec3(0.25) * exp(-pow((abs(lx) - 0.5 * colW) / 0.0025, 2.0)) * (0.4 + 0.6 * cosT);
+      vec3 post = vec3(0.05, 0.052, 0.06) + vec3(0.25) * exp(-sqr((abs(lx) - 0.5 * colW) / 0.0025)) * (0.4 + 0.6 * cosT);
       rc = mix(rc, post, dv);
 
       // glass: payline, a diagonal reflection, shadow under the frame
       float line = smoothstep(0.0035 + px, 0.0035 - px, a.y);
       rc = mix(rc, c1 * (0.45 + 0.35 * uBass), line * 0.4);
-      rc += mix(c1, vec3(1.0), 0.5) * paying * pay * pulse * (0.9 * line + 0.3 * exp(-pow(p.y / 0.035, 2.0)));
+      rc += mix(c1, vec3(1.0), 0.5) * paying * pay * pulse * (0.9 * line + 0.3 * exp(-sqr(p.y / 0.035)));
       rc += vec3(0.6, 0.7, 0.9) * 0.022 * smoothstep(0.1, 0.0, abs(p.x * 0.6 + p.y - 0.12));
       rc *= 0.45 + 0.55 * smoothstep(WIN.y, WIN.y - 0.03, a.y);
       col = rc;

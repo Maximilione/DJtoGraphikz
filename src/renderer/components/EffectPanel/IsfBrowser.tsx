@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { useModal } from '../../useModal'
 
 interface IsfEntry { id: string; title: string; user: string; thumb: string; stars: number }
 
@@ -27,11 +28,7 @@ export function IsfBrowser({ onClose, onImported }: IsfBrowserProps) {
     return () => { alive = false }
   }, [])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialog = useModal<HTMLDivElement>(onClose)
 
   const matches = useMemo(() => {
     if (!index) return []
@@ -61,8 +58,11 @@ export function IsfBrowser({ onClose, onImported }: IsfBrowserProps) {
   return (
     <div className="onboarding-backdrop" onClick={onClose}>
       <div
+        ref={dialog}
+        tabIndex={-1}
         className="onboarding-card"
         role="dialog"
+        aria-modal="true"
         aria-label="Libreria ISF online"
         onClick={e => e.stopPropagation()}
         style={{ maxWidth: 720, width: '90vw', maxHeight: '82vh', display: 'flex', flexDirection: 'column' }}

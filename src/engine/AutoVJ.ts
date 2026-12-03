@@ -12,8 +12,9 @@ import type { Key } from './audio/KeyDetector'
  * holds still. This one follows the track:
  *
  * - **Phase.** The bass envelope says whether there is a kick; the energy
- *   envelope says how hard the room is going. Three phases: `break` (no kick),
- *   `groove`, `peak`. Every scene is written for one of them.
+ *   envelope says how hard the room is going. Four phases: `break` (no kick),
+ *   `build` (still no kick, loudness rising), `groove`, `peak`. Every scene is
+ *   written for one of them.
  * - **The drop.** A kick coming back after a break is the one moment that
  *   matters. The scene cuts — no fade — on that first kick, to a peak scene,
  *   with a fresh palette. Everything else waits for a downbeat.

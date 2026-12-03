@@ -46,6 +46,8 @@ const float SY = -0.2;                   // far kerb
 const float TAU = 6.2831853;
 const vec3 INK = vec3(0.04, 0.03, 0.08);
 
+// x * x, not pow(x, 2.0): pow of a negative base is undefined in GLSL ES
+float sqr(float x) { return x * x; }
 float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(27.17, 91.43))) * 43758.5453); }
 float vn(vec2 p) {
@@ -388,7 +390,7 @@ vec3 render(vec2 iq) {
     float ci = floor(X / 0.9);
     // the nearer the toes, the further the car is thrown, and it turns over in the air
     float carx = (ci + 0.5) * 0.9 - S1 * gVP;
-    float near = exp(-pow((carx - fx - 1.0) / 0.45, 2.0));
+    float near = exp(-sqr((carx - fx - 1.0) / 0.45));
     float jp = clamp(gImpAge * 2.2 - 0.2 * h11(ci), 0.0, 1.0);
     float jump = sn(sin(jp * 3.14159) * (0.04 + 0.22 * near));
     vec2 c = (vec2(mod(X, 0.9) - 0.45, p.y - sn(SY) - sn(0.012) - jump)) / 0.085 - vec2(0.0, 0.35);
@@ -435,7 +437,7 @@ vec3 render(vec2 iq) {
   int nh = gHaze * exp(-hy * hy) > 0.31 ? 1 : 0;
   for (int i = 0; i < nh; i++) {
     float hz = fbm(vec2((gQ.x + nv(gSc * 1.2)) * gVP * 2.2 - uTime * 0.05, p.y * 13.0));
-    puff(gHaze * (0.5 + 0.5 * exp(-gImpAge * 2.0)) * exp(-pow((p.y + 0.27) / 0.14, 2.0)) * hz * hz, hazeC, mix(hazeC, vec3(0.95, 0.94, 0.9), 0.5));
+    puff(gHaze * (0.5 + 0.5 * exp(-gImpAge * 2.0)) * exp(-sqr((p.y + 0.27) / 0.14)) * hz * hz, hazeC, mix(hazeC, vec3(0.95, 0.94, 0.9), 0.5));
   }
 
   // ---- the feet ----
@@ -449,7 +451,7 @@ vec3 render(vec2 iq) {
   for (int j = 0; j < 4; j++) {
     if (j == 2 && gBolt.z < 0.5) continue;
     vec4 hs = j == 0 ? gS0 : j == 1 ? gS1 : j == 3 ? gS2 : vec4(gBolt.xy - vec2(0.0, 60.0 * gVP), 0.0, F_BOLT + mod(floor(uTime * 12.0), 4.0));
-    vec2 s2 = (p - vec2(hs.x, hs.z)) / vec2(0.075, 0.013);
+    vec2 s2 = (p - snapv(vec2(hs.x, hs.z))) / vec2(0.075, 0.013);                // on the grid, like the feet above it
     if (j != 2 && dot(s2, s2) < 1.0) gCol = shade(gCol);
     heroSprite(p, hs.xy, j == 1 ? gBolt.w : j == 2 ? -1.0 : 1.0, hs.w, j == 0 ? cA : j == 3 ? cC : cB, j == 0 ? 0.0 : j == 3 ? 2.0 : 1.0);
   }
@@ -477,14 +479,17 @@ vec4 hero(int k) {
   hop = mix(hop, 0.12 * sin(dv * 3.14159), wT);
   x += 0.06 * sin(dv * 3.14159);
   float lb = k == 2 ? 0.0 : smoothstep(0.5 + 0.06 * fk, 0.6 + 0.06 * fk, gU) * (1.0 - smoothstep(0.84, 0.92, gU));
-  float fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(uBeatClock * 1.5 + fk * 0.37) * 12.0);
+  // the six drawings of the run in a beat, about 12 a second (at nine a beat each lasted three frames and the legs buzzed)
+  float fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(uBeatClock + fk * 0.37) * 12.0);
   if (wT > 0.5) fr = F_FLIP + floor(dv * 11.99);
   if (k == 1) {
     // on the stomps with no charges, the second one turns and puts a bolt into the toes
     float on = mod(gM, 2.0) > 0.5 ? 1.0 : 0.0;
-    float bp = clamp((gU - 0.1) / 0.24, 0.0, 1.0) * on;
+    // (over 1.76 beats: a drawing of turning either side, held a tenth of a second, and the ten cells of the shot at
+    // about 16 a second; in 0.96 beats they went by at 27, the turn in a single frame. The bolt now lands with its sparks)
+    float bp = clamp((gU - 0.1) / 0.44, 0.0, 1.0) * on;
     float act = step(0.001, bp) * step(bp, 0.999);
-    if (act > 0.5) fr = bp < 0.08 ? F_TURN : bp > 0.92 ? F_TURN + 1.0 : F_BLAST + floor(clamp((bp - 0.08) / 0.84, 0.0, 1.0) * 9.99);
+    if (act > 0.5) fr = bp < 0.12 || bp > 0.88 ? F_TURN : F_BLAST + floor(clamp((bp - 0.12) / 0.76, 0.0, 1.0) * 9.99);
     float fl = clamp((bp - 0.52) / 0.4, 0.0, 1.0);
     float toe = land(gM) - gU * 4.0 * 0.2 * clamp(pace, 0.3, 3.0) + 1.0;
     gBolt = vec4(mix(x - 0.2, toe, fl), mix(-0.22, -0.24, fl), step(0.001, fl) * step(fl, 0.999) * on, act > 0.5 ? -1.0 : 1.0);

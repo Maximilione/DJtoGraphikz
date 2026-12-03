@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Scramble the renderer bundle after `electron-vite build`. The main process
- * and the preload are already V8 bytecode (bytecodePlugin); the renderer
- * cannot be (no node integration), so it gets javascript-obfuscator with the
+ * is already V8 bytecode (bytecodePlugin; the preload is not, it is only IPC
+ * channel names); the renderer cannot be (no node integration), so it gets javascript-obfuscator with the
  * light settings: renamed identifiers, strings (the GLSL included) in an
  * encoded array. No control-flow flattening and no dead code: those cost
  * frame time, and the engine runs at 60 fps.

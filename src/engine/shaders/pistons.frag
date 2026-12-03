@@ -2,12 +2,8 @@ precision highp float;
 
 uniform float uTime;
 uniform float uBass;
-uniform float uMid;
-uniform float uHigh;
-uniform float uEnergy;
 uniform float uBeat;
 uniform float uBassHit;
-uniform float uBassTime;
 uniform float uBeatClock;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
@@ -16,7 +12,6 @@ uniform vec2 uResolution;
 
 varying vec2 vUv;
 
-uniform float speed;
 uniform float haze;
 uniform float stagger;
 
@@ -56,7 +51,9 @@ float cycle(float ph) {
 
 // ram bottom-of-stroke height for the press at index zc, at time t
 float ramY(float zc, float t) {
-  float ph = t * speed * 0.5 - zc * stagger * 0.25;
+  // 0.75 cycles per beat. The speed slider only scales uTime (the lamp blink):
+  // the rams stay locked to the beat on purpose.
+  float ph = t * 0.75 - zc * stagger * 0.25;
   float c = cycle(ph);
   float snap = uBassHit * 0.25;
   return TOPY - STROKE * clamp(c + snap, 0.0, 1.05);

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { listAudioInputs, pickInput } from '../../audioDevices'
 import { GENRE_CONFIGS, type Genre } from '@engine/AutoVJ'
 import { seedFactoryLooks } from '../../factoryLooks'
+import { useModal } from '../../useModal'
 
 export interface OnboardingResult {
   deviceId: string
@@ -34,12 +35,8 @@ export function Onboarding({ onDone }: OnboardingProps) {
     onDone(result)
   }, [onDone])
 
-  // Escape closes: without it a modal could only be dismissed with the mouse.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') finish(null) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [finish])
+  // Escape skips the wizard, as "Salta" does
+  const dialog = useModal<HTMLDivElement>(() => finish(null))
 
   useEffect(() => {
     (async () => {
@@ -58,7 +55,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
 
   return (
     <div className="onboarding-backdrop">
-      <div className="onboarding-card" role="dialog" aria-label="Configurazione iniziale">
+      <div ref={dialog} tabIndex={-1} className="onboarding-card" role="dialog" aria-modal="true" aria-label="Configurazione iniziale">
         {/* Step indicator */}
         <div className="onboarding-steps">
           {steps.map((label, i) => (

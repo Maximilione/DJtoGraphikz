@@ -307,5 +307,5 @@
   "beam4",
   "taunt"
  ],
- "source": "scripts/toku/ingest_duel.py from scripts/toku/art/robo-*.png (table ROBO: cell name -> sheet, pose); stance 162 px"
+ "source": "scripts/toku/ingest_duel.py from robo-*.png of the raw art, kept outside the repo ($DJG_TOKU_ART or ../DJtoGraphikz-toku-art) (table ROBO: cell name -> sheet, pose); stance 162 px"
 }

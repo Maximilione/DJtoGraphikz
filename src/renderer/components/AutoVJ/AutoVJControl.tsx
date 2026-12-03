@@ -23,7 +23,10 @@ interface AutoVJControlProps {
  * of them. The list of ten became a select that carries the descriptions, so
  * both modes say the same thing and Pro spends one control where it spent ten.
  */
+/** The phase names, once. Everything that shows a phase reads them from here. */
 export const PHASE_LABEL: Record<Phase, string> = { break: 'pausa', build: 'salita', groove: 'groove', peak: 'picco' }
+/** "Pausa": the same word where it opens a line */
+export const phaseTitle = (ph: Phase) => PHASE_LABEL[ph][0].toUpperCase() + PHASE_LABEL[ph].slice(1)
 
 export function AutoVJControl({ enabled, genre, status, onToggle, onGenre, held = false, onHold }: AutoVJControlProps) {
   return (

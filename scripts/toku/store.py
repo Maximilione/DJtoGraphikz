@@ -30,8 +30,9 @@ if REDUCE:
 _done = set()
 
 
-def save(name, poses):
-    """poses: {key (a tuple): 2-D array of ints 0..255}. Where each one is on the strip goes in a text chunk."""
+def save(name, poses, notes=None):
+    """poses: {key (a tuple): 2-D array of ints 0..255}. Where each one is on the strip goes in a text chunk,
+    and so does notes: whatever stage one measured on the raw art that stage two needs (JSON)."""
     strip = np.zeros((max(p.shape[0] for p in poses.values()), sum(p.shape[1] for p in poses.values())), np.uint8)
     index, x = [], 0
     for key, p in poses.items():
@@ -42,6 +43,7 @@ def save(name, poses):
         x += w
     info = PngInfo()
     info.add_text("poses", json.dumps(index))
+    info.add_text("notes", json.dumps(notes or {}))
     POSES.mkdir(exist_ok=True)
     Image.fromarray(strip, "L").save(POSES / f"{name}.png", pnginfo=info, optimize=True)
     back = load(name)                                       # what stage two will read is what stage one made
@@ -56,12 +58,18 @@ def load(name):
     return {tuple(k): strip[:h, x:x + w].copy() for k, x, w, h in json.loads(im.text["poses"])}
 
 
+def notes(name):
+    """What stage one noted next to the poses of a character ({} if nothing)."""
+    return json.loads(Image.open(POSES / f"{name}.png").text.get("notes", "{}"))
+
+
 def staged(reduce):
-    """Wraps stage one of a script, reduce(name) -> poses: it runs on --reduce only, and the stored poses are what comes back."""
+    """Wraps stage one of a script, reduce(name) -> poses, or (poses, notes): it runs on --reduce only, and the stored poses are what comes back."""
     def poses(name):
         if REDUCE and name not in _done:
             assert RAW.is_dir(), f"no raw art in {RAW}: --reduce needs it (set DJG_TOKU_ART)"
-            save(name, reduce(name))
+            out = reduce(name)
+            save(name, *(out if isinstance(out, tuple) else (out,)))
             _done.add(name)
         return load(name)
     poses.__doc__ = reduce.__doc__

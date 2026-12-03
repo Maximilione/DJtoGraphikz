@@ -15,7 +15,7 @@ being replaced), for sheets of 6 poses on a 3x2 grid:
 
 - one scale per character: the stance (sheet 0, pose 0) comes out as tall as the stance of
   the old sheet. A sheet that drew the character smaller (the sword sheet) is brought back
-  by the size of the body (median sqrt of the body area of its poses), not of the bounding box;
+  by the size of the body (67th percentile of the sqrt of the body area of its poses), not of the bounding box;
 - the kaiju art faces left and is mirrored, the sheet faces +x;
 - cells, anchors and timing stay the ones robokaiju.frag reads. Each figure stands on the
   old figure's feet line; across, see place(). The energy pixels of the old cells
@@ -273,7 +273,8 @@ KAIJU = {
     "fire_a": (6, 3, {"fx": "mouth"}), "fire_b": (6, 3, {"fx": "mouth"}),
     "roar": (4, 4),
 }
-# what each cell of the kaiju sheet shows (robo.json already lists its own)
+# what each cell of the kaiju sheet shows (robo.json already lists its own). This table is the one read:
+# "cells" in kaiju.json is a copy of it for the reader
 KAIJU_CELLS = ("idle_a idle_b idle_c idle_b walk_1 walk_1 walk_2 walk_3 walk_3 walk_4 "
                "claw_wind claw_a_fx claw_a claw_wind claw_b_fx claw_b horn_wind horn_wind horn_fx horn horn "
                "kick_wind kick_fx kick kick_wind idle_a grab grab lift lift throw throw stun_a stun_b "

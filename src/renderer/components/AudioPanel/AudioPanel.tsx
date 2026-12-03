@@ -7,6 +7,7 @@ import { findExternal, isBuiltInLabel } from '../../../shared/audioInput'
 import type { Engine } from '@engine/Engine'
 import type { BpmMode } from '@engine/audio/AudioAnalyzer'
 import type { Phase } from '@engine/AutoVJ'
+import { PHASE_LABEL } from '../AutoVJ/AutoVJControl'
 import { keyName } from '@engine/audio/KeyDetector'
 import type { TrackChangeEvent } from '@engine/audio/TrackChange'
 import { loadIdleSettings, saveIdleSettings, type IdleSettings } from '../../idle'
@@ -41,9 +42,7 @@ function mmss(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-const PHASES: { id: Phase; label: string }[] = [
-  { id: 'break', label: 'pausa' }, { id: 'build', label: 'salita' }, { id: 'groove', label: 'groove' }, { id: 'peak', label: 'picco' },
-]
+const PHASES: Phase[] = ['break', 'build', 'groove', 'peak']
 
 /** What went wrong with the input, and what to do about it — not the raw DOMException text. */
 function audioErrorHelp(err: any, prefix: string): string {
@@ -217,7 +216,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       }
       // automatic recovery gave up (permission denied): say why instead of "Audio fermo"
       const fatal = engine.audioAnalyzer.lastError
-      if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? audioErrorHelp({ name: fatal.split(':')[0] }, 'Errore audio'))
+      if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? audioErrorHelp({ name: fatal.split(':')[0], message: fatal.replace(/: $/, '') }, 'Errore audio'))
       const lbl = engine.audioAnalyzer.currentLabel
       setActiveLabel(prev => (prev === lbl ? prev : lbl))
       // the restore in App (or Onboarding) may start on another input than the
@@ -419,10 +418,10 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       if (phaseRef.current) {
         let x = 4
         for (const ph of PHASES) {
-          const on = ph.id === phaseRef.current
+          const on = ph === phaseRef.current
           ctx.fillStyle = on ? '#00ff88' : 'rgba(255,255,255,0.28)'
-          ctx.fillText(on ? `● ${ph.label}` : `○ ${ph.label}`, x, h - 5)
-          x += ctx.measureText(`● ${ph.label}`).width + 8
+          ctx.fillText(on ? `● ${PHASE_LABEL[ph]}` : `○ ${PHASE_LABEL[ph]}`, x, h - 5)
+          x += ctx.measureText(`● ${PHASE_LABEL[ph]}`).width + 8
         }
       }
     }
@@ -471,7 +470,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     <>
         {/* what is on right now, before any control */}
         <div className="u-row" style={{ minWidth: 0 }}>
-          <div className={`status-dot${audioActive ? ' on' : ''}`} />
+          <div className={`status-dot ${audioActive ? 'on' : 'off'}`} />
           <span className="u-hint" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             color: audioActive ? 'var(--text-primary)' : undefined }}>
             {!audioActive ? 'Audio fermo'

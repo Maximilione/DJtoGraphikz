@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react'
+import React from 'react'
+import { useModal } from '../../useModal'
 
 interface QuickGuideProps {
   onClose: () => void
@@ -21,22 +22,16 @@ const pStyle: React.CSSProperties = {
 
 /** Scrollable quick guide modal. Closes on Escape or backdrop click. */
 export function QuickGuide({ onClose }: QuickGuideProps) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialog = useModal<HTMLDivElement>(onClose)
 
   return (
     <div className="onboarding-backdrop" onClick={onClose}>
       <div
+        ref={dialog}
+        tabIndex={-1}
         className="onboarding-card"
         role="dialog"
+        aria-modal="true"
         aria-label="Guida rapida"
         onClick={e => e.stopPropagation()}
         style={{ width: 620, maxWidth: '90vw', maxHeight: '80vh', overflowY: 'auto' }}

@@ -4,7 +4,7 @@
  *
  * - every scene names a real effect, real params and real post-FX (a typo
  *   here is a scene that silently applies nothing, in the middle of a set)
- * - every genre has scenes for all three phases
+ * - every genre has scenes for all four phases (break, build, groove, peak)
  * - in the groove it switches on downbeats, one phrase apart, never two of a
  *   family back to back
  * - a break fades slow into a break scene and then holds

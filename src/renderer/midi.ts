@@ -1,8 +1,9 @@
-import type { Engine, PostId } from '@engine/Engine'
+import type { Engine } from '@engine/Engine'
 import { MIDI_CLOCK } from '@engine/audio/MidiClock'
 import { readJson, writeJson } from './storage'
 import { pushToast } from './components/Toasts/Toasts'
 import { momentary } from './momentary'
+import { POST_CATEGORIES } from './catalog'
 
 // Web MIDI learn — bindings route through the same dispatchCmd used by the
 // phone remote and OSC, so MIDI can drive everything those can.
@@ -29,9 +30,9 @@ export interface MidiTarget {
   hold?: 'toggle' | 'preset'
 }
 
-const POSTS: PostId[] = ['bloom', 'rgb-split', 'chromatic', 'feedback', 'filmgrain', 'scanlines', 'pixelate', 'mirror', 'invert',
-  'rgb-delay', 'displace', 'frame-glitch', 'outline',
-  'anamorphic', 'halation']
+// Derived from the one catalog: the hand-typed list had drifted three posts
+// behind. Bindings are stored by target id (`wet:<post>`), so order is free.
+const POSTS = POST_CATEGORIES.flatMap(c => c.effects.map(fx => fx.id))
 
 export const MIDI_TARGETS: MidiTarget[] = [
   { id: 'master', label: 'Master', group: 'Mix', toCmd: v => ({ type: 'brightness', value: v }) },
