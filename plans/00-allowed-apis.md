@@ -1,5 +1,18 @@
 # Fase 0 — API consentite (scoperta della documentazione)
 
+> **Fotografia a v0.35.0-beta (`88074e9`), non lo stato attuale.** Nota aggiunta
+> il 2026-12-03, con l'app a v0.83.1-beta. I numeri di riga (soprattutto quelli
+> di `Engine.ts`, `App.tsx`, `EffectPanel.tsx`, `debug-log.ts`) e i conteggi
+> (effetti, post-FX, chiavi di localStorage, icone, listener) **non sono più
+> validi**: usare i nomi dei simboli e cercarli nel codice. Diversi difetti
+> elencati qui sono stati corretti dalle fasi A1–A4 (v0.36–v0.39) e dopo, e il
+> documento non lo riporta: prima di citarne uno come ancora vero, verificarlo.
+> La verità corrente sta in `docs/ARCHITECTURE.md` (architettura e canali IPC),
+> `src/preload/index.ts` (la superficie `window.api`) e `src/engine/Engine.ts`
+> (API pubblica del motore, `EffectId`, `PostId`, `EngineState`). Corrette qui
+> sotto solo poche righe che davano un conteggio come fatto presente; il resto
+> è lasciato com'era.
+
 Output consolidato di tre agenti di scoperta sul codice a `88074e9` (v0.35.0-beta).
 **Ogni fase successiva cita questo file.** Se una API non è qui, non esiste:
 non inventarla, cercala e aggiungila qui prima di usarla.
@@ -87,7 +100,7 @@ campi pubblici: `onStateChange` :533, `audioAnalyzer` :501
 
 ### Tipi da usare (verbatim)
 
-`EffectId` Engine.ts:119-128 (46 id) · `PostId` :129 (9) · `TransitionType` :131 ·
+`EffectId` Engine.ts:119-128 (46 id a v0.35; oggi 113, le chiavi di `EFFECT_PARAMS`) · `PostId` :129 (9 a v0.35; oggi 18) · `TransitionType` :131 ·
 `BlendMode` :136 + `BLEND_MODES` :137 · `Grade` :139-145 ·
 `EngineState` :149-191 · `Preset` :194-209 · `OverlayItem` :91-117 · `GifSyncMode` :89 ·
 `EffectParam` EffectParams.ts:9-15 · `ParamState` :17-24 · `AudioSource` + `AUDIO_SOURCES` :1-7
@@ -121,7 +134,7 @@ campi pubblici: `onStateChange` :533, `audioAnalyzer` :501
 
 ## 0.2 — Persistenza: cosa c'è e dove si perde
 
-### Le 13 chiavi
+### Le 13 chiavi (a v0.35; oggi in `src/renderer` ci sono 29 chiavi `djtographikz-*`)
 
 | Chiave | Definita | Contenuto |
 |---|---|---|
@@ -139,8 +152,9 @@ campi pubblici: `onStateChange` :533, `audioAnalyzer` :501
 | `djtographikz-audio` | `AudioPanel.tsx:17` | `SavedAudioSettings` |
 | `djtographikz-dmx` | `DmxPanel.tsx:23` | `DmxConfig` |
 
-**Nessuna chiave ha un campo di versione.** Grep di `schemaVersion|storageVersion` in
-`src/renderer`: zero.
+**Nessuna chiave ha un campo di versione** (a v0.35: da v0.39.0 `storage.ts` scrive
+una versione di schema con `stampSchemaVersion()`). Grep di `schemaVersion|storageVersion` in
+`src/renderer`: zero, allora.
 
 ### Forme (verbatim)
 
@@ -300,7 +314,8 @@ imposta e resta muto, l'OSC marca `source: 'osc'`.
 
 ## 0.7 — Logging: cosa esiste già
 
-`src/main/debug-log.ts`, 109 righe. **È l'unico logger dell'app**: nessun
+`src/main/debug-log.ts`, 109 righe (a v0.35; oggi 166, e alcuni dei difetti qui
+sotto sono corretti: lo stato reale è in cima a `03-track-b-logging.md`). **È l'unico logger dell'app**: nessun
 `electron-log`, `winston`, `pino` da nessuna parte.
 
 ### Superficie pubblica

@@ -7,6 +7,15 @@ stanno in `DESIGN-IS-2026-09-14/` (`03-verdict.md` per il perché,
 
 Verdetto: **REDESIGN, 11/30**, zero sul principio 10 per affordance duplicate.
 
+**Stato al 2026-12-03 (app a v0.83.1-beta).** Traccia chiusa: A1 in v0.36.0-beta,
+A2 in v0.37.0-beta, A3 in v0.38.0-beta, A4 in v0.39.0-beta, V fatta (21/30,
+REFINE). Il testo delle fasi qui sotto è quello scritto a v0.35: "oggi", i numeri
+di riga e i conteggi (46 effetti, 9 post-FX, 16 palette) descrivono quel momento.
+Oggi gli effetti sono 113 (`EFFECT_PARAMS`) e i post-FX 18 (`PostId`). Le liste
+di verifica sono state ricontrollate sul codice il 2026-12-03: restano aperti solo
+i controlli che vogliono una persona davanti all'app e il controllo "dirty" del
+motore (A4).
+
 ---
 
 ## A1 — Fondamenta: un catalogo, token vivi, primitive corrette
@@ -58,13 +67,13 @@ Le fasi A2–A4 appoggiano su questa. Farla per prima.
 - Blocco token verbatim e conteggi d'uso: `00-allowed-apis.md §0.4`.
 
 ### Lista di verifica
-- [ ] `grep -rn "EFFECTS" src/renderer/components/DeckPanel/` → nessun elenco a mano.
-- [ ] Il `<select>` del deck B mostra **46** voci con le etichette umane.
-- [ ] `grep -rn -- "--s4\|--s6\|--bg-secondary\|--bg-tertiary\|--border-light\|--slider-fill" src/renderer` → solo le dichiarazioni, oppure zero.
-- [ ] Aritmetica del contrasto allegata al commit: ogni coppia testo/fondo ≥ 4,5:1, anello di focus ≥ 3:1.
-- [ ] `grep -rn "label\|width" src/renderer/components/NumberInput/` → le prop morte non ci sono più.
+- [x] `grep -rn "EFFECTS" src/renderer/components/DeckPanel/` → nessun elenco a mano. — verificato il 2026-12-03: zero occorrenze.
+- [x] Il `<select>` del deck B mostra **46** voci con le etichette umane. — verificato il 2026-12-03 nel codice: `DeckPanel.tsx` costruisce le voci da `EFFECT_CATEGORIES` di `catalog.ts` con `fx.label`; oggi sono 113, tutte le chiavi di `EFFECT_PARAMS`.
+- [x] `grep -rn -- "--s4\|--s6\|--bg-secondary\|--bg-tertiary\|--border-light\|--slider-fill" src/renderer` → solo le dichiarazioni, oppure zero. — verificato il 2026-12-03: i quattro token `--bg-secondary`, `--bg-tertiary`, `--border-light`, `--slider-fill` non esistono più; `--s4` e `--s6` non sono più morti, sono dichiarati in `global.css` e usati in `features.css`, quindi il grep ora li trova.
+- [x] Aritmetica del contrasto allegata al commit: ogni coppia testo/fondo ≥ 4,5:1, anello di focus ≥ 3:1. — v0.36.0-beta: l'aritmetica è diventata `yarn check:contrast`, rieseguito verde il 2026-12-03.
+- [x] `grep -rn "label\|width" src/renderer/components/NumberInput/` → le prop morte non ci sono più. — verificato il 2026-12-03: zero occorrenze.
 - [x] ~~Conteggio delle classi di pulsante~~ → rimandato ad A2, vedi sopra.
-- [ ] `tsc` web + node, `yarn build`, `yarn check:output` verde.
+- [x] `tsc` web + node, `yarn build`, `yarn check:output` verde. — fase rilasciata in v0.36.0-beta (CHANGELOG); non rieseguito il 2026-12-03.
 
 ### ⛔ Guardie
 - Non rinominare `speed` o `reactivity`: `applyParams` li salta **per stringa
@@ -150,12 +159,12 @@ Le fasi A2–A4 appoggiano su questa. Farla per prima.
       comodita' del mouse, non l'unica uscita, perche' ora **tutti e cinque
       rispondono a `Escape`** — e l'undicesimo e' il doppio-click di
       `NumberInput`, che ha il suo gemello da tastiera (`Invio`).
-- [ ] Percorso a tastiera provato a mano, **senza toccare il mouse**: avviare l'audio → scegliere un effetto → regolare un parametro → salvare un look → richiamarlo → accendere e spegnere l'AutoVJ → blackout → uscire dall'editor GLSL.
-- [ ] Tabulare fino a BLACK/FREEZE/PANIC e premere `Space` **preme il pulsante**, non batte il tempo.
-- [ ] Con un `NumberInput` a fuoco, premere `1` non cambia l'effetto.
-- [ ] Un pannello chiuso si riapre da tastiera.
-- [ ] `grep -rn "outline: *none" src/renderer` → ogni occorrenza ha un sostituto nella stessa regola.
-- [ ] `tsc` ×2, `yarn build`, `yarn check:output` verde.
+- [ ] Percorso a tastiera provato a mano, **senza toccare il mouse**: avviare l'audio → scegliere un effetto → regolare un parametro → salvare un look → richiamarlo → accendere e spegnere l'AutoVJ → blackout → uscire dall'editor GLSL. *(controllo manuale nell'app: resta aperto)*
+- [x] Tabulare fino a BLACK/FREEZE/PANIC e premere `Space` **preme il pulsante**, non batte il tempo. — v0.37.0-beta; verificato il 2026-12-03 nel codice (`hotkeys.ts`: `Space`/`Invio` su un `BUTTON` non sono scorciatoie) e con `yarn check:hotkeys` verde. Non provato a mano nell'app.
+- [x] Con un `NumberInput` a fuoco, premere `1` non cambia l'effetto. — verificato il 2026-12-03 nel codice (`hotkeys.ts`: ogni elemento con `tabindex` che non sia un pulsante blocca le scorciatoie). Non provato a mano nell'app.
+- [x] Un pannello chiuso si riapre da tastiera. — verificato il 2026-12-03 nel codice: l'intestazione in `Panel.tsx` è un `<button aria-expanded>`. Non provato a mano nell'app.
+- [x] `grep -rn "outline: *none" src/renderer` → ogni occorrenza ha un sostituto nella stessa regola. — verificato il 2026-12-03, con una differenza dalla lettera: le due occorrenze rimaste (`global.css`, reset di `button` e di `input, select`) hanno il sostituto in una regola a parte, `:focus-visible` per `button`/`select`/`input`/`textarea`/`a`/`[tabindex]` nello stesso file; l'`outline:'none'` inline di `MappingPanel.tsx` ha il suo in `.mapping-corner:focus` (`features.css`).
+- [x] `tsc` ×2, `yarn build`, `yarn check:output` verde. — fase rilasciata in v0.37.0-beta (CHANGELOG); non rieseguito il 2026-12-03.
 
 ### ⛔ Guardie
 - Non aggiungere `tabIndex={0}` a un `div` per farlo raggiungere: serve un
@@ -173,7 +182,7 @@ Le fasi A2–A4 appoggiano su questa. Farla per prima.
 
 ### Deciso durante l'esecuzione (v0.38.0-beta)
 
-I **46 nomi di effetto e i 9 post-FX NON sono stati tradotti**, contro quanto
+I **46 nomi di effetto e i 9 post-FX** (i conteggi di allora; oggi 113 e 18) **NON sono stati tradotti**, contro quanto
 diceva questa fase. Sono nomi, non descrizioni: arrivano con un'icona e una
 miniatura dal vivo, i post-FX hanno gia' un sottotitolo italiano, e tradurre
 `Matrix` o `PS2` sarebbe peggio dell'inglese. Tradotto invece tutto quello che
@@ -234,13 +243,13 @@ Le ~50 voci di gergo con la proposta di sostituzione stanno in
 - `confirm()` **non compare in tutto il repo**
 
 ### Lista di verifica
-- [ ] `grep -rn "label: '" src/engine/EffectParams.ts | grep -cP "[A-Z][a-z]+" ` → zero etichette inglesi rimaste, oppure la decisione contraria scritta nel commit.
-- [ ] Le cinque transizioni hanno gli **stessi cinque nomi** in tutti i punti in cui appaiono.
-- [ ] Riempire la quota di localStorage a mano e provare a salvare: compare un errore, e il preset **non** compare nell'elenco.
-- [ ] Premere `Salta` nell'onboarding: o i look ci sono, o la guida non li promette.
-- [ ] Ogni cancellazione ha conferma **o** annulla, con la stessa regola per immagini e video.
-- [ ] Un salvataggio riuscito e uno fallito **si distinguono a colpo d'occhio**.
-- [ ] `tsc` ×2, `yarn build`, `yarn check:output` verde.
+- [x] `grep -rn "label: '" src/engine/EffectParams.ts | grep -cP "[A-Z][a-z]+" ` → zero etichette inglesi rimaste, oppure la decisione contraria scritta nel commit. — v0.38.0-beta; verificato il 2026-12-03: 366 etichette in `EffectParams.ts`, di non italiane restano solo `FOV` e `Zoom`. Il `grep -cP` scritto qui conta le iniziali maiuscole, non l'inglese: il controllo è stato fatto leggendo l'elenco.
+- [x] Le cinque transizioni hanno gli **stessi cinque nomi** in tutti i punti in cui appaiono. — verificato il 2026-12-03: una sola tabella `TRANSITIONS` in `catalog.ts`, letta da `EffectPanel.tsx`, `PresetPanel.tsx` e dal telefono (`App.tsx`).
+- [ ] Riempire la quota di localStorage a mano e provare a salvare: compare un errore, e il preset **non** compare nell'elenco. *(controllo manuale nell'app: resta aperto. Nel codice l'ordine è giusto: `savePreset` scrive su disco prima di aggiornare l'elenco.)*
+- [x] Premere `Salta` nell'onboarding: o i look ci sono, o la guida non li promette. — verificato il 2026-12-03 nel codice: `Onboarding.tsx` chiama `seedFactoryLooks()` anche quando si salta. Non provato a mano nell'app.
+- [x] Ogni cancellazione ha conferma **o** annulla, con la stessa regola per immagini e video. — verificato il 2026-12-03 nel codice: preset, scalette, look (anche sovrascritti), palette, clip, scene e binding hanno `Annulla`; nella libreria le immagini hanno `Annulla` e i video (senza annulla, sono troppo grandi) chiedono la conferma col secondo tocco sulla riga, con un messaggio diverso ("cancellato dal disco").
+- [x] Un salvataggio riuscito e uno fallito **si distinguono a colpo d'occhio**. — v0.36.0-beta; verificato il 2026-12-03: `pushToast` prende la severità (`'ok'` / `'err'`).
+- [x] `tsc` ×2, `yarn build`, `yarn check:output` verde. — fase rilasciata in v0.38.0-beta (CHANGELOG); non rieseguito il 2026-12-03.
 
 ### ⛔ Guardie
 - Non tradurre le chiavi dei parametri: `key` **è** il nome dell'uniform GLSL
@@ -310,7 +319,7 @@ preso da una macchina con dei look dentro.
 - [x] Partendo da un dump di localStorage della versione 0.35, look, preset e scalette sopravvivono: `yarn check:storage` fa girare il modulo vero su un `localStorage` finto caricato con quel dump. Le forme salvate sono identiche a 0.35, quindi non c'è niente da migrare — `stampSchemaVersion()` scrive la versione 1 perché il **prossimo** cambio di forma abbia da dove partire.
 - [x] `grep -rn "djtographikz-looks" src/renderer` → una sola definizione (`looks.ts`), nessuna chiave scritta a mano.
 - [x] Una sola catena rAF: il contatore FPS conta i frame del motore invece di aprirne una seconda.
-- [ ] **Rimandato, fuori fase:** il controllo "dirty" dentro `Engine.renderFrame()`. È lavoro sul motore, e `src/engine` non si tocca durante il redesign. Va fatto insieme al resto del motore, non qui.
+- [ ] **Rimandato, fuori fase:** il controllo "dirty" dentro `Engine.renderFrame()`. È lavoro sul motore, e `src/engine` non si toccava durante il redesign. Il redesign è chiuso da v0.39.0-beta e quel divieto non vale più, ma il controllo non è stato fatto: verificato il 2026-12-03, in `Engine.ts` non c'è nessun controllo "dirty". Resta aperto come lavoro sul motore.
 - [x] `tsc` ×2, `yarn build`, `yarn check:output` verde.
 
 ### Cosa è rimasto standalone, e perché
@@ -341,7 +350,7 @@ Da fare una volta, alla fine, prima del tag dell'ultima fase.
       verdetto **REFINE**. Il documento è `DESIGN-IS-2026-09-14/05-controaudit.md`.
 - [x] Percorso a tastiera: zero elementi cliccabili non raggiungibili. **Non
       cronometrato al buio** — quello vuole una persona in una stanza buia, non
-      uno script, e resta da fare sul campo.
+      uno script, e resta da fare sul campo *(controllo manuale: ancora aperto al 2026-12-03)*.
 - [x] Aritmetica del contrasto rifatta: `yarn check:contrast` verde, ogni testo
       ≥4,5:1 e ogni bordo ≥3:1.
 - [x] Controlli a schermo, contati nel DOM vero da `yarn check:ui`:
