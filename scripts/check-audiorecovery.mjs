@@ -21,7 +21,10 @@ class AC {
 }
 globalThis.AudioContext = AC
 globalThis.window = globalThis
-globalThis.window.setTimeout = fn => { timers.push(fn); return timers.length }
+let timerId = 0
+globalThis.window.setTimeout = (fn, ms) => { fn.ms = ms; fn.id = ++timerId; timers.push(fn); return fn.id }
+// a cleared timer never fires: without this a cancelled retry would still sit in the list
+globalThis.clearTimeout = id => { const i = timers.findIndex(f => f.id === id); if (i >= 0) timers.splice(i, 1) }
 const mkStream = label => {
   const t = { label, readyState: 'live', stopped: false, stop() { this.stopped = true } }
   const s = { getAudioTracks: () => [t], getTracks: () => [t], t }
@@ -102,4 +105,172 @@ reset(); a = new AudioAnalyzer(); devices = [{ kind: 'audioinput', deviceId: 'u'
 navigator.mediaDevices.enumerateDevices = async () => devices
 gumImpl = async () => mkStream('AirPods Pro'); await a.start(undefined); const g3 = gum.length
 await devchange(); assert.equal(gum.length, g3, 'headset: no forced switch')
+
+// 9. the chosen card drops and comes back. Fallback is flagged and logged by name; the return clears it.
+const dev = (deviceId, label) => ({ kind: 'audioinput', deviceId, label })
+const MIC = dev('m', 'MacBook Pro Microphone'), CARD = dev('c', 'Scarlett 2i2 USB')
+const warns = []; console.warn = (...x) => { warns.push(x.join(' ')) }; console.error = console.warn
+// getUserMedia as the list says: an id that is not listed is refused, no id is the first entry
+const byList = async c => {
+  const id = c.audio.deviceId?.exact
+  const d = id ? devices.find(x => x.deviceId === id) : devices[0]
+  if (!d) throw err('OverconstrainedError')
+  return mkStream(d.label)
+}
+const drop = async () => {   // on CARD, the card is pulled: track ended, restart, fallback to the room mic
+  reset(); warns.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList
+  await a.start('c'); assert.equal(a.fallbackFrom, null, 'on the chosen input: no warning')
+  devices = [MIC]; streams.at(-1).t.onended(); await timers.shift()(); await tick()
+  assert.equal(a.currentLabel, 'MacBook Pro Microphone'); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB', 'fallback names what was lost')
+}
+await drop()
+assert.ok(!gum.some((c, i) => i > 0 && c.audio.deviceId?.exact === 'c'), 'an id gone from the list is not asked for again')
+assert.ok(warns.some(w => /input in use: "MacBook Pro Microphone" — FALLBACK, lost "Scarlett 2i2 USB", built-in/.test(w)), 'the log says which input and why')
+assert.ok(warns.some(w => /input in use: "Scarlett 2i2 USB" — chosen$/.test(w)))
+assert.ok(!warns.some(w => /"c"|exact/.test(w)), 'no deviceId in the log')
+// same id back: one restart, warning gone, a second devicechange does nothing
+devices = [MIC, CARD]; let g9 = gum.length
+await devchange(); assert.equal(gum.length, g9 + 1); assert.equal(a.currentLabel, 'Scarlett 2i2 USB')
+assert.equal(a.currentDeviceId, 'c'); assert.equal(a.fallbackFrom, null, 'back: the warning clears')
+await devchange(); await devchange(); assert.equal(gum.length, g9 + 1, 'back on it: no storm')
+assert.equal(open(), 1); assert.equal(live(), 1)
+// new id, same label (USB re-enumeration)
+await drop(); devices = [MIC, dev('c2', 'Scarlett 2i2 USB')]; g9 = gum.length
+await devchange(); assert.equal(a.currentDeviceId, 'c2'); assert.equal(a.fallbackFrom, null)
+await devchange(); assert.equal(gum.length, g9 + 1, 'new id: no storm')
+// still gone: devicechange for something else (a headset) does not restart anything
+await drop(); devices = [MIC, dev('bt', 'AirPods Pro')]; g9 = gum.length
+await devchange(); await devchange(); assert.equal(gum.length, g9, 'card still gone: no restart'); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB')
+// the user picks another input by hand during the fallback: the card coming back does not take it away
+const OTHER = dev('o', 'DJM-900NXS2')
+await drop(); devices = [MIC, OTHER]; await a.start('o'); assert.equal(a.fallbackFrom, null, 'a choice by hand ends the fallback')
+devices = [MIC, OTHER, CARD]; g9 = gum.length
+await devchange(); assert.equal(gum.length, g9, 'hand pick is not overridden'); assert.equal(a.currentLabel, 'DJM-900NXS2')
+// fallback on another card (not the room mic): the chosen one still wins when it is back
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD, OTHER]; gumImpl = byList; await a.start('o')
+devices = [MIC, CARD]; streams.at(-1).t.onended(); await timers.shift()(); await tick()
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB'); assert.equal(a.fallbackFrom, 'DJM-900NXS2')
+devices = [MIC, CARD, OTHER]; await devchange(); assert.equal(a.currentLabel, 'DJM-900NXS2'); assert.equal(a.fallbackFrom, null)
+// the card comes back while the fallback is still being opened: that devicechange is not lost
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList; await a.start('c')
+let relMic; gumImpl = c => c.audio.deviceId ? byList(c) : new Promise(r => { relMic = () => r(mkStream('MacBook Pro Microphone')) })
+devices = [MIC]; streams.at(-1).t.onended(); const rst = timers.shift()(); await tick()
+devices = [MIC, CARD]; await devchange(); relMic(); await rst; await tick(); await tick()
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'devicechange during the open is honoured'); assert.equal(a.fallbackFrom, null)
+assert.equal(open(), 1); assert.equal(live(), 1)
+// Stop during a fallback: no warning, and a card coming back opens nothing
+await drop(); a.stop(); assert.equal(a.fallbackFrom, null); devices = [MIC, CARD]; g9 = gum.length
+await devchange(); assert.equal(gum.length, g9, 'stopped: the returning card is ignored')
+// the error line carries name and message, not "[object …]"
+reset(); warns.length = 0; a = new AudioAnalyzer(); gumImpl = async () => { throw err('NotReadableError') }
+await assert.rejects(a.start('x')); assert.ok(warns.some(w => w.includes('getUserMedia failed: NotReadableError: NotReadableError')))
+
+// 10. the lost card is LISTED again but will not open (busy, half-enumerated after a re-plug):
+// the fallback keeps playing untouched, the card is retried beside it, and taken when it opens
+let bad = new Set(), badName = 'NotReadableError', clock = 0
+performance.now = () => clock
+const flaky = async c => { if (bad.has(c.audio.deviceId?.exact)) throw err(badName); return byList(c) }
+const runProbe = async () => { const t = timers.shift(); clock += t.ms; await t(); await tick(); return t.ms }
+for (badName of ['NotReadableError', 'NotFoundError']) {
+  await drop(); timers.length = 0; gumImpl = flaky; bad = new Set(['c'])
+  const mic = streams.at(-1), ctx0 = ctxs.at(-1), nCtx = ctxs.length
+  devices = [MIC, CARD]; g9 = gum.length; await devchange()
+  assert.equal(gum.length, g9 + 1, 'one side-open of the returning card')
+  assert.equal(a.isRunning, true); assert.equal(a.getStatus(), 'running', badName + ': no reconnecting state, no silence')
+  assert.equal(mic.t.stopped, false, 'the fallback stream is not touched'); assert.equal(a.currentLabel, 'MacBook Pro Microphone')
+  assert.equal(ctxs.length, nCtx, 'no new audio graph'); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB')
+  const delays = []
+  for (let i = 0; i < 7; i++) { assert.equal(timers.length, 1, 'one retry pending, never two'); delays.push(await runProbe()) }
+  assert.deepEqual(delays, [1000, 2000, 4000, 8000, 16000, 30000, 30000], 'bounded backoff')
+  assert.equal(mic.t.stopped, false); assert.equal(a.isRunning, true); assert.equal(live(), 1, 'failed tries leak no stream')
+  // it opens at last: switched over on the same graph, old stream released, warning gone
+  bad = new Set(); await runProbe()
+  assert.equal(a.currentLabel, 'Scarlett 2i2 USB'); assert.equal(a.currentDeviceId, 'c'); assert.equal(a.fallbackFrom, null)
+  assert.equal(ctxs.length, nCtx, 'the swap keeps the context (tempo, phase, levels carry over)'); assert.equal(ctx0.state, 'running')
+  assert.equal(mic.t.stopped, true); assert.equal(open(), 1); assert.equal(live(), 1); assert.equal(timers.length, 0, 'no timer left')
+  // the swapped-in track is watched like any other
+  streams.at(-1).t.onended(); assert.equal(a.getStatus(), 'reconnecting'); a.stop()
+}
+// the card unlisted again while a retry is pending: the retry finds nothing and the loop ends
+await drop(); timers.length = 0; gumImpl = flaky; bad = new Set(['c']); devices = [MIC, CARD]; await devchange()
+devices = [MIC]; g9 = gum.length; await runProbe(); assert.equal(gum.length, g9); assert.equal(timers.length, 0, 'gone again: nothing to retry')
+// a denied permission on the side-open is not retried, and the fallback stays up
+await drop(); timers.length = 0; gumImpl = flaky; bad = new Set(['c']); badName = 'NotAllowedError'; devices = [MIC, CARD]; await devchange()
+assert.equal(timers.length, 0, 'denied: no retry'); assert.equal(a.isRunning, true); assert.equal(a.lastError, ''); badName = 'NotReadableError'
+// Stop with a retry pending: final
+await drop(); timers.length = 0; gumImpl = flaky; bad = new Set(['c']); devices = [MIC, CARD]; await devchange()
+const pend = timers.shift(); a.stop(); g9 = gum.length; bad = new Set(); await pend(); await tick()
+assert.equal(gum.length, g9, 'Stop is final for the retry too'); assert.equal(a.isRunning, false); assert.equal(open(), 0); assert.equal(live(), 0)
+// Stop while the side-open is in flight: the stream it gets is released
+await drop(); timers.length = 0; let relCard
+gumImpl = () => new Promise(r => { relCard = () => r(mkStream('Scarlett 2i2 USB')) }); devices = [MIC, CARD]
+const dc = devchange(); await tick(); a.stop(); relCard(); await dc; await tick()
+assert.equal(a.isRunning, false); assert.equal(open(), 0); assert.equal(live(), 0, 'no stream leaked by a superseded side-open')
+
+// 11. flapping hub: a devicechange every second with a card that never opens — at most 6 opens per minute, fallback untouched
+await drop(); timers.length = 0; gumImpl = flaky; bad = new Set(['c']); devices = [MIC, CARD]; clock += 120_000
+const micF = streams.at(-1), t0 = clock; g9 = gum.length
+for (let i = 0; i < 59; i++) { await devchange(); clock += 1000 }
+assert.equal(gum.length - g9, 6, 'flapping hub: 6 opens in the first minute, not 59')
+assert.equal(micF.t.stopped, false); assert.equal(a.getStatus(), 'running'); assert.ok(timers.length <= 1)
+clock = t0 + 61_000; await devchange(); assert.equal(gum.length - g9, 7, 'the window slides: tries resume')
+a.stop()
+
+// 12. the restart itself meets a listed card that will not open: fallback at once, not 1+2+4+8+16+30 s on its id
+reset(); warns.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = flaky; bad = new Set(); await a.start('c')
+bad = new Set(['c']); streams.at(-1).t.onended(); assert.equal((await runProbe()), 1000)
+assert.equal(a.isRunning, true); assert.equal(a.currentLabel, 'MacBook Pro Microphone'); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB')
+assert.equal(a.getStatus(), 'running', 'no restart loop on the dead id')
+bad = new Set(); const nC = ctxs.length; await runProbe()   // no devicechange needed: the retry finds it
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB'); assert.equal(a.fallbackFrom, null); assert.equal(ctxs.length, nC); assert.equal(open(), 1); assert.equal(live(), 1)
+// ...while from the panel the same failure is still an error (the operator asked for that input)
+bad = new Set(['c']); await assert.rejects(a.start('c'), { name: 'NotReadableError' }); bad = new Set()
+
+// 13. two identical interfaces: the twin is used as a fallback but never passed off as the chosen one
+const A = dev('a', 'USB Audio CODEC'), B = dev('b', 'USB Audio CODEC')
+const twins = async () => { reset(); warns.length = 0; a = new AudioAnalyzer(); devices = [MIC, A, B]; gumImpl = byList; await a.start('a')
+  devices = [MIC, B]; streams.at(-1).t.onended(); await timers.shift()(); await tick() }
+await twins()
+assert.equal(a.currentDeviceId, 'b'); assert.equal(a.fallbackFrom, 'USB Audio CODEC', 'twin: the warning stays'); assert.equal(a.fallbackSameName, true)
+assert.ok(warns.some(w => /input in use: "USB Audio CODEC" — FALLBACK, lost "USB Audio CODEC" \(same name, ambiguous/.test(w)), 'the log says the match is ambiguous')
+await devchange(); assert.equal(a.fallbackFrom, 'USB Audio CODEC', 'a devicechange does not adopt the twin either')
+devices = [MIC, A, B]; await devchange()
+assert.equal(a.currentDeviceId, 'a', 'the real one is taken back'); assert.equal(a.fallbackFrom, null); assert.equal(open(), 1); assert.equal(live(), 1)
+// the twin plugged in AFTER the start is known too (the list is read on devicechange)
+reset(); a = new AudioAnalyzer(); devices = [MIC, A]; gumImpl = byList; await a.start('a')
+devices = [MIC, A, B]; await devchange()
+devices = [MIC, B]; streams.at(-1).t.onended(); await timers.shift()(); await tick()
+assert.equal(a.currentDeviceId, 'b'); assert.equal(a.fallbackFrom, 'USB Audio CODEC', 'late twin: not adopted')
+// the real one back under a new id, next to the known twin: it is the only candidate
+devices = [MIC, B, dev('a2', 'USB Audio CODEC')]; await devchange()
+assert.equal(a.currentDeviceId, 'a2'); assert.equal(a.fallbackFrom, null)
+// on the room mic, two unknown ids with the lost name: a guess, so neither is taken as "the lost one"
+await drop(); devices = [MIC, dev('x', 'Scarlett 2i2 USB'), dev('y', 'Scarlett 2i2 USB')]; await devchange()
+assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB', 'ambiguous return: still a fallback')
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'a card still beats the room mic'); assert.equal(open(), 1); assert.equal(live(), 1)
+
+// 14. a restart timer that is listing the cards must not override a start() the user made meanwhile
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList; await a.start(undefined)
+const realEnum = navigator.mediaDevices.enumerateDevices; let relEnum
+streams.at(-1).t.onended(); const t14 = timers.shift()
+navigator.mediaDevices.enumerateDevices = () => new Promise(r => { relEnum = () => r(devices) })
+const run14 = t14(); await tick()
+navigator.mediaDevices.enumerateDevices = realEnum
+await a.start('m'); g9 = gum.length; relEnum(); await run14; await tick(); await tick()
+assert.equal(gum.length, g9, 'stale restart timer opens nothing'); assert.equal(a.currentDeviceId, 'm'); assert.equal(a.currentLabel, 'MacBook Pro Microphone')
+assert.equal(open(), 1); assert.equal(live(), 1)
+// same for a devicechange that was listing the cards
+await drop(); navigator.mediaDevices.enumerateDevices = () => new Promise(r => { relEnum = () => r(devices) })
+devices = [MIC, CARD]; const dc14 = devchange(); await tick()
+navigator.mediaDevices.enumerateDevices = realEnum
+await a.start('m'); g9 = gum.length; relEnum(); await dc14; await tick()
+assert.equal(gum.length, g9, 'stale devicechange opens nothing'); assert.equal(a.currentDeviceId, 'm')
+
+// 15. the operator accepts the fallback input: warning gone, and the lost card coming back changes nothing
+await drop(); timers.length = 0; a.acceptInput()
+assert.equal(a.fallbackFrom, null, 'accepted: no warning'); assert.equal(a.isRunning, true); assert.equal(a.currentLabel, 'MacBook Pro Microphone')
+assert.ok(warns.some(w => /input in use: "MacBook Pro Microphone" — accepted by the operator/.test(w)))
+await twins(); a.acceptInput(); assert.equal(a.fallbackFrom, null)
+devices = [MIC, A, B]; g9 = gum.length; await devchange(); await devchange()
+assert.equal(gum.length, g9, 'accepted: the lost twin coming back is not taken'); assert.equal(a.currentDeviceId, 'b'); assert.equal(timers.length, 0, 'accepted: the pending retry is cancelled'); a.stop()
 console.log('audio recovery ok')

@@ -86,12 +86,12 @@ function CameraPanelImpl({ engine }: CameraPanelProps) {
         />
         <SliderRow
           label="Spessore linee" value={lb} min={0} max={1} step={0.05}
-          title="Spessore e luminosita' delle linee in tutti gli effetti con tratti, contorni e righe. Alza per proiettore, fumo e luci di sala: le linee restano leggibili a distanza"
+          title="Spessore e luminosità delle linee in tutti gli effetti con tratti, contorni e righe. Alza per proiettore, fumo e luci di sala: le linee restano leggibili a distanza"
           onChange={v => { engine.setLineBoost(v); setLb(v) }}
         />
         <SliderRow
           label="Presenza" value={pres} min={0} max={1} step={0.05}
-          title="Presenza proiettore: alza i neri perche' i dettagli scuri emergano nel fumo e con le luci di sala accese, colori un po' piu' vivi, bagliore morbido sulle alte luci, mai bianco pieno. A zero l'immagine e' invariata"
+          title="Presenza proiettore: alza i neri perché i dettagli scuri emergano nel fumo e con le luci di sala accese, colori un po' più vivi, bagliore morbido sulle alte luci, mai bianco pieno. A zero l'immagine è invariata"
           onChange={v => { engine.setPresence(v); setPres(v) }}
         />
         <button
@@ -127,15 +127,15 @@ function ImpactPanelImpl({ engine }: CameraPanelProps) {
     <Panel id="impact" title="Impatto" defaultCollapsed group="right" active={im.on}>
       <div className="u-col" style={{ gap: 'var(--s2)' }}>
         <div className="u-hint">
-          Reattivita' globale sul suono, su tutti gli effetti: cassa = shake e zoom a molla, medi = distorsione, alti = scintillio, drop = flash morbido.
+          Reattività globale sul suono, su tutti gli effetti: cassa = shake e zoom a molla, medi = distorsione, alti = scintillio, drop = flash morbido.
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', minHeight: 28 }}>
+        <label className="check-row" style={{ minHeight: 28 }}>
           <input type="checkbox" checked={im.on} onChange={e => set({ on: e.target.checked })} />
           <span className="label">Attivo</span>
         </label>
         {/* dimmed when off, still adjustable: tuning before switching it on is a show gesture */}
         <div className="u-col" style={{ gap: 'var(--s2)', opacity: im.on ? 1 : 0.45 }}>
-        <SliderRow label="Intensita'" value={im.intensity} min={0} max={1} step={0.05}
+        <SliderRow label="Intensità" value={im.intensity} min={0} max={1} step={0.05}
           title="Quanto reagisce tutto, 0 = fermo" onChange={v => set({ intensity: v })} />
         <SliderRow label="Shake" value={im.shake} min={0} max={1} step={0.05}
           title="Tremolio dell'inquadratura sulla cassa (mai oltre pochi %)" onChange={v => set({ shake: v })} />
@@ -148,7 +148,7 @@ function ImpactPanelImpl({ engine }: CameraPanelProps) {
         <SliderRow label="Scintillio" value={im.spark} min={0} max={1} step={0.05}
           title="Chromatic e glitter guidati dagli alti" onChange={v => set({ spark: v })} />
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', minHeight: 28 }}
+        <label className="check-row" style={{ minHeight: 28 }}
           title="Lenta: smorza nei break, sale su build e picco, seguendo la fase dell'Auto VJ">
           <input type="checkbox" checked={im.follow} onChange={e => set({ follow: e.target.checked })} />
           <span className="label">Segui l'energia</span>

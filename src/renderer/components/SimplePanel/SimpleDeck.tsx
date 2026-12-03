@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react'
 import { DEFAULT_GRADE, type Engine, type EffectId } from '@engine/Engine'
-import { allPalettes } from '../../palettes'
+import { allPalettes, onPalettes, paletteIndexOf, paletteMover } from '../../palettes'
 import { EffectGrid } from '../EffectGrid/EffectGrid'
 import { PaletteGrid, warnDesaturated } from '../PaletteGrid/PaletteGrid'
 import { useFxThumbs } from '../../fxThumbs'
@@ -35,10 +35,21 @@ export function SimpleDeck({ engine, vjEnabled, onVJToggle, tab, onTab }: Simple
       setActiveEffect(effect)
       // -1 lights nothing: the Auto VJ's own palettes are not in the grid, and
       // the previous tile stayed lit on colours that were not on the wall
-      setActivePalette(allPalettes().findIndex(p => p.colors.every((c, i) => c.toLowerCase() === colors[i])))
+      setActivePalette(paletteIndexOf(colors))
     }
     sync(engine.getCurrentEffect(), engine.getCurrentColors())
     return engine.onState(state => sync(state.activeEffect, state.colors))
+  }, [engine])
+
+  // activePalette is a position in allPalettes(): removing or restoring a
+  // palette shifts it, and the engine does not emit for that
+  React.useEffect(() => {
+    if (!engine) return
+    let prev = allPalettes()
+    return onPalettes(() => {
+      const moved = paletteMover(prev, prev = allPalettes())
+      setActivePalette(i => moved(i, engine.getCurrentColors()))
+    })
   }, [engine])
 
   // Thumbnails: capture from the live engine ~1.5s after each effect change
@@ -72,7 +83,7 @@ export function SimpleDeck({ engine, vjEnabled, onVJToggle, tab, onTab }: Simple
           </button>
         ))}
         <span className="u-hint simple-tabs-hint">
-          {tab === 'look' ? 'Un look e\' un\'istantanea: clic per richiamarla, clic su un pad vuoto per salvarne una'
+          {tab === 'look' ? 'Un look è un\'istantanea: clic per richiamarla, clic su un pad vuoto per salvarne una'
             : tab === 'fx' ? 'Un clic cambia l\'effetto sul muro e prende il comando dall\'Auto VJ'
             : 'I colori di tutti gli effetti'}
         </span>

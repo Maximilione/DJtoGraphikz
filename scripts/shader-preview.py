@@ -80,12 +80,24 @@ def effect_params(effect: str) -> str:
     ep = (REPO / "src/engine/EffectParams.ts").read_text()
     block = re.search(re.escape(effect) + r":\s*\[(.*?)\]", ep, re.S)
     out = ""
+    clocks: dict[str, str] = {}
+    values: dict[str, float] = {}
     if block:
-        for m in re.finditer(r"key:\s*'(\w+)'.*?default:\s*([\d.-]+)", block.group(1)):
+        for m in re.finditer(r"key:\s*'(\w+)'.*?default:\s*([\d.-]+)(?:,\s*clock:\s*'(\w+)')?", block.group(1)):
             out += f"  u1(p, '{m.group(1)}', {m.group(2)});\n"
+            if m.group(3):
+                clocks[m.group(1)] = m.group(3)
+                values[m.group(1)] = float(m.group(2))
     # DJG_PARAMS='{"zoom": 2}' overrides defaults: later uniform writes win
     for k, v in json.loads(os.environ.get("DJG_PARAMS", "{}")).items():
         out += f"  u1(p, '{k}', {float(v)});\n"
+        values[k] = float(v)
+    # rate params (clock: 'time' | 'beat'): <key>Clock as the Engine integrates it
+    # for a value that never moved (EffectParams.stepRateClock): value * uTime or
+    # value * uBeatClock; an own speed on 'time' is uTime itself
+    for k, c in clocks.items():
+        rate = 1.0 if (k == "speed" and c == "time") else values[k]
+        out += f"  u1(p, '{k}Clock', {rate} * time * {'128.0 / 60.0' if c == 'beat' else '1.0'});\n"
     return out
 
 

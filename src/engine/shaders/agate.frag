@@ -22,6 +22,7 @@ uniform float bands;
 uniform float warp;
 uniform float gloss;
 uniform float flow;
+uniform float flowClock;
 
 // Agate: the polished section of an agate geode. A doubly domain-warped fbm
 // plus a radial term gives jagged concentric isolines; the field is cut into
@@ -90,7 +91,6 @@ void main() {
   float nb = clamp(bands, 4.0, 18.0);
   float wp = clamp(warp, 0.0, 2.0);
   float gl = clamp(gloss, 0.0, 2.0);
-  float fl = clamp(flow, 0.0, 2.0);
   float radW = 0.85;
 #if LOOK == 1
   radW = 0.0;
@@ -101,7 +101,7 @@ void main() {
   // wrapped at 80 pi, where everything it drives closes: the light angle (t * 2)
   // and the two noise offsets, which run round a circle of radius 40 instead of
   // along a line (the noise is not periodic, a straight scroll cannot wrap)
-  float t = mod(uTime * 0.05 * fl + uBassTime * 0.02, 251.327412);
+  float t = mod(flowClock * 0.05 + uBassTime * 0.02, 251.327412);
   vec2 drift = 40.0 * vec2(1.0 - cos(t / 40.0), sin(t / 40.0));   // (0, t) near 0
   float bc = mod(uBeatClock, 4096.0);
   float B = bc / 8.0;
@@ -125,8 +125,10 @@ void main() {
   float dr = (rad - ringR) * 4.0;
   h -= uBassHit * 0.35 * exp(-dr * dr);
 
-  float ph = bc * 0.004 * fl;
-  float hb = (h - ph) * nb;
+  // the bands drift 0.036 of a band a beat (0.004 of h at the default 9 bands), added after the band count:
+  // (h - drift) * nb slid the bands by up to 16 when the slider moved.
+  // not scaled by flow either: a beat count times a slider jumps
+  float hb = h * nb - bc * 0.036;
   float idx = floor(hb);
   float fr = fract(hb);
   float aa = fwidth(hb) * 1.2;

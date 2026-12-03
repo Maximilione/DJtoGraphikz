@@ -16,7 +16,6 @@ uniform vec2 uResolution;
 
 varying vec2 vUv;
 
-uniform float speed;
 uniform float alarm;
 uniform float density;
 
@@ -195,7 +194,7 @@ void main() {
   // no audio level here: a level times a running clock moves the camera by an
   // amount that grows with uptime. uBassTime already is the bass, integrated;
   // 1.3 is the mean of the old (1 + 0.35 bass + 0.25 energy), so the pace stays
-  float z0 = mod((uBassTime * 2.6 + uTime * 0.715) * speed, gPeriod * 48.0);
+  float z0 = mod(uBassTime * 2.6 + uTime * 0.715, gPeriod * 48.0);
   gRoZ = z0;
   gBeaconZ = z0 + 2.6;
 

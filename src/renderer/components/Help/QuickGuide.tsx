@@ -77,7 +77,7 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
         <h3 style={h3Style}>Remote: telefono, OSC, MIDI</h3>
         <p style={pStyle}>
           Il pulsante 📱 mostra QR e codice: il telefono diventa un telecomando con look, blackout e master.
-          OSC riceve su rete locale per integrarsi con altri software. Le superfici MIDI si mappano
+          OSC (spento di default: si accende nella stessa finestra) riceve su rete locale per integrarsi con altri software. Le superfici MIDI si mappano
           dal pannello MIDI in learn mode: giri una manopola, clicchi il controllo, fatto.
         </p>
 

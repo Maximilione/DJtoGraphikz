@@ -18,6 +18,7 @@ varying vec2 vUv;
 uniform float dots;
 uniform float contrast;
 uniform float drift;
+uniform float driftClock;
 
 // Photocopied flyer. A dark field is sampled once per dot on a 45° screen and
 // the dot's radius is the field's brightness there — black paper, white ink.
@@ -39,7 +40,7 @@ void main() {
   vec2 uv = gl_FragCoord.xy / uResolution;
   float aspect = uResolution.x / uResolution.y;
   vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
-  float t = uTime * drift;
+  float t = driftClock;
 
   // 45° screen, the way a real halftone is angled. A dot is never under six
   // pixels: on a low LED strip the screen would turn to grey mush.

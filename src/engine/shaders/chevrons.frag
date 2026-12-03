@@ -19,6 +19,7 @@ varying vec2 vUv;
 uniform float lanes;
 uniform float thickness;
 uniform float drift;
+uniform float driftClock;
 
 // Hazard chevrons. Vertical lanes of arrow stripes streaming up or down,
 // neighbouring lanes opposite ways, the stripes snapping forward one notch on
@@ -39,7 +40,7 @@ void main() {
   float beat = floor(uBeatClock);
   float glide = smoothstep(0.0, 0.2, uBeatClock - beat);
   // folded to one period: an hour in, fract() of a big float crawls
-  float travel = mod((beat + glide) * 0.5 + uTime * 0.2 * drift, 1.0);
+  float travel = mod((beat + glide) * 0.5 + driftClock * 0.2, 1.0);
   float y = uv.y * 4.0 + v + travel * dir;
 
   // stripe edges one pixel soft: the diagonals are what the eye reads

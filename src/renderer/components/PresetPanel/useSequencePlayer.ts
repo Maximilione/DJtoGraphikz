@@ -14,6 +14,20 @@ import { pushToast } from '../Toasts/Toasts'
 
 const STORAGE_KEY_PLAYLISTS = 'djtographikz-playlists'
 
+let libraryPaths: Set<string> | null = null
+/**
+ * The reader every step graphic goes through: library files only, whatever
+ * path the stored step carries. Setlists imported before paths were checked
+ * (and plugins) can hold any path, and main would read whatever it was given.
+ * A path the cached list does not know costs one fresh list — a file saved a
+ * moment ago — and nothing more.
+ */
+export async function readStepImage(path: string, name: string): Promise<string> {
+  if (!libraryPaths?.has(path)) libraryPaths = new Set((await window.api.libraryList()).map(f => f.path))
+  if (!libraryPaths.has(path)) throw new Error(`fuori dalla libreria: ${name}`)
+  return readLibraryImage(path, name)
+}
+
 function loadSequences(): Sequence[] {
   // migrate(): playlists saved before per-step holds existed still load
   return migrateAll(readJson<unknown[]>(STORAGE_KEY_PLAYLISTS, []))
@@ -64,7 +78,7 @@ export function useSequencePlayer(engine: Engine | null) {
     // sat on step 1 for ever, shown as playing. Said once, start not blocked.
     const a = engine?.audioAnalyzer
     if ((seq.mode === 'beats' || seq.mode === 'track') && a && !a.isRunning && !a.hasMidiClock() && !a.hasProLink()) {
-      pushToast("Audio fermo: la scaletta non avanzera' finche' non riparte. Usa N per forzare", 'seq-noaudio', undefined, 'err')
+      pushToast("Audio fermo: la scaletta non avanzerà finché non riparte. Usa N per forzare", 'seq-noaudio', undefined, 'err')
     }
     setPlayingSeq(seq)
     setStepIndex(from)
@@ -118,7 +132,7 @@ export function useSequencePlayer(engine: Engine | null) {
       console.error('[Sequence] passo non applicabile', step.name, e)
     }
     let alive = true
-    enterStep(engine, step, readLibraryImage, () => alive).catch(e => console.error('[Sequence] overlay', e))
+    enterStep(engine, step, readStepImage, () => alive).catch(e => console.error('[Sequence] overlay', e))
     return () => {
       alive = false
       try { clearStepOverlays(engine) } catch (e) { console.error('[Sequence] overlay', e) }

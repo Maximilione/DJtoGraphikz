@@ -49,7 +49,7 @@ jobs:
           for s in beat midiclock prodjlink storage loaders sequenza sequences autovj gif obs pixelmap \
                    audiorecovery colorsync audiodevice gamepad plugins momentary intensity presence \
                    lineboost pipes fxpicks simpleflow mappings phone phoneseq venues outputs reactivity \
-                   key idle palette soundcheck reel contrast buttons videodeck trackchange hap hotkeys; do
+                   key idle palette soundcheck reel contrast buttons videodeck trackchange hap hotkeys log rateclock pairing; do
             echo "== check:$s"; yarn -s "check:$s" || exit 1
           done
 

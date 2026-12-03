@@ -35,6 +35,7 @@ const matches = (fx: { label: string; id: string }, q: string) => fx.label.toLow
 
 const BY_ID = new Map(ALL_EFFECTS.map(fx => [fx.id, fx]))
 const SUGGESTED_MAX = 6
+const FAV_ROW = '★ Preferiti'
 
 export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 'sm', search = '' }: EffectGridProps) {
   const [, force] = useState(0)
@@ -62,6 +63,14 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
         onKeyDown={e => {
           if (e.key.toLowerCase() !== 's' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
           e.stopPropagation()
+          // un-starring inside the favourites row removes this very button: the
+          // focus would fall to <body> and the next key would be a global hotkey
+          if (fav && row === FAV_ROW) {
+            const b = e.currentTarget
+            const to = b.nextElementSibling ?? b.previousElementSibling
+              ?? b.closest('.fx-quick')?.nextElementSibling?.querySelector('button, summary')
+            if (to instanceof HTMLElement) to.focus()
+          }
           toggleFav(fx.id)
         }}
         className={`fx-btn${size === 'lg' ? ' fx-btn-lg' : ''}${isActive ? ' active' : ''}${thumb ? ' fx-thumb' : ''}`}
@@ -82,7 +91,7 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
   // pointer. Capped at SUGGESTED_MAX and padded with hidden buttons, so the
   // row keeps its height; the user's own lists come first.
   const quick = q ? [] : ([
-    ['★ Preferiti', getFavs(), false],
+    [FAV_ROW, getFavs(), false],
     ['Recenti', getRecent(), false],
     [`Adatti ora · ${PHASE_LABEL[getPhase()]}`, suggestedNow().slice(0, SUGGESTED_MAX), true],
   ] as [string, EffectId[], boolean][]).filter(([, ids]) => ids.length > 0)

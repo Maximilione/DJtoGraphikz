@@ -20,6 +20,7 @@ varying vec2 vUv;
 uniform float bars;
 uniform float gap;
 uniform float jitter;
+uniform float jitterClock;
 
 // Barcode. Vertical bars re-rolled on every beat, sliding sideways; the frame
 // is cut in three horizontal bands that tear apart on the hats. No colour but
@@ -34,7 +35,7 @@ void main() {
 
   // three bands, each with its own slide and tear
   float band = floor(uv.y * 3.0);
-  float slide = mod(uTime * 0.05 * jitter, 1.0) * (mod(band, 2.0) * 2.0 - 1.0);
+  float slide = mod(jitterClock * 0.05, 1.0) * (mod(band, 2.0) * 2.0 - 1.0);
   float th = hash(vec2(band, mod(floor(uTime * 12.0), 512.0)));
   float tear = (th - 0.5) * 0.15 * uHighHit * jitter;
   float x = uv.x + slide + tear;

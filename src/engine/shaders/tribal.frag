@@ -19,6 +19,7 @@ varying vec2 vUv;
 uniform float blades;
 uniform float spikes;
 uniform float turn;
+uniform float turnClock;
 
 // The eye. A black pupil in an iris of colour 1, a thin bright rim, and N
 // tomoe — the commas — orbiting the pupil on a dark ring. They turn on their
@@ -57,7 +58,9 @@ void main() {
 
   // spin: a slow turn always, and the bass clock on top — it only runs while
   // the bass plays, so the eye speeds up with the track and rests in the break
-  float spin = turn * (uTime * 0.3 + uBassTime * 1.2);
+  // turn comes integrated (turnClock = time * turn); the bass clock has no
+  // integrated product, so it pushes at its turn = 0.5 strength (1.2 * 0.5)
+  float spin = turnClock * 0.3 + uBassTime * 0.6;
   float stretch = clamp(spikes * hit, 0.0, 1.0);
 
   float pupilR = 0.30 * (1.0 - 0.3 * hit);

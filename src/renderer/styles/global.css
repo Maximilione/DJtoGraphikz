@@ -151,17 +151,6 @@ html, body, #root {
   -webkit-font-smoothing: antialiased;
 }
 
-
-.surface-grain {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 3px,
-    rgba(232, 232, 240, 0.025) 3px,
-    rgba(232, 232, 240, 0.025) 4px
-  );
-}
-
 /* ---- Heading hierarchy inside panels ---- */
 h1 { font-size: var(--fs-xl); font-weight: 700; }
 h2 { font-size: var(--fs-lg); font-weight: 700; }
@@ -601,28 +590,6 @@ input[type="range"]:active::-webkit-slider-thumb {
   width: 40px;
   flex-shrink: 0;
 }
-/* the number is the information, the label is the context */
-.slider-row .value {
-  font-size: var(--fs-xs);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  width: 40px;
-  text-align: right;
-  flex-shrink: 0;
-}
-
-/* ---- Color swatch ---- */
-.swatch {
-  display: flex;
-  gap: var(--s1);
-}
-.swatch-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-}
-
 /* ---- Status indicator ---- */
 .status-dot {
   width: 6px;
@@ -1658,7 +1625,6 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 .fx-cat > summary::-webkit-details-marker { display: none; }
 .fx-cat > summary::before { content: '▾'; width: 10px; }
 .fx-cat:not([open]) > summary::before { content: '▸'; }
-.fx-cat > summary:hover { color: var(--text-secondary); }
 .fx-cat-n { font-weight: 400; letter-spacing: 0; }
 .fx-cat-on { margin-left: auto; color: var(--state-air); font-weight: 400; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Simple mode: the same grid, roomier rows for a bigger target in the dark */

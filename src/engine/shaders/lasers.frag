@@ -29,6 +29,7 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 uniform float beams;
 uniform float spread;
 uniform float sweep;
+uniform float sweepClock;
 
 // value noise for the haze: beams are only visible where there is smoke
 float vnoise(vec2 p) {
@@ -77,7 +78,7 @@ void main() {
     // pointed one emitter above the horizon half the time and it vanished
     float lo = -1.45 + halfFan, hi = -0.10 - halfFan;
     float mid = (lo + hi) * 0.5, amp = max(hi - lo, 0.0) * 0.5;
-    float sweepA = sin(t * (0.7 + sweep) + fe * PI + uBassTime * 0.5) * amp;
+    float sweepA = sin(t * 0.7 + sweepClock + fe * PI + uBassTime * 0.5) * amp;
     float aim0 = mid + sweepA;
     float aim = fe == 0.0 ? aim0 : PI - aim0;   // mirror for the right emitter
 

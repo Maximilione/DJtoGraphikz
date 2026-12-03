@@ -41,6 +41,21 @@ const api = {
   getLogPath: (): Promise<string> => ipcRenderer.invoke('log:path'),
   openLogFolder: () => ipcRenderer.send('log:open'),
   logToFile: (tag: string, message: string) => ipcRenderer.send('log:renderer', tag, message),
+  /**
+   * One `[show]` line in the session log: what the show is doing right now.
+   * Main writes one every 20s at most and drops the rest, so calling it more
+   * often is harmless. Fields left out are not written.
+   */
+  logShow: (fields: {
+    bpm?: number; bpmMode?: string; vj?: boolean; genre?: string
+    phase?: string; audio?: string; step?: string | number
+  }) => ipcRenderer.send('log:show', fields),
+  /**
+   * Writes `djtographikz-diagnostica-<data>.zip` in Downloads (this session's
+   * log, the previous one, info.json), shows it in the file manager and
+   * returns its path; null if it could not be written.
+   */
+  saveDiagnostics: (): Promise<string | null> => ipcRenderer.invoke('log:bundle'),
   notifyOutputPainted: () => ipcRenderer.send('output:painted'),
   /**
    * Release gate: the effect it wants verified, or ''. Read straight from the
@@ -105,6 +120,11 @@ const api = {
   // Sequence (scaletta) status for the phone: list + what is playing
   sendRemoteSeq: (seq: unknown) => ipcRenderer.send('remote:seq', seq),
   sendRemoteExt: (ext: unknown) => ipcRenderer.send('remote:ext', ext),
+
+  // OSC listener: off by default, switched from the Remote window. port 0 = not listening
+  getOsc: (): Promise<{ enabled: boolean; allow: string; port: number }> => ipcRenderer.invoke('osc:get'),
+  setOsc: (next: { enabled?: boolean; allow?: string }): Promise<{ enabled: boolean; allow: string; port: number }> =>
+    ipcRenderer.invoke('osc:set', next),
 
   // Pro DJ Link (CDJ tempo over the booth LAN) — off until the renderer asks
   setProLink: (on: boolean) => ipcRenderer.send('prolink:enable', on),

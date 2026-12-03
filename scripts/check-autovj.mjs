@@ -75,6 +75,74 @@ check('ogni genere ha scene per pausa, groove e picco, e piu\' di una famiglia p
   }
 })
 
+// The six frame-manipulation posts (v0.59) spread through the scenes (S10):
+// floors a little under what the tables hold, so a rewrite that drops them
+// back to bloom/chromatic everywhere fails here.
+check('i sei post di manipolazione del frame sono distribuiti, con le loro regole', () => {
+  // 0.86: feedback 61 → 38, outline 33 → 25, rgb-delay 65 → 32, frame-glitch 39 → 38 (the rules of the next check)
+  const SIX = { feedback: [35, 8], displace: [35, 9], 'frame-glitch': [35, 6], outline: [22, 7], 'rgb-delay': [29, 8], mirror: [35, 9] }
+  // strict pixel grid: a row shift, a trail or a fold breaks the drawing
+  const PIXEL_ART = new Set(['titanhand', 'kaijustomp', 'robokaiju', 'airdancers', 'chatter'])
+  // these stay clean and slow
+  const CLEAN = new Set(['minimal-hypnotic', 'ambient'])
+  const all = Object.entries(GENRE_CONFIGS).flatMap(([genre, cfg]) => cfg.scenes.map(sc => ({ genre, ...sc })))
+  for (const sc of all) {
+    const at = `${sc.genre}/${sc.phase}/${sc.effect}`
+    assert.ok(sc.posts.length <= 3, `${at}: catena di ${sc.posts.length} post`)
+    assert.equal(new Set(sc.posts).size, sc.posts.length, `${at}: post ripetuto`)
+    if (PIXEL_ART.has(sc.effect)) assert.ok(!sc.posts.some(p => p in SIX || p === 'pixelate'), `${at}: pixel art con ${sc.posts}`)
+    if (sc.posts.includes('frame-glitch')) assert.notEqual(sc.phase, 'break', `${at}: glitch in pausa`)
+    if (CLEAN.has(sc.genre)) assert.ok(!sc.posts.includes('frame-glitch') && !sc.posts.includes('outline'), `${at}: ${sc.posts}`)
+  }
+  for (const [post, [minScenes, minGenres]] of Object.entries(SIX)) {
+    const with_ = all.filter(sc => sc.posts.includes(post))
+    assert.ok(with_.length >= minScenes, `${post}: ${with_.length} scene, ne servono ${minScenes}`)
+    const genres = new Set(with_.map(sc => sc.genre)).size
+    assert.ok(genres >= minGenres, `${post}: ${genres} generi, ne servono ${minGenres}`)
+  }
+  for (const [genre, cfg] of Object.entries(GENRE_CONFIGS)) {
+    const used = Object.keys(SIX).filter(p => cfg.scenes.some(sc => sc.posts.includes(p)))
+    assert.ok(used.length >= 3, `${genre}: solo ${used} dei sei`)
+  }
+  const PHASES = ['groove', 'build', 'peak', 'break']
+  for (const post of Object.keys(SIX)) {
+    const n = PHASES.map(ph => all.filter(sc => sc.phase === ph && sc.posts.includes(post)).length)
+    console.log(`     ${post.padEnd(13)}${PHASES.map((ph, i) => `${ph} ${String(n[i]).padStart(3)}`).join('  ')}  tot ${n.reduce((a, b) => a + b)}`)
+  }
+})
+
+// The Auto VJ turns a scene's posts on at full amount: there is no per-scene
+// dose, so a post that only works at a low one has to stay off the scene.
+check('i post a piena dose non stanno sugli effetti che rovinano', () => {
+  // rgb-delay takes green and blue from 4 and 8 frames back, at half
+  // resolution. On an effect that flashes on the kick every flash arrives red,
+  // then green, then blue: a coloured strobe that breaks a mono palette.
+  const KICK_FLASH = new Set(['impact', 'kickworks', 'pump', 'flash', 'strobegrid', 'eclipse', 'spaceghost'])
+  // ...and thin bright lines soften and split in the 960x540 history
+  const THIN_LINES = new Set(['lasers', 'beamfield', 'lissajous', 'stringart'])
+  // ...and where nothing moves there is no delay to see, only the softening
+  const SLOW_BREAK = new Set(['android', 'gyroid', 'aurora', 'eclipse'])
+  // feedback (decay 0.97, max blend) fills these to a solid: bright over much of the frame, or dense line art
+  const DENSE = new Set(['vortex', 'rings', 'mandala', 'sacred'])
+  for (const [genre, cfg] of Object.entries(GENRE_CONFIGS)) for (const sc of cfg.scenes) {
+    const at = `${genre}/${sc.phase}/${sc.effect} [${sc.posts}]`
+    const has = (p) => sc.posts.includes(p)
+    if (has('rgb-delay')) {
+      assert.ok(!KICK_FLASH.has(sc.effect), `${at}: rgb-delay su un lampo di cassa`)
+      assert.ok(!THIN_LINES.has(sc.effect), `${at}: rgb-delay su linee sottili`)
+      assert.ok(!(sc.phase === 'break' && SLOW_BREAK.has(sc.effect)), `${at}: rgb-delay su una pausa ferma`)
+      assert.ok(!has('chromatic') && !has('rgb-split'), `${at}: due post che separano i canali`)
+    }
+    if (has('feedback')) {
+      assert.ok(!DENSE.has(sc.effect), `${at}: feedback su un effetto pieno`)
+      // grain before feedback: the trail keeps the grain and the blacks lift to a moving grey
+      assert.ok(!has('filmgrain'), `${at}: feedback dopo la grana`)
+    }
+    // the words have to stay readable
+    if (sc.effect === 'typeslam') assert.ok(!has('outline') && !has('frame-glitch'), `${at}: testo illeggibile`)
+  }
+})
+
 // ---------------------------------------------------------------- simulator
 /** Drives an AutoVJ with a synthetic track: 60 fps, beats from the BPM. */
 function run(genre, script) {

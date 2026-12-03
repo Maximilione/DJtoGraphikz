@@ -20,6 +20,7 @@ uniform float mass;
 uniform float disk;
 uniform float tilt;
 uniform float swirl;
+uniform float swirlClock;
 
 // Singularity: a black hole with its accretion disk, seen through its own
 // gravity. Nothing is faked in screen space: each pixel is a photon traced
@@ -85,7 +86,6 @@ void main() {
   float kick = clamp(uBassHit, 0.0, 1.0);
   float M = clamp(mass, 0.5, 2.0);
   float dk = clamp(disk, 0.0, 2.0);
-  float sw = clamp(swirl, 0.0, 3.0);
 
   // camera: slow orbit, inclination from the tilt param, breathing with the bass
   float camR = 17.0 / M;
@@ -112,7 +112,9 @@ void main() {
 
   // density wave of the kick: leaves the inner edge and runs to the rim
   float waveR = RIN + (1.0 - kick) * (ROUT - RIN) * 0.9;
-  float rot = t * 0.22 * sw + uBassTime * 0.12 * sw;
+  // swirl comes integrated (swirlClock); the bass push has no integrated
+  // clock, so it turns the disk at its swirl = 1 strength whatever the swirl
+  float rot = swirlClock * 0.22 + uBassTime * 0.12;
   float bc = uBeatClock;
 
   for (int i = 0; i < STEPS; i++) {

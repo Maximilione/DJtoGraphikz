@@ -17,6 +17,7 @@ uniform vec2 uResolution;
 varying vec2 vUv;
 
 uniform float tempo;
+uniform float tempoClock;
 uniform float crew;
 uniform float pyro;
 uniform float tape;
@@ -479,6 +480,9 @@ vec4 hero(int k, float xn) {
   // which drawing: the action that weighs most picks the animation, its progress the frame
   // the pace of the drawings: the guard breathes a drawing a beat, the run is its six drawings a beat (about
   // 12 a second; at nine a beat each lasted three frames and the legs buzzed)
+  // The drawings run on the music's beat, not on the routine's clock: six a beat at any tempo. (On tempoClock
+  // they needed a cadence stepped by tempo to stay near six, and a tempo crossing a step, or hovering on one,
+  // threw the legs to an unrelated drawing.) A run may start on any drawing of its cycle
   float fr = F_STANCE + floor(fract(uBeatClock * 0.25 + fk * 0.31) * 8.0);
   if (wRun > 0.35) fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(uBeatClock + fk * 0.37) * 12.0);
   if (sk > 0.001 && sk < 0.999) fr = F_SKID + floor(sk * 5.99);
@@ -534,7 +538,8 @@ void main() {
   cC = mix(uColor3, vec3(1.0), 0.1);
 
   // ---- the 8-beat routine ----
-  float cyc = uBeatClock * clamp(tempo, 0.25, 2.0) / 8.0;
+  // tempoClock, not uBeatClock * tempo: that product threw the routine forward by clock * delta when tempo moved
+  float cyc = tempoClock / 8.0;
   float n = floor(cyc);
   gTc = fract(cyc);
   gXd = bay(n) * 0.6;

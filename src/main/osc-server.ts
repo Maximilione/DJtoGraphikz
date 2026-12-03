@@ -1,13 +1,20 @@
-import { app, type BrowserWindow } from 'electron'
+import { app, ipcMain, type BrowserWindow } from 'electron'
 import { createSocket, type Socket } from 'dgram'
+import { mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { homedir } from 'os'
+import { isIPv4 } from 'net'
+import { join } from 'path'
 import { getRemoteDefs, getLastEngineState } from './remote-server'
 
 // OSC input: TouchOSC (or any OSC controller) on the LAN drives the engine.
 // Zero deps — Node dgram + a minimal OSC 1.0 parser. Commands ride the same
 // 'remote:cmd' channel as the phone remote, so App.tsx needs no changes.
 //
-// ponytail: plain OSC over UDP has no auth — same LAN-trust model as ArtNet.
-// Fine for a gig; there is nothing to implement on top of the protocol.
+// Plain OSC over UDP has no auth: one packet from any host on the LAN drives
+// the wall, pairing code or not. So the listener is OFF until the user turns
+// it on in the Remote window, and the setting can carry a list of the only
+// sender addresses to accept. The setting lives in main (~/.djtographikz/osc.json):
+// a network listener must not depend on what a renderer has in localStorage.
 
 const BASE_PORT = 9700
 const THROTTLE_MS = 33 // faders flood 100+/s — per-address throttle, latest wins
@@ -166,9 +173,30 @@ function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | null {
   return null
 }
 
+// ---- setting ----
+
+const SETTINGS_DIR = join(homedir(), '.djtographikz')
+const SETTINGS_FILE = join(SETTINGS_DIR, 'osc.json')
+
+/** What 'osc:get' / 'osc:set' return. `port` is 0 while not listening. */
+export type OscInfo = { enabled: boolean; allow: string; port: number }
+
+/** Comma-separated IPv4 addresses; anything else is dropped. '' = any sender. */
+const cleanAllow = (v: unknown): string =>
+  typeof v === 'string' ? v.split(',').map(a => a.trim()).filter(isIPv4).slice(0, 32).join(', ') : ''
+
+function loadSetting(): { enabled: boolean; allow: string } {
+  try {
+    const j = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8'))
+    return { enabled: j?.enabled === true, allow: cleanAllow(j?.allow) }
+  } catch { return { enabled: false, allow: '' } }   // no file yet, or unreadable: off
+}
+
 // ---- server ----
 
 export function setupOscServer(controlWindow: BrowserWindow): void {
+  const setting = loadSetting()
+  let allowed = new Set(setting.allow ? setting.allow.split(', ') : [])
   // Per-address throttle: send at most every THROTTLE_MS, trailing flush
   // keeps the final fader value (release position must never be dropped)
   const lastSent = new Map<string, number>()
@@ -201,7 +229,8 @@ export function setupOscServer(controlWindow: BrowserWindow): void {
     }
   }
 
-  const onMessage = (msg: Buffer) => {
+  const onMessage = (msg: Buffer, rinfo: { address: string }) => {
+    if (allowed.size > 0 && !allowed.has(rinfo.address)) return
     const packets: Buffer[] = []
     unpackPackets(msg, packets)
     for (const b of packets) {
@@ -215,31 +244,70 @@ export function setupOscServer(controlWindow: BrowserWindow): void {
   }
 
   let socket: Socket | null = null
+  let boundPort = 0
+  // Bumped by every start and stop: a bind still walking the ports when the
+  // switch goes off (or off and on again) must not leave a socket behind.
+  let run = 0
 
   // Port may be taken — walk forward like remote-server does. dgram sockets
   // aren't reusable after a bind error, so each attempt gets a fresh one.
-  const tryBind = (p: number) => {
-    const s = createSocket('udp4')
-    s.on('message', onMessage)
-    s.once('error', (err: NodeJS.ErrnoException) => {
-      try { s.close() } catch { /* already closed */ }
-      if (err.code === 'EADDRINUSE' && p < BASE_PORT + 10) tryBind(p + 1)
-      else console.error('[OSC] server failed:', err.message)
-    })
-    s.bind(p, '0.0.0.0', () => {
-      socket = s
-      // bound: the bind-time handler above would close the socket and walk
-      // to the next port on any later error; from here errors are only logged
-      s.removeAllListeners('error')
-      s.on('error', (err: Error) => console.error('[OSC] socket error:', err.message))
-      console.log(`[OSC] listening on :${p} (UDP, unauthenticated — LAN trust, same as ArtNet)`)
-    })
+  // Resolves once listening, or once it is clear it will not.
+  const start = (): Promise<void> => new Promise(resolve => {
+    const mine = ++run
+    const tryBind = (p: number) => {
+      const s = createSocket('udp4')
+      s.on('message', onMessage)
+      s.once('error', (err: NodeJS.ErrnoException) => {
+        try { s.close() } catch { /* already closed */ }
+        if (mine !== run) { resolve(); return }
+        if (err.code === 'EADDRINUSE' && p < BASE_PORT + 10) tryBind(p + 1)
+        else { console.error('[OSC] server failed:', err.message); resolve() }
+      })
+      s.bind(p, '0.0.0.0', () => {
+        if (mine !== run) { try { s.close() } catch { /* already closed */ } resolve(); return }
+        socket = s
+        boundPort = p
+        // bound: the bind-time handler above would close the socket and walk
+        // to the next port on any later error; from here errors are only logged
+        s.removeAllListeners('error')
+        s.on('error', (err: Error) => console.error('[OSC] socket error:', err.message))
+        console.log(`[OSC] listening on :${p} (UDP, unauthenticated, ${allowed.size ? `${allowed.size} allowed sender(s)` : 'any sender on the LAN'})`)
+        resolve()
+      })
+    }
+    tryBind(BASE_PORT)
+  })
+
+  const stop = () => {
+    run++
+    if (!socket) return
+    try { socket.close() } catch { /* already closed */ }
+    socket = null
+    boundPort = 0
+    console.log('[OSC] stopped')
   }
-  tryBind(BASE_PORT)
+
+  const info = (): OscInfo => ({ ...setting, port: boundPort })
+
+  ipcMain.handle('osc:get', info)
+  ipcMain.handle('osc:set', async (_e, next: { enabled?: unknown; allow?: unknown }) => {
+    if (typeof next?.allow === 'string') {
+      setting.allow = cleanAllow(next.allow)
+      allowed = new Set(setting.allow ? setting.allow.split(', ') : [])
+    }
+    if (typeof next?.enabled === 'boolean' && next.enabled !== setting.enabled) {
+      setting.enabled = next.enabled
+      if (setting.enabled) await start(); else stop()
+    }
+    try {
+      mkdirSync(SETTINGS_DIR, { recursive: true })
+      writeFileSync(SETTINGS_FILE, JSON.stringify(setting))
+    } catch (err) { console.error('[OSC] setting not saved:', (err as Error).message) }
+    return info()
+  })
+
+  if (setting.enabled) void start()
 
   // will-quit: a quit the user cancels from the control window's close dialog must keep OSC alive
-  app.on('will-quit', () => {
-    try { socket?.close() } catch { /* already closed */ }
-    socket = null
-  })
+  app.on('will-quit', stop)
 }

@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+/**
+ * Pairing lockout: the pure part (PairGuard in src/main/remote-server.ts).
+ * The 6-digit code must not be guessable by spreading the guesses over many
+ * source addresses, and one noisy host must not lock pairing for everyone.
+ *
+ *   node scripts/check-pairing.mjs
+ */
+import { build } from 'esbuild'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
+import { createRequire } from 'module'
+import assert from 'assert'
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
+const out = mkdtempSync(join(tmpdir(), 'djg-pairing-'))
+const bundle = join(out, 'remote-server.cjs')
+// The module imports electron only for the server it sets up: nothing of it
+// runs at load, so an empty stub is enough to reach the class.
+await build({
+  entryPoints: [join(REPO, 'src/main/remote-server.ts')], bundle: true, format: 'cjs', platform: 'node',
+  outfile: bundle, logLevel: 'silent',
+  plugins: [{ name: 'no-electron', setup(b) {
+    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
+  } }],
+})
+const { PairGuard, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS } = createRequire(import.meta.url)(bundle)
+
+let failed = 0
+const check = (name, fn) => {
+  try { fn(); console.log(`  ok   ${name}`) } catch (e) { failed++; console.log(`  FAIL ${name}: ${e.message}`) }
+}
+
+/** What the /pair handler does with a wrong code: refused, or evaluated and counted */
+const guess = (g, addr, now) => {
+  if (g.blockedFor(addr, now) > 0) return false
+  g.fail(addr, now)
+  return true
+}
+const ip = n => `10.0.${n >> 8}.${n & 255}`
+const T0 = 1_700_000_000_000
+
+console.log('check-pairing')
+
+check('i numeri reggono una notte: tetto globale sotto lo 0,2% in 12 ore', () => {
+  const perDay = PAIR_GLOBAL_MAX * 86_400_000 / PAIR_WINDOW_MS
+  assert.ok(perDay / 2 / 1e6 < 0.002, `${perDay} tentativi al giorno`)
+  assert.ok(PAIR_ADDR_MAX * 2 < PAIR_GLOBAL_MAX, 'un solo indirizzo non arriva al tetto globale, nemmeno a cavallo di due finestre')
+})
+
+check('66 indirizzi a rotazione x 7 tentativi: fermati al tetto globale', () => {
+  const g = new PairGuard()
+  let accepted = 0
+  for (let a = 0; a < 66; a++) for (let i = 0; i < 7; i++) if (guess(g, ip(a), T0 + a * 10 + i)) accepted++
+  assert.equal(accepted, PAIR_GLOBAL_MAX)
+  assert.ok(g.blockedFor(ip(999), T0 + 1000) > 0, 'a tetto raggiunto non si valuta nessun codice')
+})
+
+check('100000 tentativi da 500 indirizzi in una finestra: passa solo il budget globale', () => {
+  const g = new PairGuard()
+  let accepted = 0
+  for (let i = 0; i < 100_000; i++) if (guess(g, ip(i % 500), T0 + i)) accepted++
+  assert.equal(accepted, PAIR_GLOBAL_MAX)
+})
+
+check('12 ore di attacco, un tentativo al secondo da 1000 indirizzi: mai oltre 20 ogni 10 minuti', () => {
+  const g = new PairGuard()
+  const HOURS = 12
+  let accepted = 0
+  for (let s = 0; s < HOURS * 3600; s++) if (guess(g, ip(s % 1000), T0 + s * 1000)) accepted++
+  const ceiling = PAIR_GLOBAL_MAX * (HOURS * 3_600_000 / PAIR_WINDOW_MS)
+  assert.ok(accepted <= ceiling, `${accepted} valutati, tetto ${ceiling}`)
+  assert.ok(accepted > 0)
+})
+
+check('un indirizzo rumoroso si blocca da solo; un telefono pulito abbina ancora', () => {
+  const g = new PairGuard()
+  let accepted = 0
+  for (let i = 0; i < 1000; i++) if (guess(g, '10.0.0.66', T0 + i)) accepted++
+  assert.equal(accepted, PAIR_ADDR_MAX)
+  assert.ok(g.blockedFor('10.0.0.66', T0 + 2000) > 0)
+  assert.equal(g.blockedFor('10.0.0.7', T0 + 2000), 0, 'il telefono non e\' bloccato')
+  // even hammering for an hour, one address never reaches the global ceiling
+  for (let s = 0; s < 3600; s++) guess(g, '10.0.0.66', T0 + s * 1000)
+  assert.equal(g.blockedFor('10.0.0.7', T0 + 3600_000), 0)
+})
+
+check('qualche errore di battitura non blocca', () => {
+  const g = new PairGuard()
+  for (let i = 0; i < PAIR_ADDR_MAX - 1; i++) assert.ok(guess(g, '10.0.0.7', T0 + i * 1000))
+  assert.equal(g.blockedFor('10.0.0.7', T0 + 10_000), 0)
+})
+
+check('il blocco scade dopo la finestra, per indirizzo e globale', () => {
+  const g = new PairGuard()
+  for (let i = 0; i < PAIR_ADDR_MAX; i++) guess(g, '10.0.0.66', T0)
+  assert.equal(g.blockedFor('10.0.0.66', T0 + PAIR_WINDOW_MS - 1), 1)
+  assert.equal(g.blockedFor('10.0.0.66', T0 + PAIR_WINDOW_MS), 0)
+  assert.ok(guess(g, '10.0.0.66', T0 + PAIR_WINDOW_MS))
+
+  const h = new PairGuard()
+  for (let a = 0; a < 10; a++) for (let i = 0; i < PAIR_ADDR_MAX; i++) guess(h, ip(a), T0)
+  assert.equal(h.blockedFor(ip(500), T0 + PAIR_WINDOW_MS - 1), 1)
+  assert.equal(h.blockedFor(ip(500), T0 + PAIR_WINDOW_MS), 0)
+})
+
+check('errori vecchi di una finestra non si sommano ai nuovi', () => {
+  const g = new PairGuard()
+  for (let i = 0; i < PAIR_ADDR_MAX - 1; i++) guess(g, '10.0.0.7', T0)
+  for (let i = 0; i < PAIR_ADDR_MAX - 1; i++) assert.ok(guess(g, '10.0.0.7', T0 + PAIR_WINDOW_MS + i))
+  assert.equal(g.blockedFor('10.0.0.7', T0 + PAIR_WINDOW_MS + 100), 0)
+})
+
+check('la mappa resta limitata e chi arriva a mappa piena condivide un solo budget', () => {
+  const g = new PairGuard()
+  // fail() direct: past the global lock on purpose, to fill the map
+  for (let a = 0; a < 500; a++) g.fail(ip(a), T0 + a)
+  assert.equal(g.size, MAX_PAIR_CLIENTS)
+  // 436 overflow addresses, one wrong code each, went to the shared bucket: it is locked
+  const later = T0 + PAIR_WINDOW_MS + 400   // global lock over, shared one (locked later) not yet
+  assert.ok(g.blockedFor(ip(499), later) > 0, 'indirizzo in eccesso gia\' visto')
+  assert.ok(g.blockedFor(ip(7777), later) > 0, 'indirizzo mai visto, mappa ancora piena')
+})
+
+check('un indirizzo bloccato non torna pulito perche\' ne arrivano altri 500', () => {
+  const g = new PairGuard()
+  for (let i = 0; i < PAIR_ADDR_MAX; i++) g.fail('10.9.9.9', T0)
+  for (let a = 0; a < 500; a++) g.fail(ip(a), T0 + 1 + a)
+  assert.ok(g.blockedFor('10.9.9.9', T0 + PAIR_WINDOW_MS - 1) > 0)
+  assert.ok(g.size <= MAX_PAIR_CLIENTS)
+})
+
+check('voci scadute liberate: dopo la finestra un indirizzo nuovo ha il suo budget', () => {
+  const g = new PairGuard()
+  for (let a = 0; a < MAX_PAIR_CLIENTS; a++) g.fail(ip(a), T0)
+  const later = T0 + 3 * PAIR_WINDOW_MS
+  assert.equal(g.blockedFor(ip(9000), later), 0)
+  g.fail(ip(9000), later)
+  assert.equal(g.size, 1)
+})
+
+check('il codice cambia a ogni blocco globale, non prima', () => {
+  let rotations = 0
+  const g = new PairGuard(() => rotations++)
+  for (let i = 0; i < PAIR_GLOBAL_MAX - 1; i++) guess(g, ip(i), T0)
+  assert.equal(rotations, 0)
+  guess(g, ip(100), T0)
+  assert.equal(rotations, 1)
+  for (let i = 0; i < 1000; i++) guess(g, ip(200 + i), T0 + 1)
+  assert.equal(rotations, 1)
+  for (let i = 0; i < 1000; i++) guess(g, ip(2000 + i), T0 + PAIR_WINDOW_MS)
+  assert.equal(rotations, 2)
+})
+
+check('nuovo codice dal computer: gli indirizzi ripartono, il conto globale no', () => {
+  const g = new PairGuard()
+  for (let i = 0; i < PAIR_ADDR_MAX; i++) guess(g, '10.0.0.7', T0)
+  assert.ok(g.blockedFor('10.0.0.7', T0 + 1) > 0)
+  g.forgiveAddresses()
+  assert.equal(g.blockedFor('10.0.0.7', T0 + 1), 0)
+  let accepted = PAIR_ADDR_MAX
+  for (let round = 0; round < 10; round++) {
+    for (let i = 0; i < 100; i++) if (guess(g, '10.0.0.7', T0 + 2)) accepted++
+    g.forgiveAddresses()
+  }
+  assert.equal(accepted, PAIR_GLOBAL_MAX)
+})
+
+rmSync(out, { recursive: true, force: true })
+if (failed) { console.log(`\n${failed} fallite`); process.exit(1) }
+console.log('\ncheck-pairing: tutto ok')

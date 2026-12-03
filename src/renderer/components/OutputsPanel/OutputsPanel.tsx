@@ -190,7 +190,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
         })()}
 
         <div className="slider-row" title="Tiene in memoria gli ultimi 30 s della preview ritagliati 9:16. V, il chip Reel in alto o (se attivo) il drop dell'Auto VJ salvano gli ultimi 15–30 s in WebM, pronti da postare">
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+          <label className="check-row">
             <input type="checkbox" checked={reel.enabled} onChange={e => setReelCfg({ enabled: e.target.checked })} />
             <span className="label">Reel 9:16</span>
           </label>
@@ -198,7 +198,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
             <option value={1280}>720×1280</option>
             <option value={1920}>1080×1920</option>
           </select>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+          <label className="check-row">
             <input type="checkbox" checked={reel.onDrop} disabled={!reel.enabled} onChange={e => setReelCfg({ onDrop: e.target.checked })} />
             <span className="label">anche sul drop</span>
           </label>

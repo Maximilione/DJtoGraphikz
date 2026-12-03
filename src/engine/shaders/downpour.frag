@@ -21,6 +21,7 @@ varying vec2 vUv;
 uniform float density;
 uniform float streak;
 uniform float wind;
+uniform float windClock;
 
 // Storm over a city at night. Five depths of long glowing rain streaks in
 // parallax (near = fat, fast, long), fog with lamp beams the rain lights up
@@ -124,7 +125,7 @@ void main() {
   // --- sky: dark gradient + clouds lit by the lightning
   float sky = smoothstep(hz, 1.0, vy);
   vec3 col = mix(uColor2 * 0.12, uColor1 * 0.10, sky);
-  float cl = vnoise(vec2(xr * 1.3 - uTime * 0.03 * (1.0 + gust), vy * 2.6)) * 0.6
+  float cl = vnoise(vec2(xr * 1.3 - uTime * 0.03 - windClock * 0.03, vy * 2.6)) * 0.6
            + vnoise(vec2(xr * 3.1 + uTime * 0.05, vy * 6.0 - uTime * 0.02)) * 0.4;
   float lightX = (hash(vec2(floor(uBeatClock), 3.0)) - 0.5) * asp;
   float loc = 0.45 + 0.55 * exp(-abs(xr - lightX) * 1.3);

@@ -91,7 +91,7 @@ export function DmxPanel({ engine }: DmxPanelProps) {
           <span className="label">Fixture</span>
           <CommitInput type="number" min={1} max={128} value={cfg.fixtures} aria-label="Numero di fixture"
             onCommit={v => set({ fixtures: int(v, cfg.fixtures, 1, 128) })} style={{ width: 64 }} />
-          <label style={{ marginLeft: 8, display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+          <label className="check-row" style={{ marginLeft: 8 }}>
             <input type="checkbox" checked={cfg.hasDimmer} onChange={e => set({ hasDimmer: e.target.checked })} />
             <span className="label">Dimmer+RGB</span>
           </label>
@@ -107,7 +107,7 @@ export function DmxPanel({ engine }: DmxPanelProps) {
             <option value="beat">Beat</option>
             <option value="full">Fisso al massimo</option>
           </select>
-          <label style={{ marginLeft: 8, display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+          <label className="check-row" style={{ marginLeft: 8 }}>
             <input type="checkbox" checked={cfg.strobeOnBeat} onChange={e => set({ strobeOnBeat: e.target.checked })} />
             <span className="label">Flash sul beat</span>
           </label>
@@ -132,7 +132,7 @@ export function DmxPanel({ engine }: DmxPanelProps) {
           <CommitInput type="number" min={1} max={1024} value={pm.cols} onCommit={v => setPm({ cols: int(v, pm.cols, 1, 1024) })} style={{ width: 56 }} aria-label="Colonne" />
           <span>×</span>
           <CommitInput type="number" min={1} max={1024} value={pm.rows} onCommit={v => setPm({ rows: int(v, pm.rows, 1, 1024) })} style={{ width: 56 }} aria-label="Righe" />
-          <label style={{ marginLeft: 8, display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+          <label className="check-row" style={{ marginLeft: 8 }}>
             <input type="checkbox" checked={pm.snake} onChange={e => setPm({ snake: e.target.checked })} />
             <span className="label">Serpentina</span>
           </label>

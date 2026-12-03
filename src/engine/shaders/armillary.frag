@@ -18,6 +18,7 @@ varying vec2 vUv;
 
 uniform float rings;
 uniform float spin;
+uniform float spinClock;
 uniform float snap;
 uniform float core;
 
@@ -182,7 +183,6 @@ void main() {
   gN = floor(clamp(rings, 2.0, 6.0) + 0.5);
   gCore = clamp(core, 0.0, 2.0);
   gFloor = -(ringR(int(gN) - 1) + 0.32);
-  float sp = clamp(spin, 0.0, 2.0);
   float sn = clamp(snap, 0.0, 1.0);
 
   // ring attitudes: slow drift plus a quarter turn per beat, one ring at a time
@@ -195,8 +195,8 @@ void main() {
     e = 1.0 - pow(1.0 - e, 4.0);                         // slam and settle
     float q4 = (turn + e) * 1.5708 * sn;
     float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
-    float a1 = q4 * dir + t * sp * (0.11 + 0.05 * fi) * dir + fi * 1.1;
-    float a2 = t * sp * 0.07 * dir + fi * 0.9 + 0.5 * q4;
+    float a1 = q4 * dir + spinClock * (0.11 + 0.05 * fi) * dir + fi * 1.1;
+    float a2 = spinClock * 0.07 * dir + fi * 0.9 + 0.5 * q4;
     gM[i] = rotX(a1) * rotZ(a2);
   }
 

@@ -150,12 +150,45 @@ All effect shaders receive these uniforms:
 | `uBarPhase` | float | 0–1 position inside the current 4-beat bar |
 | `uBeatClock` | float | Continuous beat counter — the clock to use for anything tempo-locked |
 | `uBassTime` / `uHighTime` | float | Gated clocks: advance only while that band plays |
+| `<key>Clock` | float | Integral of the rate param `<key>` (only for params declared with `clock`), see below |
 | `uSpectrum` | sampler2D | 512×1 audio texture, see below |
 | `uFrame` | float | Frames since this effect instance started — 0 on the first |
 | `uColor1` | vec3 | Primary palette color |
 | `uColor2` | vec3 | Secondary palette color |
 | `uColor3` | vec3 | Tertiary palette color |
 | `uResolution` | vec2 | Viewport resolution |
+
+### Rate clocks: `<key>Clock`
+
+A shader must never multiply a running clock by a param or an audio level
+(`uTime * rotspeed`): when the value moves (slider, Intensity macro, audio
+mapping, scene change) the picture jumps by `clock * delta`, more the longer
+the app has been up. Declare the param a rate instead, in `EffectParams.ts`:
+
+```ts
+{ key: 'rotspeed', label: 'Rotazione', min: 0, max: 2, default: 0.6, clock: 'time' }   // or 'beat'
+```
+
+The shader then gets `uniform float rotspeedClock` next to the plain
+`uniform float rotspeed`. The Engine advances it every frame by
+`(advance of uTime) * value` for `'time'`, `(advance of uBeatClock) * value`
+for `'beat'`, with the value after mapping and Intensity
+(`stepRateClock` in `EffectParams.ts`, checked by `scripts/check-rateclock.mjs`).
+While the value stands still `rotspeedClock` grows exactly like
+`uTime * rotspeed` did; when it moves only the slope changes.
+
+- Units: seconds of `uTime` times the param, or beats times the param.
+- It starts at 0 with each effect instance (new effect, new clock) and is not
+  wrapped: rely on no period. Wrap in the shader (`fract`, `mod`) as with `uTime`.
+- Each material integrates the value it is drawn with: deck A the live one,
+  deck B the default, the outgoing effect of a transition its last value.
+- A beat roll rewinds it together with the clock it follows.
+- The output window integrates on its own and takes deck A's values from the
+  control window with every audio packet (`rateClocks` in `syncAudioToOutput`).
+- An effect's own `speed` is the slope of `uTime` and does not reach the
+  shader, unless its def carries `clock`: then the shader gets plain `speed`
+  and `speedClock` (`'beat'`: beats times speed; `'time'`: `uTime` from the
+  effect's start).
 
 ### `uSpectrum`
 

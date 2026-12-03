@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { pushToast } from '../Toasts/Toasts'
 import { NO_NETWORK_HINT } from '../../soundcheck'
 import { useModal } from '../../useModal'
@@ -14,8 +14,10 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
   const [qr, setQr] = useState('')
   const [copied, setCopied] = useState(false)
 
+  const shown = useRef<Info | null>(null)
   const load = async (i?: Info) => {
     const data = i ?? await window.api.getRemoteInfo()
+    shown.current = data
     setInfo(data)
     // the encoder is loaded here and not with the app: a modal opened once a
     // night does not belong in the chunk every start parses
@@ -30,6 +32,30 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
 
   const [err, setErr] = useState('')
   useEffect(() => { load().catch(e => setErr((e as Error).message)) }, [])
+  // Main changes the code by itself after too many wrong ones: a code read
+  // once at mount would be a stale one on screen.
+  useEffect(() => {
+    const t = setInterval(() => {
+      window.api.getRemoteInfo().then(d => {
+        const s = shown.current
+        if (!s || s.url !== d.url) { load(d).catch(() => { /* next tick */ }); return }
+        if (s.code !== d.code || s.obsUrl !== d.obsUrl) { shown.current = d; setInfo(d) }
+      }).catch(() => { /* next tick */ })
+    }, 3000)
+    return () => clearInterval(t)
+  }, [])
+
+  type Osc = { enabled: boolean; allow: string; port: number }
+  const [osc, setOscState] = useState<Osc | null>(null)
+  const [allow, setAllow] = useState('')
+  const gotOsc = (o: Osc) => { setOscState(o); setAllow(o.allow) }
+  useEffect(() => { window.api.getOsc().then(gotOsc).catch(console.error) }, [])
+  const saveOsc = (next: { enabled?: boolean; allow?: string }) => {
+    window.api.setOsc(next).then(gotOsc).catch(e => {
+      console.error('[OSC] impostazione non salvata:', e)
+      pushToast(`OSC non impostato: ${(e as Error).message}`, 'osc-set', undefined, 'err')
+    })
+  }
   const noNetwork = !!info?.url && /\/\/127\./.test(info.url)
 
   const dialog = useModal<HTMLDivElement>(onClose)
@@ -99,6 +125,34 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
           </button>
           <button className="btn btn-primary btn-sm" title="Chiudi la finestra" onClick={onClose}>Chiudi</button>
         </div>
+        {osc && (
+          <div style={{ width: '100%', borderTop: '1px solid var(--line)', paddingTop: 'var(--s4)', display: 'flex', flexDirection: 'column', gap: 'var(--s2)', textAlign: 'left' }}>
+            <button type="button" role="switch" aria-checked={osc.enabled}
+              className={`row-item${osc.enabled ? ' active' : ''}`}
+              title="Accendi o spegni la ricezione OSC, senza riavviare"
+              onClick={() => saveOsc({ enabled: !osc.enabled })}
+            >
+              <div className={`toggle${osc.enabled ? ' active' : ''}`} />
+              <span style={{ color: 'var(--text-primary)' }}>Ricevi comandi OSC</span>
+            </button>
+            <p className="onboarding-hint">
+              OSC è il protocollo di TouchOSC e dei controller di rete.{' '}
+              {!osc.enabled ? 'Spento: da acceso ascolta sulla porta UDP 9700.'
+                : osc.port ? <>In ascolto sulla porta UDP <b>{osc.port}</b>.</>
+                : 'Nessuna porta libera tra 9700 e 9710: non sta ascoltando.'}{' '}
+              Finché è acceso, chiunque sulla stessa rete può inviare comandi, senza codice di abbinamento.
+            </p>
+            {osc.enabled && (
+              <input type="text" value={allow} aria-label="Indirizzi ammessi per OSC"
+                placeholder="Indirizzi IP ammessi, separati da virgola (vuoto = tutti)"
+                title="Solo questi indirizzi possono inviare comandi OSC. Vuoto: qualsiasi dispositivo sulla rete"
+                onChange={e => setAllow(e.target.value)}
+                onBlur={() => { if (allow !== osc.allow) saveOsc({ allow }) }}
+                onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                style={{ width: '100%', fontSize: 'var(--fs-xs)' }} />
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

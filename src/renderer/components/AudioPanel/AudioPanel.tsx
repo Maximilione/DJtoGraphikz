@@ -167,6 +167,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
   // AudioAnalyzer's job — it listens to devicechange itself, panel mounted or not.
   // What the OS really opened (track label), and an external card we could use instead
   const [activeLabel, setActiveLabel] = useState('')
+  // name of the chosen input the analyser fell back from ('' = never read), null when not on a fallback
+  const [fallbackFrom, setFallbackFrom] = useState<string | null>(null)
   const externalCard = findExternal(devices)
   const onRoomMic = audioActive && !file.name && !!activeLabel && isBuiltInLabel(activeLabel) && !!externalCard
 
@@ -219,6 +221,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? audioErrorHelp({ name: fatal.split(':')[0], message: fatal.replace(/: $/, '') }, 'Errore audio'))
       const lbl = engine.audioAnalyzer.currentLabel
       setActiveLabel(prev => (prev === lbl ? prev : lbl))
+      setFallbackFrom(engine.audioAnalyzer.fallbackFrom)
       // the restore in App (or Onboarding) may start on another input than the
       // saved one: the dropdown shows the device the music really comes in on
       const dev = engine.audioAnalyzer.currentDeviceId
@@ -565,6 +568,20 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
               </option>
             ))}
           </select>
+          {/* The menu already sits on the fallback input: picking it again fires no change,
+              and Stop/Start was the only way to say "yes, this one" */}
+          {fallbackFrom !== null && (
+            <div className="u-row" style={{ gap: 'var(--s2)', minWidth: 0, marginTop: 'var(--s2)' }}>
+              <span className="u-hint" style={{ minWidth: 0, flex: 1 }}>
+                {fallbackFrom ? `Ripiego: «${fallbackFrom}» non è disponibile.` : 'Ripiego: l’ingresso scelto non è disponibile.'}
+              </span>
+              <button
+                className="btn btn-sm"
+                title="Conferma l’ingresso in uso come quello scelto: l’avviso si chiude e l’app non torna più da sola a quello perso"
+                onClick={() => { engine?.audioAnalyzer.acceptInput(); setFallbackFrom(null) }}
+              >Usa questo</button>
+            </div>
+          )}
         </div>
   )
   const fileButtons = (
@@ -572,7 +589,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
         <button
           className={simple ? 'btn btn-ghost' : 'btn btn-sm'}
           onClick={() => fileInputRef.current?.click()}
-          title="Analizza un mp3 o un wav al posto dell'ingresso: la prova a secco di beat, BPM e reattivita' senza serata"
+          title="Analizza un mp3 o un wav al posto dell'ingresso: la prova a secco di beat, BPM e reattività senza serata"
         >
           {simple ? 'Niente mixer? Prova con un brano…' : 'Prova a secco con un file…'}
         </button>
@@ -705,12 +722,12 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
                   : 'Nessun lettore visto: collega il computer allo switch dei CDJ, stessa rete dei lettori'}
             </div>
           )}
-          <div className="u-hint" style={{ marginBottom: '4px' }} title="Quando il rilevatore ha sentito passare a un altro brano: dal lettore (Pro DJ Link) o dall'audio (tempo, tonalita', drop dopo una pausa)">
+          <div className="u-hint" style={{ marginBottom: '4px' }} title="Quando il rilevatore ha sentito passare a un altro brano: dal lettore (Pro DJ Link) o dall'audio (tempo, tonalità, drop dopo una pausa)">
             Ultimo cambio canzone: {lastChange ? `${agoLabel(performance.now() - lastChange.at)} (${lastChange.reason})` : '—'}
           </div>
           {bpmMode !== 'midi' && clock.seen && (
             <div className="u-hint" style={{ marginBottom: '4px' }}>
-              Arriva un MIDI clock: con <strong>MIDI</strong> il tempo e' esatto invece che stimato.
+              Arriva un MIDI clock: con <strong>MIDI</strong> il tempo è esatto invece che stimato.
             </div>
           )}
 
@@ -800,7 +817,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
         {/* not a .slider-row: its labels are a fixed 74px each, and four of them
             plus a number field and a select do not fit a 260px column */}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--s2)', minWidth: 0 }} title="Con l'Auto VJ spento: dopo questi secondi senza musica l'uscita sfuma su questo effetto, e torna da sola quando la musica riparte">
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', minHeight: 28 }}>
+          <label className="check-row" style={{ minHeight: 28 }}>
             <input type="checkbox" checked={idle.enabled} onChange={e => setIdleCfg({ enabled: e.target.checked })} />
             <span className="label">Se silenzio per</span>
           </label>

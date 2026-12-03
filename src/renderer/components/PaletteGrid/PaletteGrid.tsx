@@ -38,6 +38,9 @@ export function warnDesaturated(saturation: number, restore: () => void) {
   if (saturation < 0.2) pushToast('Saturazione a zero: la palette resta in bianco e nero', 'pal-desat', { label: 'Ripristina', fn: restore })
 }
 
+// each removal has its own toast and its own undo
+let removals = 0
+
 export function PaletteGrid({ isActive, onPick, title, size = 'md' }: PaletteGridProps) {
   const [, bump] = useState(0)
   useEffect(() => onPalettes(() => bump(n => n + 1)), [])
@@ -66,8 +69,12 @@ export function PaletteGrid({ isActive, onPick, title, size = 'md' }: PaletteGri
         const active = isActive(i)
         const mine = isUserPalette(i)
         const remove = () => {
-          removeUserPalette(i)
-          pushToast(`Palette ${preset.label} rimossa`, 'pal-del', { label: 'Annulla', fn: () => addUserPalette({ label: preset.label, colors: preset.colors }) })
+          const undo = removeUserPalette(i)
+          if (!undo) return
+          pushToast(`Palette ${preset.label} rimossa`, `pal-del-${++removals}`, { label: 'Annulla', fn: () => {
+            // back at its old place; full again in the meantime: say so rather than push out another one
+            if (undo() < 0) pushToast(`Limite ${MAX_USER} palette: ${preset.label} non ripristinata`, 'pal-undo', undefined, 'err')
+          } })
         }
         return (
           <button
@@ -79,7 +86,8 @@ export function PaletteGrid({ isActive, onPick, title, size = 'md' }: PaletteGri
             // not in the cycle chooser: its tooltip says Includi/Escludi, no word of removal
             onContextMenu={mine && size !== 'sm' ? (e => { e.preventDefault(); remove() }) : undefined}
             onKeyDown={mine && size !== 'sm' ? (e => {
-              if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.repeat) return
+              // Delete only: Backspace is what a hand presses by reflex, thinking it is in a text field
+              if (e.key !== 'Delete' || e.repeat) return
               e.preventDefault()
               remove()
             }) : undefined}

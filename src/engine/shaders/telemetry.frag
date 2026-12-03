@@ -21,6 +21,7 @@ varying vec2 vUv;
 
 uniform float detail;
 uniform float sweep;
+uniform float sweepClock;
 uniform float glitch;
 uniform float land;
 uniform float uLineBoost;
@@ -116,7 +117,7 @@ vec3 panel(vec2 p, float asp) {
   // ---- globe: orthographic sphere of radius R, front and back
   float R = 0.2 * (1.0 + 0.03 * kick);
   float rotA = t * 0.12 + uBassTime * 0.1;
-  float sw = bc * 0.25 * clamp(sweep, 0.0, 3.0) * TAU / 2.0;   // sweep meridian
+  float sw = sweepClock * 0.25 * TAU / 2.0;   // sweep meridian
   if (r < R) {
     float z = sqrt(R * R - r * r);
     for (int s = 0; s < 2; s++) {

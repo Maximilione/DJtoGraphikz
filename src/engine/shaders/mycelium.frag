@@ -22,6 +22,7 @@ uniform float density;
 uniform float pulse;
 uniform float glow;
 uniform float grow;
+uniform float growClock;
 
 // The palette as a loop, 1 → 2 → 3 → 1, with a plateau on each colour so the
 // three read as three and not as their blends.
@@ -109,7 +110,7 @@ void main() {
   // the beat-locked part is a closed loop of exactly 256 beats, so the
   // mod() wrap of the beat clock is invisible (a linear mod term would make
   // the whole network jump every 256 beats).
-  float tg = uTime * 0.01 * grow;
+  float tg = growClock * 0.01;
   float bph = mod(uBeatClock, 256.0) * (TAU / 256.0);
   vec2 dw = vec2(cos(tg * 0.7), sin(tg * 0.5)) * 0.6
           + vec2(cos(bph), sin(2.0 * bph)) * 0.35 * grow;

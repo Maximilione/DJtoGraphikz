@@ -17,6 +17,7 @@ uniform float uBarPhase;
 uniform float sides;
 uniform float ringdensity;
 uniform float twist;
+uniform float twistClock;
 
 varying vec2 vUv;
 
@@ -34,7 +35,7 @@ void main() {
 
   // Audio-reactive warp: the vanishing point sways and the kick shoves the camera
   float warp = uBass * 0.3 + uBeat * 0.15;
-  uv *= rot(uTime * twist + uMid * 0.5);
+  uv *= rot(twistClock + uMid * 0.5);
   uv += vec2(sin(uTime * 0.3) * warp, cos(uTime * 0.4) * warp);
   uv *= 1.0 - 0.06 * uBassHit;
 
@@ -46,7 +47,8 @@ void main() {
   float build = uBarPhase * uBarPhase;
   // bar surge: offset is 0 at both ends of the bar, so position stays continuous and
   // only speed changes (slow early, surging into the downbeat); always forward at club BPM
-  float depth = 1.0 / (r + 0.05) + uTime * 2.0 + 2.4 * uBarPhase * (uBarPhase - 1.0) + uBassTime * 1.6 + uBassHit * 0.7;
+  float travel = uTime * 2.0 + 2.4 * uBarPhase * (uBarPhase - 1.0) + uBassTime * 1.6 + uBassHit * 0.7;
+  float depth = 1.0 / (r + 0.05) + travel;
 
   // Wall panels: sectors around, slabs along the depth
   float sg = max(floor(sides + uMid * 3.0), 3.0);
@@ -54,7 +56,10 @@ void main() {
   float li = floor(lane);
   float ap = fract(lane);
   float ea = min(ap, 1.0 - ap);                 // distance to the sector edge
-  float zc = depth * ringdensity / PI;
+  // ringdensity spaces the slabs, it does not scale the travel: (depth * ringdensity)
+  // moved every ring by travel * delta when the slider moved, 380 slabs after ten
+  // minutes. The rings pass at the rate they have at the default 12, whatever the density
+  float zc = ringdensity / (PI * (r + 0.05)) + travel * (12.0 / PI);
   float fz = fract(zc);
   float ez = min(fz, 1.0 - fz);                 // distance to the slab edge
   float zi = mod(floor(zc), 64.0);

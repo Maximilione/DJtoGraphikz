@@ -24,8 +24,17 @@ SHOT = pathlib.Path(os.environ.get("DJG_SHOT_DIR", "/tmp")) / "djg-selftest.png"
 LOG_DIR = pathlib.Path.home() / ".djtographikz" / "logs"
 
 
+def session_text(log) -> str:
+    """Every file of the session `log` belongs to, in order: a full log file
+    is continued in <name>-2.log, <name>-3.log (src/main/debug-log.ts)."""
+    import re  # a stray <session>-copy.log in the folder is not a file of the session
+    parts = sorted((p for p in LOG_DIR.glob(log.name[:15] + "*.log") if re.fullmatch(r"\d{8}-\d{6}(-\d+)?\.log", p.name)),
+                   key=lambda p: int(p.stem[16:] or 1))
+    return "".join(p.read_text(errors="replace") for p in parts)
+
+
 def newest_log(after: float):
-    logs = [p for p in LOG_DIR.glob("*.log") if p.stat().st_mtime >= after]
+    logs = [p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.stat().st_mtime >= after]
     return max(logs, key=lambda p: p.stat().st_mtime, default=None)
 
 
@@ -77,7 +86,7 @@ def main() -> int:
 
     log = newest_log(started)
     if log:
-        text = log.read_text(errors="ignore")
+        text = session_text(log)
         beats = [l for l in text.splitlines() if "output/health" in l]
         if not beats:
             problems.append("nessun battito dal proiettore nel log")

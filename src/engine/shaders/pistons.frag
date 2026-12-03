@@ -4,7 +4,6 @@ uniform float uTime;
 uniform float uBass;
 uniform float uBeat;
 uniform float uBassHit;
-uniform float uBeatClock;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
 uniform vec3 uColor3;
@@ -13,12 +12,14 @@ uniform vec2 uResolution;
 varying vec2 vUv;
 
 uniform float haze;
+uniform float uBeatClock;
+uniform float speed;      // picks the rams' rhythm (EffectParams: clock 'time' only so that the plain value gets here)
 uniform float stagger;
 
 // Pistons: a corridor of hydraulic presses, two rows flanking the camera,
 // stamping down one after another — a compression wave running down the
-// line (stagger), not a single slam in unison. uBeatClock drives the cycle
-// so it always stays on the beat; the kick adds a sharp extra snap and, the
+// line (stagger), not a single slam in unison. uBeatClock drives the cycle,
+// at the rhythm the Velocità slider picks, so it always stays on the beat; the kick adds a sharp extra snap and, the
 // instant a ram bottoms out near a kick, a spark flares at its foot (an
 // emissive point accumulated during the march, the same trick monolith uses
 // for its fog). Low haze clings to the floor, hazard paint stripes the
@@ -33,6 +34,7 @@ const float FLOORY = -1.0;
 const float STROKE = 3.1;  // how far the ram travels: bottoms out flush with the floor
 
 float gSpark;
+vec3 gRhythm;              // slams per beat: the step below the slider, the step above, how far across
 
 float hash11(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -51,10 +53,14 @@ float cycle(float ph) {
 
 // ram bottom-of-stroke height for the press at index zc, at time t
 float ramY(float zc, float t) {
-  // 0.75 cycles per beat. The speed slider only scales uTime (the lamp blink):
-  // the rams stay locked to the beat on purpose.
-  float ph = t * 0.75 - zc * stagger * 0.25;
-  float c = cycle(ph);
+  // t = uBeatClock, at a whole rhythm: 1/4, 1/2, 3/4 (the default), 1 or 3/2 slams
+  // a beat. Each rhythm keeps its own phase on the beat clock whatever the
+  // slider does; between two steps the ram cross-fades from one to the other,
+  // so moving the slider never throws the wave (beats * speed did, by clock *
+  // delta; its integral kept the phase but left the beat at any speed in between).
+  float off = zc * stagger * 0.25;
+  float c = cycle(t * gRhythm.x - off);
+  if (gRhythm.z > 0.0) c = mix(c, cycle(t * gRhythm.y - off), gRhythm.z);
   float snap = uBassHit * 0.25;
   return TOPY - STROKE * clamp(c + snap, 0.0, 1.05);
 }
@@ -147,6 +153,10 @@ vec3 shade(vec3 p, vec3 rd, float t) {
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
   float t = uBeatClock;
+  // the steps sit at speed 0.5, 1, 1.5, 2 and 3; the middle fifth of each gap is the cross-fade
+  float sp = clamp(speed, 0.5, 3.0);
+  float lo = sp < 2.0 ? floor(sp * 2.0) * 0.5 : 2.0, hi = sp < 2.0 ? lo + 0.5 : 3.0;
+  gRhythm = vec3(lo * 0.5, hi * 0.5, smoothstep(0.4, 0.6, (sp - lo) / (hi - lo)));
   gSpark = 0.0;
 
   vec3 ro = vec3(0.0, 0.3, 4.5);

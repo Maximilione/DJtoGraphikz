@@ -27,7 +27,7 @@ function pickTextFile(accept: string, onText: (text: string, name: string) => vo
     const file = input.files?.[0]
     if (!file) return
     if (file.size > MAX_TEXT_BYTES) {
-      pushToast(`"${file.name}" e' troppo grande per essere uno shader (${(file.size / 1048576).toFixed(1)} MB)`, 'shader-import', undefined, 'err')
+      pushToast(`"${file.name}" è troppo grande per essere uno shader (${(file.size / 1048576).toFixed(1)} MB)`, 'shader-import', undefined, 'err')
       return
     }
     try {

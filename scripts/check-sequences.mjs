@@ -10,7 +10,7 @@
  *   node scripts/check-sequences.mjs
  */
 import { execFileSync } from 'child_process'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, mkdirSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -20,6 +20,7 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = mkdtempSync(join(tmpdir(), 'djg-seq-'))
 const bundle = join(out, 'sequences.cjs')
 const playerBundle = join(out, 'player.cjs')
+const mainBundle = join(out, 'ipc.cjs')
 
 for (const [src, dst] of [['sequences.ts', bundle], ['sequencePlayer.ts', playerBundle]]) {
   execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/components/PresetPanel', src),
@@ -27,8 +28,14 @@ for (const [src, dst] of [['sequences.ts', bundle], ['sequencePlayer.ts', player
     { cwd: REPO, stdio: 'pipe' })
 }
 
-const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, usesHold } =
+const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, usesHold,
+  packSequences, unpackSequences, localizeSequences, usedMedia, isImageDataUrl, freeName, dataUrlBytes, BUNDLE_FORMAT } =
   await import('file://' + bundle)
+// main's side of the same door; `electron` is only touched inside setupIpcHandlers
+writeFileSync(join(out, 'electron.cjs'), 'module.exports = {}')
+execFileSync('npx', ['esbuild', join(REPO, 'src/main/ipc-handlers.ts'), '--bundle', '--format=cjs', '--platform=node',
+  `--alias:electron=${join(out, 'electron.cjs')}`, `--outfile=${mainBundle}`], { cwd: REPO, stdio: 'pipe' })
+const { safeName, saveToLibrary, readAsset, LIBRARY_SAVE_MAX } = await import('file://' + mainBundle)
 const { enterStep, clearStepOverlays, paramsFromScreen, SEQ_PREFIX } = await import('file://' + playerBundle)
 
 const look = name => ({ name, effect: 'tunnel', post: [], colors: ['#000', '#111', '#222'] })
@@ -217,6 +224,187 @@ assert.deepEqual(paramsFromScreen([{ name: 'logo.png', opacity: 0.4, scale: 1.2,
   { opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' })
 assert.deepEqual(paramsFromScreen([], 'logo.png'), { opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }, 'non a schermo: default centrati')
 console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/escono, overlay utente intatti')
+
+// --- S12: an exported setlist carries its images, and gets them back elsewhere ---
+{
+  const files = {
+    '/lib/logo.png': Uint8Array.from([137, 80, 78, 71, 1, 2, 3]),
+    '/lib/loop.gif': Uint8Array.from({ length: 70000 }, (_, i) => i % 251),   // past one base64 slice
+    '/lib/huge.gif': new Uint8Array(2000),
+  }
+  const reads = []
+  const read = async p => { reads.push(p); if (!files[p]) throw new Error('ENOENT'); return files[p] }
+  const g = (name, extra = {}) => ({ kind: name.endsWith('.gif') ? 'gif' : 'image', name, path: '/lib/' + name, opacity: 1, scale: 1, offsetX: 0, offsetY: 0, ...extra })
+  const txt = { kind: 'text', name: 'DROP', text: 'DROP', opacity: 1, scale: 1, offsetX: 0, offsetY: 0 }
+  const seqs = [migrate({
+    name: 'Portatile', mode: 'timer', loop: true, defaultHold: 8,
+    steps: [
+      { name: 'a', preset: look('a'), hold: 4, overlays: [g('logo.png'), g('loop.gif', { gifSync: 'bpm' }), txt] },
+      { name: 'b', preset: look('b'), hold: 4, overlays: [g('logo.png'), g('huge.gif'), g('gone.png')] },
+      { name: 'c', preset: look('c'), hold: 4 },
+    ],
+  })]
+
+  const library = Object.entries(files).map(([path, b]) => ({ path, size: b.length })).concat({ path: '/lib/gone.png' })
+  const noTick = async () => {}
+  const open = async r => ({ ...r, bundle: JSON.parse(await new Blob(r.parts).text()) })
+
+  const small = await open(await packSequences(seqs, read, { library, cap: 1000, tick: noTick }))
+  assert.equal(small.bundle.format, BUNDLE_FORMAT)
+  assert.deepEqual(Object.keys(small.bundle.media).sort(), ['logo.png'], 'sopra il tetto (1000 byte qui) resta fuori')
+  assert.deepEqual(small.skipped.sort(), ['gone.png', 'huge.gif', 'loop.gif'], 'troppo grande o illeggibile: saltata e nominata')
+  assert.deepEqual(reads, ['/lib/logo.png', '/lib/gone.png'], 'letta una volta sola; un file che la libreria dice troppo grande non viene nemmeno letto')
+
+  // with the real cap everything readable is in, byte for byte
+  const full = await open(await packSequences(seqs, read, { library }))
+  assert.deepEqual(full.skipped, ['gone.png'])
+  assert.equal(full.embedded, 3)
+  for (const name of ['logo.png', 'loop.gif', 'huge.gif']) {
+    const url = full.bundle.media[name]
+    assert.ok(url.startsWith(`data:image/${name.split('.').pop()};base64,`), 'data URL col tipo giusto')
+    assert.deepEqual(Uint8Array.from(Buffer.from(url.split(',')[1], 'base64')), files['/lib/' + name], name + ' identica dopo il giro')
+    assert.equal(dataUrlBytes(url), files['/lib/' + name].length, 'dimensione letta dal data URL')
+  }
+  const fo = full.bundle.sequences[0].steps[0].overlays
+  assert.deepEqual(fo.map(o => [o.media, o.path]), [['logo.png', undefined], ['loop.gif', undefined], [undefined, undefined]], 'nel file la grafica nomina la sua immagine, non il percorso di questo computer')
+  assert.equal(full.bundle.sequences[0].steps[1].overlays[2].path, '/lib/gone.png', 'quella non inclusa tiene il percorso')
+  // the total cap also stops the file from growing without end
+  const tight = await packSequences(seqs, read, { library, cap: 1e9, totalCap: 70010, tick: noTick })
+  assert.deepEqual(tight.skipped.sort(), ['gone.png', 'huge.gif'], 'oltre il tetto complessivo: saltata')
+
+  // the other computer: through JSON, media saved under local paths, steps re-pointed
+  const back = unpackSequences(full.bundle)
+  assert.equal(back.sequences.length, 1)
+  assert.deepEqual([...back.media.keys()].sort(), ['huge.gif', 'logo.png', 'loop.gif'])
+  assert.deepEqual([...usedMedia(back.sequences)].sort(), ['gone.png', 'huge.gif', 'logo.png', 'loop.gif'])
+  const saved = new Map([['logo.png', 'C:\\lib\\logo.png'], ['loop.gif', 'C:\\lib\\loop-2.gif']])
+  const there = localizeSequences(back.sequences, saved, new Set())
+  const [a, b, c] = there.sequences[0].steps
+  assert.deepEqual(a.overlays.map(o => o.path), ['C:\\lib\\logo.png', 'C:\\lib\\loop-2.gif', undefined], 'i passi puntano alla libreria locale; il testo non ha percorso')
+  assert.equal(a.overlays[1].gifSync, 'bpm', 'i parametri della grafica restano')
+  assert.deepEqual(b.overlays.map(o => o.path), ['C:\\lib\\logo.png'], 'quello che non è stato salvato non tiene un percorso straniero: la grafica cade, il passo resta')
+  assert.equal(c.overlays, undefined)
+  assert.deepEqual([there.repointed, there.kept, there.dropped], [3, 0, 2], 'il conto di cosa è successo, per il messaggio')
+  assert.ok(there.sequences[0].steps.every(s => (s.overlays ?? []).every(o => !o.dataUrl && !o.media)), 'in storage resta solo il percorso')
+  assert.equal(back.sequences[0].steps[0].overlays[0].media, 'logo.png', 'localizeSequences non tocca l’originale')
+  // back on the computer that exported: the oversized file is still in its library, and found again
+  const home = localizeSequences(unpackSequences(small.bundle).sequences, new Map([['logo.png', '/lib/logo.png']]), new Set(Object.keys(files)))
+  assert.deepEqual([home.repointed, home.kept, home.dropped], [2, 2, 1])
+
+  // an export from before S12 is a bare array, and still loads; so does this week's, keyed by name with the path left in
+  const old = unpackSequences(JSON.parse(JSON.stringify(seqs)))
+  assert.equal(old.sequences[0].steps.length, 3)
+  assert.equal(old.media.size, 0)
+  assert.equal(unpackSequences([legacy]).sequences[0].steps.length, 3, 'anche la vecchia playlist dentro un vecchio export')
+  assert.equal(localizeSequences(old.sequences, new Map(), new Set(Object.keys(files))).kept, 4, 'un vecchio export reimportato qui ritrova i file della libreria')
+  const week = unpackSequences({ format: BUNDLE_FORMAT, version: 2, sequences: JSON.parse(JSON.stringify(seqs)), media: { 'logo.png': full.bundle.media['logo.png'] } })
+  assert.equal(localizeSequences(week.sequences, new Map([['logo.png', '/qui/logo.png']]), new Set()).sequences[0].steps[0].overlays[0].path, '/qui/logo.png', 'export 0.85: chiave = nome')
+
+  // a hostile or broken file: nothing that is not a base64 image gets near the library
+  const png = 'data:image/png;base64,AAAA'
+  const bad = unpackSequences({ format: BUNDLE_FORMAT, version: 2, sequences: seqs, media: { 'a.png': 'file:///etc/passwd', 'b.png': 7, 'c.html': 'data:text/html;base64,PGI+', 'd.png': png, 'evil.html': png, '..': png, 'e.png': 'data:image/png;base64,AA AA', 'f.png': 'data:image/png;base64,' } })
+  assert.deepEqual([...bad.media.keys()], ['d.png'])
+  assert.deepEqual(bad.refused.sort(), ['..', 'a.png', 'b.png', 'c.html', 'e.png', 'evil.html', 'f.png'], 'e chi importa sa cosa è stato rifiutato')
+  for (const junk of [null, 7, 'x', {}, { sequences: 'no' }]) {
+    const u = unpackSequences(junk)
+    assert.deepEqual([u.sequences, u.media.size, u.refused], [[], 0, []])
+  }
+  // names that an object would answer for by itself
+  const proto = unpackSequences(JSON.parse(`{"sequences":[],"media":{"__proto__":"${png}","toString.png":"${png}"}}`))
+  assert.deepEqual([...proto.media.keys()], ['toString.png'])
+  assert.equal({}.polluted, undefined)
+
+  // caps on import: per file and in total, read off the string length — nothing decoded, no regex over megabytes
+  const big = 'data:image/png;base64,' + 'A'.repeat(12 * 1024 * 1024)   // 9 MB decoded
+  const t0 = performance.now()
+  const capped = unpackSequences({ sequences: [], media: { 'big.png': big, 'ok.png': png } })
+  assert.ok(performance.now() - t0 < 50, 'la validazione non scorre il file intero')
+  assert.deepEqual([[...capped.media.keys()], capped.refused], [['ok.png'], ['big.png']], 'oltre 8 MB: rifiutata prima di arrivare a main')
+  const mb3 = 'data:image/png;base64,' + 'A'.repeat(4 * 1024 * 1024)
+  const sum = unpackSequences({ sequences: [], media: { '1.png': mb3, '2.png': mb3, '3.png': mb3, '4.png': png } }, 8 * 1024 * 1024, 7 * 1024 * 1024)
+  assert.deepEqual([[...sum.media.keys()], sum.refused], [['1.png', '2.png', '4.png'], ['3.png']], 'tetto complessivo anche in import')
+  assert.ok(isImageDataUrl(png) && isImageDataUrl('data:image/svg+xml;base64,PHN2Zz4='))
+  for (const no of ['https://x/y.png', 'data:image/png;base64,', 'data:text/html;base64,AAAA', 'data:image/png,AAAA', png + '\n<script>', null, 7]) assert.ok(!isImageDataUrl(no), String(no))
+
+  // hostile paths: an imported graphic never keeps a path of its own choosing
+  const evil = unpackSequences({ format: BUNDLE_FORMAT, version: 2, media: {}, sequences: [{ name: 'x', steps: [{
+    name: 'st', preset: look('p'), hold: 4, thumb: 'https://tracker.example/pixel.gif',
+    overlays: [null, 7, { kind: 'exe', name: 'x' }, g('k.png', { path: '/etc/hosts' }), g('toString', { path: '/etc/passwd' }), g('z.png', { path: '/dev/zero' }),
+      g('w.png', { path: undefined, dataUrl: 'https://tracker.example/w.png' }), g('in.png', { path: '/etc/hosts', dataUrl: png }), g('mine.png', { path: '/lib/logo.png' }), txt],
+  }, { name: 'ok', preset: look('p'), hold: 4, thumb: 'data:image/jpeg;base64,AAAA' }] }] })
+  assert.equal(evil.sequences[0].steps[0].thumb, undefined, 'una miniatura remota sarebbe un segnale a un server: via')
+  assert.equal(evil.sequences[0].steps[1].thumb, 'data:image/jpeg;base64,AAAA')
+  assert.equal(evil.sequences[0].steps[0].overlays.length, 7, 'null e forme sconosciute non arrivano nemmeno al passo')
+  const tame = localizeSequences(evil.sequences, new Map(), new Set(['/lib/logo.png']))
+  assert.equal(tame.sequences[0].steps.length, 2, 'i passi restano')
+  assert.deepEqual(tame.sequences[0].steps[0].overlays.map(o => [o.name, o.path, !!o.dataUrl]), [['in.png', undefined, true], ['mine.png', '/lib/logo.png', false], ['DROP', undefined, false]])
+  assert.deepEqual([tame.repointed, tame.kept, tame.dropped], [0, 1, 4])
+  // …and an older import that already stored such a path: export reads library files only
+  const seen = []
+  const leak = await open(await packSequences(evil.sequences, async p => { seen.push(p); return files[p] ?? Uint8Array.from([1]) }, { library, tick: noTick }))
+  assert.deepEqual(seen, ['/lib/logo.png'], '/etc/hosts e /dev/zero non vengono mai letti')
+  assert.deepEqual([Object.keys(leak.bundle.media), leak.outside], [['mine.png'], 3])
+  // null overlays in storage must not throw at play time either
+  const hostN = fakeHost()
+  await enterStep(hostN, migrate({ steps: [{ preset: look('p'), overlays: [null, txt] }] }).steps[0], async () => '')
+  assert.equal(seqIds(hostN).length, 1)
+
+  // two different files with the same name (and one called like an Object method) stay two pictures
+  const twins = [migrate({ name: 't', steps: [{ name: '1', preset: look('a'), overlays: [g('logo.png', { path: '/A/logo.png' }), g('LOGO.PNG', { path: '/B/LOGO.PNG' }), g('toString', { path: '/A/toString' }), g('logo.png', { path: '/A/logo.png' })] }] })]
+  const twinFiles = { '/A/logo.png': Uint8Array.from([1]), '/B/LOGO.PNG': Uint8Array.from([2, 2]), '/A/toString': Uint8Array.from([3]) }
+  const tw = await open(await packSequences(twins, async p => twinFiles[p], { library: Object.keys(twinFiles).map(path => ({ path })), tick: noTick }))
+  assert.deepEqual(Object.keys(tw.bundle.media), ['logo.png', 'LOGO-2.PNG', 'toString'], 'chiavi distinte anche a meno di maiuscole')
+  assert.deepEqual(tw.bundle.sequences[0].steps[0].overlays.map(o => o.media), ['logo.png', 'LOGO-2.PNG', 'toString', 'logo.png'])
+  assert.equal(Buffer.from(tw.bundle.media['LOGO-2.PNG'].split(',')[1], 'base64').length, 2, 'ognuna con i suoi byte')
+  const twBack = localizeSequences(unpackSequences(tw.bundle).sequences, new Map([['logo.png', '/L/logo.png'], ['LOGO-2.PNG', '/L/LOGO-2.PNG']]), new Set())
+  assert.deepEqual(twBack.sequences[0].steps[0].overlays.map(o => o.path), ['/L/logo.png', '/L/LOGO-2.PNG', '/L/logo.png'], 'toString non è una PNG: rifiutata, grafica scartata')
+
+  assert.equal(freeName('logo.png', ['logo.png']), 'logo-2.png')
+  assert.equal(freeName('logo.png', ['logo.png', 'LOGO-2.png']), 'logo-3.png')
+  assert.equal(freeName('senzaestensione', []), 'senzaestensione-2')
+  console.log('export portatile: media nel file, tetti in export e import, percorsi ostili scartati, omonimi distinti, vecchi formati ancora importabili')
+}
+
+// --- main: the library never writes over the user's file, and asset:read-file reads media only ---
+{
+  const dir = join(out, 'assets')
+  mkdirSync(dir)
+  const url = bytes => 'data:image/png;base64,' + Buffer.from(bytes).toString('base64')
+  writeFileSync(join(dir, 'logo.png'), 'IL LOGO DELL’UTENTE')
+  assert.equal(safeName('x/logo.png'), 'logo.png')
+  assert.equal(safeName('../../a<b>.png'), 'a_b_.png')
+
+  const first = await saveToLibrary(dir, 'x/logo.png', url('altro'))
+  assert.deepEqual([first.name, first.created], ['logo-2.png', true], 'stesso nome, altra immagine: accanto, mai sopra')
+  assert.equal(readFileSync(join(dir, 'logo.png'), 'utf8'), 'IL LOGO DELL’UTENTE')
+  const upper = await saveToLibrary(dir, 'LOGO.PNG', url('terza'))
+  assert.equal(upper.name, 'LOGO-3.PNG', 'LOGO.PNG su un disco che non distingue le maiuscole sarebbe logo.png')
+  const again = await saveToLibrary(dir, 'Logo.png', url('altro'))
+  assert.deepEqual([again.name, again.created], ['logo-2.png', false], 'stessi byte (confronto vero, non la dimensione): è già qui')
+  const sameSize = await saveToLibrary(dir, 'logo.png', url('ALTRO'))
+  assert.deepEqual([sameSize.name, sameSize.created], ['logo-4.png', true], 'stessa dimensione, altro contenuto: non è la stessa immagine')
+  const dupA = await saveToLibrary(dir, 'a/dup.png', url('A')), dupB = await saveToLibrary(dir, 'b/dup.png', url('BB'))
+  assert.deepEqual([dupA.name, dupB.name], ['dup.png', 'dup-2.png'], 'a/dup.png e b/dup.png non si pestano')
+  const forced = await saveToLibrary(dir, 'dup.png', url('CCC'), true)
+  assert.deepEqual([forced.name, forced.created, readFileSync(join(dir, 'dup.png'), 'utf8')], ['dup.png', false, 'CCC'], 'sovrascrive solo chi lo chiede')
+  for (const name of ['evil.html', '..', '.nascosto.png', 'senzaestensione', 'x.png/..']) await assert.rejects(saveToLibrary(dir, name, url('x')), name)
+  await assert.rejects(saveToLibrary(dir, 'n.png', 'file:///etc/passwd'))
+  // refused on the length of the string, before any decode
+  const before = process.memoryUsage().arrayBuffers
+  await assert.rejects(saveToLibrary(dir, 'n.png', 'data:image/png;base64,' + 'A'.repeat(Math.ceil(LIBRARY_SAVE_MAX * 4 / 3) + 8)), /troppo grande/)
+  assert.ok(process.memoryUsage().arrayBuffers - before < 1e6, 'rifiutato senza decodificare')
+  assert.deepEqual(readdirSync(dir).sort(), ['LOGO-3.PNG', 'dup-2.png', 'dup.png', 'logo-2.png', 'logo-4.png', 'logo.png'])
+
+  assert.equal((await readAsset(join(dir, 'logo.png'))).toString(), 'IL LOGO DELL’UTENTE')
+  writeFileSync(join(dir, 'note.txt'), 'x')
+  mkdirSync(join(dir, 'cartella.png'))
+  for (const p of ['/etc/hosts', '/dev/zero', join(dir, 'note.txt'), join(dir, 'cartella.png'), join(dir, 'manca.png'), 7, null]) await assert.rejects(readAsset(p), String(p))
+  if (process.platform !== 'win32') {
+    execFileSync('ln', ['-s', '/dev/zero', join(dir, 'zero.png')])
+    await assert.rejects(readAsset(join(dir, 'zero.png')), 'un device dietro un nome da immagine')
+  }
+  console.log('libreria: nessuna sovrascrittura, confronto dei byte, solo media e solo file veri in lettura')
+}
 
 rmSync(out, { recursive: true, force: true })
 console.log('OK: migrazione, durate per passo, scorrimento della scaletta, modi track/manual, grafica di passo')

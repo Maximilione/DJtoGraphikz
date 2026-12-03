@@ -27,6 +27,7 @@ mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 uniform float inkscale;
 uniform float flowspd;
+uniform float flowspdClock;
 uniform float inkcontrast;
 
 float noise(vec2 p) {
@@ -66,7 +67,7 @@ vec2 fbm2(vec2 p) {
 // the bass thickens the ink, the bar slowly turns the whole fluid.
 void main() {
   vec2 uv = (gl_FragCoord.xy - uResolution * 0.5) / uResolution.y;
-  float t = uTime * flowspd * 0.25 + uBassTime * 0.06;
+  float t = flowspdClock * 0.25 + uBassTime * 0.06;
 
   vec2 p = uv * inkscale * rot(uBarPhase * 0.1);
   vec2 q = fbm2(p + vec2(0.0, t));

@@ -28,6 +28,7 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 uniform float density;
 uniform float moireoff;
 uniform float rotspeed;
+uniform float rotspeedClock;
 
 // Op-art moire: interfering concentric fields plus a linear grating. The
 // interference breathes with the bass, rotates with the bar, and the kick
@@ -48,15 +49,15 @@ void main() {
   float off = moireoff * (1.0 + sin(t * 0.4) * 0.3 + uMid * 0.4 + uBassHit * 0.6);
   float ph = uBassTime * 1.2;
 
-  vec2 c1 = vec2(-off, 0.0) * rot(t * rotspeed);
-  vec2 c2 = vec2(off, 0.0) * rot(-t * rotspeed * 0.7 + uBarPhase * TAU * 0.05);
-  vec2 c3 = vec2(0.0, off * 0.8) * rot(t * rotspeed * 0.4);
+  vec2 c1 = vec2(-off, 0.0) * rot(rotspeedClock);
+  vec2 c2 = vec2(off, 0.0) * rot(-rotspeedClock * 0.7 + uBarPhase * TAU * 0.05);
+  vec2 c3 = vec2(0.0, off * 0.8) * rot(rotspeedClock * 0.4);
 
   float f1 = field(uv - c1, d, ph);
   float f2 = field(uv - c2, d * (1.0 + 0.01 + uHigh * 0.02), -ph * 0.6);
   float f3 = field(uv - c3, d * 0.985, 0.0);
   // Fourth layer: straight grating that sweeps across the rings
-  float f4 = sin(dot(uv, vec2(cos(t * rotspeed * 0.25), sin(t * rotspeed * 0.25))) * d * 0.8 + ph * 0.5);
+  float f4 = sin(dot(uv, vec2(cos(rotspeedClock * 0.25), sin(rotspeedClock * 0.25))) * d * 0.8 + ph * 0.5);
 
   // interference
   float m12 = f1 * f2;

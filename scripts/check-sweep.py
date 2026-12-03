@@ -16,6 +16,17 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 LOG_DIR = pathlib.Path.home() / ".djtographikz" / "logs"
+
+
+def session_text(log) -> str:
+    """Every file of the session `log` belongs to, in order: a full log file
+    is continued in <name>-2.log, <name>-3.log (src/main/debug-log.ts)."""
+    import re  # a stray <session>-copy.log in the folder is not a file of the session
+    parts = sorted((p for p in LOG_DIR.glob(log.name[:15] + "*.log") if re.fullmatch(r"\d{8}-\d{6}(-\d+)?\.log", p.name)),
+                   key=lambda p: int(p.stem[16:] or 1))
+    return "".join(p.read_text(errors="replace") for p in parts)
+
+
 WHITE_MEAN, BLACK_MEAN, FLAT_STD = 0.92, 0.015, 0.006
 SETTLE_MS = 1200000
 
@@ -43,8 +54,8 @@ def main() -> int:
     print("avvio app, sweep di effetti, post e catene Auto VJ (~5 min)…")
     proc = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True, timeout=SETTLE_MS / 1000 + 90)
     # the newest log only: two runs back to back must not be read as one
-    logs = sorted((p for p in LOG_DIR.glob("*.log") if p.stat().st_mtime >= started), key=lambda p: p.stat().st_mtime)
-    text = (logs[-1].read_text(errors="replace") if logs else "") + proc.stdout
+    logs = sorted((p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.stat().st_mtime >= started), key=lambda p: p.stat().st_mtime)
+    text = (session_text(logs[-1]) if logs else "") + proc.stdout
     rows = re.findall(r"\[Sweep\] kind=(\w+) id=(\S+) mean=([\d.]+) std=([\d.]+) bright=([\d.]+) fps=(\d+)", text)
     noprobe = re.findall(r"\[Sweep\] kind=(\w+) id=(\S+) NOPROBE", text)
     done = "[Sweep] done" in text

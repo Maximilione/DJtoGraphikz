@@ -19,6 +19,7 @@ varying vec2 vUv;
 uniform float size;
 uniform float thickness;
 uniform float spin;
+uniform float spinClock;
 
 // Two wireframe cubes, one inside the other, turning against each other in
 // the dark. Nothing is filled: the raymarch only accumulates how close each
@@ -57,7 +58,7 @@ void setupCage() {
   gE = max(0.012 * thickness * (1.0 + 2.5 * uLineBoost) * (1.0 + 0.7 * uBassHit), 0.5 * (3.0 + 4.0 * uLineBoost) * pxW);
   // every rotation rate below is a multiple of 1/20 turn, so wrapping on
   // 20 turns is seamless and keeps the angle small after hours
-  float t = mod(uBeatClock * 0.25 * spin + uTime * 0.2, 125.6637);
+  float t = mod(spinClock * 0.25 + uTime * 0.2, 125.6637);
   // the mids twist the structure along its height (positional, never jumps)
   gTwK = 0.5 * uMid + 0.15 * sin(uTime * 0.4);
   gRo = rxy(t * 0.7) * rxz(t);          // outer: xz first, then xy

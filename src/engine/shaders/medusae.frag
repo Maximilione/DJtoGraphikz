@@ -18,6 +18,7 @@ varying vec2 vUv;
 uniform float count;
 uniform float tentacles;
 uniform float drift;
+uniform float driftClock;
 uniform float glow;
 
 // The palette as a loop, 1 → 2 → 3 → 1, with a plateau on each colour so the
@@ -87,7 +88,7 @@ float plankton(vec2 p, float sy, float scale, float seed, float tw) {
 
 void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
-  float T = uTime * drift;                    // only ever used wrapped: see YP
+  float T = driftClock;                       // only ever used wrapped: see YP
   float Ts = mod(T, 125.663706);              // 40 pi: a whole period of every sin(T * k) below
   float bc = mod(uBeatClock, 8.0 * YP);       // the rise is 1/8 row per beat: wraps by YP rows
   float cnt = clamp(count, 0.2, 1.0);

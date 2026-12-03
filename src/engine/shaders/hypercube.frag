@@ -18,6 +18,7 @@ uniform float uLineBoost;
 varying vec2 vUv;
 
 uniform float rotspeed;
+uniform float rotspeedClock;
 uniform float glow;
 uniform float scale;
 
@@ -108,11 +109,10 @@ void main() {
   float kick = clamp(uBassHit, 0.0, 1.0);
   float beat = clamp(uBeat, 0.0, 1.0);
 
-  float rs = clamp(rotspeed, 0.05, 4.0);
   float sc = clamp(scale, 0.3, 2.5);
   float gl = clamp(glow, 0.1, 3.0);
 
-  float t0 = uTime * rs;
+  float t0 = rotspeedClock;
   gRout = rotY(t0 * 0.37) * rotX(t0 * 0.23 + 0.6) * rotZ(t0 * 0.11);
   gRin = rotY(-t0 * 0.29 + 1.3) * rotX(t0 * 0.41) * rotZ(-t0 * 0.19 + 2.1);
   gOuterS = sc * (1.0 + 0.05 * uBass);

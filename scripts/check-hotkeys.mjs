@@ -68,4 +68,36 @@ check('con un modale aperto non passa niente, ovunque sia il fuoco', () => {
   assert.equal(shouldIgnoreHotkey(ev('b', body)), false)
 })
 
+// --- the modal's Tab cycle (useModal.ts): the box's stops, then the toast's action ---
+const modal = await build({
+  entryPoints: [join(REPO, 'src/renderer/useModal.ts')],
+  bundle: true, format: 'esm', write: false, platform: 'neutral',
+  // only the pure part is exercised: the hooks are never called here
+  plugins: [{ name: 'no-react', setup(b) {
+    b.onResolve({ filter: /^react$/ }, () => ({ path: 'react', namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const useEffect = 0, useRef = 0, useState = 0' }))
+  } }],
+})
+const { tabTarget } = await import('data:text/javascript;base64,' + Buffer.from(modal.outputFiles[0].text).toString('base64'))
+const [b1, b2, b3, undo] = ['b1', 'b2', 'b3', 'annulla']
+
+check('Tab nel modale: dentro lascia fare al browser, ai bordi gira, da fuori rientra', () => {
+  assert.equal(tabTarget([b1, b2, b3], [], b2, true, false), undefined)
+  assert.equal(tabTarget([b1, b2, b3], [], b2, true, true), undefined)
+  assert.equal(tabTarget([b1, b2, b3], [], b3, true, false), b1)
+  assert.equal(tabTarget([b1, b2, b3], [], b1, true, true), b3)
+  assert.equal(tabTarget([b1, b2, b3], [], null, false, false), b1)
+  assert.equal(tabTarget([b1, b2, b3], [], null, false, true), b3)
+  assert.equal(tabTarget([], [], null, false, false), undefined)
+})
+
+check('con un toast con azione: "Annulla" è l\'ultima fermata, a un Maiusc+Tab dall\'inizio', () => {
+  assert.equal(tabTarget([b1, b2, b3], [undo], b3, true, false), undo)
+  assert.equal(tabTarget([b1, b2, b3], [undo], undo, false, false), b1)
+  assert.equal(tabTarget([b1, b2, b3], [undo], undo, false, true), b3)
+  assert.equal(tabTarget([b1, b2, b3], [undo], b1, true, true), undo)
+  assert.equal(tabTarget([b1, b2, b3], [undo], null, false, true), undo)
+  assert.equal(tabTarget([], [undo], null, false, false), undo)
+})
+
 console.log(`\n${checks} controlli passati`)

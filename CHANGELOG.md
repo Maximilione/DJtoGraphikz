@@ -4,6 +4,42 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.85.0-beta] — 2026-12-03
+
+Nato dal log della serata del 28 novembre (5 ore e mezza a 1080p) e dalle voci di codice del TODO.
+
+### Added
+- **Clock integrato per parametro**: un parametro che fa da velocità riceve dal motore il suo clock (`<chiave>Clock`). Muovere il cursore, la macro Intensità o cambiare scena non fa più saltare l'immagine di una quantità che cresceva col tempo. 35 parametri convertiti in 37 effetti; suite `check:rateclock`.
+- **Post di manipolazione del fotogramma nelle scene Auto VJ**: feedback da 25 a 38 scene, rgb-delay da 1 a 32, displace e mirror da 1 a 39, frame-glitch da 1 a 38, outline da 1 a 25, con una regola per fase e per genere e tenuti lontani dagli effetti che rovinano (rgb-delay sugli effetti a lampo, feedback sulle trame fitte).
+- **Scalette portabili**: l'export porta dentro le immagini e le GIF dei passi; i vecchi file si importano ancora.
+- **Pacchetto diagnostico** (menu Aiuto): zip in Download con i log della sessione e della precedente, senza nomi utente, codici o token.
+- **Riga di contesto nel log** ogni 30 s: BPM, Auto VJ, fase, ingresso audio, passo della scaletta.
+- **Grafica dell'installer Windows** nella stessa identità del dmg.
+
+### Changed
+- **Pulsar e Lissajous** costano la metà a 1080p (da 11,7 a 5,8 ms e da 12,5 a 6,2 ms): in serata giravano al 65–70% e al 52% di scala.
+- **Pistons**: il cursore Velocità sceglie fra 1/4, 1/2, 3/4, 1 e 3/2 colpi a battuta, sempre agganciati al tempo. **Turbine**: la sfocatura segue il cursore.
+- **Kaiju Stomp**: il piede batte ogni 4 battute a qualunque valore; **Andatura** regola la falcata. **Robo vs Kaiju**: **Ritmo** regola la velocità dello scontro in modo continuo, senza salti. **Tunnel**: **Anelli** regola solo la distanza fra gli anelli. **Static**: la banda di sincronismo sta a un'altra altezza e non salta più.
+- **Aegis, Aurora, Isocontour, Matrix, Ringworld, Singularity, Tribal**: il cursore non scala più la parte di moto spinta dai bassi; a zero l'immagine non si ferma del tutto.
+- **Cambio canzone**: un cambio che matura dentro una pausa viene trattenuto e la scaletta avanza sul drop (o dopo 45 s). Una pausa oltre i 2 minuti è silenzio fra due set, non un breakdown. Con un CDJ collegato l'ascolto dall'audio resta spento.
+- **Log**: oltre i 5 MB la sessione continua su un secondo file; righe non falsificabili da un renderer.
+- **Lingua**: `lang="it"`, 15 accenti corretti nelle stringhe a schermo.
+
+### Sicurezza
+- **OSC spento di default.** Prima ascoltava sempre su UDP 9700 senza autenticazione: un pacchetto da chiunque in rete dava blackout o panic. Ora si accende dalla finestra Remote (interruttore **Ricevi comandi OSC**), con una lista facoltativa di indirizzi ammessi. **Chi usa già un controller OSC deve riaccenderlo una volta dopo l'aggiornamento.**
+- **Abbinamento del telefono.** Il blocco per indirizzo introdotto in v0.84.0 si aggirava ruotando gli indirizzi. Ora: 5 codici errati per indirizzo e 20 in tutto ogni 10 minuti; al tetto globale l'abbinamento si ferma e il codice cambia. Circa 240 giorni di tentativi continui per il 50% di riuscita.
+- **Import di scalette altrui.** Un percorso scritto nel file non viene più creduto: una grafica o sta dentro il file, o punta alla libreria locale, o viene scartata. Il processo principale legge solo file regolari con estensione nota; niente più sovrascritture nella libreria (stesso nome, contenuto diverso: `nome-2.ext`).
+- **Log.** Un renderer rumoroso non zittisce più la serata (righe ripetute raccolte, tetto per etichetta, al limite si scarta il file più vecchio e non la fine); nomi di persona nelle etichette dei dispositivi, nome del computer e nome utente mascherati.
+
+### Fixed
+- **Scheda audio persa**: in serata è caduta tre volte e l'app è rimasta sull'ingresso di default senza dirlo. Ora ricorda l'ingresso scelto, lo riprende al ritorno anche con un id nuovo, e mostra un avviso fisso con il nome dell'ingresso in uso. La scheda che ricompare viene aperta accanto al ripiego e si passa solo quando suona: nessun silenzio, BPM e livelli non si azzerano. Due schede con lo stesso nome non vengono confuse.
+- **Fantasma di una scena vecchia** per un secondo e mezzo quando feedback o motion blur si riaccendevano, o al ritorno da blackout e freeze.
+- **Palette**: Annulla la rimette al suo posto e nel ciclo colori; in modalità Semplice l'evidenziazione segue la rimozione; `Backspace` non cancella più.
+- **Lissajous** senza puntini quando la curva si ripercorre.
+- **Icona di Windows e Linux**: `build/icon.png` era, da v0.13.0, lo screenshot di una pagina di errore di Chrome.
+- **Codice di abbinamento** del telefono non più scritto nel log di sessione.
+- **Palette rimossa** tolta subito dal ciclo colori, anche a pannello chiuso.
+
 ## [0.84.1-beta] — 2026-12-03
 
 ### Fixed

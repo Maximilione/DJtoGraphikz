@@ -25,6 +25,7 @@ uniform float morph;
 // 'pace', not 'speed': the engine owns a param called speed (it scales uTime
 // for every effect) and never uploads a same-named shader uniform
 uniform float pace;
+uniform float paceClock;
 
 // Isocontour: a laser-etched topographic map of an invisible object. A few
 // polygon signed-distance fields (circle, triangle, box, hexagon) orbit,
@@ -92,7 +93,8 @@ void main() {
   float beat = mod(uBeatClock, 256.0);
   // no mod() wrap: highp keeps sin/cos accurate for hours, and a wrap would
   // teleport every shape once every few minutes
-  float t = uBassTime * pace + 0.15 * uTime * pace;
+  // pace sets the slope of paceClock; the bass clock is no longer scaled by it
+  float t = uBassTime + 0.15 * paceClock;
 
   float nSh = floor(clamp(shapes, 2.0, 4.0) + 0.5);
   // orbit direction reverses every 16 beats WITHOUT a position jump: a

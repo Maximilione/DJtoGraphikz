@@ -17,17 +17,90 @@ import { encodeEvent, tokenFromRequest } from '../shared/obsWire'
 // the server only caches and serves them at /defs. No hardcoded lists here.
 
 const BASE_PORT = 9666
-const MAX_PAIR_ATTEMPTS = 8
-const LOCKOUT_MS = 60_000
+// Pairing lockout, two budgets over the same window:
+// - per address: PAIR_ADDR_MAX wrong codes, then that address waits a window.
+//   One noisy host is stopped well before it can lock pairing for everyone.
+// - global: PAIR_GLOBAL_MAX wrong codes from all addresses together, then
+//   nobody pairs for a window and the code changes. This is the hard ceiling:
+//   20 per 10 minutes is 2880 guesses a day against 10^6 codes, about 0.1% in
+//   an 8 hour night and 240 days for an even chance, whatever the number of
+//   source addresses.
+export const PAIR_ADDR_MAX = 5
+export const PAIR_GLOBAL_MAX = 20
+export const PAIR_WINDOW_MS = 600_000
+export const MAX_PAIR_CLIENTS = 64
+
+type PairBucket = { fails: number; since: number; lockedUntil: number }
+const emptyBucket = (): PairBucket => ({ fails: 0, since: 0, lockedUntil: 0 })
+const bucketLive = (b: PairBucket, now: number) =>
+  now < b.lockedUntil || (b.fails > 0 && now - b.since < PAIR_WINDOW_MS)
+/** One wrong code against a bucket; true when it just locked */
+function bucketHit(b: PairBucket, max: number, now: number): boolean {
+  if (!bucketLive(b, now)) { b.fails = 0; b.since = now }
+  if (++b.fails < max) return false
+  b.fails = 0
+  b.lockedUntil = now + PAIR_WINDOW_MS
+  return true
+}
+
+/**
+ * Pure (time comes in as an argument): scripts/check-pairing.mjs drives it.
+ * A correct code resets nothing: it must not hand the budget back.
+ */
+export class PairGuard {
+  private byAddr = new Map<string, PairBucket>()
+  // Addresses that arrive while the map is full of live entries share this
+  // one: evicting a live entry would give its address a fresh budget.
+  private shared = emptyBucket()
+  private global = emptyBucket()
+
+  constructor(private onGlobalLock: () => void = () => {}) {}
+
+  get size(): number { return this.byAddr.size }
+
+  private bucket(client: string, now: number, create: boolean): PairBucket | undefined {
+    const known = this.byAddr.get(client)
+    if (known) return known
+    if (this.byAddr.size >= MAX_PAIR_CLIENTS) {
+      for (const [k, b] of this.byAddr) if (!bucketLive(b, now)) this.byAddr.delete(k)
+    }
+    if (this.byAddr.size >= MAX_PAIR_CLIENTS) return this.shared
+    if (!create) return undefined
+    const b = emptyBucket()
+    this.byAddr.set(client, b)
+    return b
+  }
+
+  /** Milliseconds before `client` may try a code; 0 = it may try now */
+  blockedFor(client: string, now: number): number {
+    const own = this.bucket(client, now, false)?.lockedUntil ?? 0
+    return Math.max(0, own - now, this.global.lockedUntil - now)
+  }
+
+  /** Record one wrong code from `client` */
+  fail(client: string, now: number): void {
+    bucketHit(this.bucket(client, now, true)!, PAIR_ADDR_MAX, now)
+    if (bucketHit(this.global, PAIR_GLOBAL_MAX, now)) this.onGlobalLock()
+  }
+
+  /** The operator asked for a new code at the computer: addresses start clean, the global count stays */
+  forgiveAddresses(): void {
+    this.byAddr.clear()
+    this.shared = emptyBucket()
+  }
+}
 
 const MAX_SESSIONS = 4
 
 let pairingCode = ''
 let sessionTokens: string[] = []   // up to MAX_SESSIONS phones paired at once
-// Wrong codes and lockout per client address: one host on the LAN must not
-// keep pairing locked for everyone. Bounded: the oldest entry goes first.
-const MAX_PAIR_CLIENTS = 64
-const pairFailures = new Map<string, { fails: number; lockedUntil: number }>()
+const newPairingCode = () => String(randomInt(0, 1000000)).padStart(6, '0')
+// The code changes at every global lock: a guesser never gets to cross codes
+// off a list. The Remote window re-reads it while open.
+const pairGuard = new PairGuard(() => {
+  pairingCode = newPairingCode()
+  console.warn('[Remote] too many wrong pairing codes: pairing paused, code changed')
+})
 let port = BASE_PORT
 /**
  * The last engine snapshot as it arrived (30Hz while anything moves) and
@@ -163,7 +236,7 @@ export function setupRemoteServer(
   controlWindow: BrowserWindow,
   replayOutput: (send: (channel: string, ...args: unknown[]) => void) => void = () => {},
 ) {
-  pairingCode = String(randomInt(0, 1000000)).padStart(6, '0')
+  pairingCode = newPairingCode()
 
   // The handler is async: a throw in it was an unhandledRejection in main and
   // a client (OBS) left hanging. One catch here closes the request instead.
@@ -247,31 +320,28 @@ export function setupRemoteServer(
     }
 
     if (req.method === 'POST' && url === '/pair') {
-      const now = Date.now()
       const client = req.socket.remoteAddress ?? ''
-      const failed = pairFailures.get(client)
-      if (failed && now < failed.lockedUntil) {
-        json(res, 429, { error: `Troppi tentativi. Riprova tra ${Math.ceil((failed.lockedUntil - now) / 1000)}s` })
-        return
+      const refused = (): boolean => {
+        const wait = pairGuard.blockedFor(client, Date.now())
+        if (wait <= 0) return false
+        const s = Math.ceil(wait / 1000)
+        json(res, 429, { error: `Troppi tentativi. Riprova tra ${s > 90 ? `${Math.ceil(s / 60)} min` : `${s}s`}` })
+        return true
       }
+      if (refused()) return
       try {
         const { code } = JSON.parse(await readBody(req))
+        // Again after the await: requests sent in parallel all passed the
+        // check above before any of them was counted. From here to the
+        // count nothing yields.
+        if (refused()) return
         if (typeof code === 'string' && safeEqual(code, pairingCode)) {
-          pairFailures.delete(client)
           const token = randomBytes(24).toString('hex')
           sessionTokens.push(token)
           if (sessionTokens.length > MAX_SESSIONS) sessionTokens.shift()   // drop oldest
           json(res, 200, { token })
         } else {
-          const f = failed ?? { fails: 0, lockedUntil: 0 }
-          f.fails++
-          if (f.fails >= MAX_PAIR_ATTEMPTS) {
-            f.lockedUntil = now + LOCKOUT_MS
-            f.fails = 0
-          }
-          pairFailures.delete(client)   // re-insert: the map stays ordered oldest first
-          pairFailures.set(client, f)
-          if (pairFailures.size > MAX_PAIR_CLIENTS) pairFailures.delete(pairFailures.keys().next().value!)
+          pairGuard.fail(client, Date.now())
           json(res, 401, { error: 'Codice errato' })
         }
       } catch {
@@ -338,7 +408,9 @@ export function setupRemoteServer(
   })
   server.on('listening', () => {
     port = tryPort
-    console.log(`[Remote] listening on http://${lanIp()}:${port} — pairing code ${pairingCode}`)
+    // The pairing code stays out of the log: session logs get sent around for
+    // diagnosis. It is shown in the Remote window, which is where it is needed.
+    console.log(`[Remote] listening on http://${lanIp()}:${port}`)
   })
   server.listen(tryPort, '0.0.0.0')
 
@@ -407,7 +479,8 @@ export function setupRemoteServer(
   // Invalidate all sessions and rotate the pairing code and the output token
   ipcMain.handle('remote:reset', () => {
     sessionTokens = []
-    pairingCode = String(randomInt(0, 1000000)).padStart(6, '0')
+    pairingCode = newPairingCode()
+    pairGuard.forgiveAddresses()
     outputToken = randomBytes(24).toString('hex')
     for (const res of feedClients) res.destroy()
     feedClients.clear()

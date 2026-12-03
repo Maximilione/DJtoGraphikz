@@ -8,8 +8,14 @@
  * - a confident key that changes and holds 10 s is a change; a weak one is not
  * - a break of >= 20 s ending in a drop is a change; a short break, or a
  *   break that fades into the groove, is not
- * - two audio detections never come closer than 60 s
- * - after a Pro DJ Link track the audio side is quiet for 30 s
+ * - two audio detections never come closer than 60 s, a drop included: one
+ *   track change turns one page
+ * - a tempo/key change that matures inside a break is held and comes out when
+ *   the break ends (on the drop) or 45 s later: once, never lost
+ * - a pause of more than 2 minutes is silence, not a breakdown: no drop when
+ *   the music returns, clean references; `reset()` does the same on demand
+ * - after a Pro DJ Link track the audio side is quiet for 30 s, and for as
+ *   long as the frames say the link is alive
  * - Pro DJ Link: id 0 and a repeated id are ignored, a new id fires
  *
  *     node scripts/check-trackchange.mjs
@@ -145,6 +151,198 @@ check('cooldown: due rilevamenti audio mai a meno di 60 s', () => {
   assert.equal(third.length, 1)
   assert.equal(third[0].reason, 'tonalità C → F#m')
   assert.ok(third[0].at - first[0].at >= 60000)
+})
+
+/** Feed [from, to) seconds at one phase/tempo/key, collecting "seconds reason". */
+const span = (det, out, from, to, frame) => { for (const e of run(det, from * 1000, to - from, frame)) out.push(`${(e.at / 1000).toFixed(1)} ${e.reason}`) }
+const K = (tonic) => ({ tonic, mode: 'minor', confidence: 0.9 })
+
+// The auditor's two scenarios against 0.85.0, at the shipped 20 s holds.
+check('un cambio, una pagina: tempo maturato, poi la pausa e il drop della canzone nuova', () => {
+  TRACK_CHANGE.bpmHoldMs = 20000
+  const det = new TrackChangeDetector(), ev = []
+  span(det, ev, 0, 40, { key: null })
+  span(det, ev, 40, 61, { key: null, bpm: 134 })
+  span(det, ev, 61, 82, { key: null, bpm: 134, phase: 'break' })
+  span(det, ev, 82, 90, { key: null, bpm: 134, phase: 'peak' })
+  TRACK_CHANGE.bpmHoldMs = 8000
+  assert.deepEqual(ev, ['60.0 BPM 128 → 134'], 'il drop a 82 s non gira una seconda pagina')
+})
+
+check('un cambio, una pagina, sul drop: tonalita\' maturata dentro la pausa', () => {
+  TRACK_CHANGE.keyHoldMs = 20000
+  const det = new TrackChangeDetector(), ev = []
+  span(det, ev, 0, 30, { key: K(0) })
+  span(det, ev, 30, 65, { key: K(5), phase: 'break' })   // the key matures at 50 s, mid-break: held
+  span(det, ev, 65, 70, { key: K(5), phase: 'peak' })
+  TRACK_CHANGE.keyHoldMs = 10000
+  assert.deepEqual(ev, ['65.0 drop dopo 35 s di pausa'], 'la pagina gira sul drop, non a 50 s')
+})
+
+check('tenuta: la pausa che sfuma nel groove rilascia il cambio li\', con il suo motivo', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  assert.equal(run(det, t0, 15, { key: Fsm, phase: 'break' }).length, 0, 'matura a 10 s, tenuto')
+  const ev = run(det, t0 + 15000, 5, { key: Fsm })
+  assert.equal(ev.length, 1)
+  assert.equal(ev[0].at, t0 + 15000, 'sul primo fotogramma fuori dalla pausa')
+  assert.equal(ev[0].reason, 'tonalità Am → F#m')
+})
+
+check('tenuta: una pausa che non finisce rilascia dopo 45 s, e il suo drop poi non conta', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  // key matures 10 s into the break, the break lasts 70 s
+  const ev = run(det, t0, 70, { key: Fsm, phase: 'break' })
+  assert.equal(ev.length, 1, 'non si perde')
+  assert.ok(Math.abs(ev[0].at - (t0 + 10000 + TRACK_CHANGE.holdMaxMs)) <= 100, `a 45 s dalla maturazione: ${ev[0].at - t0}`)
+  assert.equal(run(det, t0 + 70000, 5, { key: Fsm, phase: 'peak' }).length, 0, 'il drop e\' dentro il minuto')
+})
+
+check('tenuta: tempo e tonalita\' maturati nella stessa pausa sono un evento solo', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  const ev = run(det, t0, 30, { key: Fsm, bpm: 134, phase: 'break' })   // tempo at 8 s, key at 10 s
+    .concat(run(det, t0 + 30000, 70, { key: Fsm, bpm: 134, phase: 'peak' }))
+  assert.equal(ev.length, 1)
+  assert.equal(ev[0].at, t0 + 30000)
+})
+
+check('tenuta: dentro il minuto non si tiene niente, e Pro DJ Link la annulla', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  assert.equal(run(det, t0, 12, { key: Fsm }).length, 1)
+  // a second key matures in a break inside the minute: absorbed, not parked for the drop
+  run(det, t0 + 12000, 25, { key: Cmaj, phase: 'break' })
+  assert.equal(run(det, t0 + 37000, 40, { key: Cmaj, phase: 'peak' }).length, 0)
+  const d2 = new TrackChangeDetector()
+  settle(d2)
+  run(d2, t0, 15, { key: Fsm, phase: 'break' })   // held
+  assert.ok(d2.feedProLink(5, t0 + 15000))
+  assert.equal(run(d2, t0 + 15000, 10, { key: Fsm, phase: 'break' }).concat(run(d2, t0 + 25000, 60, { key: Fsm, phase: 'peak' })).length, 0, 'il deck ha gia\' girato la pagina')
+})
+
+// Every mix of wobbling key, tempo steps and breaks of any length: the two
+// promises the hold has to keep, on 300 seeded random nights of 20 minutes.
+check('tenuta: mai due eventi a meno di 60 s, mai un cambio perso (300 serate casuali)', () => {
+  let seed = 12345
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
+  let events = 0, heldRuns = 0
+  for (let n = 0; n < 300; n++) {
+    const det = new TrackChangeDetector()
+    let last = -Infinity, phase = 'groove', phaseEnd = 0, key = Am, keyEnd = 0, bpm = 128, bpmEnd = 0, pendingSince = -1
+    for (let t = 0; t < 1200000; t += 100) {
+      if (t >= phaseEnd) {
+        const paused = phase === 'break' || phase === 'build'
+        phase = paused ? (rnd() < 0.7 ? 'peak' : 'groove') : (rnd() < 0.5 ? 'break' : 'groove')
+        phaseEnd = t + 5000 + rnd() * (phase === 'break' ? 100000 : 60000)
+      }
+      if (t >= keyEnd) { key = [Am, Fsm, Cmaj][Math.floor(rnd() * 3)]; keyEnd = t + 5000 + rnd() * 90000 }
+      if (t >= bpmEnd) { bpm = 126 + Math.floor(rnd() * 5) * 3; bpmEnd = t + 20000 + rnd() * 120000 }
+      const wasHeld = det.held !== null
+      const ev = det.update({ t, bpm, bpmConfidence: 1, key, phase })
+      if (!wasHeld && det.held !== null) { pendingSince = t; heldRuns++ }
+      if (ev) {
+        assert.ok(ev.at - last >= TRACK_CHANGE.audioCooldownMs, `serata ${n}: due eventi a ${ev.at - last} ms`)
+        last = ev.at; events++
+        pendingSince = -1
+      }
+      // a held change is out within 45 s, and its hold ends in an event, never in nothing
+      if (pendingSince >= 0) {
+        assert.ok(det.held !== null, `serata ${n}: cambio tenuto a ${pendingSince} sparito senza evento`)
+        assert.ok(t - pendingSince <= TRACK_CHANGE.holdMaxMs, `serata ${n}: tenuto oltre 45 s`)
+      }
+    }
+  }
+  assert.ok(events > 1000 && heldRuns > 200, `la prova deve esercitare la tenuta: ${events} eventi, ${heldRuns} tenute`)
+})
+
+check('tonalita\' che oscilla + drop regolari: al piu\' un evento al minuto', () => {
+  const det = new TrackChangeDetector(), at = []
+  for (let t = 0; t < 400000; t += 100) {
+    const cyc = t % 50000
+    const ev = det.update({ t, bpm: 128, bpmConfidence: 1, key: K(Math.floor(t / 25000) % 2 ? 5 : 0), phase: cyc < 24000 ? 'break' : cyc < 30000 ? 'peak' : 'groove' })
+    if (ev) at.push(ev.at)
+  }
+  assert.ok(at.length >= 3 && at.length <= 6, `${at.length} eventi in 400 s`)
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= TRACK_CHANGE.audioCooldownMs)
+})
+
+check('silenzio: 10 minuti di pausa e poi musica al picco non sono un drop, e si riparte puliti', () => {
+  const det = new TrackChangeDetector()
+  run(det, 0, 5, {})
+  assert.equal(run(det, 5000, 600, { bpm: 0, key: null, phase: 'break' }).length, 0)
+  // the next set: another tempo, another key — a first lock, not a change
+  assert.equal(run(det, 605000, 60, { bpm: 140, key: Fsm, phase: 'peak' }).length, 0, 'nessun avanzamento')
+  // ...and from there the detector works: a break of 25 s and its drop
+  run(det, 665000, 25, { bpm: 140, key: Fsm, phase: 'break' })
+  assert.equal(run(det, 690000, 1, { bpm: 140, key: Fsm, phase: 'peak' }).length, 1)
+  // a breakdown just under the ceiling is still a breakdown
+  const d2 = new TrackChangeDetector()
+  const t0 = settle(d2)
+  run(d2, t0, 115, { phase: 'break' })
+  assert.equal(run(d2, t0 + 115000, 1, { phase: 'peak' }).length, 1, 'pausa di 115 s')
+})
+
+check('reset(): pausa, riferimenti e minuto dimenticati; l\'ultimo id Pro DJ Link resta', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  det.feedProLink(7, t0)
+  run(det, t0, 25, { phase: 'break' })
+  det.reset()
+  assert.equal(run(det, t0 + 25000, 5, { bpm: 140, key: Fsm, phase: 'peak' }).length, 0, 'la pausa di prima non fa un drop')
+  assert.equal(run(det, t0 + 30000, 30, { bpm: 140, key: Fsm }).length, 0, 'tempo e tonalita\' nuovi sono il primo aggancio')
+  assert.equal(det.feedProLink(7, t0 + 60000), null, 'la traccia ancora sul piatto non e\' nuova')
+  assert.equal(det.last.trackId, 7, 'il pannello tiene l\'ultimo evento')
+})
+
+check('Pro DJ Link vivo: l\'audio non gira pagine, nemmeno al primo drop oltre i 30 s; torna 30 s dopo l\'ultimo pacchetto', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  const live = { proLinkAlive: true }
+  assert.ok(det.feedProLink(7, t0))
+  // the new track: tempo and key move, 60 s of groove, then its own breakdown and drop at 85 s
+  let ev = run(det, t0, 60, { ...live, bpm: 132, key: Fsm })
+  ev = ev.concat(run(det, t0 + 60000, 25, { ...live, bpm: 132, key: Fsm, phase: 'break' }))
+  ev = ev.concat(run(det, t0 + 85000, 60, { ...live, bpm: 132, key: Fsm, phase: 'peak' }))
+  assert.equal(ev.length, 0, 'con il deck in rete parla solo il deck')
+  // the link goes silent at 145 s: a drop 20 s later is still quiet, one 35 s later counts
+  run(det, t0 + 145000, 20, { bpm: 132, key: Fsm, phase: 'break' })
+  assert.equal(run(det, t0 + 165000, 1, { bpm: 132, key: Fsm, phase: 'peak' }).length, 0, '20 s dopo l\'ultimo pacchetto')
+  run(det, t0 + 166000, 21, { bpm: 132, key: Fsm, phase: 'break' })
+  assert.equal(run(det, t0 + 187000, 1, { bpm: 132, key: Fsm, phase: 'peak' }).length, 1, 'il link tace da 42 s: l\'audio riprende')
+})
+
+check('cooldown: drop dopo drop, e tempo dopo drop, restano fermi 60 s', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  run(det, t0, 22, { phase: 'break' })
+  const first = run(det, t0 + 22000, 5, { phase: 'peak' })
+  assert.equal(first.length, 1)
+  // the same track's second drop 26 s later, then a tempo move maturing at 43 s
+  run(det, t0 + 27000, 21, { phase: 'break' })
+  assert.equal(run(det, t0 + 48000, 5, { phase: 'peak' }).length, 0, 'secondo drop')
+  assert.equal(run(det, t0 + 53000, 20, { bpm: 133 }).length, 0, 'tempo dentro il minuto')
+  // out of the minute a drop counts again
+  run(det, t0 + 73000, 22, { bpm: 133, phase: 'break' })
+  const again = run(det, t0 + 95000, 1, { bpm: 133, phase: 'peak' })
+  assert.equal(again.length, 1)
+  assert.ok(again[0].at - first[0].at >= TRACK_CHANGE.audioCooldownMs)
+})
+
+check('dopo Pro DJ Link un drop non gira una seconda pagina', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  det.feedProLink(7, t0)
+  run(det, t0, 22, { phase: 'break' })
+  assert.equal(run(det, t0 + 22000, 5, { phase: 'peak' }).length, 0, 'drop a 22 s dal deck')
+  // a key detection first, then the deck: the deck closes the way the key had left open
+  const d2 = new TrackChangeDetector()
+  settle(d2)
+  assert.equal(run(d2, t0, 12, { key: Fsm }).length, 1)
+  d2.feedProLink(9, t0 + 12000)
+  run(d2, t0 + 12000, 22, { key: Fsm, phase: 'break' })
+  assert.equal(run(d2, t0 + 34000, 5, { key: Fsm, phase: 'peak' }).length, 0, 'drop dentro il silenzio del deck')
 })
 
 check('Pro DJ Link: id 0 e id ripetuto ignorati, id nuovo scatta', () => {

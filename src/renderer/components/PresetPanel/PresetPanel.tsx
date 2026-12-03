@@ -5,12 +5,13 @@ import type { Engine, Preset, EffectId, TransitionType } from '@engine/Engine'
 import { loadLooks, makeThumb, type SavedLook } from '../../looks'
 import {
   migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval,
+  packSequences, unpackSequences, usedMedia, localizeSequences, nextTask, MEDIA_CAP_BYTES, BUNDLE_FILE_CAP_BYTES, type LibraryFile,
   usesHold, HOLD_LIMITS, MODE_LABELS, type Sequence, type SequenceStep, type SequenceMode, type StepOverlay,
 } from './sequences'
-import type { SequencePlayer } from './useSequencePlayer'
+import { readStepImage, type SequencePlayer } from './useSequencePlayer'
 import { PluginPanel } from './PluginPanel'
 import { enterStep, clearStepOverlays, paramsFromScreen } from './sequencePlayer'
-import { readLibraryImage, IMAGE_RE, type LibraryItem } from '../OverlayPanel/OverlayPanel'
+import { IMAGE_RE, type LibraryItem } from '../OverlayPanel/OverlayPanel'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
 import { effectLabel } from '../../catalog'
@@ -24,6 +25,7 @@ interface PresetPanelProps {
 
 
 const STORAGE_KEY_PRESETS = 'djtographikz-presets'
+const MEDIA_CAP_MB = MEDIA_CAP_BYTES / (1024 * 1024)
 
 /**
  * A preset as this app writes it. An imported file used to be checked on its
@@ -201,6 +203,10 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
   useEffect(() => { if (playing) setTrialStep(-1) }, [playing])
   useEffect(() => () => { if (trialRef.current >= 0 && engine && !playingRef.current) clearStepOverlays(engine) }, [engine])
 
+  // an export or import in progress: one at a time, and the buttons say so
+  const [transfer, setTransfer] = useState<'' | 'export' | 'import'>('')
+  const transferRef = useRef(false)
+
   const removeStep = useCallback((i: number) => {
     endTrial()
     setDraft(d => ({ ...d, steps: d.steps.filter((_, j) => j !== i) }))
@@ -276,7 +282,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
     try {
       if (st.transition) engine.setTransitionType(st.transition)
       engine.applyPreset(st.preset)
-      enterStep(engine, st, readLibraryImage)
+      enterStep(engine, st, readStepImage)
     } catch (e) {
       pushToast(`Passo non applicabile: ${(e as Error).message}`, 'step-try', undefined, 'err')
       return
@@ -354,31 +360,107 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
       })
   }, [sequences, playingSeq, editingIndex, stopSequence, persist])
 
-  const exportSequences = useCallback(() => {
-    saveBlob(new Blob([JSON.stringify(sequences, null, 2)], { type: 'application/json' }), 'djtographikz-scalette.json')
+  /**
+   * Images and GIFs of the steps travel inside the file (S12); see packSequences.
+   * Both ways the work is done a slice at a time: this window also analyses the
+   * audio and runs the Auto VJ, and an export in one go stuttered the show.
+   */
+  const exportSequences = useCallback(async () => {
+    if (transferRef.current) return
+    transferRef.current = true
+    setTransfer('export')
+    try {
+      const library: LibraryFile[] = await window.api.libraryList()
+      const { parts, embedded, skipped, outside } = await packSequences(sequences, path => window.api.readFile(path), {
+        library,
+        onProgress: (done, total) => pushToast(`Esportazione: grafica ${done} di ${total}…`, 'seq-export'),
+      })
+      saveBlob(new Blob(parts, { type: 'application/json' }), 'djtographikz-scalette.json')
+      const notes = [
+        skipped.length ? `${skipped.length} non incluse (oltre ${MEDIA_CAP_MB} MB o non leggibili): ${skipped.join(', ')}` : '',
+        outside ? `${outside} fuori dalla libreria, non incluse` : '',
+      ].filter(Boolean)
+      if (notes.length) pushToast(`Scalette esportate con ${embedded} grafiche; ${notes.join('; ')}`, 'seq-export', undefined, 'err')
+      else pushToast(embedded ? `Scalette esportate con ${embedded} grafiche` : 'Scalette esportate', 'seq-export', undefined, 'ok')
+    } catch (e) {
+      pushToast(`Esportazione non riuscita: ${(e as Error).message}`, 'seq-export', undefined, 'err')
+    } finally {
+      transferRef.current = false
+      setTransfer('')
+    }
   }, [sequences])
 
   const importSequences = useCallback(() => {
+    if (transferRef.current) return
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = '.json'
     input.onchange = async () => {
       const file = input.files?.[0]
-      if (!file) return
+      if (!file || transferRef.current) return
+      // before reading it: a file this big cannot be one of ours
+      if (file.size > BUNDLE_FILE_CAP_BYTES) {
+        pushToast(`File troppo grande: oltre ${Math.round(BUNDLE_FILE_CAP_BYTES / (1024 * 1024))} MB`, 'seq-import', undefined, 'err')
+        return
+      }
+      transferRef.current = true
+      setTransfer('import')
+      // what this import wrote: taken back if the setlists cannot be stored
+      const created: string[] = []
       try {
-        const imported = migrateAll(JSON.parse(await file.text()))
-        if (imported.length) {
-          if (!persist([...sequences, ...imported])) return
-          pushToast(`${imported.length} scalette importate`, undefined, undefined, 'ok')
-        } else {
-          pushToast('Nessuna scaletta nel file', undefined, undefined, 'err')
+        pushToast('Importazione: lettura del file…', 'seq-import')
+        const text = await file.text()
+        await nextTask()
+        const { sequences: imported, media, refused } = unpackSequences(JSON.parse(text))
+        if (!imported.length) {
+          pushToast('Nessuna scaletta nel file', 'seq-import', undefined, 'err')
+          return
         }
+        // the pictures the steps use go into the local library; main picks the
+        // name (never over a file of the user's) and says where each one landed
+        const library: LibraryFile[] = await window.api.libraryList()
+        const used = usedMedia(imported)
+        const wanted = [...media].filter(([key]) => used.has(key))
+        const saved = new Map<string, string>()
+        let failed = 0
+        for (let n = 0; n < wanted.length; n++) {
+          const [key, dataUrl] = wanted[n]
+          pushToast(`Importazione: grafica ${n + 1} di ${wanted.length}…`, 'seq-import')
+          try {
+            const item: LibraryItem & { created?: boolean } = await window.api.librarySave(key, dataUrl)
+            saved.set(key, item.path)
+            if (item.created) created.push(item.name)
+          } catch {
+            failed++
+          }
+          await nextTask()
+        }
+        const local = localizeSequences(imported, saved, new Set(library.map(f => f.path)))
+        // after the awaits: the list may have changed while the files were written
+        if (!persist([...sequencesRef.current, ...local.sequences])) {
+          for (const name of created.splice(0)) await window.api.libraryDelete(name).catch(() => {})
+          pushToast('Scalette non importate: non c\'è spazio per salvarle. Nessun file aggiunto alla libreria', 'seq-import', undefined, 'err')
+          return
+        }
+        created.length = 0
+        const lost = refused.length + failed
+        const notes = [
+          local.repointed ? `${local.repointed} grafiche ripristinate dal file` : '',
+          local.kept ? `${local.kept} già nella libreria` : '',
+          local.dropped ? `${local.dropped} grafiche scartate (non incluse nel file, o con un percorso fuori dalla libreria)` : '',
+          lost ? `${lost} file rifiutati (non immagini, oltre ${MEDIA_CAP_MB} MB o non salvabili)` : '',
+        ].filter(Boolean)
+        pushToast(`${imported.length} scalette importate${notes.length ? `: ${notes.join('; ')}` : ''}`, 'seq-import', undefined, local.dropped || lost ? 'err' : 'ok')
       } catch {
-        pushToast('File non leggibile', undefined, undefined, 'err')
+        for (const name of created) await window.api.libraryDelete(name).catch(() => {})
+        pushToast('File non leggibile', 'seq-import', undefined, 'err')
+      } finally {
+        transferRef.current = false
+        setTransfer('')
       }
     }
     input.click()
-  }, [sequences, persist])
+  }, [persist])
 
   return (
     <Panel id="presets" title="Scalette" defaultCollapsed group="right" active={playing}>
@@ -750,8 +832,8 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
 
             {/* Import / Export */}
             <div style={{ display: 'flex', gap: '4px' }}>
-              <button className="btn btn-secondary" style={{ flex: 1 }} title="Importa scalette da file JSON" onClick={importSequences}>Importa</button>
-              <button className="btn btn-secondary" style={{ flex: 1 }} title="Esporta le scalette in un file JSON" onClick={exportSequences} disabled={sequences.length === 0}>Esporta</button>
+              <button className="btn btn-secondary" style={{ flex: 1 }} title="Importa scalette da file JSON: le grafiche contenute nel file tornano nella libreria di questo computer" onClick={importSequences} disabled={!!transfer}>{transfer === 'import' ? 'Importo…' : 'Importa'}</button>
+              <button className="btn btn-secondary" style={{ flex: 1 }} title={`Esporta le scalette in un file JSON, con dentro immagini e GIF dei passi (fino a ${MEDIA_CAP_MB} MB l'una). I video non sono inclusi: restano come percorso su questo computer`} onClick={exportSequences} disabled={sequences.length === 0 || !!transfer}>{transfer === 'export' ? 'Esporto…' : 'Esporta'}</button>
             </div>
           </div>
         )}
