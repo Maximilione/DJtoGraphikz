@@ -137,7 +137,7 @@
 .isfb-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: var(--s4, var(--s4));
+  gap: var(--s4);
 }
 .isfb-card {
   display: flex;
@@ -641,3 +641,5 @@
   font-size: var(--fs-sm);
   pointer-events: none;
 }
+/* a checkbox with its label on one line: was the same inline style in eight places */
+.check-row { display: flex; align-items: center; gap: 4px; cursor: pointer; }

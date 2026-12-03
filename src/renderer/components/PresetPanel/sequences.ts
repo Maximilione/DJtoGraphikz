@@ -7,6 +7,7 @@
  * into sequences whose steps all inherit the list-wide interval.
  */
 import type { Preset, TransitionType, GifSyncMode } from '@engine/Engine'
+import { imageMime } from '../../../shared/mediaFormats'
 
 /**
  * A graphic that comes up with a step: image, GIF (an image with gifSync) or
@@ -188,4 +189,106 @@ export function indexAfterRemoval(editing: number, removed: number): number {
 /** Total run time, in seconds for 'timer' or beats for 'beats' */
 export function totalHold(seq: Sequence): number {
   return seq.steps.reduce((n, s) => n + s.hold, 0)
+}
+
+// ---------------------------------------------------------------------------
+// Portable export (S12). A step graphic is a path into THIS computer's media
+// library: a plain export loses every image on another machine. The exported
+// file therefore carries the images and GIFs once each, keyed by name, next to
+// the sequences; the steps themselves are written exactly as they are stored.
+// A file from before this (a bare array of sequences) still imports.
+// ---------------------------------------------------------------------------
+
+export const BUNDLE_FORMAT = 'djtographikz-scalette'
+/** One image/GIF above this stays out of the file (base64 makes it a third bigger again) */
+export const MEDIA_CAP_BYTES = 8 * 1024 * 1024
+/** All media together: past this the file is too big to be parsed back reliably */
+export const MEDIA_TOTAL_CAP_BYTES = 96 * 1024 * 1024
+
+export interface SequenceBundle {
+  format: typeof BUNDLE_FORMAT
+  version: 2
+  sequences: Sequence[]
+  /** file name in the library → data URL */
+  media: Record<string, string>
+}
+
+const DATA_IMAGE_RE = /^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]*={0,2}$/
+
+function toDataUrl(bytes: Uint8Array, name: string): string {
+  let bin = ''
+  // in slices: one fromCharCode(...bytes) on megabytes overflows the stack
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:${imageMime(name)};base64,${btoa(bin)}`
+}
+
+/** Decoded size of a base64 data URL, without decoding it */
+export function dataUrlBytes(dataUrl: string): number {
+  const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+  const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0
+  return Math.floor(b64.length * 3 / 4) - pad
+}
+
+/**
+ * Sequences → the object to write to disk. `read` returns the bytes of a
+ * library file. A file that is unreadable, over `cap`, or that would take the
+ * total past `totalCap` is left out and named in `skipped`: its steps keep
+ * the path, as before.
+ */
+export async function packSequences(
+  seqs: Sequence[],
+  read: (path: string) => Promise<ArrayBuffer | Uint8Array>,
+  cap = MEDIA_CAP_BYTES,
+  totalCap = MEDIA_TOTAL_CAP_BYTES,
+): Promise<{ bundle: SequenceBundle; skipped: string[] }> {
+  const media: Record<string, string> = {}
+  const skipped = new Set<string>()
+  let total = 0
+  for (const seq of seqs) for (const step of seq.steps) for (const ov of step.overlays ?? []) {
+    if (ov.kind === 'text' || !ov.path || ov.dataUrl || ov.name in media || skipped.has(ov.name)) continue
+    try {
+      const bytes = new Uint8Array(await read(ov.path))
+      if (bytes.length > cap || total + bytes.length > totalCap) { skipped.add(ov.name); continue }
+      total += bytes.length
+      media[ov.name] = toDataUrl(bytes, ov.name)
+    } catch {
+      skipped.add(ov.name)
+    }
+  }
+  return { bundle: { format: BUNDLE_FORMAT, version: 2, sequences: seqs, media }, skipped: [...skipped] }
+}
+
+/** A parsed export file, new or old → sequences plus the media it carries (none in an old file) */
+export function unpackSequences(raw: unknown): { sequences: Sequence[]; media: Record<string, string> } {
+  if (Array.isArray(raw)) return { sequences: migrateAll(raw), media: {} }
+  const b = raw as Partial<SequenceBundle> | null
+  if (!b || typeof b !== 'object') return { sequences: [], media: {} }
+  const media: Record<string, string> = {}
+  if (b.media && typeof b.media === 'object') {
+    for (const [name, url] of Object.entries(b.media)) {
+      if (typeof url === 'string' && DATA_IMAGE_RE.test(url)) media[name] = url
+    }
+  }
+  return { sequences: migrateAll(b.sequences), media }
+}
+
+/** `logo.png` → `logo-2.png`, `logo-3.png`… the first one not in `taken` */
+export function freeName(name: string, taken: string[]): string {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : ''
+  for (let n = 2; ; n++) {
+    const candidate = `${stem}-${n}${ext}`
+    if (!taken.includes(candidate)) return candidate
+  }
+}
+
+/** Point the imported steps at where their media now lives (`saved`: name → local path) */
+export function repointMedia(seqs: Sequence[], saved: Record<string, string>): Sequence[] {
+  return seqs.map(seq => ({
+    ...seq,
+    steps: seq.steps.map(step => step.overlays ? {
+      ...step,
+      overlays: step.overlays.map(ov => (ov.kind !== 'text' && !ov.dataUrl && Object.hasOwn(saved, ov.name) ? { ...ov, path: saved[ov.name] } : ov)),
+    } : step),
+  }))
 }

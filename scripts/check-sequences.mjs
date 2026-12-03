@@ -27,7 +27,8 @@ for (const [src, dst] of [['sequences.ts', bundle], ['sequencePlayer.ts', player
     { cwd: REPO, stdio: 'pipe' })
 }
 
-const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, usesHold } =
+const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, usesHold,
+  packSequences, unpackSequences, repointMedia, freeName, dataUrlBytes, BUNDLE_FORMAT } =
   await import('file://' + bundle)
 const { enterStep, clearStepOverlays, paramsFromScreen, SEQ_PREFIX } = await import('file://' + playerBundle)
 
@@ -217,6 +218,76 @@ assert.deepEqual(paramsFromScreen([{ name: 'logo.png', opacity: 0.4, scale: 1.2,
   { opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' })
 assert.deepEqual(paramsFromScreen([], 'logo.png'), { opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }, 'non a schermo: default centrati')
 console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/escono, overlay utente intatti')
+
+// --- S12: an exported setlist carries its images, and gets them back elsewhere ---
+{
+  const files = {
+    '/lib/logo.png': Uint8Array.from([137, 80, 78, 71, 1, 2, 3]),
+    '/lib/loop.gif': Uint8Array.from({ length: 70000 }, (_, i) => i % 251),   // past one base64 slice
+    '/lib/huge.gif': new Uint8Array(2000),
+  }
+  const reads = []
+  const read = async p => { reads.push(p); if (!files[p]) throw new Error('ENOENT'); return files[p] }
+  const g = (name, extra = {}) => ({ kind: name.endsWith('.gif') ? 'gif' : 'image', name, path: '/lib/' + name, opacity: 1, scale: 1, offsetX: 0, offsetY: 0, ...extra })
+  const txt = { kind: 'text', name: 'DROP', text: 'DROP', opacity: 1, scale: 1, offsetX: 0, offsetY: 0 }
+  const seqs = [migrate({
+    name: 'Portatile', mode: 'timer', loop: true, defaultHold: 8,
+    steps: [
+      { name: 'a', preset: look('a'), hold: 4, overlays: [g('logo.png'), g('loop.gif', { gifSync: 'bpm' }), txt] },
+      { name: 'b', preset: look('b'), hold: 4, overlays: [g('logo.png'), g('huge.gif'), g('gone.png')] },
+      { name: 'c', preset: look('c'), hold: 4 },
+    ],
+  })]
+
+  const { bundle, skipped } = await packSequences(seqs, read, 1000)
+  assert.equal(bundle.format, BUNDLE_FORMAT)
+  assert.deepEqual(Object.keys(bundle.media).sort(), ['logo.png'], 'sopra il tetto (1000 byte qui) resta fuori')
+  assert.deepEqual(skipped.sort(), ['gone.png', 'huge.gif', 'loop.gif'], 'troppo grande o illeggibile: saltata e nominata')
+  assert.equal(reads.filter(p => p === '/lib/logo.png').length, 1, 'la stessa immagine in due passi è letta e scritta una volta')
+
+  // with the real cap everything readable is in, byte for byte
+  const full = await packSequences(seqs, read)
+  assert.deepEqual(full.skipped, ['gone.png'])
+  for (const name of ['logo.png', 'loop.gif', 'huge.gif']) {
+    const url = full.bundle.media[name]
+    assert.ok(url.startsWith(`data:image/${name.split('.').pop()};base64,`), 'data URL col tipo giusto')
+    assert.deepEqual(Uint8Array.from(Buffer.from(url.split(',')[1], 'base64')), files['/lib/' + name], name + ' identica dopo il giro')
+    assert.equal(dataUrlBytes(url), files['/lib/' + name].length, 'dimensione letta dal data URL')
+  }
+  // the total cap also stops the file from growing without end
+  const tight = await packSequences(seqs, read, 1e9, 70010)
+  assert.deepEqual(tight.skipped.sort(), ['gone.png', 'huge.gif'], 'oltre il tetto complessivo: saltata')
+
+  // the other computer: through JSON, media saved under local paths, steps re-pointed
+  const back = unpackSequences(JSON.parse(JSON.stringify(full.bundle)))
+  assert.equal(back.sequences.length, 1)
+  assert.deepEqual(Object.keys(back.media).sort(), ['huge.gif', 'logo.png', 'loop.gif'])
+  const saved = { 'logo.png': 'C:\\lib\\logo.png', 'loop.gif': 'C:\\lib\\loop-2.gif' }
+  const local = repointMedia(back.sequences, saved)
+  const [a, b, c] = local[0].steps
+  assert.deepEqual(a.overlays.map(o => o.path), ['C:\\lib\\logo.png', 'C:\\lib\\loop-2.gif', undefined], 'i passi puntano alla libreria locale; il testo non ha percorso')
+  assert.equal(a.overlays[1].gifSync, 'bpm', 'i parametri della grafica restano')
+  assert.deepEqual(b.overlays.map(o => o.path), ['C:\\lib\\logo.png', '/lib/huge.gif', '/lib/gone.png'], 'quello che non è stato salvato tiene il percorso di prima')
+  assert.equal(c.overlays, undefined)
+  assert.ok(local[0].steps.every(s => (s.overlays ?? []).every(o => !o.dataUrl)), 'niente data URL nei passi: in storage resta solo il percorso')
+  assert.equal(back.sequences[0].steps[0].overlays[0].path, '/lib/logo.png', 'repointMedia non tocca l’originale')
+
+  // an export from before S12 is a bare array, and still loads
+  const old = unpackSequences(JSON.parse(JSON.stringify(seqs)))
+  assert.equal(old.sequences[0].steps.length, 3)
+  assert.deepEqual(old.media, {})
+  assert.equal(unpackSequences([legacy]).sequences[0].steps.length, 3, 'anche la vecchia playlist dentro un vecchio export')
+
+  // a hostile or broken file: nothing that is not a base64 image gets near the library
+  const bad = unpackSequences({ format: BUNDLE_FORMAT, version: 2, sequences: seqs, media: { 'a.png': 'file:///etc/passwd', 'b.png': 7, 'c.html': 'data:text/html;base64,PGI+', 'd.png': 'data:image/png;base64,AAAA' } })
+  assert.deepEqual(Object.keys(bad.media), ['d.png'])
+  for (const junk of [null, 7, 'x', {}, { sequences: 'no' }]) assert.deepEqual(unpackSequences(junk), { sequences: [], media: {} })
+
+  assert.equal(freeName('logo.png', ['logo.png']), 'logo-2.png')
+  assert.equal(freeName('logo.png', ['logo.png', 'logo-2.png']), 'logo-3.png')
+  assert.equal(freeName('senzaestensione', []), 'senzaestensione-2')
+  console.log('export portatile: media nel file, tetto per file e complessivo, vecchio formato ancora importabile')
+}
 
 rmSync(out, { recursive: true, force: true })
 console.log('OK: migrazione, durate per passo, scorrimento della scaletta, modi track/manual, grafica di passo')

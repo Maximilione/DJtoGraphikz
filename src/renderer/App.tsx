@@ -38,7 +38,7 @@ import { ALL_EFFECTS, POST_CATEGORIES, TRANSITIONS, effectLabel } from './catalo
 import { SOURCE_META } from './components/ParamControls/ParamControls'
 import { allThumbs, onThumbs } from './fxThumbs'
 import { getFavs, setPickContext } from './fxPicks'
-import { allPalettes } from './palettes'
+import { allPalettes, cycleWithout, onPalettes } from './palettes'
 import { sanitizeCmd, stepPalette, type Known } from './phoneCmd'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
@@ -249,6 +249,8 @@ export function App() {
   // argument of useRef is evaluated on every render, so `useRef(new AutoVJ())`
   // built one per render and threw it away.
   const vjRef = useRef<AutoVJ>(null!)
+  // the look the idle-on-silence faded away from; a ref so toggleVJ can drop it too
+  const idleBeforeRef = useRef<EffectId | null>(null)
   if (!vjRef.current) {
     vjRef.current = new AutoVJ()
     // Only AutoVJPanel handed the user scenes over, and it mounts in Pro only:
@@ -515,7 +517,6 @@ export function App() {
     // VJ handles silence itself (it is a break there), so it is left alone.
     let idleSettings = loadIdleSettings()
     const idle = new IdleWatch(idleSettings.seconds)
-    let idleBefore: EffectId | null = null
     // An effect picked by hand in the silence belongs to the user: room noise
     // (talk, a door) ended the idle and 12s later it faded the pick away again.
     // The pick holds the idle off until real music has played for MUSIC_MS.
@@ -535,10 +536,10 @@ export function App() {
       // idle switched off while the wall IS idle: bring the picture back, or
       // the calm look stays up for the rest of the night. The old effect is
       // read before the new settings replace it.
-      if (!s.enabled && idle.isIdle() && idleBefore && eng.getCurrentEffect() === idleSettings.effect) fadeTo(idleBefore, 1.5)
+      if (!s.enabled && idle.isIdle() && idleBeforeRef.current && eng.getCurrentEffect() === idleSettings.effect) fadeTo(idleBeforeRef.current, 1.5)
       idleSettings = s
       idle.setSeconds(s.seconds)
-      if (!s.enabled) { idle.reset(); idleBefore = null }
+      if (!s.enabled) { idle.reset(); idleBeforeRef.current = null }
     })
     let listenerErrorAt = -Infinity
     const unsubscribe = eng.onAudioFrame((beat, energy, bass, barPhase, bassRaw, energyRaw, key) => {
@@ -552,10 +553,10 @@ export function App() {
         // the release sweep sets effects itself and measures them: idle must not move the picture under it.
         // The watch is reset while it is not in charge: a silence from minutes ago
         // must not count the moment the Auto VJ is switched off.
-        if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBefore = null; return }
+        if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; return }
         const nowMs = performance.now()
         const cur = eng.getCurrentEffect()
-        if (lastFx !== null && cur !== lastFx && cur !== idleFx) { userHold = true; idleBefore = null }
+        if (lastFx !== null && cur !== lastFx && cur !== idleFx) { userHold = true; idleBeforeRef.current = null }
         lastFx = cur
         musicSince = energyRaw > 0 ? (musicSince < 0 ? nowMs : musicSince) : -1
         if (userHold && musicSince >= 0 && nowMs - musicSince >= MUSIC_MS) userHold = false
@@ -563,12 +564,12 @@ export function App() {
         const ev = idle.update(energyRaw > 0, performance.now())
         if (ev) window.api?.logToFile?.('idle', `[Idle] ${ev} effect=${eng.getCurrentEffect()}`)
         if (ev === 'enter' && eng.getCurrentEffect() !== idleSettings.effect) {
-          idleBefore = eng.getCurrentEffect()
+          idleBeforeRef.current = eng.getCurrentEffect()
           fadeTo(idleSettings.effect, 3)
-        } else if (ev === 'exit' && idleBefore) {
+        } else if (ev === 'exit' && idleBeforeRef.current) {
           // only if nobody changed the picture in the meantime
-          if (eng.getCurrentEffect() === idleSettings.effect) fadeTo(idleBefore, 1.5)
-          idleBefore = null
+          if (eng.getCurrentEffect() === idleSettings.effect) fadeTo(idleBeforeRef.current, 1.5)
+          idleBeforeRef.current = null
         }
       } catch (e) {
         const now = performance.now()
@@ -685,6 +686,23 @@ export function App() {
       + `${isBuiltInLabel(now) ? ' (microfono del computer: segue il rumore della sala, non il mixer)' : ''} — torna da solo appena ricompare`)
     setBpm(Math.round(engine.audioAnalyzer.getData().bpm) || 0)
   }, engine ? 1000 : null)
+  // One line every 30 s so the night's log can say what was playing: BPM, Auto VJ
+  // phase, the audio input in use, the setlist step. Main refuses more than one per 20 s.
+  const showRef = useRef({ vjEnabled, vjGenre, phase: vjStatus.phase, seq: seqPlayer.playing ? `${seqPlayer.stepIndex + 1}/${seqPlayer.playingSeq?.steps.length ?? 0}` : '' })
+  showRef.current = { vjEnabled, vjGenre, phase: vjStatus.phase, seq: seqPlayer.playing ? `${seqPlayer.stepIndex + 1}/${seqPlayer.playingSeq?.steps.length ?? 0}` : '' }
+  useEffect(() => {
+    if (!engine) return
+    const id = setInterval(() => {
+      const a = engine.audioAnalyzer
+      if (a.getStatus() !== 'running') return
+      const c = showRef.current
+      window.api?.logShow?.({
+        bpm: Math.round(a.getData().bpm) || 0, bpmMode: a.getBpmMode(), vj: c.vjEnabled, genre: c.vjGenre,
+        phase: c.phase, audio: a.currentLabel || 'predefinito', ...(c.seq ? { step: c.seq } : {}),
+      })
+    }, 30000)
+    return () => clearInterval(id)
+  }, [engine])
   useVisibleInterval(() => {
     if (!engine) return
     const next = flowState(engine.audioAnalyzer.getStatus() === 'running', performance.now() - lastSoundRef.current)
@@ -943,9 +961,27 @@ export function App() {
     return () => { un(); teardown?.(); reelRef.current = null }
   }, [engine])
 
+  // A palette removed from the grid (or a plugin switched off) leaves the
+  // running colour cycle at once. Here and not in the Effects panel: the cycle
+  // runs in the engine whether that panel is open or not.
+  useEffect(() => {
+    if (!engine) return
+    let prev = allPalettes()
+    return onPalettes(() => {
+      const old = prev
+      prev = allPalettes()
+      const cycle = engine.getCyclePalettes()
+      const next = cycleWithout(cycle, old, prev)
+      if (next === cycle) return
+      engine.setCyclePalettes(next)
+      if (next.length < 2 && engine.isCycleEnabled()) pushToast('Ciclo colori fermo: scegli almeno 2 palette', 'cycle-min', undefined, 'err')
+    })
+  }, [engine])
+
   const toggleVJ = useCallback((on: boolean) => {
     vjRef.current.setEnabled(on)
     setVjEnabled(on)
+    idleBeforeRef.current = null   // a look remembered before the toggle is not the one to restore after it
     if (on) setVjStatus({ current: '', count: 0, phase: 'groove' })
     // held is meaningless with the Auto VJ off; don't carry it into the next enable
     if (!on) { vjRef.current.setHeld(false); setVjHeld(false) }
@@ -1489,14 +1525,14 @@ export function App() {
         className={`beat-dot${audioStatus === 'running' ? '' : ' beat-dot-off'}`}
         title={audioStatus === 'running' ? 'Audio attivo — lampeggia sul beat' : audioStatus === 'reconnecting' ? 'Audio perso — riconnessione…' : 'Audio fermo'}
       />
-      <span className="tb-bpm" title="BPM rilevato (la modalita' BPM si cambia da Regolazioni audio, in Simple o Pro)">
+      <span className="tb-bpm" title="BPM rilevato (la modalità BPM si cambia da Regolazioni audio, in Simple o Pro)">
         <b>{audioStatus === 'running' && bpm > 0 ? bpm : '—'}</b> BPM
       </span>
     </>
   )
   const faders = (
     <>
-      <label className="fader" title="Intensità: un comando invece di cinque cursori — a zero la scena e' quella che hai impostato (I)">
+      <label className="fader" title="Intensità: un comando invece di cinque cursori — a zero la scena è quella che hai impostato (I)">
         <span className="deck-label">Intensità</span>
         <input
           className="tb-master"

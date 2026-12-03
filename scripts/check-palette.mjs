@@ -52,4 +52,26 @@ check('un\'immagine vuota non da\' palette, una monocroma la ripete', () => {
   assert.ok(pal && pal.length === 3)
 })
 
+// --- C23: a removed palette leaves the running colour cycle ---
+const pal = await build({ entryPoints: [join(REPO, 'src/renderer/palettes.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
+const { cycleWithout } = await import('data:text/javascript;base64,' + Buffer.from(pal.outputFiles[0].text).toString('base64'))
+const P = (...c) => ({ colors: c })
+const A = P('#111111', '#222222', '#333333'), B = P('#444444', '#555555', '#666666'), C = P('#777777', '#888888', '#999999')
+
+check('la palette rimossa esce dal ciclo in corso, le altre restano in ordine', () => {
+  const cycle = [A.colors, B.colors, C.colors]
+  assert.deepEqual(cycleWithout(cycle, [A, B, C], [A, C]), [A.colors, C.colors])
+})
+
+check('una palette aggiunta, o una rimossa che non era nel ciclo, lascia il ciclo com\'è (stesso array)', () => {
+  const cycle = [A.colors, B.colors]
+  assert.equal(cycleWithout(cycle, [A, B], [A, B, C]), cycle)
+  assert.equal(cycleWithout(cycle, [A, B, C], [A, B]), cycle)
+})
+
+check('rimosso un doppione: i colori esistono ancora, il ciclo non cambia', () => {
+  const cycle = [A.colors, B.colors]
+  assert.equal(cycleWithout(cycle, [A, B, P(...A.colors)], [A, B]), cycle)
+})
+
 console.log(`\n${checks} controlli passati`)

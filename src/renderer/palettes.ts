@@ -57,6 +57,21 @@ export function onPalettes(fn: () => void): () => void {
 
 onPlugins(notify)
 
+type Colors = [string, string, string]
+/**
+ * The running colour cycle after the palette list changed: whatever was in
+ * `old` and is no longer in `now` leaves the cycle. Returns the SAME array when
+ * nothing went away, so the caller can tell and leave the engine alone (setting
+ * the list restarts the cycle from its first palette).
+ */
+export function cycleWithout(cycle: Colors[], old: { colors: Colors }[], now: { colors: Colors }[]): Colors[] {
+  const still = new Set(now.map(p => p.colors.join()))
+  const gone = new Set(old.map(p => p.colors.join()).filter(k => !still.has(k)))
+  if (!gone.size) return cycle
+  const next = cycle.filter(c => !gone.has(c.join()))
+  return next.length === cycle.length ? cycle : next
+}
+
 /** A File (drop or picker) → a 64x64 thumbnail's pixels, via the browser. */
 export async function pixelsFromImageFile(file: File): Promise<Uint8ClampedArray> {
   const size = 64

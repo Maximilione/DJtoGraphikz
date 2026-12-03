@@ -572,7 +572,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
         <button
           className={simple ? 'btn btn-ghost' : 'btn btn-sm'}
           onClick={() => fileInputRef.current?.click()}
-          title="Analizza un mp3 o un wav al posto dell'ingresso: la prova a secco di beat, BPM e reattivita' senza serata"
+          title="Analizza un mp3 o un wav al posto dell'ingresso: la prova a secco di beat, BPM e reattività senza serata"
         >
           {simple ? 'Niente mixer? Prova con un brano…' : 'Prova a secco con un file…'}
         </button>
@@ -705,12 +705,12 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
                   : 'Nessun lettore visto: collega il computer allo switch dei CDJ, stessa rete dei lettori'}
             </div>
           )}
-          <div className="u-hint" style={{ marginBottom: '4px' }} title="Quando il rilevatore ha sentito passare a un altro brano: dal lettore (Pro DJ Link) o dall'audio (tempo, tonalita', drop dopo una pausa)">
+          <div className="u-hint" style={{ marginBottom: '4px' }} title="Quando il rilevatore ha sentito passare a un altro brano: dal lettore (Pro DJ Link) o dall'audio (tempo, tonalità, drop dopo una pausa)">
             Ultimo cambio canzone: {lastChange ? `${agoLabel(performance.now() - lastChange.at)} (${lastChange.reason})` : '—'}
           </div>
           {bpmMode !== 'midi' && clock.seen && (
             <div className="u-hint" style={{ marginBottom: '4px' }}>
-              Arriva un MIDI clock: con <strong>MIDI</strong> il tempo e' esatto invece che stimato.
+              Arriva un MIDI clock: con <strong>MIDI</strong> il tempo è esatto invece che stimato.
             </div>
           )}
 
@@ -800,7 +800,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
         {/* not a .slider-row: its labels are a fixed 74px each, and four of them
             plus a number field and a select do not fit a 260px column */}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--s2)', minWidth: 0 }} title="Con l'Auto VJ spento: dopo questi secondi senza musica l'uscita sfuma su questo effetto, e torna da sola quando la musica riparte">
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', minHeight: 28 }}>
+          <label className="check-row" style={{ minHeight: 28 }}>
             <input type="checkbox" checked={idle.enabled} onChange={e => setIdleCfg({ enabled: e.target.checked })} />
             <span className="label">Se silenzio per</span>
           </label>

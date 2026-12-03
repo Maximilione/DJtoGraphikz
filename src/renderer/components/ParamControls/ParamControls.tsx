@@ -70,7 +70,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
         <div className="cat-label" style={{ margin: 0 }}>Parametri</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
           <label className="micro" style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
-            title="Quando scegli un effetto a mano (griglia, tasti 1-0, telefono) arriva gia' col suo mapping consigliato. Non tocca i parametri che hai gia' mappato tu, ne' le scene dell'Auto VJ, le scalette e i look">
+            title="Quando scegli un effetto a mano (griglia, tasti 1-0, telefono) arriva già col suo mapping consigliato. Non tocca i parametri che hai già mappato tu, né le scene dell'Auto VJ, le scalette e i look">
             <input type="checkbox" checked={autoOnPick}
               onChange={e => { setAutoMappingEnabled(e.target.checked); setAutoOnPick(e.target.checked) }} />
             Auto-mapping al cambio effetto
