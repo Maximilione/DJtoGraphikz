@@ -4,6 +4,28 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.84.0-beta] — 2026-12-03
+
+### Added
+- **Strade da tastiera** (f9d0495): `S` su un effetto a fuoco lo mette fra i preferiti, `Canc` rimuove una tua palette, `Shift+Invio` su un look lo sovrascrive. Sono nel promemoria tasti.
+- **Suite `check:hotkeys`** (f9d0495) e 28 suite offline in più nel job `verify` della CI (1b1fa12).
+
+### Changed
+- **Finestre modali** (f9d0495): il fuoco entra nella finestra, Tab resta dentro, Esc chiude e il fuoco torna al pulsante di partenza. Un solo hook (`useModal`) per tutte e sette.
+- **Adatti ora** (f9d0495): le fasi sono in italiano (pausa, salita, groove, picco), come nel resto dell'app.
+- **Datacenter** (1655f88): bassi ed energia non spingono più la camera all'istante, solo tramite il clock dei bassi.
+- **Abbinamento del telefono** (4c6b21e): il blocco dopo 8 codici errati vale per indirizzo, non per tutti.
+- **MIDI e gamepad** (4c6b21e): godrays, cinegrade e tiltshift sono mappabili; le righe Post FX seguono l'ordine del catalogo.
+- **Documenti** (cc173eb, 915a3f6): README, ARCHITECTURE, PLUGINS, TODO e plans allineati al codice.
+
+### Fixed
+- **Eroi senza sfarfallio** (0ecaac5) in Titan Hand e Kaiju Stomp: corsa a 12,8 disegni al secondo, casco fermo fra una posa e l'altra, scala uguale fra i fogli.
+- **Tasti rapidi a modale aperta** (f9d0495): `B`, `F`, `P`, cifre e Spazio arrivavano al motore con una finestra di aiuto o di abbinamento davanti.
+- **Shader** (1655f88): `pow` a base negativa in sei effetti, scintille 0/0 in Robo vs Kaiju, salti di scena dopo molti minuti in Medusae, Agate e Galaxy.
+- **Motore** (b3e2ea8): una transizione in coda non parte più dopo aver riscelto l'effetto corrente; uno shader custom non eredita il tetto di scala dell'effetto prima; `uBassTime` e `uHighTime` uguali fra anteprima e proiettore; i preset salvano i colori di destinazione; il modello 3D non buca più i passaggi post.
+- **Interfaccia** (4c6b21e): niente più "Errore audio: [object Object]", pallino audio visibile da fermo, palette giusta dopo aggiunta o rimozione, campo numerico entro i limiti.
+- **Script di verifica** (1b1fa12): `check:shaders` e l'anteprima falliscono davvero su un render mancante o un errore di compilazione.
+
 ## [0.83.1-beta] — 2026-11-30
 
 ### Changed
