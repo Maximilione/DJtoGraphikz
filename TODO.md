@@ -14,11 +14,11 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
   - **Tenuta:** 60 fps di mediana, 4 campioni su 3895 sotto i 50, mai sotto i 30; nessun buco nei battiti di salute, nessun blackout, ritardo massimo dell'ultimo fotogramma 25 ms.
   - **Scala di rendering:** piena per l'89% del tempo. Sotto il 100% solo Pulsar (34 minuti di fila al 65–70%) e Lissajous (fino al 52%). I tre tokusatsu, Tube Men e Dentiere sempre al 100%.
   - **Audio:** la scheda è caduta tre volte (22:29, 22:58, 23:28); ogni volta `getUserMedia failed: OverconstrainedError` e ripiego sull'ingresso di default. Dopo le 23:28 più niente. Vedi R5.
-  - **MIDI:** `access denied/unavailable` all'avvio, in entrambe le sessioni.
+  - **MIDI:** `access denied/unavailable` all'avvio, in entrambe le sessioni. Il controller era scollegato, ma la causa era un permesso negato dall'app: vedi R6.
   - **Uso:** 78 effetti diversi, 147 cambi (65 fra mezzanotte e l'una, 4 dopo le tre). I più tenuti: Gyroid 71 min, Pulsar 36, Singularity 25, Titan Hand 24, Robo vs Kaiju 22, Isocontour 20.
   - **Non ricavabile dal log:** beat, BPM ×½/×2, fasi e stato dell'Auto VJ, nome dell'ingresso audio, resa a occhio sul proiettore. Il 4K non è stato provato: l'uscita era 1080p. Vedi C27.
 - [ ] **R5 Scheda audio persa tre volte in serata** — dopo ogni caduta l'app ripiega sull'ingresso di default, e il log non dice quale: se era il microfono del portatile, dalle 23:28 alle 04:02 i visual hanno seguito la sala e non il mixer. Da capire: perché la scheda cade (cavo, hub, risparmio energetico), se al suo ritorno l'app la riprende da sola (`AudioAnalyzer.ts`, `shared/audioInput.ts`), e far comparire un avviso fisso quando l'ingresso non è più quello scelto · **S/M**, la prima parte è tua
-- [ ] **R6 MIDI negato all'avvio** — `[MIDI] access denied/unavailable: [object DOMException]` a ogni lancio: con un controller collegato non funzionerebbe. Da capire se è un permesso di macOS o dell'app · **S**
+- [x] **R6 MIDI negato all'avvio** — non era il controller scollegato: il processo principale rifiutava il permesso `midiSysex`, quindi il MIDI non partiva mai. Corretto in v0.84.1-beta, verificato in una finestra Electron 33 nuda (rifiutato senza il permesso, `OK` con). **Da provare con un controller vero**: learn, clock, pad
 
 ## 2. SERATA — quello che si vede mentre si suona
 

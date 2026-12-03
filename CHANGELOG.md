@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.84.1-beta] — 2026-12-03
+
+### Fixed
+- **MIDI mai funzionante**: il processo principale rifiutava il permesso `midiSysex`, che è quello che Electron 33 chiede a ogni `requestMIDIAccess()`. Ogni avvio scriveva `[MIDI] access denied/unavailable` e MIDI learn, MIDI Clock e i pad non partivano, con o senza controller collegato. Trovato nel log della serata del 28 novembre.
+
 ## [0.84.0-beta] — 2026-12-03
 
 ### Added
