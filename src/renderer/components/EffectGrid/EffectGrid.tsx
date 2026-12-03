@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import type { EffectId } from '@engine/Engine'
 import { ALL_EFFECTS, EFFECT_CATEGORIES, EFFECT_PALETTE_USE } from '../../catalog'
 import { getThumb, onThumbs, thumbBackground } from '../../fxThumbs'
+import { PHASE_LABEL } from '../AutoVJ/AutoVJControl'
 import { getFavs, getPhase, getRecent, isFav, onPicks, suggestedNow, toggleFav } from '../../fxPicks'
 
 interface EffectGridProps {
@@ -33,7 +34,6 @@ const folded = new Set<string>()
 const matches = (fx: { label: string; id: string }, q: string) => fx.label.toLowerCase().includes(q) || fx.id.includes(q)
 
 const BY_ID = new Map(ALL_EFFECTS.map(fx => [fx.id, fx]))
-const PHASE_LABEL: Record<string, string> = { break: 'break', build: 'build', groove: 'groove', peak: 'peak' }
 const SUGGESTED_MAX = 6
 
 export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 'sm', search = '' }: EffectGridProps) {
@@ -57,8 +57,15 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
         key={row + fx.id}
         onClick={() => onPick(fx.id)}
         onContextMenu={e => { e.preventDefault(); toggleFav(fx.id) }}
+        // S for stella: free among the global hotkeys, and stopped here so a
+        // future global S cannot fire together with it
+        onKeyDown={e => {
+          if (e.key.toLowerCase() !== 's' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+          e.stopPropagation()
+          toggleFav(fx.id)
+        }}
         className={`fx-btn${size === 'lg' ? ' fx-btn-lg' : ''}${isActive ? ' active' : ''}${thumb ? ' fx-thumb' : ''}`}
-        title={`Effetto ${fx.label}${pal ? ` — usa ${pal === 1 ? 'un solo colore' : 'due colori'} della palette` : ''} · tasto destro: ${fav ? 'togli dai' : 'aggiungi ai'} preferiti`}
+        title={`Effetto ${fx.label}${pal ? ` — usa ${pal === 1 ? 'un solo colore' : 'due colori'} della palette` : ''} · tasto destro o S: ${fav ? 'togli dai' : 'aggiungi ai'} preferiti`}
         style={thumb ? { background: thumbBackground(thumb, isActive) } : undefined}
       >
         <span className="fx-ico">{fx.icon}</span>

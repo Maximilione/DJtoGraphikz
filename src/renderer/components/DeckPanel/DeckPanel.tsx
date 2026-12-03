@@ -136,6 +136,7 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
       <div className="deck-bar">
         <span className="deck-label deck-ab">A</span>
         <input
+          className="deck-xfade"
           type="range" min={0} max={1} step={0.01}
           value={crossfade}
           onChange={e => changeCrossfade(parseFloat(e.target.value))}

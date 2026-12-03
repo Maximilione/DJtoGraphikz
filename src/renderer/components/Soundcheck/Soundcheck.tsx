@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { Engine } from '@engine/Engine'
 import { readJson } from '../../storage'
+import { useModal } from '../../useModal'
 import { DMX_STORE_KEY } from '../../venues'
 import {
   INPUT_WINDOW_S, judgeDisk, judgeDmx, judgeFps, judgeInput, judgeOutput, judgeRemote, worst, type Row,
@@ -78,11 +79,7 @@ export function Soundcheck({ engine, outputRes, onClose }: SoundcheckProps) {
     return runSoundcheck(engine, outputRes, row => setRows(prev => ({ ...prev, [row.id]: row })))
   }, [engine, pass])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialog = useModal<HTMLDivElement>(onClose)
 
   const done = ORDER.every(id => rows[id])
   const overall = done ? worst(ORDER.map(id => rows[id])) : null
@@ -91,7 +88,7 @@ export function Soundcheck({ engine, outputRes, onClose }: SoundcheckProps) {
 
   return (
     <div className="onboarding-backdrop" onClick={onClose}>
-      <div className="onboarding-card soundcheck" role="dialog" aria-label="Soundcheck" onClick={e => e.stopPropagation()}>
+      <div ref={dialog} tabIndex={-1} className="onboarding-card soundcheck" role="dialog" aria-modal="true" aria-label="Soundcheck" onClick={e => e.stopPropagation()}>
         <h2>Soundcheck</h2>
         <p className="onboarding-hint">
           {overall === null ? `Ascolto l'ingresso per ${INPUT_WINDOW_S} secondi e interrogo proiettore, rete e disco…`

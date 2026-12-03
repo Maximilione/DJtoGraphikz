@@ -7,6 +7,7 @@ import { findExternal, isBuiltInLabel } from '../../../shared/audioInput'
 import type { Engine } from '@engine/Engine'
 import type { BpmMode } from '@engine/audio/AudioAnalyzer'
 import type { Phase } from '@engine/AutoVJ'
+import { PHASE_LABEL } from '../AutoVJ/AutoVJControl'
 import { keyName } from '@engine/audio/KeyDetector'
 import type { TrackChangeEvent } from '@engine/audio/TrackChange'
 import { loadIdleSettings, saveIdleSettings, type IdleSettings } from '../../idle'
@@ -41,9 +42,7 @@ function mmss(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-const PHASES: { id: Phase; label: string }[] = [
-  { id: 'break', label: 'pausa' }, { id: 'build', label: 'salita' }, { id: 'groove', label: 'groove' }, { id: 'peak', label: 'picco' },
-]
+const PHASES: Phase[] = ['break', 'build', 'groove', 'peak']
 
 /** What went wrong with the input, and what to do about it — not the raw DOMException text. */
 function audioErrorHelp(err: any, prefix: string): string {
@@ -419,10 +418,10 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       if (phaseRef.current) {
         let x = 4
         for (const ph of PHASES) {
-          const on = ph.id === phaseRef.current
+          const on = ph === phaseRef.current
           ctx.fillStyle = on ? '#00ff88' : 'rgba(255,255,255,0.28)'
-          ctx.fillText(on ? `● ${ph.label}` : `○ ${ph.label}`, x, h - 5)
-          x += ctx.measureText(`● ${ph.label}`).width + 8
+          ctx.fillText(on ? `● ${PHASE_LABEL[ph]}` : `○ ${PHASE_LABEL[ph]}`, x, h - 5)
+          x += ctx.measureText(`● ${PHASE_LABEL[ph]}`).width + 8
         }
       }
     }

@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from 'react'
 import { GENRE_CONFIGS, type AutoVJ, type Genre, type Phase } from '@engine/AutoVJ'
 import type { Engine } from '@engine/Engine'
-import { AutoVJControl } from '../AutoVJ/AutoVJControl'
+import { AutoVJControl, PHASE_LABEL, phaseTitle } from '../AutoVJ/AutoVJControl'
 import { Panel } from '../Panel/Panel'
 import { effectLabel, postLabel } from '../../catalog'
 import { pushToast } from '../Toasts/Toasts'
@@ -20,8 +20,6 @@ interface AutoVJPanelProps {
   onHold: (held: boolean) => void
 }
 
-
-const PHASE_LABEL: Record<Phase, string> = { break: 'Pausa', build: 'Salita', groove: 'Groove', peak: 'Picco' }
 
 
 function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onToggle, onGenre, onHold }: AutoVJPanelProps) {
@@ -77,8 +75,8 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
           <div className="cat-label">Le mie scene · {config.label}{mine.length > mineHere.length ? ` (${mine.length - mineHere.length} in altri generi)` : ''}</div>
           <div className="u-col" style={{ gap: 4 }}>
             <select style={{ width: '100%' }} value={savePhase} onChange={e => setSavePhase(e.target.value as Phase | '')} title="In quale momento del pezzo va questa scena">
-              <option value="">fase: {PHASE_LABEL[vjStatus.phase].toLowerCase()} (attuale)</option>
-              {(['break', 'build', 'groove', 'peak'] as Phase[]).map(ph => <option key={ph} value={ph}>{PHASE_LABEL[ph]}</option>)}
+              <option value="">fase: {PHASE_LABEL[vjStatus.phase]} (attuale)</option>
+              {(['break', 'build', 'groove', 'peak'] as Phase[]).map(ph => <option key={ph} value={ph}>{phaseTitle(ph)}</option>)}
             </select>
             <button type="button" className="btn" onClick={addCurrent} disabled={!engine}
               title="Salva l'effetto corrente con parametri, mapping audio e post-FX come scena di questo genere">
@@ -94,7 +92,7 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
               <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
                 {mineHere.map(m => (
                   <li key={m.id} className="u-row" style={{ minHeight: 28 }}>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{effectLabel(m.effect)} · {PHASE_LABEL[m.phase].toLowerCase()}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{effectLabel(m.effect)} · {PHASE_LABEL[m.phase]}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
                     <button type="button" className="btn btn-sm" onClick={() => remove(m.id)} aria-label={`Rimuovi la scena ${m.name}`} title="Rimuovi">×</button>
                   </li>
                 ))}
@@ -111,7 +109,7 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
           <div style={{ paddingLeft: '6px', lineHeight: '1.6' }}>
             {(['break', 'build', 'groove', 'peak'] as Phase[]).map(ph => (
               <div key={ph}>
-                <span style={{ color: 'var(--text-primary)' }}>{PHASE_LABEL[ph]}:</span>{' '}
+                <span style={{ color: 'var(--text-primary)' }}>{phaseTitle(ph)}:</span>{' '}
                 {config.scenes.filter(sc => sc.phase === ph).map(sc => effectLabel(sc.effect)).join(', ')}
               </div>
             ))}

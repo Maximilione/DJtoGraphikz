@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react'
+import React from 'react'
+import { useModal } from '../../useModal'
 
 interface CheatSheetProps {
   onClose: () => void
@@ -15,6 +16,9 @@ const KEYBOARD: [string, string][] = [
   ['I', 'intensità (tieni = momentanea)'],
   [', . /', 'beat-roll 1/4 1/8 1/16 (tieni = momentaneo; su tastiera IT il 1/16 è il tasto -)'],
   ['Shift+1-0', 'look'],
+  ['Shift+Invio', 'su un look a fuoco: lo sovrascrive'],
+  ['S', 'su un effetto a fuoco: preferito'],
+  ['Canc', 'su una tua palette a fuoco: la rimuove'],
   ['V', 'reel: salva gli ultimi 15–30 s in 9:16'],
   ['N / Shift+N', 'scaletta: passo avanti / indietro'],
   ['?', 'aiuto'],
@@ -52,20 +56,11 @@ function Section({ title, rows }: { title: string; rows: [string, string][] }) {
 
 /** Full-screen hotkey cheat sheet. Closes on click, Escape or `?`. */
 export function CheatSheet({ onClose }: CheatSheetProps) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === '?') {
-        e.preventDefault()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialog = useModal<HTMLDivElement>(onClose, '?')
 
   return (
     <div className="onboarding-backdrop" onClick={onClose}>
-      <div className="onboarding-card" role="dialog" aria-label="Scorciatoie" style={{ width: 640, maxWidth: '90vw' }} onClick={e => e.stopPropagation()}>
+      <div ref={dialog} tabIndex={-1} className="onboarding-card" role="dialog" aria-modal="true" aria-label="Scorciatoie" style={{ width: 640, maxWidth: '90vw' }} onClick={e => e.stopPropagation()}>
         <h2>Scorciatoie</h2>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 16 }}>
           <Section title="Tastiera" rows={KEYBOARD} />

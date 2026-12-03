@@ -11,8 +11,13 @@
  *   focused — the documented way to use its wheel and arrows — a digit changed
  *   the live effect, `B` blacked out the projector and `F` froze it.
  * - `isContentEditable` was never checked.
+ * - an open modal was not checked either: reading the cheat sheet with the
+ *   focus on the page, `B` blacked out the projector behind it and a digit
+ *   changed the effect. Escape is not a hotkey: useModal.ts closes the modal.
  */
 export function shouldIgnoreHotkey(e: KeyboardEvent): boolean {
+  if (document.querySelector('[aria-modal="true"]')) return true
+
   // a synthetic event on window/document has no element target: nothing to
   // inspect, and `hasAttribute` below would throw inside the global listener
   const el = e.target

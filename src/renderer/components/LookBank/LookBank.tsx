@@ -192,7 +192,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
             <button
               type="button"
               className="btn look-hit"
-              title={`${look.name} — click: applica · Shift+click: sovrascrivi · trascina per riordinare${i < 10 ? ` · Shift+${(i + 1) % 10} (tieni premuto: momentaneo)` : ''}`}
+              title={`${look.name} — click: applica · Shift+click o Shift+Invio: sovrascrivi · trascina per riordinare${i < 10 ? ` · Shift+${(i + 1) % 10} (tieni premuto: momentaneo)` : ''}`}
               onClick={e => e.shiftKey ? saveLook(i) : trigger(i)}
             />
             {look.thumb ? <img src={look.thumb} alt="" />

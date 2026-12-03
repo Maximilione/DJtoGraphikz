@@ -65,6 +65,10 @@ export function PaletteGrid({ isActive, onPick, title, size = 'md' }: PaletteGri
       {palettes.map((preset, i) => {
         const active = isActive(i)
         const mine = isUserPalette(i)
+        const remove = () => {
+          removeUserPalette(i)
+          pushToast(`Palette ${preset.label} rimossa`, 'pal-del', { label: 'Annulla', fn: () => addUserPalette({ label: preset.label, colors: preset.colors }) })
+        }
         return (
           <button
             key={`${i}-${preset.label}`}
@@ -72,13 +76,14 @@ export function PaletteGrid({ isActive, onPick, title, size = 'md' }: PaletteGri
             aria-pressed={active}
             className={`btn pal-btn${active ? ' active' : ''}`}
             onClick={() => onPick(i)}
-            onContextMenu={mine && size !== 'sm' ? (e => {
-              // not in the cycle chooser: its tooltip says Includi/Escludi, no word of removal
+            // not in the cycle chooser: its tooltip says Includi/Escludi, no word of removal
+            onContextMenu={mine && size !== 'sm' ? (e => { e.preventDefault(); remove() }) : undefined}
+            onKeyDown={mine && size !== 'sm' ? (e => {
+              if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.repeat) return
               e.preventDefault()
-              removeUserPalette(i)
-              pushToast(`Palette ${preset.label} rimossa`, 'pal-del', { label: 'Annulla', fn: () => addUserPalette({ label: preset.label, colors: preset.colors }) })
+              remove()
             }) : undefined}
-            title={title ? title(i, preset.label) : preset.plugin ? `Palette ${preset.label} (plugin)` : mine ? `Palette ${preset.label} (tua — tasto destro per rimuoverla)` : `Palette ${preset.label}`}
+            title={title ? title(i, preset.label) : preset.plugin ? `Palette ${preset.label} (plugin)` : mine ? `Palette ${preset.label} (tua — tasto destro o Canc per rimuoverla)` : `Palette ${preset.label}`}
           >
             <span className="pal-swatches">
               {preset.colors.map((c, j) => <span key={j} className="pal-sw" style={{ background: c }} />)}
