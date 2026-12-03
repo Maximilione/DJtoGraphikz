@@ -338,7 +338,9 @@ export function setupRemoteServer(
   })
   server.on('listening', () => {
     port = tryPort
-    console.log(`[Remote] listening on http://${lanIp()}:${port} — pairing code ${pairingCode}`)
+    // The pairing code stays out of the log: session logs get sent around for
+    // diagnosis. It is shown in the Remote window, which is where it is needed.
+    console.log(`[Remote] listening on http://${lanIp()}:${port}`)
   })
   server.listen(tryPort, '0.0.0.0')
 
