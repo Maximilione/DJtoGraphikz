@@ -659,13 +659,14 @@ app.whenReady().then(async () => {
     setTimeout(() => { console.error('[SelfTest] timeout'); app.quit() }, settleMs + 40000)
   }
   // Grant microphone/audio permissions automatically in Electron
+  // midiSysex: it is the name Electron 33 asks for on a plain requestMIDIAccess().
+  // Left out, every request was refused and MIDI never worked, device or not.
+  const allowed = ['media', 'mediaKeySystem', 'audioCapture', 'midi', 'midiSysex']
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    const allowed = ['media', 'mediaKeySystem', 'audioCapture']
     callback(allowed.includes(permission))
   })
 
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-    const allowed = ['media', 'mediaKeySystem', 'audioCapture']
     return allowed.includes(permission)
   })
 
