@@ -7,7 +7,7 @@ import { PRESENCE_DEFAULT, sanitizePresence } from './presence'
 import { IMPACT_DEFAULT, IMPACT_NEUTRAL, impactActive, newImpactRuntime, sanitizeImpact, stepImpact, type ImpactOut, type ImpactState } from './impact'
 import { TrackChangeDetector, type TrackChangeEvent } from './audio/TrackChange'
 import type { Phase } from './AutoVJ'
-import { COMMON_PARAMS, EFFECT_PARAMS, type EffectParam, type ParamState, type AudioSource, intensityValue, intensityWet } from './EffectParams'
+import { COMMON_PARAMS, EFFECT_PARAMS, type EffectParam, type ParamState, type AudioSource, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
 import { recommendedFor } from './recommendedMappings'
 import { GifDecoder, GifFrame } from './GifDecoder'
 import { splitCustomPasses } from './customPasses'
@@ -444,6 +444,9 @@ export interface GeometryEffect {
   }
 }
 
+/** A rate param of one material: `acc` is its `<key>Clock` uniform, `rate` its plain `<key>` one */
+interface RateClock { def: EffectParam; acc: THREE.IUniform; rate: THREE.IUniform }
+
 /** Simulation buffers of one effect instance, ping-ponged once per frame */
 interface PassChain {
   defs: EffectPass[]
@@ -865,6 +868,17 @@ export class Engine {
   private highHit = 0
   private bassTime = 0
   private highTime = 0
+  // Rate clocks (EffectParam.clock): `<key>Clock` = integral of the param,
+  // kept per material in the uniform itself, so each instance integrates the
+  // value it is really drawn with — deck A the live one, deck B the default,
+  // the outgoing effect of a transition the value it had when it left. A new
+  // material starts at 0: that is the reset on effect change. A material that
+  // is not drawn (deck B faded out, anything but deck A under blackout or
+  // freeze) does not advance; deck A always does, like uTime.
+  private rateClocks = new WeakMap<Record<string, THREE.IUniform>, RateClock[]>()
+  private clockMark = { time: 0, beat: 0 }   // effectTime / beatClock at the last frame
+  private dTime = 0   // their advance this frame: negative when a beat roll rewinds,
+  private dBeat = 0   // and in the output window it includes the control's corrections
 
   // State change callback (for syncing to output window)
   public onStateChange: ((state: EngineState) => void) | null = null
@@ -1213,7 +1227,7 @@ export class Engine {
       // laplacian or a gradient needs, not uResolution
       paramUniforms[`uBuffer${name}Size`] = { value: new THREE.Vector2(1, 1) }
     }
-    return {
+    return this.addRateClocks({
         uTime: { value: 0 },
         uBass: { value: 0 },
         uMid: { value: 0 },
@@ -1256,7 +1270,31 @@ export class Engine {
       // galaxy: the camera's cos/sin (yaw, tilt) depend on the clocks alone, so
       // applyEffectUniforms computes them once a frame instead of per vertex
       ...(id === 'galaxy' ? { uCamRot: { value: new THREE.Vector4(1, 0, 1, 0) } } : {}),
+    }, EFFECT_PARAMS[id] ?? [])
+  }
+
+  /** Give a uniform block the `<key>Clock` of every rate param in `defs` (none: untouched) */
+  private addRateClocks(uniforms: Record<string, THREE.IUniform>, defs: EffectParam[]): Record<string, THREE.IUniform> {
+    const list: RateClock[] = []
+    for (const def of defs) {
+      if (!def.clock || !uniforms[def.key]) continue
+      list.push({ def, acc: uniforms[clockUniform(def.key)] = { value: 0 }, rate: uniforms[def.key] })
     }
+    if (list.length) this.rateClocks.set(uniforms, list)
+    return uniforms
+  }
+
+  /** Advance a material's rate clocks by this frame's clock deltas, at the value it is drawn with */
+  private stepRateClocks(uniforms: Record<string, THREE.IUniform>) {
+    const list = this.rateClocks.get(uniforms)
+    if (!list) return
+    for (const c of list) c.acc.value = stepRateClock(c.acc.value, c.def, c.rate.value, this.dTime, this.dBeat)
+  }
+
+  /** A clock's advance since `prev`. A leap is not motion (the output window's first sync, a restored clock): it must not land in a rate clock. */
+  private clockDelta(now: number, prev: number): number {
+    const d = now - prev
+    return Math.abs(d) > 4 ? 0 : d   // a frame is <= 0.25 s, so <= 0.75 of uTime and ~1.3 beats
   }
 
   private createEffectMaterial(id: EffectId): THREE.ShaderMaterial {
@@ -1366,8 +1404,9 @@ export class Engine {
 
     for (let i = 0; i < chain.defs.length; i++) {
       const pm = chain.materials[i]
-      this.applyEffectUniforms(pm, 0)
+      // params first: applyEffectUniforms integrates the rate clocks from them
       if (mat === this.mainMaterial) this.applyParams(pm)   // params are keyed on deck A: deck B and the outgoing effect keep their own
+      this.applyEffectUniforms(pm, 0)
       pm.uniforms.uResolution.value = chain.sizes[i]   // the buffer's size, not the screen's
       pm.uniforms.uFrame.value = chain.frames
       this.bindChainBuffers(pm.uniforms, chain)
@@ -1775,7 +1814,7 @@ export class Engine {
       uniforms[`tBuffer${n}`] = { value: null }
       uniforms[`uBuffer${n}Size`] = { value: new THREE.Vector2(1, 1) }
     }
-    return uniforms
+    return this.addRateClocks(uniforms, defs)   // only a custom param that declares `clock`
   }
 
   /** Load a custom GLSL fragment shader as the active effect */
@@ -2660,7 +2699,7 @@ export class Engine {
   // ---- Remote (output window) API ----
 
   /** Feed audio received over IPC. Beats are latched so each one is consumed exactly once. */
-  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; bassTime?: number; highTime?: number; spectrum?: Uint8Array }) {
+  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; bassTime?: number; highTime?: number; rateClocks?: { fx: string; v: number[] }; spectrum?: Uint8Array }) {
     this.smoothBass = data.bass || 0
     this.smoothMid = data.mid || 0
     this.smoothHigh = data.high || 0
@@ -2682,6 +2721,16 @@ export class Engine {
     if (typeof data.effectTime === 'number') this.effectTime = data.effectTime
     if (typeof data.bassTime === 'number') this.bassTime = data.bassTime
     if (typeof data.highTime === 'number') this.highTime = data.highTime
+    // Deck A's rate clocks, when they are for the effect this window is on.
+    // The next frame adds the whole advance since the last one, and the part
+    // up to this snapshot is already inside the control's value: take it out.
+    const rc = data.rateClocks
+    const list = rc && rc.fx === (this.usingCustom ? '__custom__' : this.currentEffect) && this.rateClocks.get(this.mainMaterial.uniforms)
+    if (rc && list && list.length === rc.v.length) {
+      const dT = this.clockDelta(this.effectTime, this.clockMark.time)
+      const dB = this.clockDelta(this.beatClock, this.clockMark.beat)
+      for (let i = 0; i < list.length; i++) list[i].acc.value = stepRateClock(rc.v[i], list[i].def, list[i].rate.value, -dT, -dB)
+    }
     if (data.phase) this.phase = data.phase
     if (data.beatDetected) this.pendingBeat = true
   }
@@ -3590,6 +3639,11 @@ export class Engine {
     } else {
       this.effectTime += dt * speed
     }
+    // Rate clocks follow what the two clocks did this frame, roll included
+    this.dTime = this.clockDelta(this.effectTime, this.clockMark.time)
+    this.dBeat = this.clockDelta(this.beatClock, this.clockMark.beat)
+    this.clockMark.time = this.effectTime
+    this.clockMark.beat = this.beatClock
 
     // Update main effect uniforms
     this.applyEffectUniforms(this.mainMaterial, time)
@@ -3852,7 +3906,12 @@ export class Engine {
   /** Push the active effect's param values onto one of its pass materials */
   private applyParams(mat: THREE.ShaderMaterial) {
     for (const def of this.getParamDefs()) {
-      if (def.key === 'speed' || def.key === 'reactivity') continue
+      if (def.key === 'reactivity') continue
+      // An effect's own speed is the slope of uTime; its shader gets the value
+      // only when the def declares a clock. datacenter.frag declares `speed`
+      // and multiplies its clocks by it: fed live it would square the slider
+      // and jump on every move, so it keeps seeing the default.
+      if (def.key === 'speed' && !def.clock) continue
       const u = mat.uniforms[def.key]
       if (u) u.value = this.effParamValue(def)
     }
@@ -3879,6 +3938,7 @@ export class Engine {
     if (u.uHighHit) u.uHighHit.value = this.highHit * k
     if (u.uBassTime) u.uBassTime.value = this.bassTime
     if (u.uHighTime) u.uHighTime.value = this.highTime
+    this.stepRateClocks(u)
     if (u.uResolution) u.uResolution.value = this.resolution
     if (u.uFrame) u.uFrame.value = this.frameCounter
     if (u.uPipes) {
@@ -4146,6 +4206,10 @@ export class Engine {
         effectTime: this.effectTime,
         bassTime: this.bassTime,
         highTime: this.highTime,
+        // deck A's rate clocks, same rule: integrated in both windows, the
+        // control's value wins. Tagged with the effect they belong to, because
+        // the output can still be on the previous one (beat-synced switch).
+        rateClocks: this.rateClockSnapshot(),
         // the packed texture bytes, not the raw bins: the projector gets
         // exactly the picture the control window is drawing, no second pack
         spectrum: this.spectrumPixels,
@@ -4154,6 +4218,11 @@ export class Engine {
         phase: this.phase,
       })
     } catch (_) {}
+  }
+
+  private rateClockSnapshot(): { fx: string; v: number[] } | undefined {
+    const list = this.rateClocks.get(this.mainMaterial.uniforms)
+    return list && { fx: this.usingCustom ? '__custom__' : this.currentEffect, v: list.map(c => c.acc.value) }
   }
 
   dispose() {

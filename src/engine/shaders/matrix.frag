@@ -15,6 +15,7 @@ uniform vec3 uColor3;
 uniform vec2 uResolution;
 uniform float cols;
 uniform float fallspeed;
+uniform float fallspeedClock;
 uniform float trailfade;
 
 varying vec2 vUv;
@@ -49,7 +50,7 @@ void main() {
 
   float seed = hash(cell.x * 7.77);
   float tail = 6.0 + hash(cell.x * 3.31) * 16.0;      // per-column trail length
-  float baseSpeed = fallspeed + hash(cell.x * 0.123) * 3.0;
+  float colSpeed = hash(cell.x * 0.123) * 3.0;        // per-column extra speed
   // depth from the hashed speed: fast columns are near and bright
   float near = 0.45 + 0.55 * hash(cell.x * 0.123);
 
@@ -58,8 +59,11 @@ void main() {
   // uBassTime (the integral of the bass), never t * uBass: that product
   // jumped the head by t*dBass rows on every bass change, so after ten
   // minutes the rain teleported on each kick
+  // fallspeed comes integrated (fallspeedClock): t * fallspeed moved every head
+  // by t * delta when the slider or Intensity moved. The bass push has no
+  // integrated clock, so it no longer scales with fallspeed: 2.0 is its default
   float cycle = rows + tail;
-  float head = mod((t + 1.6 * uBassTime) * baseSpeed * 3.0 + seed * cycle, cycle);
+  float head = mod((fallspeedClock + t * colSpeed + 1.6 * uBassTime * (2.0 + colSpeed)) * 3.0 + seed * cycle, cycle);
 
   // distance ABOVE the head: this is the trail (the old code used
   // fract(integer + phase), identical for every cell of a column — the whole

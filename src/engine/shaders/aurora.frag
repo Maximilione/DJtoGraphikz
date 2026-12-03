@@ -19,6 +19,7 @@ varying vec2 vUv;
 uniform float curtains;
 uniform float height;
 uniform float flow;
+uniform float flowClock;
 uniform float shimmer;
 
 // Aurora: polar lights over a still lake. Three planes of depth: a black
@@ -36,7 +37,7 @@ const float TAU = 6.2831853;
 const int SKY_STEPS = 22;
 const int LAKE_STEPS = 14;
 
-float gCurt, gH, gFlow, gShim, gKick;
+float gCurt, gH, gShim, gKick;
 
 float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(27.17, 91.43))) * 43758.5453); }
@@ -92,7 +93,7 @@ vec3 stars(vec3 d) {
 
 // the whole sky for a direction with d.y > 0
 vec3 sky(vec3 d, int steps) {
-  float tt = uTime * gFlow + uBassTime * 0.3 * gFlow;
+  float tt = flowClock + uBassTime * 0.3;   // the bass push is not scaled by flow
   vec3 col = mix(uColor3 * 0.05, vec3(0.002, 0.004, 0.012), smoothstep(0.0, 0.5, d.y));
   col += stars(d) * smoothstep(0.02, 0.2, d.y);
   float dy = max(d.y, 0.03);
@@ -142,7 +143,6 @@ void main() {
   gKick = clamp(uBassHit, 0.0, 1.0);
   gCurt = clamp(curtains, 0.4, 2.0);
   gH = clamp(height, 0.5, 2.0) * (1.0 + 0.15 * uBass);
-  gFlow = clamp(flow, 0.0, 3.0);
   gShim = clamp(shimmer, 0.0, 2.0);
 
   float hor = -0.1;                       // horizon line on screen

@@ -17,6 +17,7 @@ uniform vec2 uResolution;
 varying vec2 vUv;
 
 uniform float pace;
+uniform float paceClock;
 uniform float pyro;
 uniform float haze;
 uniform float tape;
@@ -245,7 +246,7 @@ vec3 tapeLook(vec3 c0, vec3 cl, vec2 fc, float amt, float hi) {
 }
 // ---- end of the tokusatsu kit ----
 
-float gFit, gKick, gSc, gU, gM, gImpAge, gHaze, gPy;
+float gCad, gFit, gKick, gSc, gU, gM, gImpAge, gHaze, gPy;
 vec2 gShake;
 vec3 gSkin;
 vec4 gS0, gS1, gS2;                      // per hero: x, y, lane, frame on the sheet
@@ -255,7 +256,7 @@ vec4 gBolt;                              // the energy bolt: x, y, on, which way
 float ease(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 float land(float m) { return -1.3 + 0.1 * h11(m * 3.3 + 0.7); } // heel of stomp m, on screen at impact: the claws (1.08 on) end just short of the team
 // where stomp m's heel is now: it rides the road, and the road scrolls in whole pixels
-float heel(float m) { return sn(land(m) + m * 0.8 * clamp(pace, 0.3, 3.0)) - sn(gSc); }
+float heel(float m) { return sn(land(m) + m * 0.8) - sn(gSc); }
 
 // chunks of road thrown up by the toes
 void rubble(vec2 q, float age, float seed) {
@@ -338,7 +339,7 @@ vec3 render(vec2 iq) {
       // ---- the tail, over the rooftops ----
       gCol = col;
       if (p.x < 0.3 && p.y > 0.05) {
-        float sway = sin(uBeatClock * TAU / 8.0);
+        float sway = sin(paceClock * TAU / 8.0);
         vec2 t0 = vec2(-1.1, 0.5), t1 = vec2(-0.55 + 0.1 * sway, 0.5 + 0.06 * sway), t2 = vec2(-0.2 + 0.22 * sway, 0.24 - 0.05 * sway);
         vec3 tg = vec3(1e3, 0.0, 0.0);
         vec2 pa = t0;
@@ -455,7 +456,7 @@ vec3 render(vec2 iq) {
     if (j != 2 && dot(s2, s2) < 1.0) gCol = shade(gCol);
     heroSprite(p, hs.xy, j == 1 ? gBolt.w : j == 2 ? -1.0 : 1.0, hs.w, j == 0 ? cA : j == 3 ? cC : cB, j == 0 ? 0.0 : j == 3 ? 2.0 : 1.0);
   }
-  addSparks(p - vec2(fx + 1.05, -0.27), (gU * 4.0 * 0.47 - 0.95) * 2.0 * step(0.5, mod(gM, 2.0)), 0.14, gM + 9.0);   // where the bolt lands
+  addSparks(p - vec2(fx + 1.05, -0.27), (gImpAge - 0.95) * 2.0 * step(0.5, mod(gM, 2.0)), 0.14, gM + 9.0);   // where the bolt lands
   addSparks(p - vec2(fx + 1.2, -0.33), gImpAge * 1.2, 0.2 * (0.3 + 0.7 * gPy), gM);
   rubble(p - vec2(fx + 1.22, -0.33), gImpAge * 1.1, gM);
 
@@ -471,7 +472,7 @@ vec3 render(vec2 iq) {
 // nothing but uniforms is worked out once a frame, a loop of it once a pixel)
 vec4 hero(int k) {
   float fk = float(k);
-  float x = 0.07 + 0.31 * fk + 0.02 * sin(uBeatClock * (0.7 + 0.23 * fk) + fk * 2.0);
+  float x = 0.07 + 0.31 * fk + 0.02 * sin(paceClock * (0.7 + 0.23 * fk) + fk * 2.0);
   float ly = k == 1 ? -0.44 : -0.36;                  // the one in the middle runs a lane nearer the lens: they are wider than the gaps
   float hop = 0.045 * sin(clamp(gImpAge * 2.6 - 0.12 * fk, 0.0, 1.0) * 3.14159);
   float dv = k == 0 ? clamp((gU > 0.5 ? gU - 0.92 : gU + 0.08) / 0.24, 0.0, 1.0) : 0.0;
@@ -480,7 +481,9 @@ vec4 hero(int k) {
   x += 0.06 * sin(dv * 3.14159);
   float lb = k == 2 ? 0.0 : smoothstep(0.5 + 0.06 * fk, 0.6 + 0.06 * fk, gU) * (1.0 - smoothstep(0.84, 0.92, gU));
   // the six drawings of the run in a beat, about 12 a second (at nine a beat each lasted three frames and the legs buzzed)
-  float fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(uBeatClock + fk * 0.37) * 12.0);
+  // on the walk's own clock, so the dive and the turn always start on the same drawing; gCad keeps the run near
+  // six drawings a beat of music at any pace, in whole cycles a stomp
+  float fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(paceClock * gCad + fk * 0.37) * 12.0);
   if (wT > 0.5) fr = F_FLIP + floor(dv * 11.99);
   if (k == 1) {
     // on the stomps with no charges, the second one turns and puts a bolt into the toes
@@ -491,7 +494,7 @@ vec4 hero(int k) {
     float act = step(0.001, bp) * step(bp, 0.999);
     if (act > 0.5) fr = bp < 0.12 || bp > 0.88 ? F_TURN : F_BLAST + floor(clamp((bp - 0.12) / 0.76, 0.0, 1.0) * 9.99);
     float fl = clamp((bp - 0.52) / 0.4, 0.0, 1.0);
-    float toe = land(gM) - gU * 4.0 * 0.2 * clamp(pace, 0.3, 3.0) + 1.0;
+    float toe = land(gM) - gU * 4.0 * 0.2 + 1.0;
     gBolt = vec4(mix(x - 0.2, toe, fl), mix(-0.22, -0.24, fl), step(0.001, fl) * step(fl, 0.999) * on, act > 0.5 ? -1.0 : 1.0);
   }
   return vec4(x, ly + hop, ly, fr);
@@ -511,11 +514,16 @@ void main() {
   cC = mix(uColor3, vec3(1.0), 0.1);
   gSkin = vec3(0.34, 0.4, 0.49);                                         // the tail: the hide of the foot's sheet
 
-  gSc = uBeatClock * 0.2 * clamp(pace, 0.3, 3.0);
-  float sb = uBeatClock / 4.0;
+  // The whole walk hangs from paceClock (beats * pace, integrated): the road, the stomps (one every four of its
+  // beats, a stride of 0.8 of road) and the team. uBeatClock * pace threw the road and every footprint forward by
+  // clock * delta when pace moved; now pace changes how fast the walk goes, never where it is
+  float pc = clamp(pace, 0.3, 3.0);
+  gCad = pc < 0.707 ? 2.0 : pc < 1.414 ? 1.0 : pc < 2.83 ? 0.5 : 0.25;
+  gSc = paceClock * 0.2;
+  float sb = paceClock / 4.0;
   gM = floor(sb);
   gU = fract(sb);
-  gImpAge = gU * 4.0 * 0.47;
+  gImpAge = gU * 4.0 * 0.47 / pc;                                        // seconds since the stomp at 128 BPM, whatever the pace
 
   gS0 = hero(0);
   gS1 = hero(1);

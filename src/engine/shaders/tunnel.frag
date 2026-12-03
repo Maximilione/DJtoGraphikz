@@ -17,6 +17,7 @@ uniform float uBarPhase;
 uniform float sides;
 uniform float ringdensity;
 uniform float twist;
+uniform float twistClock;
 
 varying vec2 vUv;
 
@@ -34,7 +35,7 @@ void main() {
 
   // Audio-reactive warp: the vanishing point sways and the kick shoves the camera
   float warp = uBass * 0.3 + uBeat * 0.15;
-  uv *= rot(uTime * twist + uMid * 0.5);
+  uv *= rot(twistClock + uMid * 0.5);
   uv += vec2(sin(uTime * 0.3) * warp, cos(uTime * 0.4) * warp);
   uv *= 1.0 - 0.06 * uBassHit;
 

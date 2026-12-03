@@ -19,6 +19,7 @@ uniform vec2 uResolution;
 varying vec2 vUv;
 
 uniform float pace;      // orbit speed: not "speed", that is the engine clock param and applyParams skips it
+uniform float paceClock;
 uniform float density;
 uniform float sun;
 uniform float radius;
@@ -107,14 +108,15 @@ void main() {
   vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
   float t = uTime;
   float kick = clamp(uBassHit, 0.0, 1.0);
-  float spd = clamp(pace, 0.0, 3.0);
   float sunI = clamp(sun, 0.0, 2.0);
   float R = 6.0 * clamp(radius, 0.5, 2.0);
   gDens = clamp(density, 0.2, 1.0);
   gNC = max(floor(TAU * R / CS), 8.0);
 
   // world moves, camera stays: keeps float precision flat in z
-  float zOff = mod(t * spd * 1.5 + uBassTime * 0.6 * spd, PERIOD);
+  // pace comes integrated (paceClock); the bass surge has no integrated clock,
+  // so it rides at its pace = 1 strength whatever the pace
+  float zOff = mod(paceClock * 1.5 + uBassTime * 0.6, PERIOD);
   float roll = mod(t * 0.02 + uBassTime * 0.05, TAU);
   roll += 0.04 * sin(t * 0.21) * (0.5 + uBass);
 

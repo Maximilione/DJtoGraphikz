@@ -268,7 +268,8 @@ void main() {
     float fl = float(l);
     float sc = 22.0 + 16.0 * fl;
     vec2 q = uv * sc;
-    q.y -= uTime * (0.9 + 0.7 * fl) * (1.0 + 0.6 * uBass);
+    // uBassTime is the bass already integrated: a level times uTime would jump
+    q.y -= (uTime + 0.6 * uBassTime) * (0.9 + 0.7 * fl);
     q.x += sin(uTime * 0.5 + fl * 2.0 + q.y * 0.3) * 0.6;
     vec2 id = floor(q);
     float h = hash21(id + fl * 17.0);

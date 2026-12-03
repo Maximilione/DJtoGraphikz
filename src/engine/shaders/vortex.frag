@@ -18,6 +18,7 @@ uniform vec2 uResolution;
 uniform float arms;
 uniform float twist;
 uniform float pull;
+uniform float pullClock;
 
 varying vec2 vUv;
 
@@ -66,7 +67,7 @@ void main() {
   // clock adds drive while the track plays, the kick yanks the spiral one
   // step inward and lets it relax — visible, additive, never multiplicative.
   float suck = uBassHit * 0.35 * (0.5 + pull);
-  float flow = uTime * (0.5 + pull * 0.6) + uBassTime * 0.5 + suck;
+  float flow = uTime * 0.5 + pullClock * 0.6 + uBassTime * 0.5 + suck;
 
   float tw = twist + uMid * 0.3;
   float lr = log(r);

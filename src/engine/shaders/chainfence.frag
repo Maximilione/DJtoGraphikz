@@ -17,6 +17,7 @@ uniform vec2 uResolution;
 varying vec2 vUv;
 
 uniform float rotSpeed;
+uniform float rotSpeedClock;
 uniform float beamIntensity;
 uniform float haze;
 
@@ -162,7 +163,7 @@ void main() {
   vec3 col = vol;
   if (tWall < 59.0) {
     vec3 p = ro + rd * tWall;
-    float theta = atan(p.y, p.x) + uTime * rotSpeed * 0.2;
+    float theta = atan(p.y, p.x) + rotSpeedClock * 0.2;
     // integer cell count per turn: no lattice seam at atan = +-pi
     vec2 wuv = vec2(theta * (34.0 / TAU), p.z * 2.6);
     float wd = cellWire(wuv);

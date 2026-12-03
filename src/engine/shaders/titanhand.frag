@@ -17,6 +17,7 @@ uniform vec2 uResolution;
 varying vec2 vUv;
 
 uniform float tempo;
+uniform float tempoClock;
 uniform float crew;
 uniform float pyro;
 uniform float tape;
@@ -245,7 +246,7 @@ vec3 tapeLook(vec3 c0, vec3 cl, vec2 fc, float amt, float hi) {
 }
 // ---- end of the tokusatsu kit ----
 
-float gTc, gXd, gSide, gOpen, gRum, gKick, gHandOn, gCurl, gSpread, gHS, gSlamX, gImpAge, gBurstAge, gShutAge, gPoseAge, gPat1, gPat2, gFit, gShadow, gCrew;
+float gCad, gTc, gXd, gSide, gOpen, gRum, gKick, gHandOn, gCurl, gSpread, gHS, gSlamX, gImpAge, gBurstAge, gShutAge, gPoseAge, gPat1, gPat2, gFit, gShadow, gCrew;
 vec2 gW, gHit, gHD, gShake;               // gHit: the middle of the hand, where a blow lands
 vec3 gGlow;
 vec4 gS0, gS1, gS2;                      // per hero: x, hop, facing, frame on the sheet
@@ -479,8 +480,10 @@ vec4 hero(int k, float xn) {
   // which drawing: the action that weighs most picks the animation, its progress the frame
   // the pace of the drawings: the guard breathes a drawing a beat, the run is its six drawings a beat (about
   // 12 a second; at nine a beat each lasted three frames and the legs buzzed)
-  float fr = F_STANCE + floor(fract(uBeatClock * 0.25 + fk * 0.31) * 8.0);
-  if (wRun > 0.35) fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(uBeatClock + fk * 0.37) * 12.0);
+  // The drawings run on the routine's own clock (tempoClock = beats * tempo, integrated), so a run always
+  // starts on the same drawing. gCad keeps them near six a beat of music at any tempo, in whole cycles a routine
+  float fr = F_STANCE + floor(fract(tempoClock * 0.25 * gCad + fk * 0.31) * 8.0);
+  if (wRun > 0.35) fr = (lb > 0.5 ? F_LOOK : F_RUN) + floor(fract(tempoClock * gCad + fk * 0.37) * 12.0);
   if (sk > 0.001 && sk < 0.999) fr = F_SKID + floor(sk * 5.99);
   if (sk2 > 0.001 && sk2 < 0.999) fr = F_SKID + floor(sk2 * 3.99);                         // straight into the pose: no getting up first
   if (wPose > 0.5) fr = F_POSE + 1.0 + floor(clamp(pp, 0.0, 1.0) * 10.99);                 // from the wind-up: he comes out of a skid, not a guard
@@ -534,7 +537,9 @@ void main() {
   cC = mix(uColor3, vec3(1.0), 0.1);
 
   // ---- the 8-beat routine ----
-  float cyc = uBeatClock * clamp(tempo, 0.25, 2.0) / 8.0;
+  // tempoClock, not uBeatClock * tempo: that product threw the routine forward by clock * delta when tempo moved
+  float cyc = tempoClock / 8.0;
+  gCad = tempo < 0.354 ? 4.0 : tempo < 0.707 ? 2.0 : tempo < 1.414 ? 1.0 : 0.5;
   float n = floor(cyc);
   gTc = fract(cyc);
   gXd = bay(n) * 0.6;

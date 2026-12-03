@@ -18,6 +18,7 @@ varying vec2 vUv;
 uniform float folds;
 uniform float glow;
 uniform float drift;
+uniform float driftClock;
 
 // Space Ghost: a glowing nebula made of a folded fractal (the "kali" fold,
 // p -> |p| / p.p - c, then a complex square on two axes), accumulated along
@@ -48,9 +49,11 @@ void main() {
   vec2 uv = gl_FragCoord.xy / uResolution;
   vec2 p = vec2((uv.x - 0.5) * uResolution.x / uResolution.y, uv.y - 0.5);
 
-  // slow orbit; angles are periodic, so half an hour in is as good as minute one
-  float a = mod(uBeatClock * 0.02 * drift + uTime * 0.03 * drift, 6.2831853);
-  float b = 0.35 + 0.25 * sin(mod(uBeatClock * 0.013 * drift, 6.2831853));
+  // slow orbit; angles are periodic, so half an hour in is as good as minute one.
+  // driftClock = beats * drift, integrated. 0.0340625 = 0.02 + 0.03 * 60 / 128:
+  // the part that ran on uTime now runs on the beat, same speed at 128 BPM
+  float a = mod(driftClock * 0.0340625, 6.2831853);
+  float b = 0.35 + 0.25 * sin(mod(driftClock * 0.013, 6.2831853));
   // the kick pushes the camera into the gas
   vec3 ro = orbit(a, b) * vec3(0.0, 0.0, 3.2 * (1.0 - 0.1 * uBassHit));
   vec3 fw = normalize(-ro);

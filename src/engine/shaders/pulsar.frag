@@ -38,25 +38,18 @@ float hash21(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-             mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y) - 0.5;
-}
-
 const mat2 ROT = mat2(0.80, 0.60, -0.60, 0.80);
 
-// one noise walk, two readings: the low octaves are the rolling body, the
-// high ones sharpened into the sleeve's spikes. Sharing the walk halves the
-// hash count, and this loop runs once per slice per pixel.
-vec2 terrain(vec2 p) {
-  float o1 = vnoise(p); p = ROT * p * 2.03;
-  float o2 = vnoise(p); p = ROT * p * 2.01;
-  float o3 = vnoise(p);
-  float body = 0.56 * o1 + 0.28 * o2 + 0.14 * o3;
-  float sharp = max(0.0, 0.55 * o2 + 0.45 * o3 + 0.12) * 3.2;
-  return vec2(body, sharp * sharp);
+// Value noise split in two, so the slice loop can keep the four corner hashes
+// of a lattice cell: under one pixel, neighbouring slices mostly fall in the
+// same cell, and the hashes were most of what a slice cost.
+vec4 corners(vec2 i) {
+  return vec4(hash21(i), hash21(i + vec2(1.0, 0.0)), hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)));
+}
+
+float cellNoise(vec4 c, vec2 f) {
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(c.x, c.y, f.x), mix(c.z, c.w, f.x), f.y) - 0.5;
 }
 
 void main() {
@@ -110,17 +103,34 @@ void main() {
   // ceiling on any ridge under this pixel (body <= 0.57, spikes <= 1.66, the
   // spectrum, times the band boost): a slice whose highest possible line is
   // already hidden by a nearer one, or far below the pixel, is skipped before
-  // its terrain is read. Exact for hidden lines; the far-below cut drops a glow
-  // under 0.1%. This is most of the frame: sky and the flat sides.
+  // its terrain is read. Exact for hidden lines. This is most of the frame: sky
+  // and the flat sides.
   float hMax = (0.57 + 1.66 + specRidge) * ampWin * (0.70 + bandK);
+  hMax /= 1.0 + hMax * 2.4;                    // the soft ceiling below is monotone
+  // past `reach` from a line nothing is left of it: ink and core end at 2.8 lw
+  // (under 0.02), the glow is down to e^-10 (measured: 1/255 at most)
+  float reach = 10.0 / glowInv;
+  float lowCut = min(0.25, reach);
+  float kMax = (hMax - eye) * FOCAL;
+  float dC = HORIZON - p.y;
+  // dMax is linear in the slice index: on the flat sides (kMax < 0) the near
+  // slices are all too far below the pixel, so the walk starts past them
+  float fStart = 0.0;
+  if (kMax < 0.0) fStart = max(0.0, floor((q0 + (lowCut + dC) / kMax) / dq) - 1.0);
+  vec2 cellA = vec2(1e9), cellB = vec2(1e9), cellC = vec2(1e9);
+  vec4 hashA = vec4(0.0), hashB = vec4(0.0), hashC = vec4(0.0);
 
   for (int i = 0; i < 96; i++) {
-    float fi = float(i);
+    float fi = fStart + float(i);
     if (fi >= slices) break;
 
     float q = q0 - fi * dq;                    // inverse depth of this slice
-    float dMax = (hMax - eye) * FOCAL * q + HORIZON - p.y;
-    if (dMax <= lh || dMax < -0.25) continue;
+    float dMax = kMax * q + dC;
+    if (dMax < -lowCut) {
+      if (kMax >= 0.0) break;                  // and every farther slice is lower still
+      continue;
+    }
+    if (dMax <= lh) continue;
     float z = 1.0 / q;
     float xw = p.x / (FOCAL * q);              // world X under this pixel
     float zw = z + off;
@@ -130,24 +140,56 @@ void main() {
     float bt = min(ph, 1.0 - ph) * 5.0;
     float band = exp(-bt * bt) * min(1.0, flow * 2.857);   // flow 0.35 = full bands
 
-    vec2 tr = terrain(vec2(xw * 2.6, zw * 1.5));
     // the front slices are "now": the live spectrum rides on them and melts
     // into the procedural landscape further back. Centred a few slices in,
     // because slice 0 projects to the very bottom edge of the frame.
     float nt = (fi - 7.0) * (1.0 / 6.5);
     float now = exp(-nt * nt) * nowK;
-    float h = (tr.x * 1.15 + tr.y * 0.42 + specRidge * now) * ampWin * (0.70 + band * bandK);
+    float gain = ampWin * (0.70 + band * bandK);
+
+    // one noise walk, two readings: the low octaves are the rolling body, the
+    // high ones sharpened into the sleeve's spikes
+    vec2 pn = vec2(xw * 2.6, zw * 1.5);
+    vec2 ci = floor(pn);
+    if (ci != cellA) { cellA = ci; hashA = corners(ci); }
+    float o1 = cellNoise(hashA, fract(pn));
+    pn = ROT * pn * 2.03;
+    ci = floor(pn);
+    if (ci != cellB) { cellB = ci; hashB = corners(ci); }
+    float o2 = cellNoise(hashB, fract(pn));
+    // the third octave is the one that changes cell most often. Before paying
+    // for it: with o3 at its ceiling (0.5), can this line reach the pixel or
+    // rise above the nearer ones? Same test as dMax, two octaves tighter.
+    float sU = max(0.0, 0.55 * o2 + 0.345) * 3.2;
+    float hU = ((0.56 * o1 + 0.28 * o2 + 0.07) * 1.15 + sU * sU * 0.42 + specRidge * now) * gain;
+    hU /= 1.0 + max(hU, 0.0) * 2.4;
+    float dU = (hU - eye) * FOCAL * q + dC;
+    if (dU < -lowCut || dU <= lh) continue;
+    pn = ROT * pn * 2.01;
+    ci = floor(pn);
+    if (ci != cellC) { cellC = ci; hashC = corners(ci); }
+    float o3 = cellNoise(hashC, fract(pn));
+    float body = 0.56 * o1 + 0.28 * o2 + 0.14 * o3;
+    float sharp = max(0.0, 0.55 * o2 + 0.45 * o3 + 0.12) * 3.2;
+    float h = (body * 1.15 + sharp * sharp * 0.42 + specRidge * now) * gain;
 
     // soft ceiling: a loud kick band used to throw the near ridges out of the
-    // top of the frame. h only shrinks, so hMax above stays a valid bound.
+    // top of the frame. Monotone, so hMax and hU above take the same ceiling.
     h /= 1.0 + max(h, 0.0) * 2.4;
 
     float py = (h - eye) * FOCAL * q + HORIZON;
     float d = py - p.y;
 
     if (d > lh) {
-      float depth = fi * invSl;
+      lh = d;
       float ad = abs(d);
+      if (ad >= reach) {
+        // a line this far above the pixel hides every farther one that could
+        // still reach it, and the ones it does not hide are farther up still
+        if (d > 0.0) break;
+        continue;
+      }
+      float depth = fi * invSl;
       float ink = 1.0 - smoothstep(lw, lw * 2.8, ad);
       float glow = exp(-ad * glowInv) * glowAmp * (1.0 - depth);
 
@@ -155,7 +197,6 @@ void main() {
       // the crest of each line burns hotter than its flanks: white-ish core
       float hot = (1.0 - smoothstep(0.0, lw * 1.1, ad)) * (0.25 + 0.7 * uBassHit);
       acc += (tint * (ink + glow) + mix(tint, vec3(1.0), 0.6) * hot) * exp(-2.4 * depth);
-      lh = d;
     }
   }
 

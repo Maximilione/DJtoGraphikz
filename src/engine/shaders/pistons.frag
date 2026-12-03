@@ -4,7 +4,6 @@ uniform float uTime;
 uniform float uBass;
 uniform float uBeat;
 uniform float uBassHit;
-uniform float uBeatClock;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
 uniform vec3 uColor3;
@@ -13,12 +12,13 @@ uniform vec2 uResolution;
 varying vec2 vUv;
 
 uniform float haze;
+uniform float speedClock; // beats * speed, integrated by the Engine (EffectParams: clock 'beat')
 uniform float stagger;
 
 // Pistons: a corridor of hydraulic presses, two rows flanking the camera,
 // stamping down one after another — a compression wave running down the
-// line (stagger), not a single slam in unison. uBeatClock drives the cycle
-// so it always stays on the beat; the kick adds a sharp extra snap and, the
+// line (stagger), not a single slam in unison. speedClock (beats times the
+// Velocità slider) drives the cycle, so it always stays on the beat; the kick adds a sharp extra snap and, the
 // instant a ram bottoms out near a kick, a spark flares at its foot (an
 // emissive point accumulated during the march, the same trick monolith uses
 // for its fog). Low haze clings to the floor, hazard paint stripes the
@@ -51,9 +51,10 @@ float cycle(float ph) {
 
 // ram bottom-of-stroke height for the press at index zc, at time t
 float ramY(float zc, float t) {
-  // 0.75 cycles per beat. The speed slider only scales uTime (the lamp blink):
-  // the rams stay locked to the beat on purpose.
-  float ph = t * 0.75 - zc * stagger * 0.25;
+  // t = speedClock: 0.5 cycles per beat per unit of speed, 0.75 at the default
+  // 1.5. Integrated by the Engine, so moving the slider changes the rate and
+  // never the phase; the rams stay driven by the beat.
+  float ph = t * 0.5 - zc * stagger * 0.25;
   float c = cycle(ph);
   float snap = uBassHit * 0.25;
   return TOPY - STROKE * clamp(c + snap, 0.0, 1.05);
@@ -146,7 +147,7 @@ vec3 shade(vec3 p, vec3 rd, float t) {
 
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
-  float t = uBeatClock;
+  float t = speedClock;
   gSpark = 0.0;
 
   vec3 ro = vec3(0.0, 0.3, 4.5);

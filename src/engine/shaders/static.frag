@@ -18,6 +18,7 @@ varying vec2 vUv;
 
 uniform float grain;
 uniform float roll;
+uniform float rollClock;
 uniform float bands;
 uniform float uBarPhase;
 
@@ -70,7 +71,10 @@ void main() {
   float hit = clamp(uBassHit, 0.0, 1.0);
 
   // sync roll band position
-  float y = fract(uv.y - bt * 0.25 * roll - mod(uTime, 50.0) * 0.02);
+  // roll scales an integrated clock (rollClock = time * roll): bt * roll moved
+  // the band by up to 16 screens when roll changed. The bass push is constant
+  // now; 64 * 0.125 and 16 * 0.0625 are whole screens, so neither wrap shows
+  float y = fract(uv.y - bt * 0.125 - mod(rollClock, 16.0) * 0.0625);
   float inBand = smoothstep(0.0, 0.08, y) * smoothstep(0.22, 0.14, y);
   float edgeLine = exp(-abs(y - 0.22) * 90.0);
 

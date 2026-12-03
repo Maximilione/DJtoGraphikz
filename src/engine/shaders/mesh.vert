@@ -11,6 +11,7 @@ uniform float uBassHit;
 uniform vec2 uResolution;
 uniform float look;
 uniform float spin;
+uniform float spinClock;
 uniform float burst;
 uniform float dotsize;
 uniform float uPointsOnly;
@@ -85,7 +86,7 @@ void main() {
   float gl = step(0.88 - 0.35 * kk, fract(sin(band) * 43758.5));
   p.x += gl * (0.03 + 0.1 * kk) * (fract(sin(band * 7.1) * 913.1) - 0.5) * 2.0;
 #endif
-  float a = uTime * 0.35 * spin;
+  float a = spinClock * 0.35;
   float ca = cos(a), sa = sin(a);
   p = vec3(ca * p.x + sa * p.z, p.y, -sa * p.x + ca * p.z);
   n = vec3(ca * n.x + sa * n.z, n.y, -sa * n.x + ca * n.z);

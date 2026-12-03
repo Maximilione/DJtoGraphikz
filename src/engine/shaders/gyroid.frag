@@ -17,6 +17,7 @@ varying vec2 vUv;
 uniform float cells;
 uniform float shell;
 uniform float travel;
+uniform float travelClock;
 
 // Raymarched gyroid: the minimal surface sin(x)cos(y)+sin(y)cos(z)+sin(z)cos(x).
 // Shelled to a thin wall it becomes an endless woven lattice the camera flies
@@ -48,7 +49,7 @@ void main() {
   // the slider did nothing visible (walls 0.01–0.13 in cells of 1.4).
   float th = 0.04 + shell * 0.55 + uBass * 0.12;
 
-  float z = uTime * (0.35 + travel * 0.9) + uBassTime * 0.6;
+  float z = uTime * 0.35 + travelClock * 0.9 + uBassTime * 0.6;
   vec3 ro = vec3(path(z), z);
   vec3 rd = normalize(vec3(uv, 1.5));
   rd.xy *= rot(sin(uTime * 0.13) * 0.5);

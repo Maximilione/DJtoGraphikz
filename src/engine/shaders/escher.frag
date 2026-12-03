@@ -19,6 +19,7 @@ varying vec2 vUv;
 uniform float complexity;
 uniform float edge;
 uniform float spin;
+uniform float spinClock;
 uniform float snap;
 
 // Escher Stairs: an impossible maze of stairs, platforms and pillars seen in
@@ -187,7 +188,7 @@ void main() {
     float k = mod(n4, 8.0);
     q = k < 4.0 ? k + e : (8.0 - k) - e;
   }
-  float yaw = spin * uTime * 0.05 + snap * (PI * 0.5) * q + 0.04 * uBassHit * sin(uTime * 40.0);
+  float yaw = spinClock * 0.05 + snap * (PI * 0.5) * q + 0.04 * uBassHit * sin(uTime * 40.0);
 
   mat3 R = rotY(yaw);
   vec3 d0 = normalize(vec3(-1.0, -1.0, -1.0));

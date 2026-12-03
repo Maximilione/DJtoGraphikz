@@ -20,6 +20,7 @@ varying vec2 vUv;
 uniform float poles;
 uniform float density;
 uniform float flow;
+uniform float flowClock;
 uniform float glow;
 
 // Flux Lines: a full-screen magnetic field. 2-5 invisible poles orbit on slow
@@ -155,7 +156,7 @@ void main() {
   float line2 = smoothstep(wd * 0.9, 0.0, dist2) * smoothstep(2.5, 4.5, sp2) * w2;
 
   // travelling pulses along the lines: one wave per beat
-  float ph = phi * 1.2 - uBeatClock * flow + lh * 0.3;
+  float ph = phi * 1.2 - flowClock + lh * 0.3;
   float pulse = 0.5 + 0.5 * cos(TAU * ph);
   pulse *= pulse; pulse *= pulse; pulse *= pulse;
   // |grad phi| == |grad psi|: near the poles the pulses get denser than a pixel,

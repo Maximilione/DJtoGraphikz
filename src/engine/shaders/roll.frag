@@ -19,6 +19,7 @@ uniform float uBarPhase;
 uniform float lanes;
 uniform float pump;
 uniform float drift;
+uniform float driftClock;
 
 // The rolling bassline of bounce techno, drawn: lanes of bevelled glass
 // blocks sliding past each other at their own speeds, a ruler of fine ticks
@@ -52,8 +53,12 @@ void main() {
 
   // block units: ~2.2 lane heights wide whatever the format
   float xw = uv.x * aspect * n / 2.2;
-  float speed = floor(16.0 * drift * (0.6 + 0.9 * lr) + 0.5) / 64.0;   // whole cells per loop: no seam
-  float x = xw + beat * speed * dir + lr * 7.0;
+  // the lane's speed at drift = 1, whole cells per 64 beats; drift scales it
+  // through driftClock (beats * drift), wrapped on the same 64: no seam at
+  // the default, and moving drift changes the slope instead of the position
+  float speed = floor(16.0 * (0.6 + 0.9 * lr) + 0.5) / 64.0;
+  float travel = mod(driftClock, 64.0) * speed * dir;
+  float x = xw + travel + lr * 7.0;
   float cell = mod(floor(x), 97.0);
   float fx = fract(x) - 0.5;
 
@@ -102,7 +107,7 @@ void main() {
   col += uColor2 * accent * kick * 0.12;
 
   // lane floor: ruler ticks sliding the opposite way, thin separators
-  float tx = fract(xw * 6.0 - beat * speed * dir * 3.0);
+  float tx = fract(xw * 6.0 - travel * 3.0);
   float tick = (1.0 - smoothstep(0.0, aa * 14.0, abs(tx - 0.5) - 0.02)) *
                step(abs(fy + 0.43), 0.035 + 0.03 * step(0.9, fract(xw * 6.0 * 0.25)));
   col += uColor3 * tick * 0.7 * (0.5 + 0.5 * uHigh + 0.5 * waveL);

@@ -56,12 +56,14 @@ void main() {
     // Y position for this wave — spread across screen
     float baseY = (fi - 0.5) * 1.5;
 
-    // Wave equation — multiple frequencies
+    // Wave equation — multiple frequencies. The speed is per wave index
+    // (0.05 = 1 / the default count), not i / count: that one jumped every
+    // phase by t * delta whenever count moved
     float freq1 = freq + i * 0.5;
     float freq2 = 5.0 + i * 0.3;
 
     float wave = baseY
-      + sin(uv.x * freq1 + t * (1.0 + fi) + i) * (amp + band * 0.07)
+      + sin(uv.x * freq1 + t * (1.0 + i * 0.05) + i) * (amp + band * 0.07)
       + sin(uv.x * freq2 - t * 0.7 + i * 2.0) * amp2
       + beatWob;
 

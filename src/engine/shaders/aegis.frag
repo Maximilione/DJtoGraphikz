@@ -20,6 +20,7 @@ uniform float cells;
 uniform float impacts;
 uniform float beam;
 uniform float orbit;
+uniform float orbitClock;
 
 // Aegis: a dome of force over a black plain, taking a hit on every beat. The
 // dome is never marched: one quadratic gives the near and the far wall, and
@@ -184,7 +185,9 @@ void main() {
   gBeam = clamp(beam, 0.0, 2.0);
 
   // camera first: hits land on the side we are looking at
-  float az = t * 0.07 * clamp(orbit, 0.0, 2.0) + uBassTime * 0.03 * orbit + 0.6;
+  // orbit sets the slope of orbitClock; the bass push is no longer scaled by it
+  // (0.015 = the old 0.03 * orbit at the default 0.5)
+  float az = orbitClock * 0.07 + uBassTime * 0.015 + 0.6;
   vec3 ro = vec3(3.9 * cos(az), 0.62 + 0.14 * sin(t * 0.1), 3.9 * sin(az));
   vec3 ta = vec3(0.0, 0.34, 0.0);
   vec3 fw = normalize(ta - ro);

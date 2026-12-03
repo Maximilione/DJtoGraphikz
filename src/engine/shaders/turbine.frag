@@ -13,6 +13,7 @@ varying vec2 vUv;
 
 uniform float strobe;
 uniform float blades;
+uniform float speed; // plain slider value: rotation itself is uTime, which the Engine integrates from it
 
 // Turbine: a huge rotor (wind or jet) seen head-on in a dark hangar, raymarched.
 // The blades are a polar-repeated, radius-twisted box (true propeller pitch:
@@ -144,7 +145,8 @@ vec3 shade(vec3 ro, vec3 rd, float t) {
 }
 
 // Analytic stand-in for spin blur: a soft, angularly-blurred band at the
-// rotor's plane; it fades out as the strobe takes over the crisp raymarched frame.
+// rotor's plane. Width grows with rotation speed (fast spin reads blurrier);
+// it fades out as the strobe takes over the crisp raymarched frame.
 vec3 bladeGlow(vec3 ro, vec3 rd) {
   if (rd.z >= -0.001) return vec3(0.0);
   float tp = (HUB.z - ro.z) / rd.z;
@@ -156,7 +158,9 @@ vec3 bladeGlow(vec3 ro, vec3 rd) {
                  (1.0 - smoothstep(HUB_R + BLADE_LEN - 0.4, HUB_R + BLADE_LEN + 0.2, r));
   if (radial <= 0.0) return vec3(0.0); // outside the annulus: no atan/cos/pow
   float ang = atan(q.y, q.x) - gAngle;
-  float band = pow(0.5 + 0.5 * cos(gNB * ang), 6.3);
+  // 6.3 at the default speed 1.1, 8.8 (crisp) at 0.1, 1.6 (smeared) at 3
+  float sharpness = 6.3 - 2.4545 * (clamp(speed, 0.1, 3.0) - 1.1);
+  float band = pow(0.5 + 0.5 * cos(gNB * ang), sharpness);
   float still = 1.0 - gKick * 0.85;
   return mix(uColor1, uColor2, 0.4) * band * radial * 0.22 * still;
 }

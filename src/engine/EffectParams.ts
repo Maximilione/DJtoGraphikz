@@ -12,6 +12,34 @@ export interface EffectParam {
   min: number
   max: number
   default: number
+  /**
+   * Rate param: besides the plain `uniform float <key>`, the Engine integrates
+   * the live value (after mapping and Intensity) into `uniform float <key>Clock`.
+   * 'time' advances with uTime, 'beat' with uBeatClock — see stepRateClock.
+   */
+  clock?: 'time' | 'beat'
+}
+
+/** Uniform that carries the integral of a rate param */
+export const clockUniform = (key: string): string => key + 'Clock'
+
+/**
+ * One frame of a rate clock: acc += (advance of the base clock) * value.
+ * `dTime` / `dBeat` are this frame's advance of uTime / uBeatClock, so the
+ * common Velocità slider, a beat roll rewinding and the output window's clock
+ * corrections all carry over, and `<key>Clock` equals `uTime * <key>` (or
+ * `uBeatClock * <key>`) for as long as the value does not move. When it does,
+ * only the slope changes: no jump.
+ * An effect's own `speed` already IS the slope of uTime, so its 'time' clock
+ * is uTime counted from the effect's start, not its square.
+ * Not wrapped: it starts at 0 with each effect instance and grows by
+ * value * clock, so a shader may not rely on any period. Float32 on the GPU
+ * resolves it to value * 1.2e-7, the same relative step uTime has after as
+ * long on air (2.6% of a 60 fps frame step after 1 h, 15% after 6 h on one effect).
+ */
+export function stepRateClock(acc: number, def: EffectParam, value: number, dTime: number, dBeat: number): number {
+  if (def.clock === 'beat') return acc + dBeat * value
+  return acc + dTime * (def.key === 'speed' ? 1 : value)
 }
 
 /** Live value + audio mapping for one param. depth -1..1 modulates over the full range. */
@@ -31,12 +59,16 @@ export const COMMON_PARAMS: EffectParam[] = [
 ]
 
 // Per-effect curated params. Key == GLSL uniform name in the effect's .frag.
+// `clock` marks a rate: the shader reads `<key>Clock` instead of multiplying a
+// running clock by `<key>`. An effect's own `speed` reaches its shader (plain
+// and as speedClock) only when it carries `clock`; without it the Engine just
+// uses it as the slope of uTime.
 // Defaults reproduce each shader's original hardcoded look exactly.
 export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   tunnel: [
     { key: 'sides', label: 'Lati', min: 3, max: 16, default: 6 },
     { key: 'ringdensity', label: 'Anelli', min: 4, max: 30, default: 12 },
-    { key: 'twist', label: 'Torsione', min: 0, max: 1, default: 0.15 },
+    { key: 'twist', label: 'Torsione', min: 0, max: 1, default: 0.15, clock: 'time' },
   ],
   kaleidoscope: [
     { key: 'segments', label: 'Segmenti', min: 2, max: 16, default: 4 },
@@ -54,7 +86,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   ],
   matrix: [
     { key: 'cols', label: 'Colonne', min: 10, max: 80, default: 40 },
-    { key: 'fallspeed', label: 'Caduta', min: 0.5, max: 8, default: 2 },
+    { key: 'fallspeed', label: 'Caduta', min: 0.5, max: 8, default: 2, clock: 'time' },
     { key: 'trailfade', label: 'Scia', min: 0.5, max: 6, default: 2 },
   ],
   voronoi: [
@@ -130,7 +162,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   lasers: [
     { key: 'beams', label: 'Raggi', min: 2, max: 12, default: 6 },
     { key: 'spread', label: 'Diffusione', min: 0.2, max: 1.5, default: 0.8 },
-    { key: 'sweep', label: 'Spazzata', min: 0, max: 2, default: 0.8 },
+    { key: 'sweep', label: 'Spazzata', min: 0, max: 2, default: 0.8, clock: 'time' },
   ],
   strobegrid: [
     { key: 'cells', label: 'Celle', min: 4, max: 32, default: 12 },
@@ -140,7 +172,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   vortex: [
     { key: 'arms', label: 'Braccia', min: 1, max: 8, default: 3 },
     { key: 'twist', label: 'Torsione', min: 0, max: 3, default: 1.2 },
-    { key: 'pull', label: 'Attrazione', min: 0, max: 2, default: 0.8 },
+    { key: 'pull', label: 'Attrazione', min: 0, max: 2, default: 0.8, clock: 'time' },
   ],
   terrain: [
     { key: 'ridges', label: 'Creste', min: 4, max: 24, default: 10 },
@@ -160,7 +192,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   moire: [
     { key: 'density', label: 'Densità', min: 10, max: 120, default: 50 },
     { key: 'moireoff', label: 'Sposta', min: 0.01, max: 0.5, default: 0.12 },
-    { key: 'rotspeed', label: 'Rotazione', min: 0, max: 2, default: 0.4 },
+    { key: 'rotspeed', label: 'Rotazione', min: 0, max: 2, default: 0.4, clock: 'time' },
   ],
   pulsecity: [
     { key: 'columns', label: 'Torri', min: 6, max: 48, default: 20 },
@@ -174,7 +206,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   ],
   inkflow: [
     { key: 'inkscale', label: 'Scala', min: 1, max: 6, default: 2.5 },
-    { key: 'flowspd', label: 'Flusso', min: 0, max: 2, default: 0.6 },
+    { key: 'flowspd', label: 'Flusso', min: 0, max: 2, default: 0.6, clock: 'time' },
     { key: 'inkcontrast', label: 'Contrasto', min: 0.5, max: 2.5, default: 1.2 },
   ],
   raymarch: [
@@ -224,7 +256,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   gyroid: [
     { key: 'cells', label: 'Celle', min: 0.5, max: 4, default: 2.2 },
     { key: 'shell', label: 'Spessore', min: 0, max: 1.5, default: 0.45 },
-    { key: 'travel', label: 'Avanzata', min: 0, max: 2, default: 0.8 },
+    { key: 'travel', label: 'Avanzata', min: 0, max: 2, default: 0.8, clock: 'time' },
   ],
   stringart: [
     { key: 'nodes', label: 'Nodi', min: 12, max: 120, default: 72 },
@@ -250,7 +282,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   halftone: [
     { key: 'dots', label: 'Punti', min: 20, max: 120, default: 60 },
     { key: 'contrast', label: 'Contrasto', min: 0.5, max: 3, default: 1.6 },
-    { key: 'drift', label: 'Deriva', min: 0, max: 2, default: 0.6 },
+    { key: 'drift', label: 'Deriva', min: 0, max: 2, default: 0.6, clock: 'time' },
   ],
   spiral: [
     { key: 'arms', label: 'Bracci', min: 1, max: 8, default: 2 },
@@ -270,22 +302,22 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   barcode: [
     { key: 'bars', label: 'Barre', min: 10, max: 120, default: 48 },
     { key: 'gap', label: 'Vuoti', min: 0, max: 0.9, default: 0.45 },
-    { key: 'jitter', label: 'Strappo', min: 0, max: 2, default: 0.8 },
+    { key: 'jitter', label: 'Strappo', min: 0, max: 2, default: 0.8, clock: 'time' },
   ],
   static: [
     { key: 'grain', label: 'Grana', min: 1, max: 8, default: 3 },
-    { key: 'roll', label: 'Scorrimento', min: 0, max: 2, default: 0.8 },
+    { key: 'roll', label: 'Scorrimento', min: 0, max: 2, default: 0.8, clock: 'time' },
     { key: 'bands', label: 'Bande', min: 0, max: 1, default: 0.5 },
   ],
   cage: [
     { key: 'size', label: 'Dimensione', min: 0.5, max: 2, default: 1 },
     { key: 'thickness', label: 'Spessore', min: 0.5, max: 4, default: 1.5 },
-    { key: 'spin', label: 'Rotazione', min: 0, max: 2, default: 0.8 },
+    { key: 'spin', label: 'Rotazione', min: 0, max: 2, default: 0.8, clock: 'beat' },
   ],
   downpour: [
     { key: 'density', label: 'Densità', min: 10, max: 120, default: 60 },
     { key: 'streak', label: 'Scia', min: 0.05, max: 0.5, default: 0.2 },
-    { key: 'wind', label: 'Vento', min: -1, max: 1, default: 0.15 },
+    { key: 'wind', label: 'Vento', min: -1, max: 1, default: 0.15, clock: 'time' },
   ],
   cracks: [
     { key: 'cells', label: 'Lastre', min: 3, max: 20, default: 8 },
@@ -295,12 +327,12 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   tribal: [
     { key: 'blades', label: 'Tomoe', min: 3, max: 16, default: 3 },
     { key: 'spikes', label: 'Punte', min: 0, max: 1, default: 0.6 },
-    { key: 'turn', label: 'Velocità', min: 0, max: 2, default: 0.5 },
+    { key: 'turn', label: 'Velocità', min: 0, max: 2, default: 0.5, clock: 'time' },
   ],
   chevrons: [
     { key: 'lanes', label: 'Corsie', min: 1, max: 12, default: 5 },
     { key: 'thickness', label: 'Spessore', min: 0.1, max: 0.95, default: 0.5 },
-    { key: 'drift', label: 'Deriva', min: 0, max: 3, default: 1 },
+    { key: 'drift', label: 'Deriva', min: 0, max: 3, default: 1, clock: 'time' },
   ],
   eclipse: [
     { key: 'radius', label: 'Raggio', min: 0.1, max: 0.5, default: 0.28 },
@@ -326,12 +358,12 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   roll: [
     { key: 'lanes', label: 'Corsie', min: 2, max: 12, default: 6 },
     { key: 'pump', label: 'Pompa', min: 0, max: 1, default: 0.7 },
-    { key: 'drift', label: 'Scorrimento', min: 0, max: 3, default: 1 },
+    { key: 'drift', label: 'Scorrimento', min: 0, max: 3, default: 1, clock: 'beat' },
   ],
   spaceghost: [
     { key: 'folds', label: 'Pieghe', min: 2, max: 6, default: 4 },
     { key: 'glow', label: 'Bagliore', min: 20, max: 60, default: 34 },
-    { key: 'drift', label: 'Deriva', min: 0, max: 2, default: 1 },
+    { key: 'drift', label: 'Deriva', min: 0, max: 2, default: 1, clock: 'beat' },
   ],
   cathedral: [
     { key: 'density', label: 'Nebbia', min: 0.3, max: 2, default: 1 },
@@ -360,7 +392,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   ],
   beamfield: [
     { key: 'beams', label: 'Fasci', min: 4, max: 12, default: 8 },
-    { key: 'scan', label: 'Scansione', min: 0, max: 2, default: 1 },
+    { key: 'scan', label: 'Scansione', min: 0, max: 2, default: 1, clock: 'beat' },
     { key: 'haze', label: 'Nebbia', min: 0.3, max: 2, default: 1 },
   ],
   android: [
@@ -384,7 +416,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'spin', label: 'Rotazione', min: 0, max: 2, default: 0.6 },
   ],
   hypercube: [
-    { key: 'rotspeed', label: 'Rotazione', min: 0.05, max: 4, default: 1 },
+    { key: 'rotspeed', label: 'Rotazione', min: 0.05, max: 4, default: 1, clock: 'time' },
     { key: 'glow', label: 'Bagliore', min: 0.1, max: 3, default: 1 },
     { key: 'scale', label: 'Scala', min: 0.3, max: 2.5, default: 1 },
   ],
@@ -394,7 +426,8 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'glow', label: 'Bagliore', min: 0, max: 2, default: 1 },
   ],
   pistons: [
-    { key: 'speed', label: 'Velocità', min: 0.5, max: 3, default: 1.5 },
+    // rams: speedClock * 0.5 = 0.75 cycles per beat at the default
+    { key: 'speed', label: 'Velocità', min: 0.5, max: 3, default: 1.5, clock: 'beat' },
     { key: 'haze', label: 'Nebbia', min: 0.3, max: 2, default: 1 },
     { key: 'stagger', label: 'Sfasamento', min: 0, max: 2, default: 1 },
   ],
@@ -404,12 +437,13 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'density', label: 'Densità', min: 0.6, max: 1.8, default: 1 },
   ],
   chainfence: [
-    { key: 'rotSpeed', label: 'Rotazione', min: 0, max: 2, default: 0.6 },
+    { key: 'rotSpeed', label: 'Rotazione', min: 0, max: 2, default: 0.6, clock: 'time' },
     { key: 'beamIntensity', label: 'Fasci', min: 0.3, max: 2.5, default: 1 },
     { key: 'haze', label: 'Polvere', min: 0.3, max: 2, default: 1 },
   ],
   turbine: [
-    { key: 'speed', label: 'Velocità', min: 0.1, max: 3, default: 1.1 },
+    // 'time' on an own speed: the shader wants the plain value (blur width)
+    { key: 'speed', label: 'Velocità', min: 0.1, max: 3, default: 1.1, clock: 'time' },
     { key: 'strobe', label: 'Strobo', min: 0, max: 2, default: 1 },
     { key: 'blades', label: 'Pale', min: 3, max: 8, default: 5 },
   ],
@@ -439,25 +473,25 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'density', label: 'Linee', min: 6, max: 40, default: 18 },
     { key: 'shapes', label: 'Forme', min: 2, max: 4, default: 3 },
     { key: 'morph', label: 'Spigoli', min: 0, max: 1, default: 0.7 },
-    { key: 'pace', label: 'Andatura', min: 0, max: 2, default: 1 },
+    { key: 'pace', label: 'Andatura', min: 0, max: 2, default: 1, clock: 'time' },
   ],
   mycelium: [
     { key: 'density', label: 'Densità', min: 1.5, max: 6, default: 3 },
     { key: 'pulse', label: 'Impulsi', min: 0, max: 2, default: 1 },
     { key: 'glow', label: 'Bagliore', min: 0, max: 2, default: 1 },
-    { key: 'grow', label: 'Crescita', min: 0, max: 2, default: 1 },
+    { key: 'grow', label: 'Crescita', min: 0, max: 2, default: 1, clock: 'time' },
   ],
   medusae: [
     { key: 'count', label: 'Meduse', min: 0.2, max: 1, default: 0.55 },
     { key: 'tentacles', label: 'Tentacoli', min: 0.5, max: 2, default: 1 },
-    { key: 'drift', label: 'Corrente', min: 0, max: 2, default: 1 },
+    { key: 'drift', label: 'Corrente', min: 0, max: 2, default: 1, clock: 'time' },
     { key: 'glow', label: 'Bagliore', min: 0, max: 2, default: 1 },
   ],
   agate: [
     { key: 'bands', label: 'Bande', min: 4, max: 18, default: 9 },
     { key: 'warp', label: 'Torsione', min: 0, max: 2, default: 1 },
     { key: 'gloss', label: 'Lucentezza', min: 0, max: 2, default: 1 },
-    { key: 'flow', label: 'Flusso', min: 0, max: 2, default: 1 },
+    { key: 'flow', label: 'Flusso', min: 0, max: 2, default: 1, clock: 'time' },
   ],
   macromosh: [
     { key: 'block', label: 'Blocco', min: 8, max: 48, default: 20 },
@@ -478,7 +512,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'scheme', label: 'Schema', min: 0, max: 2, default: 0 },
   ],
   ringworld: [
-    { key: 'pace', label: 'Andatura', min: 0, max: 3, default: 1 },
+    { key: 'pace', label: 'Andatura', min: 0, max: 3, default: 1, clock: 'time' },
     { key: 'density', label: 'Città', min: 0.2, max: 1, default: 0.6 },
     { key: 'sun', label: 'Sole', min: 0, max: 2, default: 1 },
     { key: 'radius', label: 'Raggio', min: 0.5, max: 2, default: 1 },
@@ -487,23 +521,23 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'mass', label: 'Massa', min: 0.5, max: 2, default: 1 },
     { key: 'disk', label: 'Disco', min: 0, max: 2, default: 1 },
     { key: 'tilt', label: 'Inclinazione', min: 0, max: 1, default: 0.3 },
-    { key: 'swirl', label: 'Rotazione', min: 0, max: 3, default: 1 },
+    { key: 'swirl', label: 'Rotazione', min: 0, max: 3, default: 1, clock: 'time' },
   ],
   aurora: [
     { key: 'curtains', label: 'Tende', min: 0.4, max: 2, default: 1 },
     { key: 'height', label: 'Altezza', min: 0.5, max: 2, default: 1 },
-    { key: 'flow', label: 'Flusso', min: 0, max: 3, default: 1 },
+    { key: 'flow', label: 'Flusso', min: 0, max: 3, default: 1, clock: 'time' },
     { key: 'shimmer', label: 'Raggi', min: 0, max: 2, default: 1 },
   ],
   armillary: [
     { key: 'rings', label: 'Anelli', min: 2, max: 6, default: 5 },
-    { key: 'spin', label: 'Rotazione', min: 0, max: 2, default: 0.6 },
+    { key: 'spin', label: 'Rotazione', min: 0, max: 2, default: 0.6, clock: 'time' },
     { key: 'snap', label: 'Scatto', min: 0, max: 1, default: 1 },
     { key: 'core', label: 'Nucleo', min: 0, max: 2, default: 1 },
   ],
   telemetry: [
     { key: 'detail', label: 'Dettaglio', min: 0.3, max: 1, default: 0.8 },
-    { key: 'sweep', label: 'Radar', min: 0, max: 3, default: 1 },
+    { key: 'sweep', label: 'Radar', min: 0, max: 3, default: 1, clock: 'beat' },
     { key: 'glitch', label: 'Glitch', min: 0, max: 1, default: 0.5 },
     { key: 'land', label: 'Globo', min: 0, max: 1, default: 0.5 },
   ],
@@ -511,16 +545,16 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'cells', label: 'Celle', min: 4, max: 16, default: 9 },
     { key: 'impacts', label: 'Impatti', min: 0, max: 2, default: 1 },
     { key: 'beam', label: 'Fascio', min: 0, max: 2, default: 1 },
-    { key: 'orbit', label: 'Orbita', min: 0, max: 2, default: 0.5 },
+    { key: 'orbit', label: 'Orbita', min: 0, max: 2, default: 0.5, clock: 'time' },
   ],
   titanhand: [
-    { key: 'tempo', label: 'Ritmo', min: 0.25, max: 2, default: 1 },
+    { key: 'tempo', label: 'Ritmo', min: 0.25, max: 2, default: 1, clock: 'beat' },
     { key: 'crew', label: 'Eroi', min: 1, max: 3, default: 3 },
     { key: 'pyro', label: 'Pirotecnica', min: 0, max: 2, default: 1 },
     { key: 'tape', label: 'Nastro VHS', min: 0, max: 1, default: 0 },
   ],
   kaijustomp: [
-    { key: 'pace', label: 'Andatura', min: 0.3, max: 3, default: 1 },
+    { key: 'pace', label: 'Andatura', min: 0.3, max: 3, default: 1, clock: 'beat' },
     { key: 'pyro', label: 'Pirotecnica', min: 0, max: 2, default: 1 },
     { key: 'haze', label: 'Fumo', min: 0, max: 2, default: 1 },
     { key: 'tape', label: 'Nastro VHS', min: 0, max: 1, default: 0 },
@@ -534,7 +568,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   escher: [
     { key: 'complexity', label: 'Labirinto', min: 0.2, max: 1, default: 0.6 },
     { key: 'edge', label: 'Spigoli', min: 0, max: 2, default: 1 },
-    { key: 'spin', label: 'Rotazione', min: 0, max: 2, default: 0.5 },
+    { key: 'spin', label: 'Rotazione', min: 0, max: 2, default: 0.5, clock: 'time' },
     { key: 'snap', label: 'Scatto', min: 0, max: 1, default: 1 },
   ],
   plasmaglobe: [
@@ -582,7 +616,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   fluxlines: [
     { key: 'poles', label: 'Poli', min: 2, max: 5, default: 4 },
     { key: 'density', label: 'Linee', min: 8, max: 40, default: 20 },
-    { key: 'flow', label: 'Flusso', min: 0, max: 2, default: 1 },
+    { key: 'flow', label: 'Flusso', min: 0, max: 2, default: 1, clock: 'beat' },
     { key: 'glow', label: 'Bagliore', min: 0, max: 1.5, default: 0.8 },
   ],
   crystals: [
@@ -621,7 +655,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     // look: 0 neon wireframe, 1 points, 2 metal, 3 hologram, 4 dissolve (rounded to the nearest in the shader)
     { key: 'look', label: 'Look (0 filo, 1 punti, 2 metallo, 3 ologramma, 4 dissolve)', min: 0, max: 4, default: 0 },
     { key: 'dissolve', label: 'Dissolvenza (look 4)', min: 0, max: 1, default: 0.35 },
-    { key: 'spin', label: 'Rotazione', min: 0, max: 3, default: 1 },
+    { key: 'spin', label: 'Rotazione', min: 0, max: 3, default: 1, clock: 'time' },
     { key: 'burst', label: 'Esplosione', min: 0, max: 2, default: 1 },
     { key: 'dotsize', label: 'Punti', min: 1, max: 8, default: 3 },
   ],

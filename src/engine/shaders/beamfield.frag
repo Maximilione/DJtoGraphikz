@@ -19,6 +19,7 @@ varying vec2 vUv;
 
 uniform float beams;
 uniform float scan;
+uniform float scanClock;
 uniform float haze;
 
 // Beamfield: a stage laser rig seen from the audience, in fog. Movers hang on
@@ -37,7 +38,7 @@ void main() {
   float nb = floor(clamp(beams, 4.0, 12.0) + 0.5);
   float sp = clamp(scan, 0.0, 2.0);
   float hz = clamp(haze, 0.3, 2.0);
-  float clk = uBeatClock * 0.5 * (0.4 + 0.6 * sp) + uTime * 0.15;
+  float clk = uBeatClock * 0.2 + scanClock * 0.3 + uTime * 0.15;   // = beat * 0.5 * (0.4 + 0.6 * scan)
 
   // fog: palette gradient, brighter low where the floor lights scatter
   vec2 lc = uv - vec2(0.0, -0.2);
