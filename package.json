@@ -32,6 +32,8 @@
     "check:plugins": "node scripts/check-plugins.mjs",
     "check:momentary": "node scripts/check-momentary.mjs",
     "check:hotkeys": "node scripts/check-hotkeys.mjs",
+    "check:log": "node scripts/check-log.mjs",
+    "check:rateclock": "node scripts/check-rateclock.mjs",
     "check:intensity": "node scripts/check-intensity.mjs",
     "check:presence": "node scripts/check-presence.mjs",
     "check:lineboost": "node scripts/check-lineboost.mjs",
@@ -98,7 +100,10 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "installerIcon": null,
-      "license": null
+      "license": null,
+      "installerHeader": "build/installerHeader.bmp",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp"
     },
     "linux": {
       "target": "AppImage"
