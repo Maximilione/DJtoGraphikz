@@ -13,8 +13,15 @@
  *   (c) a break of 20 s or more ending in a drop — the classic blend.
  *   One audio detection per minute at most: a mix changes track every 2–6
  *   minutes, and a second hit inside the minute is the same change heard
- *   twice. While Pro DJ Link is talking the audio side stays quiet for 30 s:
- *   it would only echo what the deck already said.
+ *   twice. The drop is the exception, once: tempo and key wobble, the drop
+ *   is the signal to trust and the moment the playlist is for. After a tempo
+ *   or key detection, a drop whose whole pause began after that detection
+ *   (so 20 s later at least) turns the page too, and starts a full minute of
+ *   its own. A drop whose pause was already running when the tempo or key
+ *   fired is the same blend heard twice, and a drop after a drop is the same
+ *   track's second one: both stay swallowed. While Pro DJ Link is talking
+ *   the audio side stays quiet for 30 s, drop included: it would only echo
+ *   what the deck already said.
  *
  * Pure, clock in milliseconds (`performance.now()` in the app, the frame
  * clock in `scripts/check-phases.mjs`), so `scripts/check-trackchange.mjs`
@@ -80,7 +87,11 @@ export class TrackChangeDetector {
   private candKeySince = 0
   private lastPhase: Phase = 'groove'
   private pauseSince = -1
+  /** when the pause of the drop reported this frame began */
+  private dropPauseSince = 0
   private quietUntil = -Infinity
+  /** time of the tempo/key detection that started the running cooldown; -1 = a drop or the deck did, no way through */
+  private weakAt = -1
   private lastTrackId = 0
   /** the most recent event, for the panel */
   last: TrackChangeEvent | null = null
@@ -93,8 +104,11 @@ export class TrackChangeDetector {
     const drop = this.trackDrop(f)
     const reason = drop ?? bpm ?? key
     // a change that matured while quiet is absorbed: the reference moved, nobody is told
-    if (!reason || f.t < this.quietUntil) return null
+    // — except a drop whose whole pause came after a tempo/key detection (see the header)
+    const dropThrough = !!drop && this.weakAt >= 0 && this.dropPauseSince >= this.weakAt
+    if (!reason || (f.t < this.quietUntil && !dropThrough)) return null
     this.quietUntil = f.t + TRACK_CHANGE.audioCooldownMs
+    this.weakAt = drop ? -1 : f.t
     return (this.last = { at: f.t, source: 'audio', reason })
   }
 
@@ -103,6 +117,7 @@ export class TrackChangeDetector {
     if (!trackId || trackId === this.lastTrackId) return null
     this.lastTrackId = trackId
     this.quietUntil = Math.max(this.quietUntil, t + TRACK_CHANGE.prolinkQuietMs)
+    this.weakAt = -1
     // The deck said it: the audio references belong to the old track. Kept,
     // a candidate maturing after the quiet window reported the same change a
     // second time and the playlist turned two pages.
@@ -152,6 +167,7 @@ export class TrackChangeDetector {
     if (paused && !wasPaused) { this.pauseSince = f.t; return null }
     if (paused || !wasPaused) return null
     const held = this.pauseSince >= 0 ? f.t - this.pauseSince : 0
+    this.dropPauseSince = this.pauseSince
     this.pauseSince = -1
     return f.phase === 'peak' && held >= TRACK_CHANGE.breakMinMs ? `drop dopo ${Math.round(held / 1000)} s di pausa` : null
   }

@@ -75,6 +75,36 @@ check('ogni genere ha scene per pausa, groove e picco, e piu\' di una famiglia p
   }
 })
 
+// The six frame-manipulation posts (v0.59) spread through the scenes (S10):
+// floors a little under what the tables hold, so a rewrite that drops them
+// back to bloom/chromatic everywhere fails here.
+check('i sei post di manipolazione del frame sono distribuiti, con le loro regole', () => {
+  const SIX = { feedback: [55, 10], displace: [35, 9], 'frame-glitch': [35, 6], outline: [30, 7], 'rgb-delay': [58, 10], mirror: [35, 9] }
+  // strict pixel grid: a row shift, a trail or a fold breaks the drawing
+  const PIXEL_ART = new Set(['titanhand', 'kaijustomp', 'robokaiju', 'airdancers', 'chatter'])
+  // these stay clean and slow
+  const CLEAN = new Set(['minimal-hypnotic', 'ambient'])
+  const all = Object.entries(GENRE_CONFIGS).flatMap(([genre, cfg]) => cfg.scenes.map(sc => ({ genre, ...sc })))
+  for (const sc of all) {
+    const at = `${sc.genre}/${sc.phase}/${sc.effect}`
+    assert.ok(sc.posts.length <= 3, `${at}: catena di ${sc.posts.length} post`)
+    assert.equal(new Set(sc.posts).size, sc.posts.length, `${at}: post ripetuto`)
+    if (PIXEL_ART.has(sc.effect)) assert.ok(!sc.posts.some(p => p in SIX || p === 'pixelate'), `${at}: pixel art con ${sc.posts}`)
+    if (sc.posts.includes('frame-glitch')) assert.notEqual(sc.phase, 'break', `${at}: glitch in pausa`)
+    if (CLEAN.has(sc.genre)) assert.ok(!sc.posts.includes('frame-glitch') && !sc.posts.includes('outline'), `${at}: ${sc.posts}`)
+  }
+  for (const [post, [minScenes, minGenres]] of Object.entries(SIX)) {
+    const with_ = all.filter(sc => sc.posts.includes(post))
+    assert.ok(with_.length >= minScenes, `${post}: ${with_.length} scene, ne servono ${minScenes}`)
+    const genres = new Set(with_.map(sc => sc.genre)).size
+    assert.ok(genres >= minGenres, `${post}: ${genres} generi, ne servono ${minGenres}`)
+  }
+  for (const [genre, cfg] of Object.entries(GENRE_CONFIGS)) {
+    const used = Object.keys(SIX).filter(p => cfg.scenes.some(sc => sc.posts.includes(p)))
+    assert.ok(used.length >= 3, `${genre}: solo ${used} dei sei`)
+  }
+})
+
 // ---------------------------------------------------------------- simulator
 /** Drives an AutoVJ with a synthetic track: 60 fps, beats from the BPM. */
 function run(genre, script) {
