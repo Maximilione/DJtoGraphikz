@@ -169,6 +169,11 @@ import airdancersFrag from './shaders/airdancers.frag?raw'
 import chatterFrag from './shaders/chatter.frag?raw'
 import opticonFrag from './shaders/opticon.frag?raw'
 import jackpotFrag from './shaders/jackpot.frag?raw'
+import pendulumsFrag from './shaders/pendulums.frag?raw'
+import soundwallFrag from './shaders/soundwall.frag?raw'
+import luckycatsFrag from './shaders/luckycats.frag?raw'
+import mirrorballFrag from './shaders/mirrorball.frag?raw'
+import twistcubeFrag from './shaders/twistcube.frag?raw'
 import motionblurFrag from './shaders/motionblur.frag?raw'
 import cameraFrag from './shaders/camera.frag?raw'
 
@@ -278,6 +283,7 @@ export type EffectId =
   | 'chatter'
   | 'airdancers'
   | 'eyewall'
+  | 'pendulums' | 'soundwall' | 'luckycats' | 'mirrorball' | 'twistcube'
 export type PostId = 'bloom' | 'rgb-split' | 'chromatic' | 'feedback' | 'filmgrain' | 'scanlines' | 'pixelate' | 'mirror' | 'invert'
   | 'rgb-delay' | 'displace' | 'frame-glitch' | 'outline'
   | 'anamorphic' | 'tiltshift' | 'cinegrade' | 'godrays' | 'halation'
@@ -618,6 +624,11 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   chatter: chatterFrag,
   airdancers: airdancersFrag,
   eyewall: eyewallFrag,
+  pendulums: pendulumsFrag,
+  soundwall: soundwallFrag,
+  luckycats: luckycatsFrag,
+  mirrorball: mirrorballFrag,
+  twistcube: twistcubeFrag,
   fluxlines: fluxlinesFrag,
   ribbons: ribbonsFrag,
   storm: stormFrag,

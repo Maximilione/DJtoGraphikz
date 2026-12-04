@@ -573,6 +573,28 @@ export const RECOMMENDED: Record<string, Record<string, Recommendation>> = {
     payout: { source: 'bass', depth: 0.3, value: 0.8 },
     reels: { source: 'lfo-square', depth: 0.5, lfoRate: 64, value: 3 },
   },
+  pendulums: {
+    amp: { source: 'lfo-sine', depth: 0.25, lfoRate: 64, value: 0.6 },
+    trail: { source: 'high', depth: 0.3, value: 0.5 },
+  },
+  soundwall: {
+    punch: { source: 'bass', depth: 0.4, value: 0.9 },
+    chase: { source: 'lfo-square', depth: 0.5, lfoRate: 32, value: 0.4 },
+  },
+  luckycats: {
+    wave: { source: 'energy', depth: 0.3, value: 0.9 },
+    flicker: { source: 'high', depth: 0.4, value: 0.25 },
+    canon: { source: 'lfo-sine', depth: 0.4, lfoRate: 32, value: 0.5 },
+  },
+  mirrorball: {
+    dots: { source: 'energy', depth: 0.3, value: 0.9 },
+    spin: { source: 'bass', depth: 0.3, value: 0.9 },
+  },
+  twistcube: {
+    burst: { source: 'bass', depth: 0.4, value: 0.6 },
+    stickers: { source: 'energy', depth: 0.3, value: 0.9 },
+    tumble: { source: 'mid', depth: 0.3, value: 0.9 },
+  },
   kickworks: {
     trail: { source: 'bass', depth: 0.4, value: 0.6 },
     gravity: { source: 'mid', depth: 0.5, value: 0.3 },
