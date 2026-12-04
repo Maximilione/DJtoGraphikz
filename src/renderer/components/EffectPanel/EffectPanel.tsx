@@ -422,7 +422,6 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
 
             {/* Active effect indicator */}
             <div className="active-banner">
-              <span className="air-tag">In onda</span>
               <span className="active-banner-label" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {isfActive ? isfActive.replace(/\.(fs|frag|glsl)$/i, '') : customOn ? 'Shader custom' : effectLabel(activeEffect)}{onB ? ' · nascosto, crossfader su B' : ''}
               </span>

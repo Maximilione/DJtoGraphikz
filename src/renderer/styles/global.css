@@ -383,15 +383,17 @@ input[type="range"]:active::-webkit-slider-thumb {
   cursor: not-allowed;
 }
 
+/* Primary = the next step, not a state: neutral. Green is the wall's alone. */
 .btn-primary {
-  background: var(--state-on-bg);
-  border-color: var(--state-on);
-  color: var(--state-on);
+  background: var(--bg3);
+  border-color: var(--text-primary);
+  color: var(--text-primary);
   font-weight: 600;
 }
 .btn-primary:hover:not(:disabled) {
-  background: rgba(0, 255, 136, 0.18);
-  border-color: var(--state-on);
+  background: var(--bg-hover);
+  border-color: var(--text-primary);
+  filter: brightness(1.15);
 }
 
 /* .btn-secondary is .btn: the class stays in the markup as a no-op */
