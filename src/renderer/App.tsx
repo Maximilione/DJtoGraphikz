@@ -62,7 +62,8 @@ import { migrateKeystone, type OutputCfg } from './outputs'
 
 type UIMode = 'simple' | 'pro' | 'live'
 type WallState = 'air' | 'black' | 'frozen' | 'off'
-const WALL_LABEL: Record<WallState, string> = { air: 'IN ONDA', black: 'BLACK', frozen: 'FREEZE', off: 'ANTEPRIMA' }
+// A healthy wall carries no tag: only the states that need the operator's eye are named.
+const WALL_LABEL: Record<Exclude<WallState, 'air'>, string> = { black: 'BLACK', frozen: 'FREEZE', off: 'ANTEPRIMA' }
 const MODE_KEY = 'djtographikz-ui-mode'
 const ONBOARDED_KEY = 'djtographikz-onboarded'
 const SETTINGS_KEY = 'djtographikz-settings'
@@ -195,6 +196,9 @@ export function App() {
   const [mappingOut, setMappingOut] = useState(0)
   const outputRes = `${primaryOut.width}x${primaryOut.height}`
   const [brightness, setBrightness] = useState(1)
+  // Last master the room actually saw: Ripristina goes back there, not to 100%.
+  const lastMasterRef = useRef(1)
+  useEffect(() => { if (brightness >= 0.05) lastMasterRef.current = brightness }, [brightness])
   const [blackout, setBlackout] = useState(false)
   const [frozen, setFrozen] = useState(false)
   // Mirrors for the hotkeys: they read and write these synchronously in the
@@ -1869,7 +1873,16 @@ export function App() {
             className="btn btn-sm"
             onClick={() => {
               if (blackout) { setBlackout(false); engine?.setBlackout(false) }
-              if (brightness < 0.05) { setBrightness(1); engine?.setBrightness(1) }
+              if (brightness < 0.05) {
+                // a ~0.4 s ramp to the last master: a dark room is never slammed to full
+                const from = brightness, to = lastMasterRef.current, t0 = performance.now()
+                const step = (now: number) => {
+                  const k = Math.min(1, (now - t0) / 400), v = from + (to - from) * k
+                  setBrightness(v); engine?.setBrightness(v)
+                  if (k < 1) requestAnimationFrame(step)
+                }
+                requestAnimationFrame(step)
+              }
             }}
           >
             Ripristina
@@ -1951,7 +1964,7 @@ export function App() {
               <span className="preview-note">{flow === 'fermo' ? 'Audio fermo: premi Ascolta la musica' : 'Silenzio: fai partire un brano'}</span>
             )}
             <span className="preview-label">
-              <span className={`air-tag ${wallState}`}>{WALL_LABEL[wallState]}</span>
+              {wallState !== 'air' && <span className={`air-tag ${wallState}`}>{WALL_LABEL[wallState]}</span>}
               {outputInfo?.open ? outputInfo.display : 'proiettore non collegato'}
             </span>
           </div>
