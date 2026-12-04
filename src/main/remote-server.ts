@@ -734,6 +734,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   .wrow { display:flex; align-items:center; gap:var(--s2); min-height:44px; }
   #wtitle { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
   #wkick { color:var(--mute); }
+  #wkick:empty { display:none; }
   #wname { font-size:20px; font-weight:700; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #tb_setup { flex:none; min-height:44px; min-width:64px; font-size:11px; letter-spacing:1.2px;
     background:none; font-family:ui-monospace,monospace; color:var(--mute); display:flex; align-items:center; justify-content:center; gap:6px; }
@@ -884,7 +885,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
 <div id="app" hidden>
   <header id="wall">
     <div class="wrow">
-      <div id="wtitle"><span id="wkick" class="micro">IN ONDA</span><span id="wname">&mdash;</span></div>
+      <div id="wtitle"><span id="wkick" class="micro"></span><span id="wname">&mdash;</span></div>
       <span id="ver" class="micro"></span>
       <button id="tb_setup" aria-label="Info e connessione"><i id="conn2" class="dot"></i>INFO</button>
     </div>
@@ -1675,7 +1676,7 @@ async function pollOnce(){
   if (!dragging.master) setText($('master_v'), Math.round(num(e.brightness, 1) * 100) + '%')
   const wall = $('wall')
   if (e.blackout) wall.dataset.s = 'black'; else if (e.frozen) wall.dataset.s = 'freeze'; else delete wall.dataset.s
-  setText($('wkick'), e.blackout ? 'BLACK' : e.frozen ? 'FREEZE' : 'IN ONDA')
+  setText($('wkick'), e.blackout ? 'BLACK' : e.frozen ? 'FREEZE' : '')
   setText($('wname'), fxLabel(e))
 
   // AutoVJ: desktop is the source of truth; optimistic tap corrected here

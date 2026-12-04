@@ -4,6 +4,19 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.85.1-beta] — 2026-12-04
+
+Dalla critica di design della finestra di controllo, verificata sull'app in uso.
+
+### Changed
+- **Niente piu' scritta IN ONDA** (anteprima, pannello effetti, telefono): il proiettore sano non porta etichette, restano solo BLACK, FREEZE e ANTEPRIMA. Il pannello effetti diceva In onda anche col proiettore nero (4e5235d).
+- **Il verde e' solo del proiettore**: bottoni principali, fase e sottotitolo dell'Auto VJ in Simple ora sono neutri (4e5235d).
+- **Toast**: bordo pieno e tinta per gli errori al posto della barra laterale, cosi' un errore non si distingue solo per il colore (4e5235d).
+
+### Fixed
+- **Ripristina** dopo il master a 0 torna all'ultimo master con una rampa di 0,4 s, invece di accendere la sala al 100% (bd185b9).
+- Schermo senza segnale: niente spaziatura larga sul testo (4e5235d).
+
 ## [0.85.0-beta] — 2026-12-03
 
 Nato dal log della serata del 28 novembre (5 ore e mezza a 1080p) e dalle voci di codice del TODO.

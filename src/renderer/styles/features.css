@@ -56,7 +56,6 @@
 .toast {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--text-secondary);
   color: var(--text-primary);
   padding: var(--s3) var(--s5);
   border-radius: 4px;
@@ -64,10 +63,10 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   animation: toast-in 0.15s ease-out;
 }
-/* Severity: the left edge is the whole signal, so it must not be green for
-   something that failed. Neutral is the default — most toasts are just news. */
-.toast-ok { border-left-color: var(--accent); }
-.toast-err { border-left-color: var(--danger); }
+/* Severity: full border plus a tint, so a failure differs from news by more
+   than one hue. Neutral is the default — most toasts are just news. */
+.toast-ok { border-color: var(--accent); }
+.toast-err { border-color: var(--danger); background: linear-gradient(var(--state-danger-bg), var(--state-danger-bg)), var(--bg-card); }
 
 @keyframes toast-in {
   from { opacity: 0; transform: translateX(12px); }
@@ -602,14 +601,14 @@
 .sf-go-wrap.current { background: var(--bg2); }
 .sf-go { width: 100%; flex-direction: column; gap: var(--s1); min-height: 64px; padding: var(--s4); }
 .sf-go-title { display: inline-flex; align-items: center; gap: var(--s3); font-size: var(--fs-lg); font-weight: 700; }
-.sf-go .sf-num { background: var(--state-on); color: var(--on-fill); }
-.sf-go-sub { font-size: var(--fs-xs); font-weight: 400; color: var(--state-on); opacity: 0.85; }
+.sf-go .sf-num { background: var(--text-primary); color: var(--on-fill); }
+.sf-go-sub { font-size: var(--fs-xs); font-weight: 400; color: var(--text-secondary); }
 .sf-card { display: flex; flex-direction: column; gap: var(--s4); }
 .sf-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .sf-now { font-size: var(--fs-xl); font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sf-phases { display: flex; gap: var(--s2); }
 .sf-phases span { flex: 1; text-align: center; padding: var(--s1) 0; border-radius: var(--r-sm); font-size: var(--fs-xs); color: var(--text-muted); background: var(--bg1); }
-.sf-phases span.on { color: var(--on-fill); background: var(--state-on); font-weight: 600; }
+.sf-phases span.on { color: var(--on-fill); background: var(--text-primary); font-weight: 600; }
 /* Pro: the setup under a fold */
 .audio-fold > summary { cursor: pointer; min-height: var(--h-ctl); display: flex; align-items: center; font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); }
 .audio-fold > summary:hover { color: var(--text-primary); }

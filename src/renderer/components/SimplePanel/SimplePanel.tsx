@@ -121,7 +121,7 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
         ) : (
           <div className="sf-card">
             <div className="sf-card-head">
-              <span className="air-tag">Auto VJ in regia</span>
+              <span className="air-tag off">Auto VJ in regia</span>
               <button className="btn btn-ghost btn-sm" onClick={() => onVJToggle(false)} title="Spegne l'Auto VJ: comandi tu">Spegni Auto VJ</button>
             </div>
             <div className="sf-now">Ora: {vjStatus.current ? effectLabel(vjStatus.current as EffectId) : '—'}</div>
