@@ -112,6 +112,7 @@ export class AudioAnalyzer {
   private peakEnergy = 0.2
   private lastUpdateAt = 0
   private readonly NOISE_GATE = 0.015
+  private gateOpen = false
   // Scratch for the per-band flux the tracker fills each frame: no allocation in the hot path
   private readonly bandFlux = [0, 0, 0]
   private readonly bandFluxN = [0, 0, 0]
@@ -370,6 +371,7 @@ export class AudioAnalyzer {
     clearTimeout(this.restartTimer); this.restartTimer = 0; this.restartAttempts = 0
     this.probeFails = 0
     this.lastDeviceId = id
+    this.resetLevels()   // tempo and phase carry over; the old input's level does not
     console.warn('[AudioAnalyzer] input available again — switched to it, analysis not restarted')
     this.noteInput(stream, ins)
   }
@@ -708,9 +710,16 @@ export class AudioAnalyzer {
     this.libraryConfidence = 0
     this.libraryStable = false
     this.lastUpdateAt = 0
+    this.resetLevels()
     this.running = true
 
     void this.initBpmLibrary(gen, ctx)
+  }
+
+  /** Another input is another level: the peak everything is scaled to starts over, and the gate with it. */
+  private resetLevels(): void {
+    this.peakEnergy = 0.2
+    this.gateOpen = false
   }
 
   /** realtime-bpm-analyzer, in parallel to the analyser. Optional: a failure is a warning. */
@@ -1024,8 +1033,14 @@ export class AudioAnalyzer {
     this.peakEnergy = Math.max(rawEnergy, this.peakEnergy * Math.pow(0.998, dtF), 0.05)
     const gain = 1 / this.peakEnergy
 
-    // Noise gate — below this the signal is room noise, not music
-    const gated = rawEnergy < this.NOISE_GATE ? 0 : 1
+    // Noise gate — below this the signal is room noise, not music. Judged on the
+    // level before the input gain (the analyser sits after it, and its scale is
+    // dB: gain 10 lifts every bin by a quarter of the range, so hiss opened the
+    // gate), and with hysteresis: a level sitting on the threshold used to switch
+    // the whole picture on and off frame by frame.
+    const preGain = rawEnergy - 20 * Math.log10(Math.max(0.05, this.inputGain)) / 80
+    this.gateOpen = preGain >= (this.gateOpen ? this.NOISE_GATE * 0.7 : this.NOISE_GATE)
+    const gated = this.gateOpen ? 1 : 0
 
     this.data.bassRaw = gated * this.data.bass
     this.data.energyRaw = gated * rawEnergy
