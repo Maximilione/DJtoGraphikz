@@ -65,3 +65,35 @@ export function tokenFromRequest(url: string, cookie = ''): string {
   const m = /(?:^|;\s*)djg-out=([A-Za-z0-9]+)/.exec(cookie)
   return m ? m[1] : ''
 }
+
+// ---- feed back-pressure (main side) ----
+
+/** A feed client that has taken no byte for this long, with data waiting, is gone */
+export const FEED_STALL_MS = 5000
+/**
+ * Whatever the peer is doing, main never holds more than this for it. Audio
+ * and plain state stop being queued long before (latest wins), so only the
+ * frames that cannot be skipped (overlays, a state carrying the ISF images)
+ * add up to it.
+ */
+export const FEED_HARD_BACKLOG = 32 << 20
+
+/** `drained` at the last progress seen, and when */
+export interface FeedMark { drained: number; at: number }
+
+/**
+ * True when the client must be dropped. The rule used to be "more than 1 MiB
+ * waiting", checked 33 ms after the connect replay: one state with images in
+ * it is more than that, so a browser on another machine was kicked while
+ * still downloading its first frame, reconnected, got the replay again — a
+ * loop, and a black OBS source. A backlog alone says nothing; a backlog that
+ * does not move does.
+ *
+ * @param drained bytes handed to the feed minus bytes still waiting
+ * @param backlog bytes still waiting
+ */
+export function feedStalled(mark: FeedMark, drained: number, backlog: number, now: number): boolean {
+  if (backlog > FEED_HARD_BACKLOG) return true
+  if (backlog === 0 || drained > mark.drained) { mark.drained = drained; mark.at = now; return false }
+  return now - mark.at > FEED_STALL_MS
+}
