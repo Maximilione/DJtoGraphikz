@@ -77,6 +77,8 @@ interface Output {
   hung?: boolean
   /** When the liveness ping still waiting for its answer was sent */
   pingAt?: number
+  /** Bumped by every setOutputFullscreen: the delayed bounds checks of an older call stand down */
+  fsGen?: number
 }
 
 /** id 1 is the projector every existing feature (and the release gate) means. */
@@ -125,10 +127,12 @@ function replayShow(send: (channel: string, ...args: unknown[]) => void, cfg: Ou
 // Never a display another output is on: the fallback used to be "the first
 // screen that is not the laptop" for every output, so a second wall whose own
 // screen was missing came up on top of the first (rules in pickDisplay).
+const controlDisplayId = () => controlWindow && !controlWindow.isDestroyed()
+  ? screen.getDisplayMatching(controlWindow.getBounds()).id : null
+
 function pickOutputDisplay(id: number, wantedIds: (number | null)[]): Electron.Display | undefined {
   const all = screen.getAllDisplays()
-  const control = controlWindow && !controlWindow.isDestroyed()
-    ? screen.getDisplayMatching(controlWindow.getBounds()).id : null
+  const control = controlDisplayId()
   const picked = pickDisplay(
     all.map(d => ({ id: d.id, internal: d.internal, x: d.bounds.x, y: d.bounds.y })),
     wantedIds,
@@ -168,6 +172,7 @@ function setOutputFullscreen(o: Output, on: boolean) {
   // on, without claiming it — another output may be there.
   const d = own ?? screen.getDisplayMatching(win.getBounds())
   if (own) o.displayId = own.id
+  const gen = o.fsGen = (o.fsGen ?? 0) + 1
   // never leave a stale macOS fullscreen state behind (older versions set it)
   if (win.isSimpleFullScreen()) win.setSimpleFullScreen(false)
   if (win.isFullScreen()) win.setFullScreen(false)
@@ -185,7 +190,9 @@ function setOutputFullscreen(o: Output, on: boolean) {
     // setBounds repaints the background black until the renderer presents,
     // which is the "flash then black" people report.
     const assertBounds = () => {
-      if (win.isDestroyed()) return
+      // A later call (windowed again, or another display) owns the window now:
+      // these timers used to pull it back to this call's display.
+      if (win.isDestroyed() || o.fsGen !== gen) return
       const b = win.getBounds()
       if (b.x !== d.bounds.x || b.y !== d.bounds.y ||
           b.width !== d.bounds.width || b.height !== d.bounds.height) {
@@ -197,7 +204,7 @@ function setOutputFullscreen(o: Output, on: boolean) {
     setTimeout(() => {
       // closed or recreated within 500ms: getBounds on a destroyed window
       // throws, and that landed in the log as a false main/fatal
-      if (win.isDestroyed()) return
+      if (win.isDestroyed() || o.fsGen !== gen) return
       assertBounds()
       logLine('output', `bounds finali ${JSON.stringify(win.getBounds())}`)
     }, 500)
@@ -222,10 +229,23 @@ function keepOutputOnItsDisplay() {
     if (o.displayId === null) continue
     const current = screen.getDisplayMatching(o.win.getBounds()).id
     if (current === o.displayId) continue
+    if (!o.win.isAlwaysOnTop()) {
+      // A windowed output is where the user dragged it: that is its display
+      // now (it used to snap back every 4s). Not while it waits for its own
+      // screen to return, not onto a display another output is on, and not
+      // the console's: full screen from there would cover the console.
+      if (o.lostDisplayId === undefined && current !== controlDisplayId() &&
+          !liveOutputs().some(x => x !== o && x.displayId === current)) {
+        logLine('output', `uscita ${o.id} in finestra spostata sul display ${current}`)
+        o.displayId = current
+        notifyOutputChanged()
+      }
+      continue
+    }
     const d = screen.getAllDisplays().find(x => x.id === o.displayId)
     if (!d) continue                   // that screen is gone: leave it alone
     logLine('output', `uscita ${o.id} finita sul display ${current}, riportata su ${d.id}`)
-    setOutputFullscreen(o, o.win.isAlwaysOnTop())
+    setOutputFullscreen(o, true)
   }
 }
 
