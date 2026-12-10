@@ -367,8 +367,10 @@ export function App() {
     // setItem is skipped for those.
     let latest: EngineState | null = null
     let lastWrite = performance.now()
+    let idleQueued = false
     const flush = () => {
       persistTimer = 0
+      idleQueued = false
       if (latest === null) return
       // paramDefs, the audio readings and the running transition are never
       // read back by applySettings: out of the file, and out of the compare —
@@ -397,11 +399,16 @@ export function App() {
       // slot so the MB serialization does not land inside a frame.
       latest = state
       clearTimeout(persistTimer)
-      if (performance.now() - lastWrite > 5000) { flush(); return }
-      persistTimer = window.setTimeout(() => {
+      const whenIdle = () => {
+        if (idleQueued) return
+        idleQueued = true
         if ('requestIdleCallback' in window) requestIdleCallback(flush, { timeout: 1000 })
         else flush()
-      }, 400)
+      }
+      // the 5 s fallback waits for an idle slot too: it used to serialize the
+      // MB inside whichever frame happened to emit (a drag, an Auto VJ cut)
+      if (performance.now() - lastWrite > 5000) { whenIdle(); return }
+      persistTimer = window.setTimeout(whenIdle, 400)
     }
     eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split('/').pop()}`, 'deck-clip-err', undefined, 'err')
     // the last look must survive a close: flush on the way out
