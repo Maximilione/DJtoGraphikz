@@ -20,6 +20,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
+import { DEFAULT_OUTPUT as DEFAULT_CFG, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 
 let controlWindow: BrowserWindow | null = null
 let quitting = false
@@ -56,25 +57,9 @@ if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features
  * rectangle of the canvas, and how hard to drive it (a LED wall crushes blacks
  * and runs hot at full white).
  *
- * Plain JSON: it crosses to the renderer as-is, so the shape is declared again
- * in `src/renderer/outputs.ts`, the way every other IPC contract here is.
+ * Plain JSON: `OutputCfg` and the rules that keep it sane are in
+ * `src/shared/outputs.ts`, one copy for the renderer and for main.
  */
-interface OutputCfg {
-  displayId: number | null
-  width: number
-  height: number
-  /** x,y,w,h in 0..1 of the composition, y from the bottom (uv) */
-  src: [number, number, number, number]
-  gamma: number
-  brightness: number
-  /** TL,TR,BR,BL as x,y — this wall's own projection mapping */
-  keystone: number[]
-}
-
-const DEFAULT_CFG: OutputCfg = {
-  displayId: null, width: 1920, height: 1080, src: [0, 0, 1, 1], gamma: 1, brightness: 1,
-  keystone: [0, 0, 1, 0, 1, 1, 0, 1],
-}
 
 interface Output {
   id: number
@@ -807,8 +792,10 @@ app.whenReady().then(async () => {
   })
 
   // The renderer owns the list of outputs; this is the only way in.
-  ipcMain.on('outputs:set', (_event, list: OutputCfg[]) => {
-    if (Array.isArray(list)) reconcileOutputs(list)
+  // Checked again here: every field ends up in a window size, a crop or a
+  // shader uniform, and each entry is a window (8 at most).
+  ipcMain.on('outputs:set', (_event, list: unknown) => {
+    if (Array.isArray(list)) reconcileOutputs(sanitizeOutputs(list))
   })
 
   // Forward resolution change to the projector (the toolbar still drives it)

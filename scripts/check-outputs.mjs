@@ -15,12 +15,12 @@ import assert from 'node:assert/strict'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const out = await build({
-  entryPoints: [join(REPO, 'src/renderer/outputs.ts')],
+  entryPoints: [join(REPO, 'src/shared/outputs.ts')],
   bundle: true, format: 'esm', write: false, platform: 'neutral',
 })
 const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
-  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET,
+  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
