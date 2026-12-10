@@ -30,7 +30,7 @@ let cache: (SavedLook | null)[] = []
 function isLook(x: unknown): x is SavedLook {
   const l = x as SavedLook
   return !!l && typeof l === 'object' && typeof l.name === 'string'
-    && presetShapeOk(l.preset)
+    && presetShapeOk(l.preset, true)
 }
 
 function readBank(): (SavedLook | null)[] {

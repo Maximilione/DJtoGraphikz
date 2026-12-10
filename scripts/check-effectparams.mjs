@@ -72,6 +72,11 @@ check('forma del preset: post, colori, effectParams', () => {
   assert.ok(presetShapeOk(ok))
   assert.ok(presetShapeOk({ ...ok, post: undefined }), 'un preset vecchio senza post resta valido')
   assert.ok(presetShapeOk({ ...ok, effectParams: { tunnel: {} } }))
+  // the look bank: colours may be missing (the slot would be erased otherwise), never malformed
+  assert.ok(!presetShapeOk({ effect: 'plasma' }))
+  assert.ok(presetShapeOk({ effect: 'plasma' }, true))
+  assert.ok(!presetShapeOk({ effect: 'plasma', colors: ['#000', 1, {}] }, true))
+  assert.ok(!presetShapeOk({ effect: 'plasma', effectParams: 'x' }, true))
   for (const bad of [null, 'x', [], { ...ok, post: 'bloom' }, { ...ok, colors: ['#000', '#111'] }, { ...ok, colors: ['#000', 1, {}] },
     { ...ok, colors: 'rosso' }, { ...ok, effectParams: 'x' }, { ...ok, effectParams: [] }]) {
     assert.ok(!presetShapeOk(bad), JSON.stringify(bad))

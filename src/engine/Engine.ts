@@ -3272,9 +3272,12 @@ export class Engine {
     this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
       .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
-    this.targetColors[0].set(preset.colors[0])
-    this.targetColors[1].set(preset.colors[1])
-    this.targetColors[2].set(preset.colors[2])
+    // a look without colours (the bank keeps those, see presetShapeOk) leaves the palette alone
+    if (Array.isArray(preset.colors) && preset.colors.length >= 3) {
+      this.targetColors[0].set(preset.colors[0])
+      this.targetColors[1].set(preset.colors[1])
+      this.targetColors[2].set(preset.colors[2])
+    }
 
     if (preset.grade) this.setGrade(preset.grade)
     if (typeof preset.motionBlur === 'number') this.motionBlur = preset.motionBlur

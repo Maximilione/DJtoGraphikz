@@ -83,11 +83,15 @@ export function sanitizeEffectParams(raw: unknown): Record<string, Record<string
  * The parts of a preset Engine.applyPreset reads as given: `post` a list (or
  * absent), three colour strings, `effectParams` an object (or absent). What is
  * inside effectParams is the sanitizer's job, not the validators'.
+ * `colorsOptional` is for the look bank: a slot this check refuses is erased
+ * by the next save, so a look without colours stays (applyPreset then keeps
+ * the palette on screen) and only a wrong shape goes.
  */
-export function presetShapeOk(p: unknown): boolean {
+export function presetShapeOk(p: unknown, colorsOptional = false): boolean {
   if (!isObj(p)) return false
   return (p.post == null || Array.isArray(p.post))
-    && Array.isArray(p.colors) && p.colors.length >= 3 && p.colors.slice(0, 3).every(c => typeof c === 'string')
+    && ((colorsOptional && p.colors == null)
+      || (Array.isArray(p.colors) && p.colors.length >= 3 && p.colors.slice(0, 3).every(c => typeof c === 'string')))
     && (p.effectParams == null || isObj(p.effectParams))
 }
 
