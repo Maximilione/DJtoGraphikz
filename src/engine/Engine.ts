@@ -1136,6 +1136,11 @@ export class Engine {
     canvas.addEventListener('webglcontextrestored', () => {
       console.warn('[Engine] WebGL context restored')
       this.renderer.resetState()
+      // every render target came back empty: a simulation must seed itself
+      // again (uFrame 0), and the frozen frame is gone — holding it would
+      // hold black. On the output window the next snapshot freezes it again.
+      for (const chain of this.chains.values()) chain.frames = 0
+      if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.emitState() }
     })
 
     this.handleResize()
@@ -3566,6 +3571,9 @@ export class Engine {
     }
   }
 
+  /** The GPU context is gone: frames still count, nothing reaches the screen */
+  isContextLost(): boolean { return this.renderer.getContext().isContextLost() }
+
   /** One-line health summary: what a black projector needs to explain itself */
   health(): string {
     const u = this.masterMaterial?.uniforms
@@ -3578,6 +3586,7 @@ export class Engine {
       `brightness=${this.brightness.toFixed(2)}`,
       `blackout=${this.blackout}`,
       `frozen=${this.frozen}`,
+      `ctxLost=${this.isContextLost()}`,
       `masterBrightness=${u?.uBrightness?.value ?? '?'}`,
       `lastFrameAgo=${Math.round(performance.now() - this.lastFrameAt)}ms`,
       `stateReceived=${this.remoteStateCount}`,
