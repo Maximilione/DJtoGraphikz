@@ -154,13 +154,28 @@ let port = BASE_PORT
  */
 let rawEngineState: unknown = null
 let strippedEngineState: unknown = null
-function engineState(): unknown {
-  if (strippedEngineState === null && rawEngineState && typeof rawEngineState === 'object') {
-    const { customImages, customImageInputs, customImagePaths, keystone, ...rest } = rawEngineState as Record<string, unknown>
-    void customImages; void customImageInputs; void customImagePaths; void keystone
-    strippedEngineState = rest
+/**
+ * What of the snapshot a paired phone may read. Besides the heavy parts, no
+ * path of this computer leaves it: the page shows clip names and whether a
+ * custom shader is on, nothing else of these fields. Pure: check-phone.mjs.
+ */
+export function phoneState(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const { customImages, customImageInputs, customImagePaths, keystone, meshModel, imgbeatImages, ...rest } = raw as Record<string, unknown>
+  void customImages; void customImageInputs; void customImagePaths; void keystone; void meshModel; void imgbeatImages
+  if ('customShader' in rest) rest.customShader = !!rest.customShader
+  const deck = rest.videoDeck as { clips?: unknown } | null | undefined
+  if (deck && typeof deck === 'object') {
+    rest.videoDeck = {
+      ...deck,
+      clips: Array.isArray(deck.clips) ? deck.clips.map(c => ({ name: String((c as { name?: unknown } | null)?.name ?? '') })) : [],
+    }
   }
-  return strippedEngineState ?? rawEngineState
+  return rest
+}
+function engineState(): unknown {
+  if (strippedEngineState === null) strippedEngineState = phoneState(rawEngineState)
+  return strippedEngineState
 }
 let lastAudio: { bpm: number; energy: number; beatPulse: number } | null = null
 let lastVj: { enabled: boolean; genre: string } | null = null
