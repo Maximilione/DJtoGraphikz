@@ -1,5 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, protocol, screen, session, systemPreferences } from 'electron'
-import { statSync, writeFileSync } from 'fs'
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, protocol, screen, session, systemPreferences } from 'electron'
+import { writeFileSync } from 'fs'
 
 // Menu/dock/notifications name (the bold macOS menu-bar name in dev still reads
 // "Electron" from the dev binary's Info.plist — the packaged app shows this)
@@ -11,7 +11,6 @@ app.setName('DJtoGraphikz')
 // web page that should be quiet until asked: the projector is the product.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 import { join } from 'path'
-import { pathToFileURL } from 'url'
 import { setupIpcHandlers } from './ipc-handlers'
 import { publishOutput, setupRemoteServer } from './remote-server'
 import { setupOscServer } from './osc-server'
