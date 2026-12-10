@@ -72,6 +72,7 @@
     "check:videodeck": "node scripts/check-videodeck.mjs",
     "check:trackchange": "node scripts/check-trackchange.mjs",
     "check:hap": "node scripts/check-hap.mjs",
+    "check:media": "node scripts/check-media.mjs",
     "shader:preview": "python3 scripts/shader-preview.py"
   },
   "build": {

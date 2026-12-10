@@ -1,0 +1,420 @@
+#!/usr/bin/env node
+/**
+ * The media loaders, offline: what a clip, a GIF, a zip or a shader file can
+ * do to the app before a single frame is drawn.
+ *
+ * Why it exists: deck B was black for every video clip from 0.77 to 0.85
+ * because djg-media answered a Range request with a 200 and no length, and
+ * no suite ever put a file through that door. The rest are the hostile-file
+ * cases of the 2026-12-10 backend audit (a 98-byte GIF asking for 1.25 GB, a
+ * HAP section size that hung the tab, a zip with no total limit, a library
+ * copy that replaced a file of the same name).
+ *
+ *   node scripts/check-media.mjs      # exit 0 = all green
+ *
+ * Several of these bugs were infinite loops: the checks run in a child with
+ * a timeout, so a regression fails the suite instead of hanging it.
+ */
+import { build } from 'esbuild'
+import { spawnSync } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { deflateRawSync } from 'node:zlib'
+import assert from 'node:assert/strict'
+
+const SELF = fileURLToPath(import.meta.url)
+if (!process.env.DJG_CHECK_MEDIA_CHILD) {
+  const r = spawnSync(process.execPath, [SELF], { stdio: 'inherit', timeout: 90_000, env: { ...process.env, DJG_CHECK_MEDIA_CHILD: '1' } })
+  if (r.error) console.error('[check-media] FALLITO: bloccato o non avviato —', r.error.message)
+  process.exit(r.status ?? 1)
+}
+
+const REPO = dirname(dirname(SELF))
+const TMP = mkdtempSync(join(tmpdir(), 'djg-check-media-'))
+process.on('exit', () => rmSync(TMP, { recursive: true, force: true }))
+
+writeFileSync(join(TMP, 'electron.cjs'), 'module.exports = {}')
+async function load(file) {
+  const outfile = join(TMP, file.replace(/\W/g, '_') + '.cjs')
+  await build({
+    entryPoints: [join(REPO, file)], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent',
+    alias: { electron: join(TMP, 'electron.cjs') },
+  })
+  return import('file://' + outfile)
+}
+
+const { planRange, mediaResponse, mediaMime } = await load('src/main/mediaRange.ts')
+const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
+const { probeHapTrack, HapPlayer, HapClipError, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
+const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
+const { unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
+const { loadISF } = await load('src/engine/IsfLoader.ts')
+const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
+const { parseGIF } = await import('gifuct-js')
+
+let checks = 0
+const check = async (name, fn) => { await fn(); checks++; console.log('  ok', name) }
+const quiet = async fn => {
+  const saved = [console.warn, console.error]
+  console.warn = console.error = () => {}
+  try { return await fn() } finally { [console.warn, console.error] = saved }
+}
+
+// ---------------------------------------------------------------- djg-media
+const bytes = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 251))
+const clip = join(TMP, 'clip.mp4')
+writeFileSync(clip, bytes)
+const empty = join(TMP, 'vuoto.mp4')
+writeFileSync(empty, '')
+const body = async res => Buffer.from(await res.arrayBuffer())
+
+await check('range: senza header 200, intervallo 206, coda, aperto, oltre la fine 416', () => {
+  assert.deepEqual(planRange(null, 1000), { status: 200 })
+  assert.deepEqual(planRange('bytes=0-0', 1000), { status: 206, start: 0, end: 0 })
+  assert.deepEqual(planRange('bytes=10-19', 1000), { status: 206, start: 10, end: 19 })
+  assert.deepEqual(planRange('bytes=990-', 1000), { status: 206, start: 990, end: 999 })
+  assert.deepEqual(planRange('bytes=990-5000', 1000), { status: 206, start: 990, end: 999 }, 'la fine si ferma al file')
+  assert.deepEqual(planRange('bytes=-100', 1000), { status: 206, start: 900, end: 999 })
+  assert.deepEqual(planRange('bytes=-5000', 1000), { status: 206, start: 0, end: 999 })
+  assert.deepEqual(planRange('bytes=1000-', 1000), { status: 416 })
+  assert.deepEqual(planRange('bytes=20-10', 1000), { status: 416 })
+  assert.deepEqual(planRange('bytes=0-0', 0), { status: 416 })
+  assert.deepEqual(planRange('bytes=-0', 1000), { status: 416 })
+  for (const odd of ['', 'bytes=-', 'bytes=a-b', 'items=0-5', 'bytes=0-5,10-15', 'bytes=1e3-']) {
+    assert.deepEqual(planRange(odd, 1000), { status: 200 }, `"${odd}" si ignora: file intero`)
+  }
+})
+
+await check('djg-media: 206 con Content-Range, Content-Length, Accept-Ranges e solo quei byte', async () => {
+  const res = mediaResponse(clip, 1000, 'bytes=100-299')
+  assert.equal(res.status, 206)
+  assert.equal(res.headers.get('content-range'), 'bytes 100-299/1000')
+  assert.equal(res.headers.get('content-length'), '200')
+  assert.equal(res.headers.get('accept-ranges'), 'bytes')
+  assert.equal(res.headers.get('content-type'), 'video/mp4')
+  assert.ok((await body(res)).equals(bytes.subarray(100, 300)))
+  // the request the HAP probe sizes the file with — the one that failed in 0.77-0.85
+  const one = mediaResponse(clip, 1000, 'bytes=0-0')
+  assert.equal(one.headers.get('content-range'), 'bytes 0-0/1000')
+  assert.equal((await body(one)).length, 1)
+  assert.ok((await body(mediaResponse(clip, 1000, 'bytes=-10'))).equals(bytes.subarray(990)))
+})
+
+await check('djg-media: senza Range 200 con Content-Length e il file intero; oltre la fine 416; file vuoto', async () => {
+  const res = mediaResponse(clip, 1000, null)
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-length'), '1000')
+  assert.equal(res.headers.get('content-range'), null)
+  assert.ok((await body(res)).equals(bytes))
+  const past = mediaResponse(clip, 1000, 'bytes=2000-')
+  assert.equal(past.status, 416)
+  assert.equal(past.headers.get('content-range'), 'bytes */1000')
+  const none = mediaResponse(empty, 0, null)
+  assert.equal(none.status, 200)
+  assert.equal(none.headers.get('content-length'), '0')
+  assert.equal((await body(none)).length, 0)
+  assert.equal(mediaMime('/x/Logo.SVG'), 'image/svg+xml')
+  assert.equal(mediaMime('/x/a.mov'), 'video/quicktime')
+})
+
+// ---------------------------------------------------------------- HAP frame
+const be32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]
+const be16 = n => [(n >> 8) & 255, n & 255]
+
+await check('hap: size a 32 bit col bit alto (0xFFFFFFF8) lancia, non gira in eterno', () => {
+  // the audit's repro: read as -8 the sub-section ended where it began
+  const sub = [0, 0, 0, 0x02, 0xf8, 0xff, 0xff, 0xff]
+  const cont = [8, 0, 0, 0x01, ...sub]
+  const frame = Uint8Array.from([cont.length, 0, 0, 0xcb, ...cont])
+  assert.throws(() => decodeHapFrame(frame, 'Hap1', 4, 4), /oltre la fine/)
+})
+
+await check('hap: larghezza/altezza fuori misura rifiutate prima di allocare', () => {
+  const frame = Uint8Array.from([8, 0, 0, 0xab, 0, 0xf8, 0, 0, 0, 0, 0, 0])
+  assert.equal(decodeHapFrame(frame, 'Hap1', 4, 4).length, 8)
+  for (const [w, h] of [[65535, 65535], [HAP_MAX_DIMENSION + 1, 4], [0, 4], [4, -1], [NaN, 4]]) {
+    assert.throws(() => decodeHapFrame(frame, 'Hap1', w, h), /fuori dai limiti/, `${w}x${h}`)
+  }
+})
+
+// ---------------------------------------------------------------- HAP container
+const box = (type, ...parts) => {
+  const payload = Buffer.concat(parts.map(p => Buffer.from(p)))
+  return Buffer.concat([Buffer.from(be32(8 + payload.length)), Buffer.from(type, 'latin1'), payload])
+}
+const full = (type, ...parts) => box(type, [0, 0, 0, 0], ...parts)
+const zeros = n => new Array(n).fill(0)
+const MATRIX = [...be32(0x10000), ...zeros(12), ...be32(0x10000), ...zeros(12), ...be32(0x40000000)]
+
+/** One hand-built 4x4 DXT1 block per frame, each a different colour, as raw HAP sections. */
+const hapFrame = i => Uint8Array.from([8, 0, 0, 0xab, i + 1, 0xf8, 0, 0, 0, 0, 0, 0])
+
+/** A minimal QuickTime file: N frames of `fourcc`, 1 s each. `stsz` replaces the sample size table. */
+function mov({ fourcc = 'Hap1', frames = 3, width = 4, height = 4, moovFirst = true, stsz } = {}) {
+  const ftyp = box('ftyp', 'qt  ', be32(0), 'qt  ')
+  const mdatBody = Buffer.concat(Array.from({ length: frames }, (_, i) => hapFrame(i)))
+  const moov = mdatOffset => box('moov',
+    full('mvhd', be32(0), be32(0), be32(1000), be32(frames * 1000), be32(0x10000), be16(0x100), zeros(10), MATRIX, zeros(24), be32(2)),
+    box('trak',
+      full('tkhd', be32(0), be32(0), be32(1), be32(0), be32(frames * 1000), zeros(8), be16(0), be16(0), be16(0), be16(0), MATRIX, be32(width << 16), be32(height << 16)),
+      box('mdia',
+        full('mdhd', be32(0), be32(0), be32(1000), be32(frames * 1000), be16(0x55c4), be16(0)),
+        full('hdlr', be32(0), 'vide', zeros(12), 'v\0'),
+        box('minf',
+          full('vmhd', zeros(8)),
+          box('stbl',
+            full('stsd', be32(1), box(fourcc, zeros(6), be16(1), zeros(16), be16(width), be16(height),
+              be32(0x480000), be32(0x480000), be32(0), be16(1), zeros(32), be16(24), be16(0xffff))),
+            full('stts', be32(1), be32(frames), be32(1000)),
+            full('stsc', be32(1), be32(1), be32(frames), be32(1)),
+            stsz ?? full('stsz', be32(12), be32(frames)),
+            full('stco', be32(1), be32(mdatOffset)))))))
+  const moovLen = moov(0).length
+  const mdat = box('mdat', mdatBody)
+  return moovFirst
+    ? Buffer.concat([ftyp, moov(ftyp.length + moovLen + 8), mdat])
+    : Buffer.concat([ftyp, mdat, moov(ftyp.length + 8)])
+}
+
+// DJG_CHECK_MEDIA_DUMP=<dir>: writes the fixture clips out, to load them in the real app or hand them to ffprobe
+if (process.env.DJG_CHECK_MEDIA_DUMP) for (const [n, o] of [['hap1.mov', { frames: 4 }], ['hap1-tail.mov', { frames: 4, moovFirst: false }]]) writeFileSync(join(process.env.DJG_CHECK_MEDIA_DUMP, n), mov(o))
+
+/** djg-media as the renderer sees it, over a Buffer. `mode`: 'range' (the fixed handler), 'whole' (the old one), 'gone'. */
+function serve(file, mode = 'range') {
+  const stats = { requests: 0, bytes: 0 }
+  globalThis.fetch = async (_url, opt) => {
+    stats.requests++
+    if (mode === 'gone') return new Response('', { status: 404 })
+    if (mode === 'whole') return new Response(file, { status: 200 })
+    const plan = planRange(opt?.headers?.Range, file.length)
+    if (plan.status !== 206) return new Response(plan.status === 200 ? file : null, { status: plan.status })
+    const part = file.subarray(plan.start, plan.end + 1)
+    stats.bytes += part.length
+    return new Response(part, { status: 206, headers: { 'Content-Range': `bytes ${plan.start}-${plan.end}/${file.length}` } })
+  }
+  return stats
+}
+
+for (const moovFirst of [true, false]) {
+  await check(`hap: una clip Hap1 ${moovFirst ? 'fast-start' : 'con il moov in coda'} si apre e dà il frame giusto`, async () => {
+    const file = mov({ moovFirst, frames: 3 })
+    const stats = serve(file)
+    const track = await probeHapTrack('/x/clip.mov')
+    assert.ok(track, 'riconosciuta come HAP')
+    assert.deepEqual([track.fourcc, track.format, track.width, track.height, track.durationSec], ['Hap1', 'dxt1', 4, 4, 3])
+    assert.ok(stats.requests <= 4, `${stats.requests} richieste per il probe`)
+    for (const [t, i] of [[0, 0], [1.5, 1], [2.9, 2], [99, 2]]) {
+      assert.equal(track.indexAt(t), i)
+      assert.deepEqual([...await track.frameAt(t)], [...hapFrame(i).subarray(4)], `frame a ${t}s`)
+    }
+  })
+}
+
+await check('hap: un file non QuickTime (webm) non viene letto oltre i primi 16 byte', async () => {
+  const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(4 << 20, 7)])
+  const stats = serve(webm)
+  assert.equal(await probeHapTrack('/x/clip.webm'), null)
+  assert.deepEqual(stats, { requests: 1, bytes: 16 })
+})
+
+await check('hap: un mp4 non HAP (avc1) dà null, cioè <video>', async () => {
+  serve(mov({ fourcc: 'avc1' }))
+  assert.equal(await probeHapTrack('/x/clip.mp4'), null)
+})
+
+await check('hap: una tabella campioni da 4 miliardi di voci non arriva al parser', async () => {
+  const bomb = full('stsz', be32(12), be32(0xffffffff))
+  assert.equal(declaredSamples(bomb), 0xffffffff)
+  assert.equal(declaredSamples(full('stsz', be32(12), be32(MAX_SAMPLES))), MAX_SAMPLES)
+  serve(mov({ stsz: bomb }))
+  const t = Date.now()
+  assert.equal(await probeHapTrack('/x/bomba.mov'), null)
+  // hidden where a table walker would not look: mp4box parses a known box at any depth
+  serve(Buffer.concat([box('ftyp', 'qt  ', be32(0)), box('moov', box('udta', bomb))]))
+  assert.equal(await probeHapTrack('/x/bomba2.mov'), null)
+  assert.ok(Date.now() - t < 2000, 'nessun giro a vuoto')
+})
+
+await check('hap: scatole senza fine o in loop non fanno girare il probe', async () => {
+  const many = Buffer.concat([box('ftyp', 'qt  ', be32(0)), ...Array.from({ length: 500 }, () => box('free', zeros(8)))])
+  const stats = serve(many)
+  assert.equal(await probeHapTrack('/x/tante.mov'), null)
+  assert.ok(stats.requests <= 66, `${stats.requests} richieste`)
+  serve(Buffer.concat([box('ftyp', 'qt  ', be32(0)), Buffer.from([...be32(4), ...Buffer.from('free'), ...zeros(64)])]))
+  assert.equal(await probeHapTrack('/x/corta.mov'), null, 'una scatola più corta del suo header')
+})
+
+await check('hap: probe fallito su un file non HAP → not-hap (si prova <video>), mai error', async () => {
+  for (const mode of ['whole', 'gone']) {
+    serve(mov({ fourcc: 'avc1' }), mode)
+    const p = new HapPlayer('/x/clip.mp4')
+    await quiet(() => p.ready())
+    assert.equal(p.status, 'not-hap', `djg-media ${mode === 'whole' ? 'che risponde 200 a un Range' : 'che risponde 404'}`)
+  }
+  // garbage after a valid first box: whatever the parser does with it, <video> gets its turn
+  serve(Buffer.concat([box('ftyp', 'qt  ', be32(0)), box('moov', Buffer.alloc(64, 0xff))]))
+  const p = new HapPlayer('/x/rotta.mov')
+  await quiet(() => p.ready())
+  assert.equal(p.status, 'not-hap')
+})
+
+await check('hap: una variante HAP non decodificata resta un errore, con il nome del codec', async () => {
+  serve(mov({ fourcc: 'HapY' }))
+  const p = new HapPlayer('/x/y.mov')
+  await assert.rejects(p.ready(), e => e instanceof HapClipError && /HapY/.test(e.message))
+  assert.equal(p.status, 'error')
+  serve(mov({ width: 20000 }))
+  await assert.rejects(new HapPlayer('/x/enorme.mov').ready(), /massimo/)
+})
+
+await check('hap: frame illeggibili → errore segnalato una volta dopo N tentativi, poi basta richieste', async () => {
+  const file = mov()
+  serve(file)
+  const p = new HapPlayer('/x/clip.mov')
+  await p.ready()
+  assert.equal(p.status, 'hap')
+  p.show(0)
+  await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual([...p.buffer], [...hapFrame(0).subarray(4)])
+  const stats = serve(file, 'gone')   // the stick was unplugged
+  let reported = 0
+  p.onError = () => reported++
+  await quiet(async () => {
+    for (let i = 0; i < 200 && p.status === 'hap'; i++) { p.show(1); await new Promise(r => setTimeout(r, 1)) }
+  })
+  assert.equal(p.status, 'error')
+  assert.equal(reported, 1)
+  assert.ok(stats.requests >= 2 && stats.requests <= 30, `${stats.requests} tentativi`)
+})
+
+// ---------------------------------------------------------------- GIF
+const le16 = n => [n & 255, n >> 8]
+/** `frames` image blocks of fw x fh on a sw x sh logical screen; each is a few bytes of LZW whatever it declares. */
+function gif(sw, sh, fw, fh, frames) {
+  const frame = [0x2c, 0, 0, 0, 0, ...le16(fw), ...le16(fh), 0x80, 0, 0, 0, 255, 255, 255, 2, 2, 0x4c, 0x01, 0]
+  return Uint8Array.from([...Buffer.from('GIF89a'), ...le16(sw), ...le16(sh), 0, 0, 0, ...Array(frames).fill(frame).flat(), 0x3b]).buffer
+}
+
+await check('gif: descrittori fuori misura rifiutati prima di decomprimere (98 byte → 1,25 GB)', () => {
+  const rss = process.memoryUsage().rss
+  assert.throws(() => gifFramesToDecode(parseGIF(gif(1, 1, 17700, 17700, 4))), /frame 17700x17700 fuori dai limiti/)
+  assert.throws(() => gifFramesToDecode(parseGIF(gif(65535, 65535, 1, 1, 1))), /schermo logico/)
+  assert.throws(() => gifFramesToDecode(parseGIF(gif(0, 10, 1, 1, 1))), /schermo logico/)
+  assert.throws(() => gifFramesToDecode(parseGIF(gif(10, 10, GIF_MAX_NATIVE + 1, 1, 1))), /fuori dai limiti/)
+  assert.ok(process.memoryUsage().rss - rss < 64 * 1024 * 1024, 'niente allocato per rifiutare')
+})
+
+await check('gif: un file normale passa, oltre 240 frame se ne tengono 240', async () => {
+  assert.equal(gifFramesToDecode(parseGIF(gif(8, 8, 8, 8, 3))).length, 3)
+  assert.equal(gifFramesToDecode(parseGIF(gif(GIF_MAX_NATIVE, GIF_MAX_NATIVE, 2, 2, 1))).length, 1)
+  assert.equal((await quiet(() => gifFramesToDecode(parseGIF(gif(8, 8, 8, 8, 400))))).length, 240)
+})
+
+// ---------------------------------------------------------------- ZIP
+/** Minimal zip (deflate): unzipEntries reads the central directory and never the CRC. */
+function zip(files) {
+  const local = [], central = []
+  let offset = 0
+  for (const f of files) {
+    const name = Buffer.from(f.name), data = deflateRawSync(f.data)
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(f.data.length, 22); lh.writeUInt16LE(name.length, 26)
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(f.data.length, 24); ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(offset, 42)
+    local.push(lh, name, data); central.push(ch, name)
+    offset += 30 + name.length + data.length
+  }
+  const dir = Buffer.concat(central)
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...local, dir, end])
+}
+const isShader = n => /\.fs$/.test(n)
+
+await check('zip: uno zip normale si estrae, solo i file chiesti', () => {
+  const out = unzipEntries(zip([{ name: 'a.fs', data: Buffer.from('void main(){}') }, { name: 'a.vs', data: Buffer.from('x') }, { name: 'b.fs', data: Buffer.from('B') }]), isShader)
+  assert.deepEqual(out.map(e => [e.name, e.data.toString()]), [['a.fs', 'void main(){}'], ['b.fs', 'B']])
+})
+
+await check(`zip: tetto sul totale estratto (${UNZIP_MAX_TOTAL >> 20} MB) e sul numero di file (${UNZIP_MAX_ENTRIES})`, async () => {
+  // six entries of 3 MB: each under the per-entry limit, 18 MB together, ~18 KB on disk
+  const bomb = zip(Array.from({ length: 6 }, (_, i) => ({ name: `z${i}.fs`, data: Buffer.alloc(3 << 20) })))
+  assert.ok(bomb.length < 64 * 1024)
+  assert.throws(() => unzipEntries(bomb, isShader), /troppo grande/)
+  assert.throws(() => unzipEntries(zip([{ name: 'big.fs', data: Buffer.alloc(5 << 20) }]), isShader), /troppo grande/, 'una voce sola oltre 4 MB')
+  // what is not wanted is never inflated, so it does not count
+  assert.equal(unzipEntries(bomb, n => n === 'z0.fs').length, 1)
+  const many = zip(Array.from({ length: 300 }, (_, i) => ({ name: `s${i}.fs`, data: Buffer.from('x' + i) })))
+  assert.equal((await quiet(() => unzipEntries(many, isShader))).length, UNZIP_MAX_ENTRIES)
+})
+
+// ---------------------------------------------------------------- library, ISF
+await check('library:save-copy: un file omonimo non viene sovrascritto', async () => {
+  const [L, A, B, C] = ['lib', 'a', 'b', 'c'].map(d => { mkdirSync(join(TMP, d)); return join(TMP, d) })
+  writeFileSync(join(A, 'intro.mp4'), 'primo clip')
+  writeFileSync(join(B, 'intro.mp4'), 'un altro clip, stesso nome')
+  writeFileSync(join(C, 'INTRO.MP4'), 'PRIMO CLIP')   // same size as the first, other bytes
+
+  const first = await copyToLibrary(L, 'intro.mp4', join(A, 'intro.mp4'))
+  assert.deepEqual([first.name, first.created], ['intro.mp4', true])
+  const second = await copyToLibrary(L, 'intro.mp4', join(B, 'intro.mp4'))
+  assert.deepEqual([second.name, second.created], ['intro-2.mp4', true])
+  assert.equal(readFileSync(join(L, 'intro.mp4'), 'utf8'), 'primo clip', 'il primo è rimasto com\'era')
+  assert.equal(readFileSync(join(L, 'intro-2.mp4'), 'utf8'), 'un altro clip, stesso nome')
+
+  const again = await copyToLibrary(L, 'intro.mp4', join(A, 'intro.mp4'))
+  assert.deepEqual([again.name, again.created], ['intro.mp4', false], 'stesso file: è già qui')
+  const self = await copyToLibrary(L, 'intro.mp4', join(L, 'intro.mp4'))
+  assert.deepEqual([self.name, self.created], ['intro.mp4', false], 'scelto dalla libreria stessa')
+  const sameSize = await copyToLibrary(L, 'INTRO.MP4', join(C, 'INTRO.MP4'))
+  assert.equal(sameSize.name, 'INTRO-3.MP4', 'stessa lunghezza, altri byte, maiuscole: un terzo file')
+  assert.deepEqual(readdirSync(L).sort(), ['INTRO-3.MP4', 'intro-2.mp4', 'intro.mp4'])
+
+  await assert.rejects(copyToLibrary(L, 'x.mp4', '/etc/hosts'), /non ammesso/)
+  await assert.rejects(copyToLibrary(L, 'x.html', join(A, 'intro.mp4')), /non ammesso/)
+  await assert.rejects(copyToLibrary(L, 'x.mp4', join(A, 'manca.mp4')))
+  await assert.rejects(copyToLibrary(L, 'x.mp4', A + '.mp4'))
+})
+
+await check('isf online: stesso titolo, altro sorgente → un secondo file; risposta oltre il tetto rifiutata', async () => {
+  const dir = mkdtempSync(join(TMP, 'isf-'))
+  assert.equal(await writeIsfFile(dir, 'Plasma', 'A'), 'Plasma')
+  assert.equal(await writeIsfFile(dir, 'Plasma', 'B'), 'Plasma-2')
+  assert.equal(await writeIsfFile(dir, 'Plasma', 'A'), 'Plasma', 'stesso sorgente: nessun doppione')
+  assert.equal(await writeIsfFile(dir, 'Plasma', 'B'), 'Plasma-2')
+  assert.equal(readFileSync(join(dir, 'Plasma.fs'), 'utf8'), 'A')
+  assert.deepEqual(readdirSync(dir).sort(), ['Plasma-2.fs', 'Plasma.fs'])
+
+  assert.equal(await readCapped(new Response('{"a":1}'), 100), '{"a":1}')
+  await assert.rejects(readCapped(new Response('x'.repeat(200)), 100), /troppo grande/)
+  await assert.rejects(readCapped(new Response('x', { headers: { 'content-length': '999999' } }), 100), /troppo grande/)
+  // no length declared, and a body that never ends
+  let sent = 0
+  const endless = new ReadableStream({ pull(c) { sent++; c.enqueue(new Uint8Array(64)) } })
+  await assert.rejects(readCapped(new Response(endless), 1000), /troppo grande/)
+  assert.ok(sent < 100, 'lettura interrotta al tetto')
+})
+
+await check('loader ISF/Shadertoy: input malformato → { error }, mai un\'eccezione', () => {
+  const isf = h => `/*${h}*/\nvoid main(){ gl_FragColor = vec4(1.0); }`
+  for (const h of ['{"INPUTS":5}', '{"INPUTS":"x"}', '{"INPUTS":{"a":1}}']) {
+    assert.match(loadISF(isf(h)).error ?? '', /INPUTS|malformato/, h)
+  }
+  for (const h of ['{"INPUTS":[null,5,"x",{"NAME":7},{"NAME":"a b; evil"}]}', '{"PASSES":[null,3]}', '{"INPUTS":[{"NAME":"a","TYPE":"long","VALUES":[{}]}]}', '{"INPUTS":[{"NAME":"c","TYPE":"color","DEFAULT":[null]}]}']) {
+    const r = loadISF(isf(h))
+    assert.ok(r.error || typeof r.fragment === 'string', h)
+    assert.ok(!/evil/.test(r.fragment ?? ''), 'un NAME che non è un identificatore non entra nel GLSL')
+  }
+  for (const src of [undefined, null, 5, {}]) assert.ok(loadISF(src).error, String(src))
+  const ok = loadISF(isf('{"INPUTS":[{"NAME":"speed","TYPE":"float","MAX":2}]}'))
+  assert.equal(ok.params?.[0].key, 'speed', 'un header valido passa come prima')
+
+  for (const j of ['{"renderpass":[null]}', '{"renderpass":[5,"x"]}', '{"renderpass":[{"type":"image","code":"void mainImage(out vec4 c,in vec2 p){}","inputs":3}]}',
+    '{"renderpass":[{"type":"buffer","outputs":5,"code":7},{"type":"image","code":"void mainImage(out vec4 c,in vec2 p){}"}]}', '[null]', '[]', '{"Shader":5}']) {
+    const r = loadShadertoy(j)
+    assert.ok(r.error || typeof r.fragment === 'string', j)
+  }
+  for (const src of [undefined, null, 5]) assert.ok(loadShadertoy(src).error, String(src))
+  assert.ok(loadShadertoy('void mainImage(out vec4 c, in vec2 p){ c = vec4(1.0); }').fragment)
+})
+
+console.log(`[check-media] ${checks} check passati`)
