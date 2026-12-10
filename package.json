@@ -50,6 +50,7 @@
     "check:storage": "node scripts/check-storage.mjs",
     "check:venues": "node scripts/check-venues.mjs",
     "check:outputs": "node scripts/check-outputs.mjs",
+    "check:net": "node scripts/check-net.mjs",
     "check:reactivity": "node scripts/check-reactivity.mjs",
     "check:autovj": "node scripts/check-autovj.mjs",
     "check:phases": "node scripts/check-phases.mjs",
