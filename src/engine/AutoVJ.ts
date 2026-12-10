@@ -907,6 +907,12 @@ export const PHASE = {
   peakAbove: 0.03,
   peakRelease: 0.012,
   peakHoldMs: 2500,
+  /**
+   * After a drop the phase stays peak this long whatever the loudness says:
+   * `loud` (1.5 s) is still where the break left it, under the mean, and reads
+   * as groove on the very next frame — then as a second peak ~5 s later.
+   */
+  dropHoldMs: 8000,
   /** in a break, loudness this far above where the break started = the build (0.02 is 1.6 dB) */
   buildAbove: 0.02,
 }
@@ -1009,6 +1015,7 @@ export class AutoVJ {
   private loud = 0
   private loudMean = -1
   private loudHighSince = -1
+  private peakHoldUntil = 0
   private elapsed = 0
 
   // phrase clock
@@ -1115,6 +1122,7 @@ export class AutoVJ {
     this.loud = 0
     this.loudMean = -1
     this.loudHighSince = -1
+    this.peakHoldUntil = 0
     this.elapsed = 0
     this.lastBeatAt = 0
     this.lastFrameAt = 0
@@ -1157,6 +1165,7 @@ export class AutoVJ {
     if ((this.phase === 'break' || this.phase === 'build') && t - this.breakSince > 4000 && rise > PHASE.dropRise) {
       this.setPhase('peak')
       this.loudHighSince = t
+      this.peakHoldUntil = t + PHASE.dropHoldMs
       this.kickLowSince = -1
       this.swing = PHASE.kickBack          // assume the kick is back; the envelope confirms in a beat
       this.nextPalette(config)
@@ -1206,7 +1215,7 @@ export class AutoVJ {
         }
       } else {
         this.loudHighSince = -1
-        if (this.phase === 'peak' && above < PHASE.peakRelease) this.setPhase('groove')
+        if (this.phase === 'peak' && above < PHASE.peakRelease && t >= this.peakHoldUntil) this.setPhase('groove')
       }
     }
 

@@ -151,6 +151,7 @@ function run(genre, script) {
   const events = []
   vj.onSceneChange = (scene, cut, phase) => events.push({ t: clock, scene, cut, phase, beat: beats })
   vj.onPaletteChange = (p) => events.push({ t: clock, palette: p })
+  vj.onPhaseChange = (p) => events.push({ t: clock, to: p })
   vj.setGenre(genre)
   vj.setEnabled(true)
   let clock = 0, beats = 0, nextBeat = 0
@@ -163,6 +164,8 @@ function run(genre, script) {
     while (clock < end) {
       const beat = step.beats !== false && clock >= nextBeat
       if (beat) { nextBeat += beatMs; beats++ }
+      // the grid keeps running under a break: without this the first frames after it fired one beat each
+      else if (clock >= nextBeat) nextBeat += beatMs
       const barPhase = ((clock / beatMs) % 4) / 4
       const sinceBeat = (clock % beatMs)
       const spike = step.beats !== false ? 0.28 * Math.exp(-sinceBeat / 120) : 0
@@ -226,6 +229,36 @@ check('il drop taglia sul primo kick, su una scena di picco, con palette nuova',
   assert.deepEqual(drop.cut, DROP_CUT)
   const pal = events.find(e => e.palette && e.t >= 32000 && e.t <= drop.t)
   assert.ok(pal, 'nessuna palette nuova sul drop')
+})
+
+check('dopo il drop il picco tiene: niente groove al fotogramma dopo, niente seconda scena', () => {
+  // the drop is louder than the groove before it, but `loud` starts from the break's level
+  const { events, vj, beatMs } = run('hard-tekno', [
+    { ms: 90000, energy: 0.5, bass: 0.6, energyRaw: 0.45 },
+    { ms: 20000, energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.22 },
+    { ms: 30000, energy: 0.9, bass: 0.95, energyRaw: 0.5 },
+  ])
+  const drop = scenes(events).find(e => e.t >= 110000 && e.phase === 'peak')
+  assert.ok(drop && drop.cut.seconds === 0 && drop.t < 110500, 'nessun drop')
+  const after = events.filter(e => e.t > drop.t)
+  assert.deepEqual(after.filter(e => e.to).map(e => e.to), [], 'la fase ha lasciato il picco dopo il drop')
+  // the next scene is the peak's own half phrase, not one fired by a groove → peak bounce
+  const halfPhraseMs = GENRE_CONFIGS['hard-tekno'].phraseBars * 2 * beatMs
+  const next = scenes(after)[0]
+  assert.ok(!next || next.t - drop.t > halfPhraseMs - 4 * beatMs, `seconda scena ${((next?.t - drop.t) / 1000).toFixed(1)} s dopo il drop`)
+  assert.equal(vj.getPhase(), 'peak')
+})
+
+check('un drop piu\' piano della media torna groove solo finita la tenuta', () => {
+  const { events } = run('hard-tekno', [
+    { ms: 90000, energy: 0.5, bass: 0.6, energyRaw: 0.45 },
+    { ms: 20000, energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.22 },
+    { ms: 30000, energy: 0.9, bass: 0.95, energyRaw: 0.3 },
+  ])
+  const drop = scenes(events).find(e => e.t >= 110000 && e.phase === 'peak')
+  const groove = events.find(e => e.to === 'groove' && e.t > drop.t)
+  assert.ok(groove, 'il picco non si e\' mai rilasciato')
+  assert.ok(groove.t - drop.t >= 8000 - 20, `groove ${((groove.t - drop.t) / 1000).toFixed(1)} s dopo il drop`)
 })
 
 check('la salita: pausa che si alza senza kick, poi il drop la chiude', () => {
