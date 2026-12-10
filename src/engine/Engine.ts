@@ -853,6 +853,13 @@ export class Engine {
   private transitionDuration = 0.8 // seconds
   private transitionProgress = -1  // -1 = not transitioning
   private transitionFrom: EffectId = 'tunnel'
+  /**
+   * Type and duration of the transition that is running, taken when it
+   * started. The Auto VJ and the idle fade set theirs, call setEffect and put
+   * the user's back in the same tick: read live, every frame after the first
+   * (and the snapshot for the output window) saw the user's values.
+   */
+  private transitionLive: { type: TransitionType; duration: number } = { type: 'crossfade', duration: 0 }
   private transitionOldMaterial: THREE.ShaderMaterial | null = null
   private rtTransition: THREE.WebGLRenderTarget
   private transitionMaterial: THREE.ShaderMaterial
@@ -1771,6 +1778,7 @@ export class Engine {
     this.quad.material = this.mainMaterial
     this.currentEffect = id
     this.transitionProgress = 0
+    this.transitionLive = { type: this.transitionType, duration: this.transitionDuration }
 
     // Emit state with transition info for output window. The panels listen
     // too: with a transition > 0 the grid, the "In onda" line and the params
@@ -3357,7 +3365,7 @@ export class Engine {
       customImageInputs: this.usingCustom ? this.customImageInputs : undefined,
       customImages: this.usingCustom ? this.customImages : undefined,
       customImagePaths: this.usingCustom ? this.currentImagePaths() : undefined,
-      transition: this.transitionProgress >= 0 ? { type: this.transitionType, duration: this.transitionDuration, fromEffect: this.transitionFrom } : undefined,
+      transition: this.transitionProgress >= 0 ? { ...this.transitionLive, fromEffect: this.transitionFrom } : undefined,
       transitionType: this.transitionType,
       transitionDuration: this.transitionDuration,
       transitionBeatSync: this.transitionBeatSync,
@@ -3780,7 +3788,7 @@ export class Engine {
 
       // Effect transition blending
       if (this.transitionProgress >= 0 && this.transitionOldMaterial) {
-        this.transitionProgress += dt / Math.max(this.transitionDuration, 0.01)
+        this.transitionProgress += dt / Math.max(this.transitionLive.duration, 0.01)
 
         if (this.transitionProgress >= 1) {
           // Transition complete
@@ -3800,7 +3808,7 @@ export class Engine {
           tu.tOld.value = this.rtTransition.texture
           tu.tNew.value = cur.texture
           tu.uProgress.value = this.transitionProgress
-          tu.uType.value = TRANSITION_TYPE_INDEX[this.transitionType]
+          tu.uType.value = TRANSITION_TYPE_INDEX[this.transitionLive.type] ?? 0
           this.renderPass(this.transitionMaterial, alt)
           swap()
         }
