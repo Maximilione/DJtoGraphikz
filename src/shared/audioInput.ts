@@ -22,7 +22,7 @@ const VIRTUAL_CALL = /teams|zoom(?!\s+[a-z]-?\d)|webex|krisp|discord|skype|slack
 // hand in the menu still stands.
 const NOT_A_CARD = new RegExp([
   // loopback / virtual drivers
-  'blackhole', 'loopback', 'soundflower', 'vb-?audio', 'vb-?cable', 'cable (output|input)', 'voicemeeter', 'virtual',
+  'blackhole', 'soundflower', 'vb-?audio', 'vb-?cable', 'cable (output|input)', 'voicemeeter', 'virtual',
   'ishowu', 'rogue amoeba', 'stereo mix', 'missaggio stereo', 'what u hear', '\\bmonitor of\\b',
   // video tools
   '\\bobs\\b', '\\bndi\\b', 'streamlabs', 'xsplit', 'snap camera', 'epoccam', 'droidcam', 'iriun',
@@ -34,8 +34,21 @@ const NOT_A_CARD = new RegExp([
   // phones and tablets
   'iphone', 'ipad', 'continuity',
   // monitors with a microphone
-  'display', '\\bmonitor\\b', 'ultrafine', '\\bhdmi\\b', 'displayport',
+  'display', 'ultrafine', '\\bhdmi\\b', 'displayport',
 ].join('|'), 'i')
+// "Loopback" and "Monitor" are also channels of a real interface, which then
+// names itself in brackets: "Loopback 1-2 (Focusrite USB Audio)", "Monitor Mix
+// (Audient iD4)". Without a card in brackets they are the driver and the screen.
+const LOOPBACK_OR_MONITOR = /loopback|\bmonitor\b/i
+/** The card a channel names in brackets — not when the brackets are the screen itself: "Microphone (LG Monitor)" */
+const cardInBrackets = (label: string) => {
+  const inside = /\(([^)]*)/.exec(label)?.[1] ?? ''
+  return /[a-z]{3}/i.test(inside) && !LOOPBACK_OR_MONITOR.test(inside)
+}
+// Real sources the list above would catch by a word: Dante Virtual Soundcard is
+// the venue's audio network, and an HDMI grabber (the mixer's or a camera's
+// program feed, with its audio) is not a monitor's microphone nor a webcam.
+const REAL_SOURCE = /\bdante\b|\bdvs\b|cam link|\bhdmi\b.*\bcapture\b|\bcapture\b.*\bhdmi\b/i
 // Chromium labels the default entry "Default - <real device>": judge the device behind it
 const DEFAULT_PREFIX = /^(default|communications|predefinit\w*)\s*-\s*/i
 
@@ -58,7 +71,8 @@ export function isVirtualCallLabel(label: string): boolean {
 
 /** Loopback, virtual, camera, phone, monitor: an input, but not a sound card to switch to unasked. */
 export function isNotACardLabel(label: string): boolean {
-  return NOT_A_CARD.test(label)
+  if (REAL_SOURCE.test(label)) return false
+  return NOT_A_CARD.test(label) || (LOOPBACK_OR_MONITOR.test(label) && !cardInBrackets(label))
 }
 
 /** A label without Chromium's "Default - " alias: the same card reads the same either way. */

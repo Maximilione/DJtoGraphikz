@@ -79,7 +79,8 @@ for (const l of ['BlackHole 2ch', 'BlackHole 16ch', 'Loopback Audio', 'Loopback 
   'Stereo Mix (Realtek(R) Audio)', 'Monitor of Built-in Audio Analog Stereo', 'iShowU Audio Capture',
   'HD Pro Webcam C920', 'Logitech BRIO', 'Logitech StreamCam', 'C922 Pro Stream Webcam', 'FaceTime HD Camera', 'USB Camera', 'Razer Kiyo', 'OBSBOT Tiny 2 Microphone', 'Elgato Facecam',
   'Microfono di iPhone di Max', "Max's iPhone Microphone", 'iPad Microphone', 'Continuity Camera Microphone',
-  'Studio Display Microphone', 'LG UltraFine Display Audio', 'DELL U2723QE (HDMI)', 'Microfono monitor LG']) {
+  'Studio Display Microphone', 'LG UltraFine Display Audio', 'DELL U2723QE (HDMI)', 'Microfono monitor LG', 'LG Monitor (HDMI)', 'Loopback Audio (2ch)', 'Microphone (LG Monitor)', 'Microfono (Monitor Dell S2721)',
+  'Rekordbox Virtual Audio', 'Monitor of Scarlett 2i2 USB Analog Stereo']) {
   assert.equal(isNotACardLabel(l), true, l + ' non e\' una scheda audio')
   assert.equal(findExternal([...MACMIC, d('v', l)]), undefined, l + ': nessuno switch dal microfono')
   assert.equal(pickInput([...MACMIC, d('v', l)]), 'default', l + ': non scelto da solo')
@@ -89,7 +90,10 @@ for (const l of ['BlackHole 2ch', 'BlackHole 16ch', 'Loopback Audio', 'Loopback 
 // ...e le schede vere non ci cascano dentro
 for (const l of ['Scarlett 2i2 USB', 'Focusrite USB Audio', 'UMC202HD 192k', 'Behringer UMC204HD (1397:0508)', 'Traktor Audio 2 MK2', 'Native Instruments Traktor Audio 10',
   'DJM-900NXS2', 'Pioneer DJM-V10', 'XDJ-RX3', 'Allen & Heath Xone:96', 'ZOOM H6 Audio', 'ZOOM L-12 Audio', 'USB Audio CODEC', 'Soundcraft Ui24', 'Mackie Onyx',
-  'Line (Focusrite USB Audio)', 'Microphone (USB Audio Device)', 'DDJ-FLX4', 'MOTU M2', 'Audient iD4', 'Komplete Audio 6', 'Rane Seventy-Two', 'Denon DJ Prime 4', 'Line 6 UX2', 'Steinberg UR22mkII'])
+  'Line (Focusrite USB Audio)', 'Microphone (USB Audio Device)', 'DDJ-FLX4', 'MOTU M2', 'Audient iD4', 'Komplete Audio 6', 'Rane Seventy-Two', 'Denon DJ Prime 4', 'Line 6 UX2', 'Steinberg UR22mkII',
+  // la rete audio del locale, i canali loopback/monitor di un'interfaccia vera (che si nomina tra parentesi), i grabber HDMI
+  'Dante Virtual Soundcard', 'DVS Receive 1-2', 'Dante Via', 'Loopback 1-2 (Focusrite USB Audio)', 'Loopback (MOTU M Series)', 'Monitor Mix (Audient iD4)',
+  'USB3.0 HDMI Capture', 'USB Capture HDMI', 'Cam Link 4K'])
   assert.equal(findExternal([...MACMIC, d('u', l)])?.deviceId, 'u', l + ' deve essere trovata come scheda esterna')
 assert.ok(isVirtualCallLabel('ZoomAudioDevice') && isVirtualCallLabel('Zoom') && !isVirtualCallLabel('ZOOM H6 Audio') && !isVirtualCallLabel('ZOOM U-44 Audio'), 'Zoom app, non Zoom registratore')
 console.log('controlli ok')
