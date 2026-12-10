@@ -311,8 +311,13 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     if (!engine) { setError('Engine non pronto'); return }
     try {
       setError(null)
-      // the chosen input not plugged in: ask for it anyway, the analyser falls back and takes it back when it shows up
-      const id = preferred && !devices.some(d => d.deviceId === preferred) ? preferred : selectedDevice
+      // The chosen input, not the one the menu sits on: after a fallback the menu
+      // shows the substitute, and Stop → Start made it the choice (saved, and the
+      // card that came back was never taken again). Listed: the usual pick (the room
+      // mic still gives way to a card). Not plugged in: asked for anyway, the
+      // analyser falls back and takes it back when it shows up.
+      const id = !preferred ? selectedDevice
+        : devices.some(d => d.deviceId === preferred) ? pickInput(devices, preferred) : preferred
       await engine.audioAnalyzer.start(id || undefined)
       applyAnalyzerSettings()
       setAudioActive(true)
