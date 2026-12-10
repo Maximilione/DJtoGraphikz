@@ -144,6 +144,12 @@ const api = {
     ipcRenderer.on('prolink:track', handler)
     return () => { ipcRenderer.removeListener('prolink:track', handler) }
   },
+  // A port that would not bind: main has stopped the link
+  onProLinkError: (callback: (message: string) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, message: string) => callback(message)
+    ipcRenderer.on('prolink:error', handler)
+    return () => { ipcRenderer.removeListener('prolink:error', handler) }
+  },
 
   // Output window status (U1.3)
   getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[] }> =>

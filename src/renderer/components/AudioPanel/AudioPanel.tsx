@@ -116,6 +116,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     window.api.setProLink(on)
     if (!on) engine?.audioAnalyzer.proLink.reset()
   }, [bpmMode, engine])
+  // main gave up on a port (taken, refused): the mode is selected but nothing listens
+  useEffect(() => window.api.onProLinkError(m => setError(`Pro DJ Link non parte (${m}). Chiudi l'altro programma che usa la rete dei CDJ e riseleziona il modo.`)), [])
   const [manualBpm, setManualBpm] = useState(saved.manualBpm ?? 128)
   const [displayBpm, setDisplayBpm] = useState(128)
   const [sensitivity, setSensitivity] = useState(saved.sensitivity ?? 0.5)

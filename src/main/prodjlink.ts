@@ -30,7 +30,7 @@ const KEEP_ALIVE_MS = 1500
 const DEVICE_TIMEOUT_MS = 10000
 const OUR_NAME = 'DJtoGraphikz'
 
-interface Iface { address: string; netmask: string; mac: string }
+export interface Iface { address: string; netmask: string; mac: string }
 
 let sockets: Socket[] = []
 let timer: ReturnType<typeof setInterval> | null = null
@@ -49,15 +49,49 @@ const BEAT_SILENCE_MS = 2500
 
 const ipNum = (ip: string) => ip.split('.').reduce((n, o) => ((n << 8) | +o) >>> 0, 0)
 const ipBytes = (ip: string) => ip.split('.').map(Number)
-const sameSubnet = (a: Iface, ip: string) =>
+export const sameSubnet = (a: Iface, ip: string) =>
   ((ipNum(a.address) & ipNum(a.netmask)) >>> 0) === ((ipNum(ip) & ipNum(a.netmask)) >>> 0)
 
-/** The LAN interface: the one the decks are on once we have heard one, else the first real one. */
-function pickInterface(peerIp?: string): Iface | null {
-  const all = Object.values(networkInterfaces()).flat()
-    .filter((i): i is NonNullable<typeof i> => !!i && i.family === 'IPv4' && !i.internal && i.mac !== '00:00:00:00:00:00')
-  return (peerIp && all.find(i => sameSubnet(i, peerIp))) || all[0] || null
+const localIfaces = (): Iface[] => Object.values(networkInterfaces()).flat()
+  .filter((i): i is NonNullable<typeof i> => !!i && i.family === 'IPv4' && !i.internal && i.mac !== '00:00:00:00:00:00')
+
+/**
+ * Which interface a keep-alive from `from` (declaring `declaredIp`) puts us
+ * on, or null when it is not a deck we listen to. The protocol has no
+ * authentication, so the fence is the wire:
+ * - the packet comes from the address it declares;
+ * - that address is on a subnet this machine is on (a broadcast never crosses
+ *   a router, so a real deck always is);
+ * - once decks are alive on one subnet, a keep-alive from another does not
+ *   move us off it (it used to flip the interface, and with it where our own
+ *   keep-alive went, at every packet from the other side).
+ * Pure: scripts/check-prodjlink.mjs drives it.
+ */
+export function ifaceForAnnounce(cur: Iface | null, all: Iface[], declaredIp: string, from: string, liveDecks: number): Iface | null {
+  if (declaredIp !== from) return null
+  if (cur && sameSubnet(cur, from)) return cur
+  if (liveDecks > 0) return null
+  return all.find(i => sameSubnet(i, from)) ?? null
 }
+
+/**
+ * The interface to announce from, re-read every keep-alive: after a DHCP
+ * renewal the old address was still in our packets and the decks answered to
+ * nobody. Same subnet → the fresh entry; subnet gone → the old one while decks
+ * are still listed (they time out by themselves), else the first real one.
+ */
+export function refreshIface(cur: Iface | null, all: Iface[], liveDecks: number): Iface | null {
+  if (!cur) return all[0] ?? null
+  return all.find(i => sameSubnet(i, cur.address)) ?? (liveDecks > 0 ? cur : all[0] ?? null)
+}
+
+/**
+ * Beats and status count only from a deck that announced itself, and from
+ * that deck's address: three UDP packets from any host used to be enough to
+ * become the master and take the tempo.
+ */
+export const fromAnnounced = (devices: Map<number, { ip: string }>, device: number, from: string): boolean =>
+  devices.get(device)?.ip === from
 
 function broadcastOf(i: Iface): string {
   const n = (ipNum(i.address) | ~ipNum(i.netmask)) >>> 0
@@ -96,10 +130,20 @@ function start(win: BrowserWindow): void {
     send('prolink:track', { device: followed, trackId, master: masters.get(followed) === true })
   }
 
+  // A port that does not bind is a link that will never hear a deck: say so
+  // and stop, instead of a mode that looks on and stays silent all night.
+  const bind = (port: number, onMessage: (msg: Buffer, from: string) => void) => bindUdp(port, onMessage, err => {
+    if (!sockets.length) return   // the other two ports fail too: one notice
+    stop()
+    send('prolink:error', `porta UDP ${port}: ${err.message}`)
+  })
+
   const announce = bind(PORT_ANNOUNCE, (msg, from) => {
     const d = parseKeepAlive(msg)
     if (!d) return
-    if (!iface || !sameSubnet(iface, from)) iface = pickInterface(from) ?? iface
+    const on = ifaceForAnnounce(iface, localIfaces(), d.ip, from, devices.size)
+    if (!on) return
+    iface = on
     // Our own keep-alive comes back on the broadcast: not a deck, and it would
     // never expire because it renews itself every 1.5s.
     if (d.device === deviceNumber && iface && d.ip === iface.address) return
@@ -109,29 +153,33 @@ function start(win: BrowserWindow): void {
       console.log(`[ProDJLink] il numero ${d.device} e' di "${d.name}": divento il lettore virtuale #${deviceNumber}`)
     }
     const known = devices.get(d.device)
+    // A number already held by a live deck at another address stays with it:
+    // the newcomer would otherwise take the real deck's beats away with one packet.
+    if (known && known.ip !== d.ip) return
     devices.set(d.device, { name: d.name, ip: d.ip, seen: Date.now() })
     if (!known) console.log(`[ProDJLink] lettore in rete: "${d.name}" #${d.device} (${d.ip})`)
     // a deck renamed on the same number is a change the list must show too
     if (!known || known.name !== d.name) send('prolink:devices', deviceList())
   })
-  const beats = bind(PORT_BEAT, msg => {
+  const beats = bind(PORT_BEAT, (msg, from) => {
     const b = parseBeat(msg)
-    if (!b) return
+    if (!b || !fromAnnounced(devices, b.device, from)) return
     send('prolink:beat', { ...b, master: masters.get(b.device) })
     beatAt.set(b.device, Date.now())
     checkTrack()
   })
-  const status = bind(PORT_STATUS, msg => {
+  const status = bind(PORT_STATUS, (msg, from) => {
     const s = parseStatus(msg)
-    if (!s) return
+    if (!s || !fromAnnounced(devices, s.device, from)) return
     masters.set(s.device, s.master)
     tracks.set(s.device, s.trackId)
     checkTrack()
   })
   sockets = [announce, beats, status]
-  iface = pickInterface()
+  iface = refreshIface(null, localIfaces(), 0)
 
   timer = setInterval(() => {
+    iface = refreshIface(iface, localIfaces(), devices.size)
     // Keep-alive: without it the decks never send us status, and without
     // status we cannot tell which deck is master.
     if (iface && announce) {
@@ -168,12 +216,15 @@ function stop(): void {
   console.log('[ProDJLink] fermato: nessun ascolto UDP')
 }
 
-function bind(port: number, onMessage: (msg: Buffer, from: string) => void): Socket {
+function bindUdp(port: number, onMessage: (msg: Buffer, from: string) => void, onBindError: (err: Error) => void): Socket {
   // reuseAddr: rekordbox or a second tool on the same machine may hold these
   // ports too; broadcast traffic reaches every binder.
   const s = createSocket({ type: 'udp4', reuseAddr: true })
   s.on('message', (msg, rinfo) => { try { onMessage(msg, rinfo.address) } catch { /* malformed: drop */ } })
-  s.on('error', err => console.error(`[ProDJLink] porta ${port}: ${err.message}`))
+  s.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`[ProDJLink] porta ${port}: ${err.message}`)
+    if (err.syscall === 'bind') onBindError(err)
+  })
   s.bind(port, '0.0.0.0', () => { try { s.setBroadcast(true) } catch { /* not fatal: we still hear */ } })
   return s
 }
