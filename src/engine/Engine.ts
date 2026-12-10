@@ -7,7 +7,7 @@ import { PRESENCE_DEFAULT, sanitizePresence } from './presence'
 import { IMPACT_DEFAULT, IMPACT_NEUTRAL, impactActive, newImpactRuntime, sanitizeImpact, stepImpact, type ImpactOut, type ImpactState } from './impact'
 import { TrackChangeDetector, type TrackChangeEvent } from './audio/TrackChange'
 import type { Phase } from './AutoVJ'
-import { COMMON_PARAMS, EFFECT_PARAMS, type EffectParam, type ParamState, type AudioSource, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
+import { COMMON_PARAMS, EFFECT_PARAMS, type EffectParam, type ParamState, type AudioSource, sanitizeEffectParams, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
 import { recommendedFor } from './recommendedMappings'
 import { GifDecoder, GifFrame } from './GifDecoder'
 import { splitCustomPasses } from './customPasses'
@@ -2232,7 +2232,8 @@ export class Engine {
   private effParamValue(def: EffectParam): number {
     const st = this.paramBucket()[def.key]
     const base = this.withIntensity(def, st?.value ?? def.default)
-    if (!st || st.source === 'none' || st.depth === 0) return base
+    // a source that is not a string (a hand-written file) or a depth of 0/NaN: no modulation, no throw
+    if (!st || typeof st.source !== 'string' || st.source === 'none' || !st.depth) return base
 
     let mod: number
     if (st.source.startsWith('lfo-')) {
@@ -2707,7 +2708,7 @@ export class Engine {
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.motionBlur === 'number') this.motionBlur = state.motionBlur
     if (state.grade) this.setGrade(state.grade)
-    if (state.effectParams) this.paramState = state.effectParams
+    if (state.effectParams) this.paramState = sanitizeEffectParams(state.effectParams)
     if (state.transitionType) this.transitionType = state.transitionType
     if (typeof state.transitionBeatSync === 'boolean') this.transitionBeatSync = state.transitionBeatSync
     if (typeof state.colorSpeed === 'number') this.setColorTransitionSpeed(state.colorSpeed)
@@ -2776,7 +2777,7 @@ export class Engine {
   /** Apply engine state received over IPC (output window) */
   applyRemoteState(state: EngineState) {
     this.remoteStateCount++
-    if (state.effectParams) this.paramState = state.effectParams
+    if (state.effectParams) this.paramState = sanitizeEffectParams(state.effectParams)
     if (state.customShader) {
       // Recompile only when the source actually changed — the shader now
       // rides every snapshot, and validation renders are not free
@@ -3239,7 +3240,7 @@ export class Engine {
 
   applyPreset(preset: Preset) {
     // Batch: update post and colors without emitting state individually
-    this.postChain = preset.post
+    this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
       .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
     this.targetColors[0].set(preset.colors[0])
@@ -3252,7 +3253,7 @@ export class Engine {
     if (typeof preset.crossfade === 'number') this.setCrossfade(preset.crossfade)
     if (preset.blendMode && BLEND_MODES.includes(preset.blendMode)) this.blendMode = preset.blendMode
     if (typeof preset.maskSoft === 'number') this.maskSoft = preset.maskSoft
-    if (preset.effectParams) this.paramState = JSON.parse(JSON.stringify(preset.effectParams))
+    if (preset.effectParams) this.paramState = sanitizeEffectParams(preset.effectParams)   // a fresh copy: the look keeps its own
 
     if (preset.customShader) {
       if (!this.usingCustom || preset.customShader !== this.customShaderSource) {

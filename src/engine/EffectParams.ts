@@ -51,6 +51,46 @@ export interface ParamState {
   lfoRate?: number
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * `effectParams` out of a preset, a settings snapshot or the other window, as
+ * a fresh copy the engine can read every frame without checking. A file
+ * written by hand or by somebody else's tool carried a bucket that was a
+ * string, an entry without `source`: effParamValue threw inside the frame,
+ * both windows froze, and the snapshot — already persisted — froze them again
+ * at every start. An entry without a finite value is dropped (the default
+ * applies); a bad source, depth or lfoRate falls back, the value stays.
+ */
+export function sanitizeEffectParams(raw: unknown): Record<string, Record<string, ParamState>> {
+  const out: Record<string, Record<string, ParamState>> = {}
+  if (!isObj(raw)) return out
+  for (const [fx, bucket] of Object.entries(raw)) {
+    if (fx === '__proto__' || !isObj(bucket)) continue
+    const b: Record<string, ParamState> = {}
+    for (const [key, st] of Object.entries(bucket)) {
+      if (key === '__proto__' || !isObj(st) || typeof st.value !== 'number' || !Number.isFinite(st.value)) continue
+      const depth = typeof st.depth === 'number' && Number.isFinite(st.depth) ? Math.max(-1, Math.min(1, st.depth)) : 0.5
+      b[key] = { value: st.value, source: AUDIO_SOURCES.includes(st.source as AudioSource) ? st.source as AudioSource : 'none', depth }
+      if (typeof st.lfoRate === 'number' && Number.isFinite(st.lfoRate)) b[key].lfoRate = Math.max(0.25, Math.min(64, st.lfoRate))
+    }
+    out[fx] = b
+  }
+  return out
+}
+
+/**
+ * The parts of a preset Engine.applyPreset reads as given: `post` a list (or
+ * absent), three colour strings, `effectParams` an object (or absent). What is
+ * inside effectParams is the sanitizer's job, not the validators'.
+ */
+export function presetShapeOk(p: unknown): boolean {
+  if (!isObj(p)) return false
+  return (p.post == null || Array.isArray(p.post))
+    && Array.isArray(p.colors) && p.colors.length >= 3 && p.colors.slice(0, 3).every(c => typeof c === 'string')
+    && (p.effectParams == null || isObj(p.effectParams))
+}
+
 // Engine-level params available on every effect without touching the shaders:
 // speed drives a per-effect time accumulator, reactivity scales the audio uniforms.
 export const COMMON_PARAMS: EffectParam[] = [

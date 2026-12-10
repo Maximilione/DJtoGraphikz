@@ -7,6 +7,7 @@
  * into sequences whose steps all inherit the list-wide interval.
  */
 import type { Preset, TransitionType, GifSyncMode } from '@engine/Engine'
+import { presetShapeOk } from '@engine/EffectParams'
 import { imageMime, IMAGE_RE } from '../../../shared/mediaFormats'
 import { OVERLAY_DEFAULTS } from './sequencePlayer'
 
@@ -99,7 +100,7 @@ export function clampHold(hold: number, mode: SequenceMode): number {
  */
 const okPreset = (p: unknown): p is Preset => {
   const x = p as Preset
-  return !!x && typeof x === 'object' && Array.isArray(x.post) && Array.isArray(x.colors) && x.colors.length >= 3
+  return !!x && typeof x === 'object' && Array.isArray(x.post) && presetShapeOk(x)
 }
 
 const KINDS = new Set(['image', 'gif', 'text'])
