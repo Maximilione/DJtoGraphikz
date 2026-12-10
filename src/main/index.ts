@@ -20,7 +20,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
-import { DEFAULT_OUTPUT as DEFAULT_CFG, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
+import { DEFAULT_OUTPUT as DEFAULT_CFG, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 
 let controlWindow: BrowserWindow | null = null
 let quitting = false
@@ -78,6 +78,10 @@ interface Output {
 /** id 1 is the projector every existing feature (and the release gate) means. */
 const PRIMARY = 1
 const outputs = new Map<number, Output>()
+/** The list the renderer last asked for: what "Riapri uscita" and a returning display rebuild from */
+let wantedCfgs: OutputCfg[] = [DEFAULT_CFG]
+/** Outputs on the list with no display to go on (unplugged, or another output is on it): the chip names them */
+const waiting = new Set<number>()
 
 function primaryOutput(): Output | null {
   const o = outputs.get(PRIMARY)
@@ -114,12 +118,25 @@ function replayShow(send: (channel: string, ...args: unknown[]) => void, cfg: Ou
 // resolves simpleFullScreen against the CURRENT screen, so toggling fullscreen
 // eventually lands the output on the laptop and the projector goes black
 // (seen in a session log: display 2 → 1050px → display 1 fullscreen).
-function targetDisplay(o: Output) {
+// Never a display another output is on: the fallback used to be "the first
+// screen that is not the laptop" for every output, so a second wall whose own
+// screen was missing came up on top of the first (rules in pickDisplay).
+function pickOutputDisplay(id: number, wantedIds: (number | null)[]): Electron.Display | undefined {
   const all = screen.getAllDisplays()
-  return all.find(d => d.id === o.displayId)
-    ?? all.find(d => d.id === o.cfg.displayId)
-    ?? all.find(d => d.bounds.x !== 0 || d.bounds.y !== 0)
-    ?? screen.getPrimaryDisplay()
+  const control = controlWindow && !controlWindow.isDestroyed()
+    ? screen.getDisplayMatching(controlWindow.getBounds()).id : null
+  const picked = pickDisplay(
+    all.map(d => ({ id: d.id, internal: d.internal, x: d.bounds.x, y: d.bounds.y })),
+    wantedIds,
+    liveOutputs().filter(o => o.id !== id).map(o => o.displayId),
+    [control, ...wantedCfgs.map((c, i) => i + 1 === id ? null : c.displayId)],
+    id === PRIMARY,
+  )
+  return all.find(d => d.id === picked)
+}
+
+function targetDisplay(o: Output) {
+  return pickOutputDisplay(o.id, [o.displayId, o.cfg.displayId])
 }
 
 /**
@@ -136,8 +153,17 @@ function targetDisplay(o: Output) {
  */
 function setOutputFullscreen(o: Output, on: boolean) {
   const win = o.win
-  const d = targetDisplay(o)
-  o.displayId = d.id
+  const own = targetDisplay(o)
+  // A second wall with nowhere of its own stays a window: full screen on the
+  // display it happens to sit on is full screen over another output.
+  if (!own && on && o.id !== PRIMARY) {
+    logLine('output', `uscita ${o.id}: nessuno schermo libero, resta in finestra`)
+    return
+  }
+  // No display of its own (unplugged, single screen): work on the one it is
+  // on, without claiming it — another output may be there.
+  const d = own ?? screen.getDisplayMatching(win.getBounds())
+  if (own) o.displayId = own.id
   // never leave a stale macOS fullscreen state behind (older versions set it)
   if (win.isSimpleFullScreen()) win.setSimpleFullScreen(false)
   if (win.isFullScreen()) win.setFullScreen(false)
@@ -337,13 +363,21 @@ function createControlWindow(): BrowserWindow {
   return win
 }
 
-function createOutputWindow(id: number, cfg: OutputCfg): Output {
-  // The configured display wins; otherwise fall back to the old heuristic
-  // (first screen that is not the laptop) so a first run still finds the
-  // projector on its own.
-  const displays = screen.getAllDisplays()
-  const externalDisplay = displays.find(d => d.id === cfg.displayId)
-    ?? displays.find(d => d.bounds.x !== 0 || d.bounds.y !== 0)
+function createOutputWindow(id: number, cfg: OutputCfg): Output | null {
+  // The configured display wins; otherwise an external screen nobody else is
+  // on, so a first run still finds the projector on its own.
+  const externalDisplay = pickOutputDisplay(id, [cfg.displayId])
+  // Only the projector opens without a display (as a window, for dev): any
+  // other output would be a second window over the first wall.
+  if (!externalDisplay && id !== PRIMARY) {
+    if (!waiting.has(id)) {
+      waiting.add(id)
+      logLine('output', `uscita ${id}: schermo ${cfg.displayId ?? 'automatico'} non collegato o gia' occupato, non la apro`)
+      notifyOutputChanged()
+    }
+    return null
+  }
+  waiting.delete(id)
 
   const bounds = externalDisplay
     ? externalDisplay.bounds
@@ -484,7 +518,8 @@ function createOutputWindow(id: number, cfg: OutputCfg): Output {
  * cannot leave a window nobody is tracking.
  */
 function reconcileOutputs(list: OutputCfg[]) {
-  const wanted = list.length ? list : [DEFAULT_CFG]
+  const wanted = wantedCfgs = list.length ? list : [DEFAULT_CFG]
+  for (const id of waiting) if (id > wanted.length) waiting.delete(id)
   // Close the extra ones first: the display one of them frees may be claimed
   // by an output below.
   for (const [id, o] of [...outputs]) {
@@ -497,7 +532,7 @@ function reconcileOutputs(list: OutputCfg[]) {
     const id = i + 1
     const o = outputs.get(id)
     if (!o || o.win.isDestroyed()) { createOutputWindow(id, cfg); return }
-    const moved = cfg.displayId !== null && cfg.displayId !== o.displayId && screen.getAllDisplays().some(d => d.id === cfg.displayId)
+    const moved = cfg.displayId !== null && cfg.displayId !== o.displayId && pickOutputDisplay(id, [cfg.displayId])?.id === cfg.displayId
     const prev = o.cfg
     o.cfg = cfg
     o.win.webContents.send('output:slice', cfg)
@@ -507,7 +542,13 @@ function reconcileOutputs(list: OutputCfg[]) {
       o.win.webContents.send('output:set-resolution', cfg.width, cfg.height)
     }
     // without the assignment targetDisplay keeps resolving the old display and `moved` is true on every tick
-    if (moved) { o.displayId = cfg.displayId; setOutputFullscreen(o, true) }
+    if (moved) { o.displayId = cfg.displayId; setOutputFullscreen(o, true); return }
+    // Placed on its own (at start, before the list said who goes where) on the
+    // screen another output is configured for: leave it, if there is a free one.
+    if (cfg.displayId === null && wanted.some((c, j) => j !== i && c.displayId !== null && c.displayId === o.displayId)) {
+      const free = pickOutputDisplay(id, [null])
+      if (free) { o.displayId = free.id; setOutputFullscreen(o, o.win.isAlwaysOnTop()) }
+    }
   })
   notifyOutputChanged()
 }
@@ -521,7 +562,8 @@ function notifyOutputChanged() {
 
 // Recreate the projector on demand if the user closed it
 function ensureOutputWindow(): Output {
-  return primaryOutput() ?? createOutputWindow(PRIMARY, outputs.get(PRIMARY)?.cfg ?? DEFAULT_CFG)
+  // never null for the projector: it opens as a window when it has no display
+  return primaryOutput() ?? createOutputWindow(PRIMARY, wantedCfgs[0])!
 }
 
 /**
@@ -670,7 +712,7 @@ app.whenReady().then(async () => {
   controlWindow = createControlWindow()
   // The projector comes up on defaults; the renderer sends the saved list of
   // outputs as soon as it has read it, and reconcile makes the rest.
-  const primary = createOutputWindow(PRIMARY, DEFAULT_CFG)
+  const primary = createOutputWindow(PRIMARY, DEFAULT_CFG)!
 
   logDisplayState('avvio', controlWindow, primary.win)
   // The renderer read the display list once at start: a projector plugged in
@@ -686,7 +728,8 @@ app.whenReady().then(async () => {
       o.displayId = added.id
       setOutputFullscreen(o, true)
     }
-    notifyOutputChanged()
+    // an output that was waiting for this screen opens now
+    reconcileOutputs(wantedCfgs)
     notifyDisplaysChanged()
   })
   // Projector unplugged: macOS drops the window on the laptop screen still at
@@ -807,7 +850,8 @@ app.whenReady().then(async () => {
   // unlike the native one, doesn't fight the window state when toggled fast.
   ipcMain.on('output:toggle-fullscreen', (_event, id: number = PRIMARY) => {
     const o = id === PRIMARY ? ensureOutputWindow() : outputs.get(id)
-    if (o && !o.win.isDestroyed()) { o.lostDisplayId = undefined; setOutputFullscreen(o, !o.win.isAlwaysOnTop()) }
+    // lostDisplayId is cleared by setOutputFullscreen when projection really starts
+    if (o && !o.win.isDestroyed()) setOutputFullscreen(o, !o.win.isAlwaysOnTop())
     notifyOutputChanged()   // the toolbar chip reads isAlwaysOnTop, set synchronously above
   })
 
@@ -824,6 +868,8 @@ app.whenReady().then(async () => {
       display: d.label || `Display ${idx + 1}`,
       /** How many walls the show is on right now — the chip says "+N" */
       count: liveOutputs().length,
+      /** Outputs on the list that have no display to open on */
+      waiting: [...waiting],
     }
   })
 
@@ -848,11 +894,13 @@ app.whenReady().then(async () => {
 
   // Get available displays
   ipcMain.handle('displays:list', () => {
+    const primaryId = screen.getPrimaryDisplay().id
     return screen.getAllDisplays().map((d, i) => ({
       id: d.id,
       label: `Display ${i + 1} (${d.size.width}x${d.size.height})`,
       bounds: d.bounds,
-      primary: d.bounds.x === 0 && d.bounds.y === 0
+      primary: d.id === primaryId,
+      internal: d.internal,
     }))
   })
 
@@ -861,10 +909,13 @@ app.whenReady().then(async () => {
   ipcMain.on('output:move-to-display', (_event, displayId: number, id: number = PRIMARY) => {
     const display = screen.getAllDisplays().find(d => d.id === displayId)
     const o = id === PRIMARY ? ensureOutputWindow() : outputs.get(id)
-    if (display && o && !o.win.isDestroyed()) {
-      o.displayId = display.id
-      setOutputFullscreen(o, true)
+    if (!display || !o || o.win.isDestroyed()) return
+    if (liveOutputs().some(x => x !== o && x.displayId === display.id)) {
+      logLine('output', `uscita ${o.id}: il display ${display.id} e' gia' di un'altra uscita, non la sposto`)
+      return
     }
+    o.displayId = display.id
+    setOutputFullscreen(o, true)
   })
 })
 

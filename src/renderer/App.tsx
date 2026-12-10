@@ -305,7 +305,7 @@ export function App() {
   }, [engine, outputs, mappingOut, primaryOut])
 
   // U1.3 — output window status chip
-  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number } | null>(null)
+  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[] } | null>(null)
   const refreshOutputInfo = useCallback(() => {
     window.api?.getOutputInfo?.().then(setOutputInfo).catch(() => {})
   }, [])
@@ -1709,7 +1709,10 @@ export function App() {
               {(outputInfo.count ?? 1) > 1 ? ` +${(outputInfo.count ?? 1) - 1}` : ''}</span>
               {(outputInfo.count ?? 1) < outputs.length && (
                 // a secondary wall that closed or crashed out: main recreates the missing ones on the list
-                <button className="btn btn-sm output-reopen" onClick={() => window.api?.setOutputs?.(outputs)} title="Un'uscita secondaria è chiusa — riaprila">
+                <button className="btn btn-sm output-reopen" onClick={() => window.api?.setOutputs?.(outputs)}
+                  title={outputInfo.waiting?.length
+                    ? `Uscita ${outputInfo.waiting.join(', ')}: schermo non collegato o già usato da un'altra uscita`
+                    : "Un'uscita secondaria è chiusa — riaprila"}>
                   Riapri uscite
                 </button>
               )}

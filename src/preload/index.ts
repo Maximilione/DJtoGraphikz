@@ -146,7 +146,7 @@ const api = {
   },
 
   // Output window status (U1.3)
-  getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; display: string; count?: number }> =>
+  getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[] }> =>
     ipcRenderer.invoke('output:info'),
   reopenOutput: () => ipcRenderer.send('output:reopen'),
   onOutputChanged: (callback: () => void) => {
