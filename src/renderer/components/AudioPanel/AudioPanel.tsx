@@ -106,6 +106,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
   // (dropped card, saved id not plugged in); saving that moved the next launch onto it.
   const [preferred, setPreferred] = useState<string>(saved.deviceId ?? '')
   const [audioActive, setAudioActive] = useState(false)
+  /** mirrors the analyser's "stopped by the operator": what `running` is saved from */
+  const [userStopped, setUserStopped] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [bpmMode, setBpmMode] = useState<BpmMode>(saved.bpmMode ?? 'auto')
 
@@ -204,18 +206,23 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
           manualBpm,
           sensitivity,
           inputGain,
-          running: audioActive,
+          // "not stopped by the operator", not "running right now": a card that
+          // dropped (reconnecting, or given up on) saved false here, and the next
+          // launch came up with the audio off. `audioActive` only times the write.
+          running: engine ? !engine.audioAnalyzer.isUserStopped() : audioActive,
         }))
       } catch { /* private mode / quota — non-fatal */ }
     }, 250)
     return () => clearTimeout(t)
-  }, [preferred, bpmMode, manualBpm, sensitivity, inputGain, audioActive])
+  }, [engine, preferred, bpmMode, manualBpm, sensitivity, inputGain, audioActive, userStopped])
 
   // Audio and BPM mode can change from outside this panel (onboarding, Space
   // hotkey) — keep local state in sync
   useVisibleInterval(() => {
       if (!engine) return
       const running = engine.audioAnalyzer.isRunning
+      // a Stop from outside this panel (the phone, a hotkey) during a recovery changes nothing else the persist effect watches
+      setUserStopped(engine.audioAnalyzer.isUserStopped())
       if (running !== audioActive) {
         setAudioActive(running)
         if (running) startDraw()
