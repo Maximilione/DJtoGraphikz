@@ -273,4 +273,11 @@ assert.ok(warns.some(w => /input in use: "MacBook Pro Microphone" — accepted b
 await twins(); a.acceptInput(); assert.equal(a.fallbackFrom, null)
 devices = [MIC, A, B]; g9 = gum.length; await devchange(); await devchange()
 assert.equal(gum.length, g9, 'accepted: the lost twin coming back is not taken'); assert.equal(a.currentDeviceId, 'b'); assert.equal(timers.length, 0, 'accepted: the pending retry is cancelled'); a.stop()
+// 16. N12: the saved card is not plugged in at launch. The restore asks for its id anyway: the
+// analyser falls back, says so (fallbackFrom not null, so the panel keeps the saved id) and takes it back
+reset(); warns.length = 0; a = new AudioAnalyzer(); devices = [MIC]; gumImpl = byList
+await a.start('c'); assert.equal(a.isRunning, true); assert.equal(a.currentLabel, 'MacBook Pro Microphone')
+assert.equal(a.fallbackFrom, '', 'saved input missing at start: a fallback, not a new choice')
+devices = [MIC, CARD]; await devchange()
+assert.equal(a.currentDeviceId, 'c', 'the saved card plugged in later is taken'); assert.equal(a.fallbackFrom, null); a.stop()
 console.log('audio recovery ok')

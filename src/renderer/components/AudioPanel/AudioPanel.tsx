@@ -102,6 +102,9 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [selectedDevice, setSelectedDevice] = useState<string>(saved.deviceId ?? '')
+  // What is saved: the input the operator chose. The menu may show a fallback
+  // (dropped card, saved id not plugged in); saving that moved the next launch onto it.
+  const [preferred, setPreferred] = useState<string>(saved.deviceId ?? '')
   const [audioActive, setAudioActive] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [bpmMode, setBpmMode] = useState<BpmMode>(saved.bpmMode ?? 'auto')
@@ -194,7 +197,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     const t = window.setTimeout(() => {
       try {
         writeJson(AUDIO_STORE_KEY, ({
-          deviceId: selectedDevice,
+          deviceId: preferred,
           bpmMode,
           manualBpm,
           sensitivity,
@@ -204,7 +207,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       } catch { /* private mode / quota — non-fatal */ }
     }, 250)
     return () => clearTimeout(t)
-  }, [selectedDevice, bpmMode, manualBpm, sensitivity, inputGain, audioActive])
+  }, [preferred, bpmMode, manualBpm, sensitivity, inputGain, audioActive])
 
   // Audio and BPM mode can change from outside this panel (onboarding, Space
   // hotkey) — keep local state in sync
@@ -226,6 +229,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       // saved one: the dropdown shows the device the music really comes in on
       const dev = engine.audioAnalyzer.currentDeviceId
       if (running && dev && dev !== runningDeviceRef.current) { runningDeviceRef.current = dev; setSelectedDevice(dev) }
+      // a start that is not a fallback (Onboarding, restore, "Usa questo", the card over the room mic) is the choice
+      if (running && dev && engine.audioAnalyzer.getSourceKind() === 'device' && engine.audioAnalyzer.fallbackFrom === null) setPreferred(dev)
       const m = engine.audioAnalyzer.getBpmMode()
       if (m !== bpmMode) setBpmMode(m)
       const mb = engine.audioAnalyzer.getManualBpm()
@@ -297,7 +302,9 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     if (!engine) { setError('Engine non pronto'); return }
     try {
       setError(null)
-      await engine.audioAnalyzer.start(selectedDevice || undefined)
+      // the chosen input not plugged in: ask for it anyway, the analyser falls back and takes it back when it shows up
+      const id = preferred && !devices.some(d => d.deviceId === preferred) ? preferred : selectedDevice
+      await engine.audioAnalyzer.start(id || undefined)
       applyAnalyzerSettings()
       setAudioActive(true)
       startDraw()
@@ -485,7 +492,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
           <div className="u-row" style={{ gap: 'var(--s2)', minWidth: 0 }}>
             <span className="u-hint" style={{ minWidth: 0, flex: 1 }}>Stai usando il microfono di sistema.</span>
             <button className="btn btn-sm" title={externalCard.label} onClick={() => {
-              setSelectedDevice(externalCard.deviceId)
+              setSelectedDevice(externalCard.deviceId); setPreferred(externalCard.deviceId)
               engine?.audioAnalyzer.start(externalCard.deviceId).catch(err => setError(audioErrorHelp(err, 'Errore audio')))
             }}>Usa {externalCard.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')}</button>
           </div>
@@ -552,7 +559,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             value={selectedDevice}
             onChange={e => {
               const id = e.target.value
-              setSelectedDevice(id)
+              setSelectedDevice(id); setPreferred(id)
               // with the audio on, the menu said B while the analysis stayed on A
               if (audioActive) engine?.audioAnalyzer.start(id).catch(err => setError(audioErrorHelp(err, 'Errore audio')))
             }}
