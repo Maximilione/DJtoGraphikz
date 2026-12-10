@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+/**
+ * The engine's state doors, on the real Engine in one hidden Electron window
+ * (not the app: no Dock icon, no focus, no audio device — same harness as
+ * check-palette-use). Each case is something that froze or desynced the
+ * projector: malformed effectParams, an effect id off the prototype, a scene
+ * whose params landed on the outgoing effect, a transition read live, a look
+ * that changed post/colours without telling the output, a lost GL context.
+ * ~10 s.
+ *
+ *     yarn check:enginestate
+ */
+import { build } from 'esbuild'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
+const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
+
+writeFileSync(join(T, 'harness.ts'), `
+import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+
+const mk = () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 320; canvas.height = 180
+  canvas.style.width = '320px'; canvas.style.height = '180px'
+  document.body.appendChild(canvas)
+  return canvas
+}
+const canvas = mk()
+const eng: any = new Engine(canvas)
+// no beat ever: a queued effect stays queued until the 2 s fallback
+const d = eng.audioAnalyzer.update()
+eng.audioAnalyzer.update = () => Object.assign(d, { bass: 0.5, mid: 0.5, high: 0.4, energy: 0.5, bassRaw: 0.5, energyRaw: 0.5, bpm: 128, beatDetected: false })
+let emits = 0, last: any = null
+eng.onStateChange = (s: any) => { emits++; last = s }
+eng.setTransitionDuration(0)
+eng.start()
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+const fails: string[] = []
+let n = 0
+const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
+const frames = async () => { const f = eng.frames; await sleep(300); return eng.frames - f }
+const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloom'], colors: ['#ff0000', '#00ff00', '#0000ff'], ...over })
+
+;(async () => {
+  try {
+    await sleep(300)
+    // --- A4: malformed effectParams through the three doors, frames keep coming
+    const bad = { tunnel: 'rotto', plasma: { speed: { value: 1 }, reactivity: { value: 1, source: 7, depth: 'x' }, zoom: null }, __custom__: [1] }
+    eng.applyPreset(look({ effectParams: bad }))
+    ok(eng.getCurrentEffect() === 'plasma', 'applyPreset: effetto')
+    ok(await frames() > 3, 'applyPreset con effectParams malformati ferma i frame')
+    ok(eng.getParamState('speed').source === 'none', 'voce senza source non e\\' diventata none')
+    eng.applySettings({ activeEffect: 'tunnel', effectParams: bad })
+    ok(await frames() > 3, 'applySettings con effectParams malformati ferma i frame')
+    const out: any = new Engine(mk(), { remote: true })
+    out.applyRemoteState({ ...last, activeEffect: 'plasma', effectParams: bad })
+    let threw = ''
+    try { out.renderFrame() } catch (e: any) { threw = String(e?.message || e) }
+    ok(!threw, 'applyRemoteState con effectParams malformati: ' + threw)
+    // a hand-edited bucket that slipped past: effParamValue must not throw either
+    eng.paramState.tunnel = { speed: { value: 1 }, reactivity: { value: 1, source: 3, depth: 1 } }
+    ok(await frames() > 3, 'source non stringa nel bucket ferma i frame')
+
+    // --- effect ids off the table's prototype
+    const before = eng.getCurrentEffect(), deckB = eng.getDeckBEffect()
+    for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) { eng.setEffect(id); eng.setDeckBEffect(id) }
+    ok(eng.getCurrentEffect() === before && eng.getDeckBEffect() === deckB, 'un id del prototipo e\\' passato')
+    eng.applyRecommendedMapping('constructor')
+    ok(await frames() > 3, 'id del prototipo ferma i frame')
+
+    // --- beat sync: queued by hand, immediate for the Auto VJ / idle
+    eng.setEffect('tunnel', { immediate: true })
+    eng.setTransitionBeatSync(true)
+    eng.setEffect('plasma')
+    ok(eng.getCurrentEffect() === 'tunnel', 'con il beat sync la scelta a mano non e\\' in coda')
+    eng.setEffect('rings', { immediate: true })
+    ok(eng.getCurrentEffect() === 'rings', 'immediate non salta la coda')
+    eng.setParamValue('speed', 2.5)
+    ok(eng.createPreset('p').effectParams.rings?.speed?.value === 2.5, 'il parametro della scena non e\\' sull\\'effetto nuovo')
+    await sleep(2300)
+    ok(eng.getCurrentEffect() === 'rings', 'l\\'effetto in coda di prima e\\' partito dopo')
+
+    // --- applyPreset while the effect is only queued: the output hears about post and colours now
+    let e0 = emits
+    eng.applyPreset(look({ effect: 'tunnel', post: ['bloom', 'mirror'] }))
+    ok(eng.getCurrentEffect() === 'rings', 'applyPreset con beat sync: doveva restare in coda')
+    ok(emits > e0 && last.activePost.includes('mirror'), 'applyPreset con effetto in coda non emette')
+    eng.setTransitionBeatSync(false)
+    eng.setEffect('tunnel')
+
+    // --- applyPreset whose custom shader does not compile still emits
+    e0 = emits
+    eng.applyPreset(look({ post: ['invert'], customShader: 'void main() { questo non compila ', customParams: [] }))
+    ok(!eng.isUsingCustomShader(), 'lo shader rotto e\\' andato in onda')
+    ok(emits > e0 && last.activePost.includes('invert'), 'applyPreset con shader rotto non emette')
+
+    // --- transition captured at start: the Auto VJ's cut survives the restore
+    eng.setTransitionType('crossfade'); eng.setTransitionDuration(0.4)
+    eng.batch(() => {
+      eng.setTransitionType('dissolve'); eng.setTransitionDuration(3)
+      eng.setEffect('plasma', { immediate: true })
+      eng.setTransitionType('crossfade'); eng.setTransitionDuration(0.4)
+    })
+    ok(last.transition?.type === 'dissolve' && last.transition?.duration === 3, 'snapshot.transition = ' + JSON.stringify(last.transition))
+    ok(last.transitionType === 'crossfade' && last.transitionDuration === 0.4, 'la transizione dell\\'utente non e\\' tornata')
+    await sleep(1200)
+    ok(eng.transitionProgress > 0.2 && eng.transitionProgress < 0.7, 'durata letta dal vivo: progress ' + eng.transitionProgress)
+    eng.setTransitionDuration(0); eng.setEffect('tunnel')
+
+    // --- WebGL context lost and restored
+    eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
+    await sleep(300)
+    const chain = [...eng.chains.values()][0]
+    eng.setFreeze(true)
+    await sleep(200)
+    const gl = eng.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context')
+    ext.loseContext()
+    await sleep(300)
+    ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
+    if (chain) chain.frames = 999
+    ext.restoreContext()
+    await sleep(600)
+    ok(!eng.isContextLost() && eng.health().includes('ctxLost=false'), 'contesto non tornato')
+    ok(eng.isFrozen() === false && last.frozen === false, 'freeze tenuto dopo il ripristino')
+    ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
+    ok(await frames() > 3, 'frame fermi dopo il ripristino')
+    ;(window as any).__done = { n, fails, sim: !!chain }
+  } catch (e: any) {
+    ;(window as any).__done = { n, fails: [...fails, 'eccezione: ' + (e?.stack || e)] }
+  }
+  console.log('PROBE_DONE')
+})()
+`)
+writeFileSync(join(T, 'index.html'), '<!doctype html><html><body style="margin:0;background:#000"><script src="bundle.js"></script></body></html>')
+writeFileSync(join(T, 'main.cjs'), `
+const { app, BrowserWindow } = require('electron')
+const fs = require('fs'), path = require('path')
+app.dock?.hide()
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ width: 340, height: 220, show: false, paintWhenInitiallyHidden: true,
+    webPreferences: { backgroundThrottling: false } })
+  win.webContents.on('console-message', (_e, _l, msg) => {
+    if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
+      fs.writeFileSync(process.env.OUT, j); app.quit() })
+  })
+  setTimeout(() => app.quit(), 60000)
+  await win.loadFile(path.join(__dirname, 'index.html'))
+})
+`)
+
+await build({
+  entryPoints: [join(T, 'harness.ts')], bundle: true, format: 'iife', outfile: join(T, 'bundle.js'),
+  loader: { '.frag': 'text', '.vert': 'text', '.png': 'empty' }, logLevel: 'warning',
+})
+
+const out = join(T, 'r.json')
+let res
+try {
+  await new Promise(resolve => {
+    // NODE_OPTIONS from the shell (e.g. --openssl-legacy-provider) makes Electron refuse to start
+    const p = spawn(join(REPO, 'node_modules/.bin/electron'), [join(T, 'main.cjs'), `--user-data-dir=${join(T, 'profile')}`],
+      { env: { ...process.env, NODE_OPTIONS: '', OUT: out }, stdio: process.env.DEBUG ? 'inherit' : 'ignore' })
+    p.on('exit', resolve)
+  })
+  res = JSON.parse(readFileSync(out, 'utf8'))
+} catch {
+  console.error('check:enginestate — la finestra non ha dato un risultato (DEBUG=1 per i log)')
+  process.exit(1)
+} finally {
+  rmSync(T, { recursive: true, force: true })
+}
+if (!res.sim) console.warn('  nota: nessuna simulazione multi-pass trovata, ripartenza di uFrame non verificata')
+if (res.fails.length) {
+  for (const f of res.fails) console.error('  FAIL', f)
+  process.exit(1)
+}
+console.log(`check:enginestate OK — ${res.n} controlli`)
