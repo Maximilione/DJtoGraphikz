@@ -457,20 +457,22 @@ export class BeatTracker {
     // period always scores as well as the period: a kick every 300 ms (200 BPM)
     // read as 100, and the prior alone cannot tell them apart. The kick band can:
     // a kick on every half period puts a peak there as high as the one at the lag;
-    // a kick on the beat with hats in between does not. Not for a genre that is
-    // slow by choice (hip hop, reggaeton): its prior already said so.
-    // shortcut: a low-end onset on every eighth nearly as strong as the kick IS a
-    // pulse at twice the tempo, to this and to any detector; a track under 112 BPM
-    // with one reads double unless a slow genre is chosen. Telling them apart
-    // needs the snare (2 and 4), which nothing here looks for yet.
+    // a kick on the beat with hats in between does not.
+    // Only when a hard genre was chosen (prior from 150 up), and only for a half
+    // period nearly as strong as the period: at the neutral prior, and at 0.75,
+    // a 90-110 BPM track with a bass note on the off-beat a third as loud as the
+    // kick read double — far more music than the 185+ this is for.
+    // shortcut: with no hard genre chosen, a kick train from ~174 BPM up reads at
+    // half its tempo, as it always did. Telling it from a slow track with a loud
+    // off-beat needs the snare (2 and 4), which nothing here looks for yet.
     // (summed over three lags: an onset is one or two slots wide, and a period that
     // falls between two slots splits its peak across them)
     const peakAt = (lag: number) => acfAt(acfK, lag - 1, lagTop) + acfAt(acfK, lag, lagTop) + acfAt(acfK, lag + 1, lagTop)
     const half = bestLag >> 1
-    if (half > lagMin && this.tempoPrior >= 110) {
+    if (half > lagMin && this.tempoPrior >= 150) {
       // an odd lag halves between two slots: the window is centred there
       const h = peakAt(half) + (bestLag & 1 ? acfAt(acfK, half + 2, lagTop) : 0)
-      if (h > 0.3 && h > 0.75 * peakAt(bestLag)) {
+      if (h > 0.3 && h > 0.9 * peakAt(bestLag)) {
         bestLag = half
         if (acfK[half + 1] > acfK[bestLag]) bestLag = half + 1
         if (acfK[half - 1] > acfK[bestLag]) bestLag = half - 1

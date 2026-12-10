@@ -91,47 +91,54 @@ for (const bpm of [120, 128, 140, 174]) {
   if (!ok) failures++
 }
 
-// Nobody chose a genre: the prior sits at 126 and the tempo is anything from
-// hip hop to gabber. A kick train reads as well at half its tempo as at its
-// own, and from 174 up the half used to win: 185 BPM got a beat on 41% of the
-// kicks, 200 on half of them, at every frame rate.
+// Nobody chose a genre: the prior sits at 126 (the genre is not saved, so this
+// is every start of the app) and the tempo is anything from hip hop to techno.
+// A kick train reads as well at half its tempo as at its own, and from 174 up
+// the half wins: 185 BPM gets a beat on 41% of the kicks. The octave check that
+// fixes it runs only once a hard genre is chosen (prior from 150 up) — at the
+// neutral prior it doubled slow tracks, see below.
 const DEFAULT_PRIOR = 126
+const HARD_PRIOR = 155               // hard-tekno, the slowest of the hard genres
 for (const fps of [100, 60, 30]) {
-  for (const bpm of [75, 95, 150, 160, 174, 185, 200, 210]) {
+  for (const [bpm, prior] of [[75, DEFAULT_PRIOR], [95, DEFAULT_PRIOR], [128, DEFAULT_PRIOR], [150, DEFAULT_PRIOR],
+    [150, HARD_PRIOR], [160, HARD_PRIOR], [174, HARD_PRIOR], [185, HARD_PRIOR], [200, HARD_PRIOR], [210, HARD_PRIOR]]) {
     const seconds = 30
-    const beats = run(bpm, seconds, false, { prior: DEFAULT_PRIOR, fps })
+    const beats = run(bpm, seconds, false, { prior, fps })
     const ratio = beats / ((bpm / 60) * (seconds - 8))
     const ok = ratio > 0.85 && ratio < 1.15 && Math.abs(lastBpm - bpm) < bpm * 0.02
-    console.log(`${bpm} BPM, prior ${DEFAULT_PRIOR}, ${fps} fps: tempo ${lastBpm.toFixed(1)}, ${(ratio * 100).toFixed(0)}% dei beat ${ok ? 'ok' : 'FALLITO'}`)
+    console.log(`${bpm} BPM, prior ${prior}, ${fps} fps: tempo ${lastBpm.toFixed(1)}, ${(ratio * 100).toFixed(0)}% dei beat ${ok ? 'ok' : 'FALLITO'}`)
     if (!ok) failures++
   }
 }
 
 // The BPM library folds every tempo into 90-180 and reports the fold as stable.
-// The tracker's own estimate overrules it when it is sure and more than 3% away;
+// The tracker's own estimate overrules it when it is sure and more than 3% away
+// (the fold of a fast track: with a hard genre chosen, as above);
 // a number the operator typed is never overruled.
-for (const [bpm, library] of [[200, 100], [185, 93], [75, 150], [128, 128], [140, 141], [128, 150]]) {
+for (const [bpm, library, prior] of [[200, 100, HARD_PRIOR], [185, 93, HARD_PRIOR], [75, 150, DEFAULT_PRIOR], [128, 128, DEFAULT_PRIOR], [140, 141, DEFAULT_PRIOR], [128, 150, DEFAULT_PRIOR]]) {
   const seconds = 30
-  const beats = run(bpm, seconds, false, { prior: DEFAULT_PRIOR, fps: 60, library })
+  const beats = run(bpm, seconds, false, { prior, fps: 60, library })
   const ratio = beats / ((bpm / 60) * (seconds - 8))
   // within 3% the library's number stands (it is steadier than ours)
   // ...and in the octave ours names (the fold undone) when they agree but for the fold
   const want = [1, 2, 0.5].map(k => library * k).find(v => Math.abs(v - bpm) < bpm * 0.03) ?? bpm
   const ok = ratio > 0.85 && ratio < 1.15 && Math.abs(lastBpm - want) < bpm * 0.02
-  console.log(`${bpm} BPM, libreria ${library}: tempo ${lastBpm.toFixed(1)}, ${(ratio * 100).toFixed(0)}% dei beat ${ok ? 'ok' : 'FALLITO'}`)
+  console.log(`${bpm} BPM, libreria ${library}, prior ${prior}: tempo ${lastBpm.toFixed(1)}, ${(ratio * 100).toFixed(0)}% dei beat ${ok ? 'ok' : 'FALLITO'}`)
   if (!ok) failures++
 }
 run(200, 20, false, { prior: DEFAULT_PRIOR, fps: 60, manual: 100 })
 assert.equal(lastBpm, 100, 'il tempo scritto dall\'operatore non viene corretto dal rilevamento')
 
-// The octave check must not double a slow track: a bass note on the eighths,
-// well under the kick, is not a kick at twice the tempo. (One as loud as the
-// kick is — see the shortcut note in estimateTempo — unless the genre is slow:
-// the last row.)
-for (const [bpm, prior, offbeat] of [[100, DEFAULT_PRIOR, 0.2], [90, DEFAULT_PRIOR, 0.2], [80, DEFAULT_PRIOR, 0.2], [95, 95, 0.7]]) {
+// A slow track is never doubled at the prior the app starts on: a bass note on
+// the off-beat eighths, a fifth to nearly half as loud as the kick, is most of
+// the music between 80 and 110 BPM — and with the octave check at this prior a
+// third was enough to read 100 as 200. The last row: a genre slow by choice.
+const SLOW = []
+for (const bpm of [80, 90, 100, 110]) for (const offbeat of [0.2, 0.3, 0.4]) SLOW.push([bpm, DEFAULT_PRIOR, offbeat])
+for (const [bpm, prior, offbeat] of [...SLOW, [95, 95, 0.7]]) {
   run(bpm, 30, false, { prior, fps: 60, offbeat })
   const ok = Math.abs(lastBpm - bpm) < bpm * 0.02
-  console.log(`${bpm} BPM con basso in ottavi, prior ${prior}: tempo ${lastBpm.toFixed(1)} ${ok ? 'ok' : 'FALLITO (raddoppiato?)'}`)
+  console.log(`${bpm} BPM con basso in levare a ${offbeat}, prior ${prior}: tempo ${lastBpm.toFixed(1)} ${ok ? 'ok' : 'FALLITO (raddoppiato?)'}`)
   if (!ok) failures++
 }
 // ...and a genre that is slow by choice keeps its tempo even with a kick on every eighth
