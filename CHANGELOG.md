@@ -4,6 +4,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.85.2-beta] — 2026-12-10
+
+Cinque voci di codice dal TODO (N5, N7, N9, N10, N12).
+
+### Fixed
+- **Idle dopo l'Auto VJ**: spento l'Auto VJ in silenzio, l'idle riparte subito invece di aspettare 8 s di musica (df1cf73).
+- **Ingresso audio**: dopo una caduta il ripiego non diventa piu' l'ingresso salvato; al riavvio si riprova la scheda scelta e ci si torna appena ricollegata (2ca24f0).
+- **Immagini degli shader custom**: il look le ricorda e l'export delle scalette le porta dentro; il percorso locale non arriva al telefono (5bf40eb).
+- **Log**: la finestra che scrive la decide `event.sender`, un renderer non puo' piu' scrivere sotto `output/health`; mascherati anche "<marca> di <Nome>" per ogni marca e i nomi sotto le 4 lettere (ccdf4d1).
+- **Titan Hand sul battito a qualunque Ritmo**: la coreografia dura 8 battiti di `uBeatClock` come Kaiju Stomp; Ritmo ora regola solo il brancolare della mano (fc75ccc).
+
 ## [0.85.1-beta] — 2026-12-04
 
 Dalla critica di design della finestra di controllo, verificata sull'app in uso.

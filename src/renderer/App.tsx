@@ -9,7 +9,7 @@ import { AutoVJPanel } from './components/AutoVJPanel/AutoVJPanel'
 import { OverlayPanel } from './components/OverlayPanel/OverlayPanel'
 import { PresetPanel } from './components/PresetPanel/PresetPanel'
 import { seqCommand } from './components/PresetPanel/seqRemote'
-import { useSequencePlayer } from './components/PresetPanel/useSequencePlayer'
+import { useSequencePlayer, readStepImage } from './components/PresetPanel/useSequencePlayer'
 import type { Sequence } from './components/PresetPanel/sequences'
 import { ShaderEditor } from './components/ShaderEditor/ShaderEditor'
 import { DeckPanel } from './components/DeckPanel/DeckPanel'
@@ -318,6 +318,8 @@ export function App() {
     canvas.addEventListener('webglcontextlost', onLost)
     canvas.addEventListener('webglcontextrestored', onRestored)
     const eng = new Engine(canvas)
+    // a look's shader pictures come back from the library, through the same library-only reader as step graphics
+    eng.readImage = readStepImage
     // Persistence debounced: a synchronous localStorage write per emitted state
     // (~16/s while dragging a remote slider) blocks the render thread
     let persistTimer = 0
@@ -557,7 +559,8 @@ export function App() {
         // the release sweep sets effects itself and measures them: idle must not move the picture under it.
         // The watch is reset while it is not in charge: a silence from minutes ago
         // must not count the moment the Auto VJ is switched off.
-        if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; return }
+        // lastFx is forgotten too: effects changed meanwhile by the Auto VJ/sequence are not a hand pick (N5).
+        if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; lastFx = null; return }
         const nowMs = performance.now()
         const cur = eng.getCurrentEffect()
         if (lastFx !== null && cur !== lastFx && cur !== idleFx) { userHold = true; idleBeforeRef.current = null }

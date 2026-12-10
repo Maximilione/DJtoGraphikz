@@ -256,7 +256,7 @@ uniform sampler2D uAtlasHand;
 
 float ease(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 float kf(float a, float b) { return clamp((gTc - a) / (b - a), 0.0, 1.0); }
-float secs(float t0) { return (gTc - t0) * 8.0 * 0.47 / clamp(tempo, 0.25, 2.0); }
+float secs(float t0) { return (gTc - t0) * 8.0 * 0.47; }               // seconds at 128 BPM: the routine is 8 beats
 float bay(float n) {
   float blk = floor(n / 3.0);
   return mod(n * (h11(blk * 7.9 + 1.5) > 0.5 ? 1.0 : 2.0) + floor(h11(blk * 3.7 + 0.5) * 3.0), 3.0) - 1.0;
@@ -491,7 +491,7 @@ vec4 hero(int k, float xn) {
   if (wTum > 0.5) fr = F_FLIP + floor(roll * 11.99);
   // a third of a beat facing the lens before a run that goes the other way: nobody flips like a card
   // (one drawing held, and only when he does turn: two drawings in the first twentieth of a beat were a flash)
-  float tw = clamp(tempo, 0.25, 2.0) / 24.0;
+  float tw = 1.0 / 24.0;
   if ((gTc > a0 - tw && gTc <= a0 && face * (flee - start) < 0.0) || (gTc > c0 - tw && gTc <= c0 && face * (next - flee2) < 0.0)) fr = F_TURN;
   // and they fight back, each with a move of his own
   if (k == 0) {
@@ -538,8 +538,11 @@ void main() {
   cC = mix(uColor3, vec3(1.0), 0.1);
 
   // ---- the 8-beat routine ----
-  // tempoClock, not uBeatClock * tempo: that product threw the routine forward by clock * delta when tempo moved
-  float cyc = tempoClock / 8.0;
+  // The routine falls on the music, like the stomps of Kaiju Stomp: eight beats of uBeatClock at any tempo, so
+  // the burst, the pats, the slam and the pose land on a beat. On tempoClock they left the beat at any tempo but
+  // 0.5, 1 and 2; uBeatClock * tempo threw the routine forward by clock * delta when tempo moved. Tempo is the
+  // hand's own groping now: its idle drawings run on tempoClock (beats * tempo, integrated), so it never jumps
+  float cyc = uBeatClock / 8.0;
   float n = floor(cyc);
   gTc = fract(cyc);
   gXd = bay(n) * 0.6;
@@ -579,7 +582,7 @@ void main() {
   gHS *= mix(0.55, 1.0, ease(kf(0.125, 0.18))) * mix(1.0, 0.55, ease(kf(0.69, 0.75)));
   // which drawing of the hand: it opens as it comes out, gropes, pats, snatches
   // at nothing, brings its fist down, shakes it, goes limp and pulls back
-  gHandFrame = mod(floor(uTime * 8.0), 4.0);
+  gHandFrame = mod(floor(tempoClock * 4.0), 4.0);
   if (gTc < 0.17) gHandFrame = 9.0 - floor(kf(0.125, 0.17) * 3.99);
   if (pat > 0.15) gHandFrame = pat > 0.55 ? 5.0 : 4.0;
   if (gTc >= 0.395 && gTc < 0.44) gHandFrame = 6.0 + floor(min(kf(0.395, 0.42) * 3.99, 3.0));

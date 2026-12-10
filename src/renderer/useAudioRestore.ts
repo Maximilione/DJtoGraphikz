@@ -68,10 +68,12 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
     const gen = a.generation
     let stale = false
     // The saved id can be the built-in mic from a rehearsal: choose again
-    // from what is plugged in now, before starting on it.
+    // from what is plugged in now, before starting on it. A saved id that is not
+    // plugged in is asked for anyway: the analyser falls back, flags it and takes
+    // it back when it shows up — picking the substitute here made it the choice.
     listAudioInputs().catch(() => [] as MediaDeviceInfo[]).then(inputs => {
       if (stale || a.generation !== gen) return
-      const id = inputs.length ? pickInput(inputs, s.deviceId) : (s.deviceId ?? '')
+      const id = inputs.some(d => d.deviceId === s.deviceId) ? pickInput(inputs, s.deviceId) : (s.deviceId ?? '')
       if (a.currentDeviceId === id) return
       return a.start(id).then(apply)
     }).catch((err: unknown) => {

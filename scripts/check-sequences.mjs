@@ -365,6 +365,50 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   console.log('export portatile: media nel file, tetti in export e import, percorsi ostili scartati, omonimi distinti, vecchi formati ancora importabili')
 }
 
+// --- N7: the custom shader's pictures travel with the setlist like the step graphics ---
+{
+  const files = { '/lib/tex.png': Uint8Array.from([137, 80, 78, 71, 9]), '/lib/logo.png': Uint8Array.from([137, 80, 78, 71, 7]) }
+  const library = Object.entries(files).map(([path, b]) => ({ path, size: b.length }))
+  const shader = { ...look('isf'), customShader: 'void main(){}', customImageInputs: ['inputImage', 'mask', 'far'],
+    customImagePaths: { inputImage: '/lib/tex.png', mask: '/lib/logo.png', far: '/elsewhere/x.png' } }
+  const seqs = [migrate({ name: 'Shader', steps: [
+    { name: 's', preset: shader, hold: 4, overlays: [{ kind: 'image', name: 'logo.png', path: '/lib/logo.png', opacity: 1, scale: 1, offsetX: 0, offsetY: 0 }] },
+  ] })]
+  const reads = []
+  const r = await packSequences(seqs, async p => { reads.push(p); return files[p] }, { library, tick: async () => {} })
+  const bundle = JSON.parse(await new Blob(r.parts).text())
+  assert.deepEqual(reads.sort(), ['/lib/logo.png', '/lib/tex.png'], 'ogni file della libreria letto una volta, anche se usato da grafica e shader')
+  assert.equal(r.outside, 1, 'il percorso fuori dalla libreria non viene letto')
+  assert.deepEqual(Object.keys(bundle.media).sort(), ['logo.png', 'tex.png'])
+  const p = bundle.sequences[0].steps[0].preset
+  assert.deepEqual(p.customImageMedia, { inputImage: 'tex.png', mask: 'logo.png' }, 'nel file lo shader nomina le sue immagini')
+  assert.deepEqual(p.customImagePaths, { far: '/elsewhere/x.png' }, 'resta il percorso solo di quella non inclusa')
+  assert.equal(bundle.sequences[0].steps[0].overlays[0].media, 'logo.png', 'stessa immagine, stessa chiave della grafica')
+
+  const back = unpackSequences(bundle)
+  assert.deepEqual([...usedMedia(back.sequences)].sort(), ['logo.png', 'tex.png'], 'le immagini dello shader contano come usate')
+  const there = localizeSequences(back.sequences, new Map([['tex.png', 'C:\\lib\\tex.png'], ['logo.png', 'C:\\lib\\logo.png']]), new Set())
+  const lp = there.sequences[0].steps[0].preset
+  assert.deepEqual(lp.customImagePaths, { inputImage: 'C:\\lib\\tex.png', mask: 'C:\\lib\\logo.png' }, 'lo shader punta alla libreria locale; il percorso straniero cade')
+  assert.equal(lp.customImageMedia, undefined, 'in storage niente chiavi del file')
+  assert.deepEqual([there.repointed, there.kept, there.dropped], [3, 0, 1])
+  assert.equal(lp.customShader, 'void main(){}', 'il resto del look intatto')
+
+  // trust boundary: a hostile file cannot smuggle a path or a non-string past import
+  const evil = unpackSequences({ format: BUNDLE_FORMAT, version: 2, media: {}, sequences: [{ name: 'x', steps: [{ name: 'e', hold: 1,
+    preset: { ...look('e'), customImagePaths: { a: '/etc/passwd.png', b: 7, c: '' }, customImageMedia: JSON.parse('{"__proto__":"x.png","d":{"o":1}}') } }] }] })
+  const ep = evil.sequences[0].steps[0].preset
+  assert.deepEqual(ep.customImagePaths, { a: '/etc/passwd.png' }, 'solo stringhe non vuote')
+  assert.deepEqual(Object.keys(ep.customImageMedia), ['__proto__'], '__proto__ resta una chiave qualunque')
+  assert.equal(Object.getPrototypeOf(ep.customImageMedia), Object.prototype)
+  const tame = localizeSequences(evil.sequences, new Map(), new Set())
+  assert.equal(tame.sequences[0].steps[0].preset.customImagePaths, undefined, 'nessun percorso del file sopravvive da solo')
+  assert.equal(tame.dropped, 2)
+  // a look without shader pictures goes through untouched
+  assert.equal(localizeSequences([migrate({ name: 'y', steps: [{ name: 'p', preset: look('p'), hold: 1 }] })], new Map(), new Set()).sequences[0].steps[0].preset.customImagePaths, undefined)
+  console.log('N7: immagini dello shader custom nel file della scaletta e riportate alla libreria all\'import')
+}
+
 // --- main: the library never writes over the user's file, and asset:read-file reads media only ---
 {
   const dir = join(out, 'assets')

@@ -328,6 +328,8 @@ export interface EngineState {
   customParams?: EffectParam[]
   customImageInputs?: string[]
   customImages?: Record<string, string>
+  /** image input → media library file it came from (control window only: never sent to the phone) */
+  customImagePaths?: Record<string, string>
   effectParams?: Record<string, Record<string, ParamState>>
   /** Param defs of the ACTIVE effect — read-only, for remote UIs */
   paramDefs?: EffectParam[]
@@ -392,6 +394,10 @@ export interface Preset {
   customParams?: EffectParam[]
   /** the shader's image inputs: absent in old looks, which then inherit the current ones as before */
   customImageInputs?: string[]
+  /** image input → media library file: the look brings its pictures back, and a setlist export carries them */
+  customImagePaths?: Record<string, string>
+  /** Only inside an exported setlist: image input → key of the picture in the bundle's `media` */
+  customImageMedia?: Record<string, string>
 }
 
 /**
@@ -743,6 +749,10 @@ export class Engine {
   private customImageInputs: string[] = []
   /** dataURL per image input — rides the snapshot so the output window matches */
   private customImages: Record<string, string> = {}
+  /** library file per image input, when the picture came from one */
+  private customImagePaths: Record<string, string> = {}
+  /** Reads a library picture as a data URL for a look's image inputs; set by the control window only */
+  readImage: ((path: string, name: string) => Promise<string>) | null = null
   private quadGeometry: THREE.PlaneGeometry
   private postGeometry: THREE.PlaneGeometry
   private customTextures: Record<string, THREE.Texture> = {}
@@ -2043,9 +2053,11 @@ export class Engine {
   }
 
   /** Assign a picture (dataURL) to an ISF image input of the active custom shader */
-  setCustomImage(name: string, dataUrl: string) {
+  setCustomImage(name: string, dataUrl: string, path?: string) {
     if (!this.customImageInputs.includes(name)) return
     this.customImages[name] = dataUrl
+    if (path) this.customImagePaths[name] = path
+    else delete this.customImagePaths[name]
     new THREE.TextureLoader().load(dataUrl, tex => {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping
       this.customTextures[name]?.dispose()
@@ -2662,7 +2674,10 @@ export class Engine {
     this.transitionDuration = 0 // switch instantly while restoring
     if (state.customShader) {
       this.setCustomShader(state.customShader, state.customParams || [], state.customImageInputs || [])
-      for (const [n, d] of Object.entries(state.customImages || {})) this.setCustomImage(n, d)
+      for (const [n, d] of Object.entries(state.customImages || {})) {
+        const path = state.customImagePaths?.[n]
+        this.setCustomImage(n, d, typeof path === 'string' ? path : undefined)
+      }
     }
     else if (state.activeEffect) this.setEffect(state.activeEffect)
     if (state.activePost) this.setActivePosts(state.activePost, state.postAmounts)
@@ -3184,6 +3199,30 @@ export class Engine {
       customShader: this.usingCustom ? this.customShaderSource : undefined,
       customParams: this.usingCustom ? this.customParamDefs : undefined,
       customImageInputs: this.usingCustom ? this.customImageInputs : undefined,
+      customImagePaths: this.usingCustom ? this.currentImagePaths() : undefined,
+    }
+  }
+
+  /** The library files behind the active shader's inputs, or undefined when none came from the library */
+  private currentImagePaths(): Record<string, string> | undefined {
+    const entries = this.customImageInputs.filter(n => this.customImagePaths[n]).map(n => [n, this.customImagePaths[n]])
+    return entries.length ? Object.fromEntries(entries) : undefined
+  }
+
+  /**
+   * A look's pictures, read back from the library. Asynchronous: a picture that
+   * lands after another shader came up is thrown away, not put on the wrong one.
+   */
+  private loadPresetImages(preset: Preset) {
+    const paths = preset.customImagePaths
+    const shader = preset.customShader
+    // a shader that did not compile left the old one up: its inputs are not this look's
+    if (!paths || !this.readImage || !this.usingCustom || this.customShaderSource !== shader) return
+    for (const [name, path] of Object.entries(paths)) {
+      if (typeof path !== 'string' || !this.customImageInputs.includes(name) || this.customImagePaths[name] === path) continue
+      this.readImage(path, name)
+        .then(url => { if (this.usingCustom && this.customShaderSource === shader) this.setCustomImage(name, url, path) })
+        .catch(e => console.warn('[Engine] look image not loaded:', name, e))
     }
   }
 
@@ -3210,6 +3249,7 @@ export class Engine {
       } else {
         this.emitState()
       }
+      this.loadPresetImages(preset)
       return
     }
 
@@ -3286,6 +3326,7 @@ export class Engine {
       customParams: this.usingCustom ? this.customParamDefs : undefined,
       customImageInputs: this.usingCustom ? this.customImageInputs : undefined,
       customImages: this.usingCustom ? this.customImages : undefined,
+      customImagePaths: this.usingCustom ? this.currentImagePaths() : undefined,
       transition: this.transitionProgress >= 0 ? { type: this.transitionType, duration: this.transitionDuration, fromEffect: this.transitionFrom } : undefined,
       transitionType: this.transitionType,
       transitionDuration: this.transitionDuration,
