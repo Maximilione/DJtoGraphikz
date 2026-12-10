@@ -56,7 +56,7 @@ export class MidiClock {
   private ticks = 0
   private lastTickAt = 0
   private intervals: number[] = []
-  /** Tempo from the intervals, recomputed only when they change: read() is called several times a frame. */
+  /** Tempo from the window of intervals, recomputed only when they change: read() is called several times a frame. */
   private bpmCache = 0
   /** Consecutive implausible intervals: one is a burst or a GC pause, a run is a real stall. */
   private badRun = 0
@@ -191,7 +191,15 @@ export class MidiClock {
   /** Mark the reported beat as consumed, so it fires once and not every frame. */
   clearBeat(): void { this.pendingBeat = false }
 
-  /** Median of the recent tick intervals — one late message must not move it. */
+  /**
+   * Tempo from the span of the window, not from its median interval. Web MIDI
+   * timestamps come whole or nearly (1 ms steps on some ports): at 128 BPM a
+   * tick is 19.53 ms, every interval reads 19 or 20, and the median said 125 or
+   * 131.6 and hopped between them. Over the window the rounding cancels out —
+   * a late tick makes the next one early — and 24 ticks are good to 0.2%.
+   * The median still does its old job: an interval far from it (a dropped
+   * tick, two in one callback) is left out of the span instead of bending it.
+   */
   private computeTempo(): number {
     if (this.intervals.length < 6) return 0
     const sorted = [...this.intervals].sort((a, b) => a - b)
@@ -199,7 +207,9 @@ export class MidiClock {
     const median = sorted.length % 2
       ? sorted[mid]
       : (sorted[mid - 1] + sorted[mid]) / 2
-    const bpm = 60000 / (median * TICKS_PER_BEAT)
+    let span = 0, n = 0
+    for (const dt of this.intervals) if (dt > median * 0.4 && dt < median * 1.6) { span += dt; n++ }
+    const bpm = 60000 / ((span / n) * TICKS_PER_BEAT)
     return bpm >= 40 && bpm <= 300 ? bpm : 0
   }
 }

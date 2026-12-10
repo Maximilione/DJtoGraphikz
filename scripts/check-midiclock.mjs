@@ -210,4 +210,33 @@ check('reset dimentica tutto', () => {
   assert.equal(c.read(t).running, false)
 })
 
+// Web MIDI timestamps on some ports are whole milliseconds. A tick at 128 BPM
+// is 19.53 ms: every interval then reads 19 or 20, and the median of them said
+// 125 or 131.6 and hopped between the two for the whole set.
+check('timestamp al millisecondo: il tempo resta entro mezzo BPM e non salta', () => {
+  for (const bpm of [120, 128, 140, 174]) {
+    const c = new MidiClock()
+    const tick = 60000 / (bpm * 24)
+    let lo = Infinity, hi = -Infinity
+    for (let i = 0; i < 24 * 40; i++) {
+      const t = Math.round(1000 + i * tick)
+      c.onByte(MIDI_CLOCK, t)
+      if (i > 48) { const b = c.read(t).bpm; lo = Math.min(lo, b); hi = Math.max(hi, b) }
+    }
+    assert.ok(Math.abs(lo - bpm) < 0.5 && Math.abs(hi - bpm) < 0.5, `${bpm}: letto fra ${lo.toFixed(2)} e ${hi.toFixed(2)}`)
+  }
+})
+
+check('un tick perso non piega il tempo', () => {
+  const c = new MidiClock()
+  const tick = 60000 / (128 * 24)
+  let t = 1000
+  for (let i = 0; i < 24 * 4; i++) {
+    t += tick
+    if (i === 80) continue   // dropped on the wire: the next interval is double
+    c.onByte(MIDI_CLOCK, t)
+    if (i > 80) assert.ok(Math.abs(c.read(t).bpm - 128) < 0.5, `dopo il tick perso: ${c.read(t).bpm}`)
+  }
+})
+
 console.log(`\n${checks} controlli passati`)
