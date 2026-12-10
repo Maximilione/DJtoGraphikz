@@ -40,6 +40,8 @@ const EMPTY_SPECTRUM = new Uint8Array(128)
 const EMPTY_WAVEFORM = new Uint8Array(128).fill(128)
 // The signal as the card gives it: the browser's voice processing would eat the music
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+/** An input that does not answer getUserMedia in this long is hung (a driver, a half-dead hub), not slow. */
+const OPEN_TIMEOUT_MS = 8000
 /** Side-opens of a wanted input per rolling minute: a flapping hub must not thrash the card. */
 const PROBES_PER_MIN = 6
 
@@ -184,6 +186,29 @@ export class AudioAnalyzer {
     console.warn(`[AudioAnalyzer] input in use: "${inputName(this.activeLabel) || '?'}" — accepted by the operator`)
   }
 
+  /**
+   * getUserMedia that cannot hang. A driver that never answers left the start
+   * promise pending for good: no error, no retry, "reconnecting" all night.
+   * `timed` is false while the permission prompt may be up (no labels yet) —
+   * that wait is the user reading a dialog. A stream that arrives after the
+   * timeout is released, nobody is waiting for it.
+   */
+  private getStream(constraints: MediaStreamConstraints, timed: boolean): Promise<MediaStream> {
+    const p = navigator.mediaDevices.getUserMedia(constraints)
+    if (!timed) return p
+    return new Promise<MediaStream>((resolve, reject) => {
+      let late = false
+      const t = window.setTimeout(() => {
+        late = true
+        reject(new DOMException(`input not answering after ${OPEN_TIMEOUT_MS / 1000}s`, 'TimeoutError'))
+      }, OPEN_TIMEOUT_MS)
+      p.then(st => {
+        if (late) { st.getTracks().forEach(tr => tr.stop()); return }
+        clearTimeout(t); resolve(st)
+      }, err => { clearTimeout(t); if (!late) reject(err) })
+    })
+  }
+
   private async inputs(): Promise<MediaDeviceInfo[]> {
     try {
       return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput')
@@ -295,7 +320,7 @@ export class AudioAnalyzer {
     const gen = this.probeGen = this.gen
     let stream: MediaStream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, ...RAW } })
+      stream = await this.getStream({ audio: { deviceId: { exact: id }, ...RAW } }, true)
     } catch (err) {
       if (gen !== this.gen) return
       this.probeGen = -1
@@ -492,6 +517,8 @@ export class AudioAnalyzer {
     this.makeAnalyser()
 
     const raw = RAW
+    // labels readable = permission already given: no dialog can be what we are waiting on
+    const timed = ins.some(d => d.label)
     const constraints: MediaStreamConstraints = {
       audio: deviceId ? { deviceId: { exact: deviceId }, ...raw } : raw
     }
@@ -499,7 +526,7 @@ export class AudioAnalyzer {
     let stream: MediaStream
     try {
       if (gone) throw new DOMException('not in the device list', 'NotFoundError')
-      stream = await navigator.mediaDevices.getUserMedia(constraints)
+      stream = await this.getStream(constraints, timed)
     } catch (err) {
       // name and message spelled out: the session log prints an Error object as "[object …]"
       if (!gone) console.error(`[AudioAnalyzer] getUserMedia failed: ${(err as Error)?.name}: ${(err as Error)?.message}`)
@@ -523,7 +550,7 @@ export class AudioAnalyzer {
       let fallback: MediaStream | null = null
       if (extId && !stale()) {
         try {
-          fallback = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: extId }, ...raw } })
+          fallback = await this.getStream({ audio: { deviceId: { exact: extId }, ...raw } }, timed)
           got(fallback)
           if (!stale()) this.lastDeviceId = extId
           console.warn(`[AudioAnalyzer] ${why} — using the card found`)
@@ -533,7 +560,7 @@ export class AudioAnalyzer {
       if (!fallback) {
         console.warn(`[AudioAnalyzer] ${why} — falling back to default input`)
         this.lastDeviceId = undefined
-        fallback = await navigator.mediaDevices.getUserMedia({ audio: raw })
+        fallback = await this.getStream({ audio: raw }, timed)
         got(fallback)
       }
       stream = fallback

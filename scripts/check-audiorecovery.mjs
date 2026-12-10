@@ -306,4 +306,21 @@ assert.equal(a.fallbackFrom, null); assert.equal(open(), 1); assert.equal(live()
 // nothing was playing: nothing to go back to, just the error
 reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = flaky; bad = new Set(['c'])
 await assert.rejects(a.start('c'), { name: 'NotReadableError' }); assert.equal(a.isRunning, false); bad = new Set()
+
+// 19. getUserMedia that never answers (a hung driver): 8 s, then an error like any other —
+// the recovery falls back instead of waiting on it all night
+reset(); warns.length = 0; timers.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList; await a.start('c')
+gumImpl = c => (c.audio.deviceId?.exact === 'c' ? new Promise(() => {}) : byList(c))
+streams.at(-1).t.onended(); const restart19 = timers.shift()(); await tick()
+const hang = timers.shift(); assert.equal(hang.ms, 8000, 'the open is timed'); hang(); await restart19; await tick()
+assert.equal(a.isRunning, true, 'hung card: the recovery went on to another input'); assert.equal(a.currentLabel, 'MacBook Pro Microphone')
+assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB'); a.stop()
+// from the panel it is an error, not a start that never ends
+reset(); timers.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = () => new Promise(() => {})
+const p19 = a.start('c'); await tick(); timers.shift()(); await assert.rejects(p19, { name: 'TimeoutError' }); assert.equal(open(), 0)
+// no labels = the permission dialog may be up: that wait is not timed
+reset(); timers.length = 0; a = new AudioAnalyzer(); devices = [dev('m', '')]; let rel19
+gumImpl = () => new Promise(r => { rel19 = () => r(mkStream('MacBook Pro Microphone')) })
+const q19 = a.start(undefined); await tick(); assert.equal(timers.length, 0, 'no timeout under the permission prompt'); rel19(); await q19
+assert.equal(a.isRunning, true); a.stop()
 console.log('audio recovery ok')
