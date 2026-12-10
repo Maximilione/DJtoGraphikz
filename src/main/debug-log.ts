@@ -308,6 +308,7 @@ export function logWindow(win: BrowserWindow, name: string) {
   win.webContents.on('did-fail-load', (_e, code, desc) =>
     logLine(`${name}/fatal`, `did-fail-load ${code} ${desc}`))
   win.webContents.on('unresponsive', () => logLine(`${name}/warn`, 'window unresponsive'))
+  win.webContents.on('responsive', () => logLine(`${name}/warn`, 'window responsive again'))
 }
 
 /** Snapshot of the display topology and where the windows actually sit */

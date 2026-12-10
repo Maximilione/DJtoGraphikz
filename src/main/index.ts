@@ -73,6 +73,10 @@ interface Output {
   displayId: number | null
   /** Projector screen unplugged mid-projection: put the projection back when it returns */
   lostDisplayId?: number
+  /** Chromium reported the renderer unresponsive and it has not come back */
+  hung?: boolean
+  /** When the liveness ping still waiting for its answer was sent */
+  pingAt?: number
 }
 
 /** id 1 is the projector every existing feature (and the release gate) means. */
@@ -229,6 +233,36 @@ function keepOutputOnItsDisplay() {
 // gets the latest engine state + overlays instead of defaults.
 let lastEngineState: unknown = null
 const overlays = new Map<string, Record<string, unknown>>()
+
+// A hung renderer is not a crashed one: nothing fires render-process-gone, the
+// wall stays on its last frame and the window still counts as open, so neither
+// the recovery nor "Riapri uscita" did anything. After the grace (a shader
+// compile blocks the thread for seconds and is not a hang) the renderer is
+// crashed on purpose, and the recovery for crashes takes it from there.
+const HANG_GRACE_MS = 8000
+
+function killHung(o: Output) {
+  if (quitting || o.win.isDestroyed()) return
+  logLine('output/fatal', `uscita ${o.id}: renderer bloccato da piu' di ${HANG_GRACE_MS / 1000}s, lo riavvio`)
+  try { o.win.webContents.forcefullyCrashRenderer() } catch { /* already gone */ }
+}
+
+// Chromium's own 'unresponsive' needs an input event to notice, and a
+// projector gets none: ask each renderer for an answer and time it.
+function pingOutputs() {
+  const now = Date.now()
+  for (const o of liveOutputs()) {
+    const wc = o.win.webContents
+    // a script sent while the page loads is answered after the load, however long that takes
+    if (wc.isLoading()) { o.pingAt = undefined; continue }
+    if (o.pingAt) { if (now - o.pingAt >= HANG_GRACE_MS) killHung(o); continue }
+    o.pingAt = now
+    const back = () => { if (o.pingAt === now) o.pingAt = undefined }
+    wc.executeJavaScript('0').then(back, back)
+  }
+}
+
+const isHung = (o: Output) => !!o.hung || (!!o.pingAt && Date.now() - o.pingAt > 2000)
 
 /** Renderer crash times per output id, for the recreate backoff */
 const crashTimes = new Map<number, number[]>()
@@ -503,7 +537,16 @@ function createOutputWindow(id: number, cfg: OutputCfg): Output | null {
     else setTimeout(recreate, delay)
   })
 
+  let hangTimer: NodeJS.Timeout | null = null
+  const stopHangTimer = () => { if (hangTimer) { clearTimeout(hangTimer); hangTimer = null } }
+  win.webContents.on('unresponsive', () => {
+    out.hung = true
+    hangTimer ??= setTimeout(() => killHung(out), HANG_GRACE_MS)
+  })
+  win.webContents.on('responsive', () => { out.hung = false; stopHangTimer() })
+
   win.on('closed', () => {
+    stopHangTimer()
     if (outputs.get(id) === out) outputs.delete(id)
     notifyOutputChanged()
   })
@@ -751,6 +794,7 @@ app.whenReady().then(async () => {
   })
   // periodic guard: nothing else notices when macOS relocates the window
   setInterval(keepOutputOnItsDisplay, 4000)
+  setInterval(pingOutputs, 4000)
 
   setupIpcHandlers(controlWindow, primary.win)
   // A browser gets the whole show at the projector's resolution: OBS crops on
@@ -873,7 +917,20 @@ app.whenReady().then(async () => {
     }
   })
 
-  ipcMain.on('output:reopen', () => { ensureOutputWindow() })
+  // "Riapri uscita": every output on the list that is closed, gave up after
+  // its crashes or is hung comes back, with a clean crash count — the retry
+  // used to hit the same backoff and stop at once, and skipped a hung window
+  // because it still counted as open.
+  ipcMain.on('output:reopen', () => {
+    crashTimes.clear()
+    for (const o of liveOutputs()) {
+      if (!isHung(o)) continue
+      logLine('output', `uscita ${o.id}: bloccata, la ricreo`)
+      outputs.delete(o.id)
+      o.win.destroy()
+    }
+    reconcileOutputs(wantedCfgs)
+  })
 
   // Soundcheck (P3): ask the projector for one frame's statistics and its pace.
   // The output renderer answers on 'output:probe-result' with the same id; a

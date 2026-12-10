@@ -1709,7 +1709,7 @@ export function App() {
               {(outputInfo.count ?? 1) > 1 ? ` +${(outputInfo.count ?? 1) - 1}` : ''}</span>
               {(outputInfo.count ?? 1) < outputs.length && (
                 // a secondary wall that closed or crashed out: main recreates the missing ones on the list
-                <button className="btn btn-sm output-reopen" onClick={() => window.api?.setOutputs?.(outputs)}
+                <button className="btn btn-sm output-reopen" onClick={() => window.api?.reopenOutput?.()}
                   title={outputInfo.waiting?.length
                     ? `Uscita ${outputInfo.waiting.join(', ')}: schermo non collegato o già usato da un'altra uscita`
                     : "Un'uscita secondaria è chiusa — riaprila"}>
