@@ -88,20 +88,31 @@ const OWN_NAMES = (() => {
   return [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length)
 })()
 const alt = (names: string[]) => names.map(esc).join('|')
-// shortcut: a name under 4 letters or one that is an ordinary word ("max",
-// "user") is left alone outside paths, masking it would eat the log itself;
-// upgrade if a report shows such a name in a message.
-const WORD_NAMES = OWN_NAMES.filter(n => n.length >= 4 && !/^(user|admin|root|home|guest|test|main|output|control|localhost)$/i.test(n))
+// An ordinary word ("user", "main") is left alone outside paths: masking it
+// would eat the log itself. A name under 4 letters ("max", "ugo") is masked
+// only as a name is written, capitalised ("Max"): lowercase it is too often a word.
+const ORDINARY = /^(user|admin|root|home|guest|test|main|output|control|localhost)$/i
+const WORD_NAMES = OWN_NAMES.filter(n => n.length >= 4 && !ORDINARY.test(n))
+const SHORT_NAMES = OWN_NAMES.filter(n => n.length >= 2 && n.length < 4 && /^\p{L}+$/u.test(n) && !ORDINARY.test(n))
+  .map(n => n[0].toUpperCase() + n.slice(1).toLowerCase())
 const OWN_WORD = WORD_NAMES.length ? new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alt(WORD_NAMES)})(?![\\p{L}\\p{N}_])`, 'giu') : null
+const OWN_SHORT = SHORT_NAMES.length ? new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alt(SHORT_NAMES)})(?![\\p{L}\\p{N}_])`, 'gu') : null
 const OWN_VOLUME = OWN_NAMES.length ? new RegExp(`(/Volumes/)(?:${alt(OWN_NAMES)})(?=[/\\s"']|$)`, 'gi') : null
 
 // Device labels: macOS writes the owner's name in them ("AirPods di Mario",
 // "Mario's iPhone Microphone") and they are logged by `input in use:` and
 // `[show] audio=`. The kind of device stays, it is what a diagnosis needs.
+// Apple's kinds take a name in any case; any other maker ("Bose QC35 di Anna",
+// "Ugo's Sony WH-1000XM4") is a capitalised word before a capitalised name,
+// so Italian prose ("tetto di 5 file", "Errore di compilazione") is left alone.
 const KIND = 'AirPods(?: Pro| Max)?|iPhone|iPad|MacBook(?: Pro| Air)?|iMac|Mac(?: mini| Studio| Pro)?|Apple Watch|HomePod(?: mini)?'
+const BRAND = `\\p{Lu}[\\p{L}\\p{N}+-]*`
 const NAME_WORD = `[\\p{L}\\p{N}._'’-]+`
+const CAP_NAME = `\\p{Lu}${NAME_WORD.slice(0, -1)}*`
 const LABEL_IT = new RegExp(`\\b(${KIND}) di (?!(?:${KIND})\\b)${NAME_WORD}(?: ${NAME_WORD}){0,3}`, 'giu')
-const LABEL_EN = new RegExp(`(?:\\p{Lu}[\\p{L}\\p{N}._-]* ){0,3}[\\p{L}\\p{N}._-]+(['’]s (?:${KIND}))\\b`, 'gu')
+// not after a slash: "/Volumes/SSD di Mario/…" is a path, it stays findable
+const LABEL_IT_ANY = new RegExp(`(?<![/\\\\\\p{L}\\p{N}_])(${BRAND}) di (?!(?:${KIND})\\b)${CAP_NAME}(?: ${CAP_NAME}){0,3}`, 'gu')
+const LABEL_EN = new RegExp(`(?:\\p{Lu}[\\p{L}\\p{N}._-]* ){0,3}[\\p{L}\\p{N}._-]+(['’]s (?:${KIND}|${BRAND}))(?![\\p{L}\\p{N}_])`, 'gu')
 /**
  * A home directory that is not ours, or ours spelled differently. A Windows
  * user name may hold spaces ("Mario Rossi"): there it runs to the next
@@ -123,8 +134,10 @@ export function redact(s: string): string {
   s = s.replace(HOME_PATHS, (m, win, any) => win || any ? (win || any) + '~' : m)
   if (OWN_VOLUME) s = s.replace(OWN_VOLUME, '$1•••')
   if (OWN_WORD) s = s.replace(OWN_WORD, '•••')
+  if (OWN_SHORT) s = s.replace(OWN_SHORT, '•••')
   return s
     .replace(LABEL_IT, '$1 di •••')
+    .replace(LABEL_IT_ANY, '$1 di •••')
     .replace(LABEL_EN, '•••$1')
     .replace(/(pairing code|codice(?: di accoppiamento)?)(\W{0,3})\d{6}\b/gi, '$1$2••••••')
     .replace(/\b(\w*token|secret|password|djg-out)=[^;&\s"'<>)]+/gi, '$1=•••')
@@ -270,8 +283,16 @@ function logRenderer(tag: string, message: string) {
   emit(tag, message.slice(0, 4 * MAX_LINE), true)
 }
 
+/** webContents id -> window name: who sent a `log:renderer` line, decided by main, never by the tag */
+const WINDOWS = new Map<number, string>()
+
 /** Attach a window's console output (and crashes) to the session log */
 export function logWindow(win: BrowserWindow, name: string) {
+  const id = win.webContents.id
+  if (typeof id === 'number') {
+    WINDOWS.set(id, name)
+    win.webContents.once?.('destroyed', () => WINDOWS.delete(id))
+  }
   win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
     // level: 0 verbose, 1 info, 2 warning, 3 error — keep warnings and up.
     // This is the one place renderer output is recorded: index.ts used to
@@ -440,6 +461,8 @@ async function writeDiagnostics(): Promise<string | null> {
  * `Main/error`, used to pass.
  */
 const MAIN_ONLY = /^(main|log|displays|window|show)(\/|$)|(^|\/)fatal$/i
+/** the windows `logWindow` names in index.ts: their tags belong to them alone, even before the window exists */
+const WINDOW_TAG = /^(control|output)$/i
 /** the fields of a `[show]` line, in the order they are written */
 const SHOW_FIELDS = ['bpm', 'bpmMode', 'vj', 'genre', 'phase', 'audio', 'step'] as const
 const SHOW_EVERY_MS = 20_000
@@ -494,11 +517,17 @@ export function setupDebugLog() {
   ipcMain.on('log:open', () => { if (logFile) shell.showItemInFolder(logFile) })
   // strings only; `format` in logLine keeps tag and message on one line and
   // caps them. Main's own tags are refused, so a line that says [main/…] or
-  // […/fatal] was written by main.
-  ipcMain.on('log:renderer', (_e, tag: unknown, message: unknown) => {
+  // […/fatal] was written by main. A tag that names a window ("output/health")
+  // is kept only when that window sent it: the sender comes from `event.sender`,
+  // so the control window cannot forge the projector's heartbeat.
+  ipcMain.on('log:renderer', (e, tag: unknown, message: unknown) => {
     if (typeof tag !== 'string' || typeof message !== 'string') return
     const t = cleanTag(tag)
-    logRenderer(MAIN_ONLY.test(t) ? `renderer/${t.replace(/\//g, '.')}` : t, message)
+    const who = WINDOWS.get(e?.sender?.id)
+    const claimed = t.split('/')[0]
+    const forged = MAIN_ONLY.test(t) || (WINDOW_TAG.test(claimed) && claimed !== who)
+    // under renderer/, whoever sent it: `output/fatal` from a window must not come out as a window's own tag
+    logRenderer(forged ? `renderer/${who ? `${who}.` : ''}${t.replace(/\//g, '.')}` : t, message)
   })
   // What the show was doing, so a log can answer "which BPM, which phase,
   // which input" hours later. One line every 20s at most, whoever asks.

@@ -66,13 +66,13 @@ const stubElectron = {
     }))
   },
 }
-async function load(file) {
+async function load(file, extra = [], as = '') {
   const out = await build({
     entryPoints: [join(REPO, file)], bundle: true, format: 'esm', write: false, platform: 'node',
-    plugins: [stubElectron], logLevel: 'silent',
+    plugins: [stubElectron, ...extra], logLevel: 'silent',
     banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   })
-  const tmp = join(HOME, file.replace(/\W/g, '_') + '.mjs')
+  const tmp = join(HOME, file.replace(/\W/g, '_') + as + '.mjs')
   writeFileSync(tmp, out.outputFiles[0].text)
   return import(tmp)
 }
@@ -89,7 +89,10 @@ const SESSION_FILE = /^\d{8}-\d{6}(-\d+)?\.log$/
 const session = () => readdirSync(LOGS).filter(f => SESSION_FILE.test(f) && !f.startsWith('2020')).sort((a, b) => (parseInt(a.slice(16)) || 1) - (parseInt(b.slice(16)) || 1))
 const text = () => session().map(f => readFileSync(join(LOGS, f), 'utf8')).join('')
 const lines = () => text().split('\n').filter(Boolean)
-const fromRenderer = (tag, msg) => ipc['log:renderer']({}, tag, msg)
+// who sent a line is the window main knows by its webContents, never the tag: by default the control window
+const CONTROL = { id: 1 }, OUTPUT = { id: 2 }
+const fromRenderer = (tag, msg, sender = CONTROL) => ipc['log:renderer']({ sender }, tag, msg)
+for (const [wc, name] of [[CONTROL, 'control'], [OUTPUT, 'output']]) log.logWindow({ webContents: { ...wc, on: () => {}, once: () => {} } }, name)
 const LINE = /^\d\d:\d\d:\d\d\.\d{3} \[[\w/.-]{1,64}\] [^\r\n\x00-\x08\x0b-\x1f]*$/
 
 let checks = 0
@@ -123,8 +126,8 @@ await check('newline injection writes one line, and a renderer cannot sign as ma
   const l = lines()
   assert.ok(l.every(x => LINE.test(x)), 'every line is HH:MM:SS.mmm [tag] message: ' + l.find(x => !LINE.test(x)))
   assert.equal(l.filter(x => x.includes('x ⏎ y')).length, 1)
-  assert.ok(l.some(x => x.includes('[renderer/main.log] x ⏎ y')))
-  assert.ok(l.some(x => x.includes('[renderer/output.fatal] boom')))
+  assert.ok(l.some(x => x.includes('[renderer/control.main.log] x ⏎ y')))
+  assert.ok(l.some(x => x.includes('[renderer/control.output.fatal] boom')))
   assert.equal(l.filter(x => / \[main\/fatal\] /.test(x.slice(0, 30))).length, 0, 'no line tagged main/fatal')
   assert.equal(l.filter(x => / \[output\/health\] /.test(x.slice(0, 32))).length, 0, 'no forged heartbeat')
   assert.ok(l.every(x => x.length < 4200), 'message length capped')
@@ -177,7 +180,23 @@ await check('tag spoofing: a cut that ends in /fatal, capitals, a bare fatal —
   assert.equal(l.length, 5)
   assert.ok(l.every(x => LINE.test(x) && / \[renderer\/[\w.]+\] spoof/.test(x)), l.join('\n'))
   assert.ok(!l.some(x => /fatal\] /i.test(x) && !x.includes('[renderer/')), 'no renderer line carries the fatal level')
-  assert.ok(l.some(x => x.includes('[renderer/Main.error] spoof2')))
+  assert.ok(l.some(x => x.includes('[renderer/control.Main.error] spoof2')))
+})
+
+await check('the sender decides the window: only the output window writes output/health, only control writes control/', async () => {
+  fromRenderer('output/health', 'frames=5 forged-by-control')
+  fromRenderer('control/warn', 'forged-by-output', OUTPUT)
+  fromRenderer('output/health', 'frames=5 from-nowhere', {})
+  fromRenderer('output/health', 'frames=5 genuine', OUTPUT)
+  fromRenderer('fatal', 'bare-fatal-from-output', OUTPUT)
+  await flushed()
+  const l = lines()
+  assert.ok(l.some(x => x.endsWith('[renderer/control.output.health] frames=5 forged-by-control')))
+  assert.ok(l.some(x => x.endsWith('[renderer/output.control.warn] forged-by-output')))
+  assert.ok(l.some(x => x.endsWith('[renderer/output.health] frames=5 from-nowhere')), 'an unknown sender owns no window')
+  assert.ok(l.some(x => x.endsWith('[output/health] frames=5 genuine')))
+  assert.ok(l.some(x => x.endsWith('[renderer/output.fatal] bare-fatal-from-output')), 'a window cannot write <window>/fatal either')
+  assert.equal(l.filter(x => / \[output\/health\] /.test(x.slice(0, 32)) && !x.endsWith('genuine')).length, 0)
 })
 
 await check('redaction: device labels (it/en), host and user name, Windows name with a space, cookie; URLs left alone', async () => {
@@ -189,6 +208,15 @@ await check('redaction: device labels (it/en), host and user name, Windows name 
     ['input in use: "Massimiliano\'s AirPods Pro" — FALLBACK, lost "Anna Maria’s iPhone Microphone"',
       'input in use: "•••\'s AirPods Pro" — FALLBACK, lost "•••’s iPhone Microphone"'],
     ['input in use: "BlackHole 2ch" — chosen', 'input in use: "BlackHole 2ch" — chosen'],
+    // any maker, not only Apple; a short name too
+    ['input in use: "Bose QC35 di Ugo" — chosen', 'input in use: "Bose QC35 di •••" — chosen'],
+    ['audio="Galaxy Buds di Anna Maria"', 'audio="Galaxy Buds di •••"'],
+    ['lost "JBL di Al", "Sony WH-1000XM4 di Massimiliano"', 'lost "JBL di •••", "Sony WH-1000XM4 di •••"'],
+    ['lost "AirPods di Li"', 'lost "AirPods di •••"'],
+    ['input in use: "Ugo\'s Bose QC35" — FALLBACK, lost "Al’s JBL Flip"', 'input in use: "•••\'s Bose QC35" — FALLBACK, lost "•••’s JBL Flip"'],
+    ['Proiettore di Mario', 'Proiettore di •••'],
+    // Italian prose stays: a lowercase word after "di", or none before it
+    ['[Shader] Errore di compilazione — tetto di 5 file, seguito di 20260101.log', '[Shader] Errore di compilazione — tetto di 5 file, seguito di 20260101.log'],
     ['C:\\Users\\Mario Rossi\\Videos\\clip.mp4', 'C:\\Users\\~\\Videos\\clip.mp4'],
     [JSON.stringify({ p: 'C:\\Users\\Mario Rossi\\clip.mov' }), '{"p":"C:\\\\Users\\\\~\\\\clip.mov"}'],
     ['Set-Cookie: djg-out=deadbeefcafe; Path=/', 'Set-Cookie: djg-out=•••; Path=/'],
@@ -209,6 +237,15 @@ await check('redaction: device labels (it/en), host and user name, Windows name 
     assert.equal(R(`lost on ${n}, again ${n.toUpperCase()}.`), 'lost on •••, again •••.')
     assert.equal(R(`x${n}x`), `x${n}x`, 'whole words only')
   }
+  // a machine called "Max" with a user "ugo": a name under 4 letters is masked as a name is written
+  const stubOs = { name: 'stub-os', setup(b) {
+    b.onResolve({ filter: /^os$/ }, () => ({ path: 'os', namespace: 'stub-os' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub-os' }, () => ({ loader: 'js', contents:
+      "export * from 'node:os'\nexport const hostname = () => 'Max.local', userInfo = () => ({ username: 'ugo' })" }))
+  } }
+  const S = (await load('src/main/debug-log.ts', [stubOs], '-short')).redact
+  assert.equal(S('lost on Max, Ugo said; max=3 ugo'), 'lost on •••, ••• said; max=3 ugo')
+  assert.equal(S('/Volumes/Max/sets/a.mp4'), '/Volumes/•••/sets/a.mp4')
   // and through the one place that writes
   log.logLine('main/warn', '[AudioAnalyzer] input in use: "Microfono di iPhone di Massimiliano" — FALLBACK, lost "Massimiliano\'s AirPods"')
   await flushed()
@@ -227,7 +264,7 @@ await check('repeats: the same line is written once and counted, a different num
   for (let i = 0; i < 100; i++) fromRenderer('control/warn', 'THREE.WebGLRenderer: same warning 123')
   fromRenderer('control/warn', 'frame 1 slow'); fromRenderer('control/warn', 'frame 2 slow')
   for (let i = 0; i < 3; i++) log.logLine('main/warn', 'dup from main')
-  for (let i = 0; i < 3; i++) fromRenderer('output/health', 'frames=77 fps=0 stuck')
+  for (let i = 0; i < 3; i++) fromRenderer('output/health', 'frames=77 fps=0 stuck', OUTPUT)
   await flushed()   // quitting closes every window
   assert.equal(count(/same warning 123$/), 1, 'the first one, at the time it happened')
   assert.equal(count(/\[control\/warn\] THREE\.WebGLRenderer: same warning 123 \(×600 in 10 s\)$/), 1)
@@ -280,7 +317,7 @@ await check('a flooded night: past the cap the first file and the end are kept, 
   }
   T += 61_000
   ipc['log:show']({}, { bpm: 128, genre: 'afterflood', audio: 'AirPods di Massimiliano' })
-  fromRenderer('output/health', 'frames=1 NOSIGNAL')
+  fromRenderer('output/health', 'frames=1 NOSIGNAL', OUTPUT)
   console.warn('[AudioAnalyzer] input in use: "MacBook" — FALLBACK')
   await flushed()
   const files = session()
