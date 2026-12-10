@@ -65,6 +65,8 @@ type WallState = 'air' | 'black' | 'frozen' | 'off'
 // A healthy wall carries no tag: only the states that need the operator's eye are named.
 const WALL_LABEL: Record<Exclude<WallState, 'air'>, string> = { black: 'BLACK', frozen: 'FREEZE', off: 'ANTEPRIMA' }
 const MODE_KEY = 'djtographikz-ui-mode'
+/** A running input silent for this long is a fault to point at (Pro, Live); shorter is a breakdown or a mix. */
+const SILENT_INPUT_MS = 15_000
 const ONBOARDED_KEY = 'djtographikz-onboarded'
 const SETTINGS_KEY = 'djtographikz-settings'
 const PREVIEW_COMPACT_KEY = 'djtographikz-preview-compact-v2'
@@ -230,6 +232,9 @@ export function App() {
   // is signal; this reads it at 2 Hz and changes state only when the word changes.
   const lastSoundRef = useRef(-Infinity)
   const [flow, setFlow] = useState<SimpleFlow>('fermo')
+  /** the input is running and has been silent for SILENT_INPUT_MS: the banner outside Simple */
+  const [silentInput, setSilentInput] = useState(false)
+  const runningSinceRef = useRef(-1)
 
   // U2.1/U2.2 — menu aiuto + overlay scorciatoie/guida
   const [showHelpMenu, setShowHelpMenu] = useState(false)
@@ -722,9 +727,21 @@ export function App() {
   }, [engine])
   useVisibleInterval(() => {
     if (!engine) return
-    const next = flowState(engine.audioAnalyzer.getStatus() === 'running', performance.now() - lastSoundRef.current)
+    const a = engine.audioAnalyzer
+    const quietMs = performance.now() - lastSoundRef.current
+    const next = flowState(a.getStatus() === 'running', quietMs)
     setFlow(prev => (prev === next ? prev : next))
-  }, engine && mode === 'simple' ? 500 : null)
+    // Pro and Live had no word for "running, and nothing comes in": a cable out
+    // or the wrong input looked like a working one all night. Simple says it on
+    // the preview after 4 s; here a banner, later (a breakdown or the gap between
+    // two tracks is not a fault) and never for a file on pause.
+    // (counted from the start of the input too: before the first sound `quietMs` is infinite)
+    if (next === 'fermo') runningSinceRef.current = -1
+    else if (runningSinceRef.current < 0) runningSinceRef.current = performance.now()
+    const dead = next === 'silenzio' && Math.min(quietMs, performance.now() - runningSinceRef.current) >= SILENT_INPUT_MS
+      && !(a.getSourceKind() === 'file' && !a.isPlaying())
+    setSilentInput(prev => (prev === dead ? prev : dead))
+  }, engine ? 500 : null)
 
   // The control engine follows the projector's size from wherever it is set
   // (toolbar, Uscite panel, a venue): the Uscite panel used to change the
@@ -1868,6 +1885,12 @@ export function App() {
       )}
       {/* a standing condition, so a banner and not a toast; clears by itself when the input is back */}
       {audioFallback && <div className="audio-banner">{audioFallback}</div>}
+      {/* Simple says it on the preview itself */}
+      {mode !== 'simple' && silentInput && audioStatus === 'running' && (
+        <div className="audio-banner">
+          ⚠ Nessun segnale da «{engine?.audioAnalyzer.currentLabel || engine?.audioAnalyzer.getFileName() || 'ingresso audio'}» — controlla il cavo, il volume in uscita dal mixer o l’ingresso scelto
+        </div>
+      )}
       {/* Live has no Audio panel: an input that never came up (permission,
           card busy) had only a grey dot. A stop by the user is not a condition. */}
       {mode === 'live' && engine && audioStatus === 'stopped' && !engine.audioAnalyzer.isUserStopped() && (
