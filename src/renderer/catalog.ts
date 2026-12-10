@@ -35,6 +35,9 @@ export const EFFECT_CATEGORIES: { name: string; effects: { id: EffectId; label: 
       { id: 'eclipse', label: 'Eclipse', icon: '●' },
       { id: 'aegis', label: 'Aegis', icon: '⬣' },      { id: 'airdancers', label: 'Tube Men', icon: 'Ψ' },
       { id: 'jackpot', label: 'Jackpot', icon: '♦' },
+      { id: 'soundwall', label: 'Muro di casse', icon: '◘' },
+      { id: 'mirrorball', label: 'Strobosfera', icon: '◕' },
+      { id: 'luckycats', label: 'Gatti', icon: 'ω' },
 
     ],
   },
@@ -83,6 +86,7 @@ export const EFFECT_CATEGORIES: { name: string; effects: { id: EffectId; label: 
       { id: 'galaxy', label: 'Galaxy', icon: '✹' },
       { id: 'mesh', label: 'Mesh 3D', icon: '⬡' },
       { id: 'crystals', label: 'Crystals', icon: '◆' },
+      { id: 'twistcube', label: 'Cubo magico', icon: '⧈' },
     ],
   },
   {
@@ -107,6 +111,7 @@ export const EFFECT_CATEGORIES: { name: string; effects: { id: EffectId; label: 
       { id: 'neonpoly', label: 'Neon', icon: '⬠' },
       { id: 'rings', label: 'Rings', icon: '◉' },
       { id: 'hexagons', label: 'Hex', icon: '⏣' },      { id: 'opticon', label: 'Phantom', icon: '◔' },
+      { id: 'pendulums', label: 'Pendoli', icon: '⫶' },
 
     ],
   },

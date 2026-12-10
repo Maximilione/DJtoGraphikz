@@ -613,6 +613,35 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'tease', label: 'Suspense', min: 0, max: 1, default: 0.6 },
     { key: 'payout', label: 'Vincita', min: 0, max: 2, default: 1 },
   ],
+  pendulums: [
+    { key: 'bobs', label: 'Pendoli', min: 3, max: 21, default: 15 },
+    { key: 'amp', label: 'Ampiezza', min: 0, max: 1, default: 0.6 },
+    { key: 'trail', label: 'Scia', min: 0, max: 1, default: 0.6 },
+    { key: 'swing', label: 'Passo', min: 0, max: 3, default: 1, clock: 'beat' },
+  ],
+  soundwall: [
+    { key: 'stacks', label: 'Piani', min: 2, max: 6, default: 3 },
+    { key: 'punch', label: 'Escursione', min: 0, max: 2, default: 1 },
+    { key: 'chase', label: 'Sequenza', min: 0, max: 1, default: 0.4 },
+  ],
+  luckycats: [
+    { key: 'cats', label: 'Gatti', min: 1, max: 7, default: 3 },
+    { key: 'wave', label: 'Saluto', min: 0, max: 2, default: 1 },
+    { key: 'canon', label: 'Canone', min: 0, max: 1, default: 0.5 },
+    { key: 'flicker', label: 'Sfarfallio', min: 0, max: 1, default: 0.3 },
+  ],
+  mirrorball: [
+    { key: 'facets', label: 'Specchi', min: 8, max: 40, default: 26 },
+    { key: 'spots', label: 'Fari', min: 1, max: 3, default: 3 },
+    { key: 'dots', label: 'Riflessi', min: 0, max: 2, default: 1 },
+    { key: 'spin', label: 'Rotazione', min: 0, max: 3, default: 1, clock: 'beat' },
+  ],
+  twistcube: [
+    { key: 'moves', label: 'Mosse', min: 0.25, max: 2, default: 1, clock: 'beat' },
+    { key: 'tumble', label: 'Rotazione', min: 0, max: 3, default: 1, clock: 'beat' },
+    { key: 'burst', label: 'Esplosione', min: 0, max: 1.5, default: 0.6 },
+    { key: 'stickers', label: 'Luce', min: 0, max: 2, default: 1 },
+  ],
   fluxlines: [
     { key: 'poles', label: 'Poli', min: 2, max: 5, default: 4 },
     { key: 'density', label: 'Linee', min: 8, max: 40, default: 20 },

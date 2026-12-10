@@ -142,6 +142,11 @@ export const FAMILY: Record<EffectId, Family> = {
   chatter: 'object',
   airdancers: 'object',
   eyewall: 'organic',
+  pendulums: 'lines',
+  soundwall: 'grid',
+  luckycats: 'object',
+  mirrorball: 'particles',
+  twistcube: 'object',
   fluxlines: 'lines',
 }
 
@@ -181,6 +186,8 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'hard-tekno': {
     label: 'Hard Tekno',
     scenes: [
+      s('groove', 'soundwall', [], { stacks: v(3), punch: v(1), chase: v(0.4) }),
+      s('peak', 'soundwall', [], { stacks: v(4), punch: v(1.8), chase: v(0.7) }),
       s('groove', 'chatter', [], { ranks: v(3), bite: v(1), swing: v(0.5), giant: v(0.6) }),
       s('break', 'airdancers', ['bloom'], { dancers: v(3), flail: v(0.7), canon: v(0.2), blast: v(0.6) }),
       s('break', 'eclipse', ['bloom'], { radius: v(0.3), corona: a(0.8, 'bass', 0.5), wobble: v(0.4) }),
@@ -236,6 +243,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'gabber': {
     label: 'Gabber',
     scenes: [
+      s('peak', 'soundwall', [], { stacks: v(5), punch: v(2), chase: v(0.8) }),
       s('peak', 'chatter', [], { ranks: v(5), bite: v(1.6), swing: v(1), giant: v(1) }),
       s('break', 'static', ['scanlines'], { grain: v(4), roll: v(1.2), bands: v(0.7) }),
       s('break', 'eclipse', ['bloom'], { radius: v(0.32), corona: a(1, 'bass', 0.6), wobble: v(0.6) }),
@@ -281,6 +289,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'dark-industrial': {
     label: 'Dark Industrial',
     scenes: [
+      s('peak', 'soundwall', ['filmgrain'], { stacks: v(4), punch: v(1.6), chase: v(0.3) }),
       s('break', 'eyewall', ['filmgrain', 'displace'], { eyes: v(5), unison: v(0.3), nerve: v(0.4), dive: v(0) }),
       s('groove', 'eyewall', ['filmgrain', 'outline'], { eyes: v(12), unison: v(0.8), nerve: v(0.8), dive: v(1) }),
       s('peak', 'eyewall', ['filmgrain', 'frame-glitch'], { eyes: v(20), unison: v(1), nerve: v(1.6), dive: v(1) }),
@@ -352,6 +361,8 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'acid-techno': {
     label: 'Acid Techno',
     scenes: [
+      s('groove', 'twistcube', ['bloom'], { moves: v(1), tumble: v(1), burst: v(0.6), stickers: v(1) }),
+      s('peak', 'twistcube', ['bloom'], { moves: v(2), tumble: v(1.6), burst: v(1.2), stickers: v(1.5) }),
       s('groove', 'opticon', [], { plate: v(0), grain: v(16), drive: v(1), honest: v(0.2) }),
       s('break', 'spaceghost', ['bloom', 'chromatic'], { folds: v(5), glow: a(30, 'bass', 0.4), drift: v(1.2) }),
       s('break', 'reaction', ['bloom', 'displace'], { feed: v(0.0545), kill: a(0.062, 'lfo-sine', 0.15, 32), inject: v(1.4) }),
@@ -413,6 +424,8 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'minimal-hypnotic': {
     label: 'Minimal Hypnotic',
     scenes: [
+      s('break', 'pendulums', ['bloom'], { bobs: v(15), amp: v(0.6), trail: v(0.6), swing: v(1) }),
+      s('groove', 'pendulums', ['bloom'], { bobs: v(21), amp: v(0.8), trail: v(0.8), swing: v(1.5) }),
       s('groove', 'eyewall', ['filmgrain'], { eyes: v(12), unison: v(0.8), nerve: v(0.8), dive: v(1) }),
       s('break', 'opticon', [], { plate: v(4), grain: v(12), drive: v(0.6), honest: v(0) }),
       s('groove', 'opticon', [], { plate: v(0), grain: v(16), drive: v(1), honest: v(0.2) }),
@@ -483,6 +496,8 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'trance': {
     label: 'Trance',
     scenes: [
+      s('break', 'pendulums', ['bloom'], { bobs: v(15), amp: v(0.6), trail: v(0.6), swing: v(1) }),
+      s('groove', 'mirrorball', ['bloom'], { facets: v(20), spots: v(3), dots: v(1), spin: v(1) }),
       s('break', 'spaceghost', ['bloom'], { folds: v(3), glow: v(40), drift: v(0.6) }),
       s('break', 'caustics', ['bloom'], { causticscale: v(1.8), sharpness: v(0.75), depthk: v(1) }),
       s('break', 'orbits', ['bloom', 'feedback'], { bodies: v(10), orbitr: a(0.6, 'lfo-sine', 0.25, 32), trail: v(0.8) }),
@@ -552,6 +567,8 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'drum-n-bass': {
     label: 'Drum & Bass',
     scenes: [
+      s('build', 'twistcube', ['bloom'], { moves: v(0.5), tumble: v(0.6), burst: v(0.3), stickers: v(0.8) }),
+      s('peak', 'twistcube', ['bloom'], { moves: v(2), tumble: v(1.6), burst: v(1.2), stickers: v(1.5) }),
       s('break', 'ascii', ['scanlines'], { cellsize: v(10), levels: v(5), sourcezoom: a(1, 'lfo-sine', 0.3, 32) }),
       s('break', 'spectrum', ['bloom', 'scanlines'], { bars: v(64), mirror: v(1), scope: v(0.9) }),
       s('break', 'smoke', ['filmgrain', 'displace'], { rise: v(1.2), swirl: v(1.8), dissipate: v(0.3) }),
@@ -608,6 +625,8 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'ambient': {
     label: 'Ambient',
     scenes: [
+      s('break', 'pendulums', ['bloom'], { bobs: v(11), amp: v(0.5), trail: v(0.5), swing: v(0.5) }),
+      s('groove', 'pendulums', ['bloom'], { bobs: v(15), amp: v(0.6), trail: v(0.7), swing: v(0.75) }),
       s('break', 'spaceghost', ['bloom'], { speed: v(0.5), folds: v(4), glow: v(45), drift: v(0.4) }),
       s('break', 'caustics', ['bloom', 'cinegrade'], { causticscale: v(1.3), sharpness: a(0.7, 'lfo-sine', 0.25, 64), depthk: v(1.2) }),
       s('break', 'smoke', ['filmgrain', 'displace'], { rise: v(0.7), swirl: v(1), dissipate: v(0.4) }),
@@ -665,6 +684,11 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'tech-house': {
     label: 'Tech House',
     scenes: [
+      s('groove', 'luckycats', ['bloom'], { cats: v(3), wave: v(1), canon: v(0.5), flicker: v(0.3) }),
+      s('peak', 'luckycats', ['bloom'], { cats: v(5), wave: v(1.6), canon: v(1), flicker: v(0.5) }),
+      s('groove', 'mirrorball', ['bloom'], { facets: v(20), spots: v(3), dots: v(1), spin: v(1) }),
+      s('break', 'mirrorball', ['bloom'], { facets: v(14), spots: v(2), dots: v(0.8), spin: v(0.5) }),
+      s('peak', 'mirrorball', ['bloom'], { facets: v(28), spots: v(3), dots: v(1.6), spin: v(2) }),
       s('groove', 'airdancers', ['bloom'], { dancers: v(5), flail: v(1), canon: v(0.5), blast: v(1) }),
       s('peak', 'airdancers', ['bloom'], { dancers: v(7), flail: v(1.5), canon: v(1), blast: v(1.6) }),
       s('build', 'jackpot', ['bloom'], { reels: v(3), luck: v(0.1), tease: v(1), payout: v(1) }),
@@ -733,6 +757,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'psytrance': {
     label: 'Psytrance',
     scenes: [
+      s('groove', 'twistcube', ['bloom'], { moves: v(1), tumble: v(1), burst: v(0.6), stickers: v(1) }),
       s('groove', 'opticon', [], { plate: v(0), grain: v(16), drive: v(1), honest: v(0.2) }),
       s('peak', 'opticon', [], { plate: v(0), grain: v(22), drive: v(1.6), honest: v(0.4) }),
       s('break', 'reaction', ['bloom', 'displace'], { feed: a(0.052, 'lfo-sine', 0.2, 64), kill: v(0.061), inject: v(1.2) }),
@@ -796,6 +821,8 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
   'bounce': {
     label: 'Bounce Techno',
     scenes: [
+      s('groove', 'soundwall', [], { stacks: v(3), punch: v(1.2), chase: v(0.6) }),
+      s('groove', 'luckycats', ['bloom'], { cats: v(3), wave: v(1), canon: v(0.5), flicker: v(0.3) }),
       s('groove', 'airdancers', ['bloom'], { dancers: v(5), flail: v(1), canon: v(0.5), blast: v(1) }),
       s('peak', 'chatter', [], { ranks: v(5), bite: v(1.6), swing: v(1), giant: v(1) }),
       s('build', 'jackpot', ['bloom'], { reels: v(3), luck: v(0.1), tease: v(1), payout: v(1) }),

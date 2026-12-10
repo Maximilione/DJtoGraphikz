@@ -1,6 +1,6 @@
 {
   "name": "djtographikz",
-  "version": "0.85.2-beta",
+  "version": "0.86.0-beta",
   "private": true,
   "license": "UNLICENSED",
   "description": "Real-time audio-reactive visual generator for tekno club nights",
