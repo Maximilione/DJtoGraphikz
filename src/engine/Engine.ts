@@ -741,6 +741,10 @@ export class Engine {
   // blocks straight into a THREE.CompressedTexture (see hapContainer.ts / hap.ts)
   private deckHap: HapPlayer | null = null
   private deckHapKey = ''          // clip path the current HapPlayer probed (or is probing)
+  // Clips already probed as not HAP: going back to one starts its <video> at
+  // once instead of blanking the deck for another probe.
+  // shortcut: the output window never clears this (its clip list arrives as a new object every sync), so a file re-exported as HAP under the same path plays there after a restart; key on mtime if that ever matters.
+  private deckNotHap = new Set<string>()
   private deckHapTex: THREE.CompressedTexture | null = null
   private deckHapTexTime = -1      // clip time already uploaded to deckHapTex (dedupe re-uploads)
   private hapExtOk: boolean | undefined   // WEBGL_compressed_texture_s3tc present? checked once, lazily
@@ -2494,7 +2498,7 @@ export class Engine {
   setVideoDeck(patch: Partial<VideoDeck>) {
     if (patch.clip !== undefined && patch.clipStartBeat === undefined) patch = { ...patch, clipStartBeat: this.beatClock, bars: 0 }
     const next = clampClip({ ...this.videoDeck, ...patch })
-    if (patch.clips) this.deckClipErrors.clear()   // a changed list may fix the clip: report again
+    if (patch.clips) { this.deckClipErrors.clear(); this.deckNotHap.clear() }   // a changed list may fix the clip: report again, probe again
     if (next.clip !== this.videoDeck.clip || next.clipStartBeat !== this.videoDeck.clipStartBeat) this.deckVideoSeek = true
     this.videoDeck = next
     this.emitState()
@@ -2522,7 +2526,8 @@ export class Engine {
       const p = new SequencePlayer(clip.frames)
       this.deckSeq = p
       this.deckSeqKey = clip.path
-      p.ready().catch(err => console.error('[Engine] sequenza deck illeggibile:', clip.path, err))
+      // was console-only: the wall went blank with no word in the UI
+      p.ready().catch(err => this.reportDeckClipError(clip.path, err))
     }
     const p = this.deckSeq
     if (!p.hasFrame) return null
@@ -2628,19 +2633,26 @@ export class Engine {
     if (clip.frames) { this.teardownDeckHap(); return this.tickDeckSeq(clip as VideoClip & { frames: string[] }) }
     if (this.deckSeq) { this.deckSeq.dispose(); this.deckSeq = null; this.deckSeqKey = '' }
 
-    if (this.deckHapKey !== clip.path) {
-      this.teardownDeckHap()
-      const p = new HapPlayer(clip.path)
-      this.deckHap = p
-      this.deckHapKey = clip.path
-      p.ready().catch(err => this.reportDeckClipError(clip.path, err))
-    }
-    const hap = this.deckHap!
-    if (hap.status === 'pending') return null   // probing the fourcc — same brief blank as a sequence's first frame
-    if (hap.status === 'error') return null     // unsupported HAP variant or unreadable file — already logged once above
-    if (hap.status === 'hap') {
-      if (this.deckVideo && this.deckVideoPath) { this.deckVideo.pause(); this.deckVideo.removeAttribute('src'); this.deckVideoPath = '' }
-      return this.tickDeckHapFrame(hap, bpm, clip)
+    if (this.deckNotHap.has(clip.path)) this.teardownDeckHap()
+    else {
+      if (this.deckHapKey !== clip.path) {
+        this.teardownDeckHap()
+        const p = new HapPlayer(clip.path)
+        this.deckHap = p
+        this.deckHapKey = clip.path
+        // frames unreadable past the player's retry limit (file gone mid-set)
+        p.onError = err => this.reportDeckClipError(clip.path, err)
+        p.ready()
+          .then(() => { if (p.status === 'not-hap') this.deckNotHap.add(clip.path) })
+          .catch(err => this.reportDeckClipError(clip.path, err))
+      }
+      const hap = this.deckHap!
+      if (hap.status === 'pending') return null   // probing the fourcc — same brief blank as a sequence's first frame
+      if (hap.status === 'error') return null     // unsupported HAP variant or unreadable frames — already reported once above
+      if (hap.status === 'hap') {
+        if (this.deckVideo && this.deckVideoPath) { this.deckVideo.pause(); this.deckVideo.removeAttribute('src'); this.deckVideoPath = '' }
+        return this.tickDeckHapFrame(hap, bpm, clip)
+      }
     }
 
     // status === 'not-hap': the clip decodes natively — same <video> path as before
