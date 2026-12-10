@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.86.0-beta] — 2026-12-10
+
+### Added
+- **5 effetti nuovi** (113 → 118): Pendoli, Muro di casse, Gatti, Strobosfera, Cubo magico, con parametri, mapping consigliato e scene Auto VJ (d0b3468).
+
 ## [0.85.2-beta] — 2026-12-10
 
 Cinque voci di codice dal TODO (N5, N7, N9, N10, N12).
