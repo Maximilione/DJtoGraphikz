@@ -91,6 +91,18 @@ function injectMain(body: string, stmts: string[]): string {
  * into engine params, and transpile the body to our shader conventions.
  */
 export function loadISF(source: string, fileName = 'ISF'): IsfResult | { error: string } {
+  // The header is somebody else's JSON: `"INPUTS": 5`, a null entry, a PASSES
+  // list of numbers all threw from in here, and the callers only look at
+  // `.error` — the import dialog died with the shader still half listed.
+  try {
+    if (typeof source !== 'string') return { error: 'Sorgente ISF mancante' }
+    return parseISF(source, fileName)
+  } catch (e: any) {
+    return { error: `ISF malformato: ${e?.message ?? e}` }
+  }
+}
+
+function parseISF(source: string, fileName: string): IsfResult | { error: string } {
   // ISF metadata lives in the first /*{ ... }*/ comment block
   const match = source.match(/\/\*\s*(\{[\s\S]*?\})\s*\*\//)
   if (!match) return { error: 'Header JSON ISF non trovato (blocco /*{...}*/)' }
@@ -101,6 +113,8 @@ export function loadISF(source: string, fileName = 'ISF'): IsfResult | { error: 
   } catch (e: any) {
     return { error: `Header ISF non è JSON valido: ${e.message}` }
   }
+  // `{...}` always parses to an object or throws, but INPUTS is whatever the author typed
+  if (meta.INPUTS != null && !Array.isArray(meta.INPUTS)) return { error: 'Header ISF: INPUTS deve essere una lista' }
 
   const body = source.replace(match[0], '')
 
@@ -125,8 +139,9 @@ export function loadISF(source: string, fileName = 'ISF'): IsfResult | { error: 
   const mainInits: string[] = []
 
   for (const input of meta.INPUTS ?? []) {
-    const name = input.NAME
-    if (!name) continue
+    const name = input?.NAME
+    // the name goes into the GLSL as an identifier: anything else is not an input
+    if (typeof name !== 'string' || !/^[A-Za-z_]\w*$/.test(name)) continue
     const type = input.TYPE ?? 'float'
 
     if (type === 'float' || type === 'bool') {

@@ -83,6 +83,17 @@ function hasMainImage(code: string): boolean {
 }
 
 export function loadShadertoy(source: string, fileName = 'Shadertoy'): ShadertoyResult | { error: string } {
+  // Same door as loadISF: a pasted JSON with `"renderpass": [null]` or
+  // `"inputs": 3` threw instead of answering { error }.
+  try {
+    if (typeof source !== 'string') return { error: 'Sorgente Shadertoy mancante' }
+    return parseShadertoy(source, fileName)
+  } catch (e: any) {
+    return { error: `Shadertoy malformato: ${e?.message ?? e}` }
+  }
+}
+
+function parseShadertoy(source: string, fileName: string): ShadertoyResult | { error: string } {
   const trimmed = source.trim()
   const warnings: string[] = []
 
