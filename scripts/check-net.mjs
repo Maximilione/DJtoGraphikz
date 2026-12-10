@@ -101,7 +101,7 @@ await check('OSC: tetto ai datagrammi al secondo, prima del parsing', () => {
 })
 
 // ---- ArtNet / sACN ----
-const { hostIp, nextSeq, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
+const { hostIp, nextSeq, ifaceOut, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
 
 await check('DNS: un nome che non risolve costa una ricerca ogni pochi secondi, non una a frame', () => {
   let lookups = 0
@@ -149,6 +149,18 @@ await check('sequenza per universo: ognuno conta per se\', ArtNet 1..255 senza z
   for (let i = 1; i < 256; i++) assert.equal(nextSeq(sacn, 1, false), i)
   assert.equal(nextSeq(sacn, 1, false), 0, 'sACN rientra a 0')
   assert.equal(nextSeq(sacn, 2, false), 0, 'un altro universo parte da capo')
+})
+
+await check('interfaccia scelta: broadcast diretto della sua rete; vuota o assente = come prima', () => {
+  const table = {
+    lo0: [{ family: 'IPv4', internal: true, address: '127.0.0.1', netmask: '255.0.0.0' }],
+    en0: [{ family: 'IPv6', internal: false, address: 'fe80::1', netmask: 'ffff:ffff:ffff:ffff::' }, { family: 'IPv4', internal: false, address: '192.168.1.50', netmask: '255.255.255.0' }],
+    en7: [{ family: 'IPv4', internal: false, address: '2.0.0.10', netmask: '255.0.0.0' }],
+    awdl0: [{ family: 'IPv6', internal: false, address: 'fe80::2', netmask: 'ffff:ffff:ffff:ffff::' }],
+  }
+  assert.deepEqual(ifaceOut('en0', table), { address: '192.168.1.50', broadcast: '192.168.1.255' })
+  assert.deepEqual(ifaceOut('en7', table), { address: '2.0.0.10', broadcast: '2.255.255.255' })
+  for (const none of ['', undefined, null, 7, 'en9', 'lo0', 'awdl0', 'constructor', '__proto__']) assert.equal(ifaceOut(none, table), null, String(none))
 })
 
 rmSync(out, { recursive: true, force: true })

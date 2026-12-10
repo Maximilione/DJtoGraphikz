@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { createSocket, type Socket } from 'dgram'
 import { isIP } from 'net'
 import { lookup } from 'dns'
+import { networkInterfaces } from 'os'
 import { SACN_PORT, sacnMulticast, sacnPacket } from './sacn'
 
 // ArtNet output: plain UDP on :6454, no native addon needed. The renderer
@@ -44,9 +45,42 @@ function ensureSocket(): Socket {
   // Closed by anyone (the bind above, an interface gone after sleep): forget
   // it, so the next frame at 30 Hz recreates it instead of every send failing
   // until the app is restarted, with the lights and the LED wall dark.
-  s.on('close', () => { if (socket === s) socket = null })
+  s.on('close', () => { if (socket === s) { socket = null; mcastOn = '' } })
   s.bind(() => s.setBroadcast(true))
   return s
+}
+
+/**
+ * The interface the operator picked for the lights, by name ('en7'): its
+ * address (for multicast) and its directed broadcast. 255.255.255.255 and a
+ * multicast group both leave from the default route only — on a laptop with
+ * the venue wifi up, that is the wifi, and the node on the ethernet dongle
+ * hears nothing. '' or a name that is not there (dongle unplugged, a venue
+ * profile from another machine) → null: everything goes out as it always did.
+ */
+type IfTable = ReturnType<typeof networkInterfaces>
+export function ifaceOut(name: unknown, all: IfTable = networkInterfaces()): { address: string; broadcast: string } | null {
+  if (typeof name !== 'string' || !name || !Object.hasOwn(all, name)) return null
+  const a = all[name]?.find(i => i.family === 'IPv4' && !i.internal)
+  if (!a) return null
+  const ip = a.address.split('.').map(Number)
+  const mask = a.netmask.split('.').map(Number)
+  return { address: a.address, broadcast: ip.map((o, i) => (o | (~mask[i] & 255))).join('.') }
+}
+// getifaddrs 60 times a second for an answer that changes when a cable does
+let ifaceCache: { name: unknown; at: number; out: ReturnType<typeof ifaceOut> } = { name: '', at: 0, out: null }
+function ifaceOutCached(name: unknown): ReturnType<typeof ifaceOut> {
+  const now = Date.now()
+  if (ifaceCache.name !== name || now - ifaceCache.at > 2000) ifaceCache = { name, at: now, out: ifaceOut(name) }
+  return ifaceCache.out
+}
+
+/** Which interface multicast leaves from; '' = the system's choice. Set only when it changes. */
+let mcastOn = ''
+function useMulticastIface(sock: Socket, address: string): void {
+  if (address === mcastOn) return
+  // throws until the socket is bound (first frames): not recorded, so the next frame tries again
+  try { sock.setMulticastInterface(address || '0.0.0.0'); mcastOn = address } catch { /* next frame */ }
 }
 
 /**
@@ -111,19 +145,21 @@ function artPollPacket(): Buffer {
 
 export function setupArtnet() {
   // Pixel map (I6): several universes a frame, ArtNet or sACN.
-  // {host, protocol, frames: [{universe, values}]}
-  ipcMain.on('pixelmap:frame', (_e, msg: { host?: string; protocol?: 'artnet' | 'sacn'; frames?: { universe: number; values: number[] | Uint8Array }[] }) => {
+  // {host, protocol, iface, frames: [{universe, values}]}
+  ipcMain.on('pixelmap:frame', (_e, msg: { host?: string; protocol?: 'artnet' | 'sacn'; iface?: string; frames?: { universe: number; values: number[] | Uint8Array }[] }) => {
     const frames = msg?.frames
     if (!Array.isArray(frames) || frames.length === 0) return
     const sock = ensureSocket()
     const host = hostIp(typeof msg.host === 'string' && msg.host.trim() ? msg.host.trim() : '')
     if (host === null) return   // name not resolved yet: this frame is skipped
+    const out = host ? null : ifaceOutCached(msg.iface)   // a unicast host is routed by the system
+    if (!host && msg.protocol !== 'artnet') useMulticastIface(sock, out?.address ?? '')
     for (const f of frames) {
       const v = f?.values
       if (!(v instanceof Uint8Array || Array.isArray(v)) || !v.length) continue
       const data = toBytes(v)
       try {
-        if (msg.protocol === 'artnet') sock.send(artDmxPacket(f.universe, data), ARTNET_PORT, host || '255.255.255.255')
+        if (msg.protocol === 'artnet') sock.send(artDmxPacket(f.universe, data), ARTNET_PORT, host || out?.broadcast || '255.255.255.255')
         // sACN has no universe 0: 239.255.0.0 is nobody's group
         else if (f.universe >= 1) sock.send(sacnPacket(f.universe, data, nextSeq(sacnSeq, f.universe & 0xffff, false)), SACN_PORT, host || sacnMulticast(f.universe))
       } catch (e: any) {
@@ -133,10 +169,12 @@ export function setupArtnet() {
   })
 
   // {host, universe, values: number[]} — values already 0..255, ch 1 = index 0
-  ipcMain.on('dmx:frame', (_e, msg: { host?: string; universe?: number; values?: number[] | Uint8Array }) => {
+  ipcMain.on('dmx:frame', (_e, msg: { host?: string; universe?: number; iface?: string; values?: number[] | Uint8Array }) => {
     const values = msg?.values
     if (!(values instanceof Uint8Array || Array.isArray(values)) || values.length === 0) return
-    const host = hostIp(typeof msg.host === 'string' && msg.host.trim() ? msg.host.trim() : '255.255.255.255')
+    const host = typeof msg.host === 'string' && msg.host.trim()
+      ? hostIp(msg.host.trim())
+      : ifaceOutCached(msg.iface)?.broadcast ?? '255.255.255.255'
     if (host === null) return
     const pkt = artDmxPacket(msg.universe ?? 0, toBytes(values))
     try {
@@ -145,6 +183,12 @@ export function setupArtnet() {
       console.error('[ArtNet] send failed:', e.message)
     }
   })
+
+  // The interfaces the DMX panel offers: name and current IPv4 address
+  ipcMain.handle('dmx:ifaces', () => Object.entries(networkInterfaces()).flatMap(([name, addrs]) => {
+    const a = addrs?.find(i => i.family === 'IPv4' && !i.internal)
+    return a ? [{ name, address: a.address }] : []
+  }))
 
   // Soundcheck (P3): does a packet leave on the same socket the frames use?
   // ArtPoll instead of ArtDMX so the probe never blinks a fixture.

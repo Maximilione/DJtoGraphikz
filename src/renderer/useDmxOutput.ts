@@ -21,6 +21,8 @@ import { guardListener } from './safeListener'
 export interface DmxConfig {
   enabled: boolean
   host: string        // '' = broadcast
+  /** network interface name ('en7') broadcast and multicast leave from; '' = the system's default route */
+  iface: string
   universe: number
   fixtures: number    // how many identical fixtures in a row
   baseChannel: number // 1-based DMX address of the first fixture
@@ -32,7 +34,7 @@ export interface DmxConfig {
 }
 
 export const DMX_DEFAULTS: DmxConfig = {
-  enabled: false, host: '', universe: 0,
+  enabled: false, host: '', iface: '', universe: 0,
   fixtures: 4, baseChannel: 1, hasDimmer: true,
   dimmerSource: 'energy', strobeOnBeat: false,
   pixelMap: PIXEL_MAP_DEFAULTS,
@@ -43,7 +45,7 @@ export const DMX_CONFIG_EVENT = 'djg:dmx-config'
 
 export function loadDmxConfig(): DmxConfig {
   const raw = readJson<Partial<DmxConfig>>(DMX_STORE_KEY, {})
-  return { ...DMX_DEFAULTS, ...raw, pixelMap: sanitizePixelMap(raw.pixelMap) }
+  return { ...DMX_DEFAULTS, ...raw, iface: typeof raw.iface === 'string' ? raw.iface : '', pixelMap: sanitizePixelMap(raw.pixelMap) }
 }
 
 /**
@@ -111,20 +113,21 @@ export function useDmxOutput(engine: Engine | null): void {
         }
       }
       // send() serializes synchronously: the buffer can be reused next frame
-      window.api?.sendDmxFrame?.({ host: c.host, universe: c.universe, values })
+      window.api?.sendDmxFrame?.({ host: c.host, universe: c.universe, iface: c.iface, values })
     }))
 
     // pixel map: the engine samples the master frame, this packs and sends it
     let pmKey = ''
     const applyPixelMap = () => {
       const pm = cfg.pixelMap
-      const key = pm.enabled ? JSON.stringify(pm) : ''
+      const iface = cfg.iface
+      const key = pm.enabled ? JSON.stringify(pm) + iface : ''
       if (key === pmKey) return
       pmKey = key
       if (!pm.enabled) { engine.setPixelMap(null); engine.onPixelFrame = null; return }
       engine.setPixelMap({ cols: pm.cols, rows: pm.rows, fps: pm.fps })
       engine.onPixelFrame = (rgba) => {
-        window.api?.sendPixelMap?.({ host: pm.host, protocol: pm.protocol, frames: packUniverses(rgba, pm) })
+        window.api?.sendPixelMap?.({ host: pm.host, protocol: pm.protocol, iface, frames: packUniverses(rgba, pm) })
       }
     }
     applyPixelMap()
@@ -136,7 +139,7 @@ export function useDmxOutput(engine: Engine | null): void {
       // off, opening the app or loading a venue blacked out whatever console
       // shared the universe.
       if (cfg.enabled && !next.enabled) {
-        window.api?.sendDmxFrame?.({ host: cfg.host, universe: cfg.universe, values: ZERO_FRAME })
+        window.api?.sendDmxFrame?.({ host: cfg.host, universe: cfg.universe, iface: cfg.iface, values: ZERO_FRAME })
       }
       cfg = next
       applyPixelMap()
