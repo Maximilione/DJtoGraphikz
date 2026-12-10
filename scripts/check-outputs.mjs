@@ -20,7 +20,7 @@ const out = await build({
 })
 const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
-  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay,
+  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
@@ -164,6 +164,33 @@ check('da solo non sceglie mai lo schermo della console, e preferisce un esterno
   // console sull'esterno: resta il pannello interno, solo se non e' lo schermo principale
   assert.equal(pickDisplay(desk, [null], [], [2], true), 1)
   assert.equal(pickDisplay([LAPTOP, { id: 2, internal: false, x: 1512, y: 0 }], [null], [], [2], true), null)
+})
+
+check('un\'uscita bloccata si riavvia una volta per stato, mai in ciclo', () => {
+  // un link di shader pesante o un modello 3D tengono il thread 8-12 s: non e' un blocco
+  for (const ms of [8_000, 12_000, 20_000, HANG_GRACE_MS - 1]) assert.equal(hangVerdict(ms, 0, undefined), 'wait')
+  assert.ok(HANG_GRACE_MS >= 30_000)
+  assert.equal(hangVerdict(HANG_GRACE_MS, 0, undefined), 'kill')
+
+  // Il watchdog come lo guida main: un ping ogni 4 s, il renderer riavviato
+  // riceve lo stesso stato e si blocca di nuovo. Un'ora cosi': un solo riavvio.
+  const watch = (minutes, changeAt = []) => {
+    let rev = 0, killedAt, stuckSince = 0, kills = 0, warned = false
+    for (let t = 0; t < minutes * 60_000; t += 4000) {
+      if (changeAt.includes(t)) rev++
+      const v = hangVerdict(t - stuckSince, rev, killedAt)
+      if (v === 'kill') { kills++; killedAt = rev; stuckSince = t; warned = false }   // ricreato, si blocca subito
+      if (v === 'warn') warned = true
+    }
+    return { kills, warned }
+  }
+  assert.deepEqual(watch(60), { kills: 1, warned: true })
+  // l'operatore cambia effetto: un tentativo in piu', non un ciclo
+  assert.deepEqual(watch(60, [600_000]), { kills: 2, warned: true })
+  // un'uscita mai riavviata per blocco non e' "gia' provata" solo perche' lo stato e' al numero 0
+  assert.equal(hangVerdict(HANG_GRACE_MS, 0, undefined), 'kill')
+  assert.equal(hangVerdict(HANG_GRACE_MS, 5, 5), 'warn')
+  assert.equal(hangVerdict(HANG_GRACE_MS, 6, 5), 'kill')
 })
 
 console.log(`\n${checks} controlli passati`)

@@ -105,6 +105,28 @@ export function sanitizeOutputs(raw: unknown): OutputCfg[] {
   return list.length ? list : [{ ...DEFAULT_OUTPUT }]
 }
 
+/**
+ * How long an output may leave a ping unanswered before it counts as hung.
+ * Linking a heavy shader on ANGLE with an integrated GPU, or parsing a 3D
+ * model, blocks the renderer for 8-12 s: at 8 s that was a kill.
+ */
+export const HANG_GRACE_MS = 30_000
+
+/**
+ * What to do with an output that has not answered for `stuckMs`.
+ *
+ * A killed renderer comes back and is handed the same show (`showRev`: bumped
+ * whenever the state or the overlays an output is replayed change). If that
+ * show is what blocks it, killing again is a loop — one crash every grace,
+ * too slow for the crash limit to ever stop it, the wall black in between. So
+ * an output is killed for hanging once per show: after that it is reported
+ * (`warn`) and left alone until the operator changes something or reopens it.
+ */
+export function hangVerdict(stuckMs: number, showRev: number, killedAtRev: number | undefined): 'wait' | 'kill' | 'warn' {
+  if (stuckMs < HANG_GRACE_MS) return 'wait'
+  return killedAtRev === showRev ? 'warn' : 'kill'
+}
+
 
 /** What `pickDisplay` needs to know about a screen (an Electron `Display`, flattened). */
 export interface DisplayInfo { id: number; internal: boolean; x: number; y: number }

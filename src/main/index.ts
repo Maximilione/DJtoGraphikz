@@ -20,7 +20,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
-import { DEFAULT_OUTPUT as DEFAULT_CFG, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
+import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, hangVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 import { stat } from 'fs/promises'
 import { mediaResponse } from './mediaRange'
 
@@ -79,6 +79,8 @@ interface Output {
   hung?: boolean
   /** When the liveness ping still waiting for its answer was sent */
   pingAt?: number
+  /** Hung again on the show it was already killed for: reported, not killed */
+  hangWarned?: boolean
   /** Bumped by every setOutputFullscreen: the delayed bounds checks of an older call stand down */
   fsGen?: number
 }
@@ -260,13 +262,33 @@ const overlays = new Map<string, Record<string, unknown>>()
 // wall stays on its last frame and the window still counts as open, so neither
 // the recovery nor "Riapri uscita" did anything. After the grace (a shader
 // compile blocks the thread for seconds and is not a hang) the renderer is
-// crashed on purpose, and the recovery for crashes takes it from there.
-const HANG_GRACE_MS = 8000
+// crashed on purpose, and the recovery for crashes takes it from there — once
+// per show (see hangVerdict): the second time it is only reported.
+/** Bumped whenever what replayShow hands an output changes */
+let showRev = 0
+/** The showRev each output id was last killed for hanging on: by id, the recreated window is a new Output */
+const hangKilledAt = new Map<number, number>()
 
-function killHung(o: Output) {
+function onHang(o: Output, stuckMs: number) {
   if (quitting || o.win.isDestroyed()) return
-  logLine('output/fatal', `uscita ${o.id}: renderer bloccato da piu' di ${HANG_GRACE_MS / 1000}s, lo riavvio`)
-  try { o.win.webContents.forcefullyCrashRenderer() } catch { /* already gone */ }
+  const verdict = hangVerdict(stuckMs, showRev, hangKilledAt.get(o.id))
+  if (verdict === 'wait') return
+  if (verdict === 'kill') {
+    hangKilledAt.set(o.id, showRev)
+    logLine('output/fatal', `uscita ${o.id}: renderer bloccato da piu' di ${HANG_GRACE_MS / 1000}s, lo riavvio`)
+    try { o.win.webContents.forcefullyCrashRenderer() } catch { /* already gone */ }
+    return
+  }
+  if (o.hangWarned) return
+  o.hangWarned = true
+  logLine('output/fatal', `uscita ${o.id}: di nuovo bloccata sullo stesso stato, non la riavvio (cambia effetto o Riapri uscita)`)
+  notifyOutputChanged()   // the console reads `hung` from output:info and says so
+}
+
+function hangOver(o: Output) {
+  if (!o.hangWarned) return
+  o.hangWarned = false
+  notifyOutputChanged()
 }
 
 // Chromium's own 'unresponsive' needs an input event to notice, and a
@@ -277,9 +299,9 @@ function pingOutputs() {
     const wc = o.win.webContents
     // a script sent while the page loads is answered after the load, however long that takes
     if (wc.isLoading()) { o.pingAt = undefined; continue }
-    if (o.pingAt) { if (now - o.pingAt >= HANG_GRACE_MS) killHung(o); continue }
+    if (o.pingAt) { onHang(o, now - o.pingAt); continue }
     o.pingAt = now
-    const back = () => { if (o.pingAt === now) o.pingAt = undefined }
+    const back = () => { if (o.pingAt === now) { o.pingAt = undefined; hangOver(o) } }
     wc.executeJavaScript('0').then(back, back)
   }
 }
@@ -563,9 +585,9 @@ function createOutputWindow(id: number, cfg: OutputCfg): Output | null {
   const stopHangTimer = () => { if (hangTimer) { clearTimeout(hangTimer); hangTimer = null } }
   win.webContents.on('unresponsive', () => {
     out.hung = true
-    hangTimer ??= setTimeout(() => killHung(out), HANG_GRACE_MS)
+    hangTimer ??= setTimeout(() => { hangTimer = null; onHang(out, HANG_GRACE_MS) }, HANG_GRACE_MS)
   })
-  win.webContents.on('responsive', () => { out.hung = false; stopHangTimer() })
+  win.webContents.on('responsive', () => { out.hung = false; stopHangTimer(); hangOver(out) })
 
   win.on('closed', () => {
     stopHangTimer()
@@ -868,6 +890,7 @@ app.whenReady().then(async () => {
     lastEngineState = next && next.customShader && !next.customImages && prev?.customImages && prev.customShader === next.customShader
       ? { ...next, customImages: prev.customImages }
       : state
+    showRev++
     broadcastOutputs('engine:state-update', state)
   })
 
@@ -879,15 +902,18 @@ app.whenReady().then(async () => {
   // Forward overlay operations from control to output (cache descriptors for replay)
   ipcMain.on('overlay:add', (_event, data) => {
     if (data?.id) overlays.set(data.id, data)
+    showRev++
     broadcastOutputs('overlay:add', data)
   })
   ipcMain.on('overlay:remove', (_event, id) => {
     overlays.delete(id)
+    showRev++
     broadcastOutputs('overlay:remove', id)
   })
   ipcMain.on('overlay:update', (_event, id, updates) => {
     const cached = overlays.get(id)
     if (cached) Object.assign(cached, updates)
+    showRev++
     broadcastOutputs('overlay:update', id, updates)
   })
 
@@ -939,6 +965,8 @@ app.whenReady().then(async () => {
       count: liveOutputs().length,
       /** Outputs on the list that have no display to open on */
       waiting: [...waiting],
+      /** Outputs that stopped answering and are not being restarted (see hangVerdict) */
+      hung: liveOutputs().filter(o => o.hangWarned).map(o => o.id),
     }
   })
 
@@ -948,6 +976,7 @@ app.whenReady().then(async () => {
   // because it still counted as open.
   ipcMain.on('output:reopen', () => {
     crashTimes.clear()
+    hangKilledAt.clear()   // the operator's retry is a retry
     for (const o of liveOutputs()) {
       if (!isHung(o)) continue
       logLine('output', `uscita ${o.id}: bloccata, la ricreo`)

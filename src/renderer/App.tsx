@@ -310,9 +310,16 @@ export function App() {
   }, [engine, outputs, mappingOut, primaryOut])
 
   // U1.3 — output window status chip
-  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[] } | null>(null)
+  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] } | null>(null)
   const refreshOutputInfo = useCallback(() => {
-    window.api?.getOutputInfo?.().then(setOutputInfo).catch(() => {})
+    window.api?.getOutputInfo?.().then(info => {
+      setOutputInfo(info)
+      // hung on the show it was already restarted for: main no longer kills it (a loop), the operator decides
+      if (info.hung?.length) {
+        pushToast(`Uscita ${info.hung.join(', ')} bloccata: non risponde. Cambia effetto o riaprila`, 'output-hung',
+          { label: 'Riapri uscita', fn: () => window.api?.reopenOutput?.() }, 'err')
+      }
+    }).catch(() => {})
   }, [])
 
   useEffect(() => {
