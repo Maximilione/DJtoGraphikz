@@ -9,7 +9,7 @@ import { AutoVJPanel } from './components/AutoVJPanel/AutoVJPanel'
 import { OverlayPanel } from './components/OverlayPanel/OverlayPanel'
 import { PresetPanel } from './components/PresetPanel/PresetPanel'
 import { seqCommand } from './components/PresetPanel/seqRemote'
-import { useSequencePlayer } from './components/PresetPanel/useSequencePlayer'
+import { useSequencePlayer, readStepImage } from './components/PresetPanel/useSequencePlayer'
 import type { Sequence } from './components/PresetPanel/sequences'
 import { ShaderEditor } from './components/ShaderEditor/ShaderEditor'
 import { DeckPanel } from './components/DeckPanel/DeckPanel'
@@ -318,6 +318,8 @@ export function App() {
     canvas.addEventListener('webglcontextlost', onLost)
     canvas.addEventListener('webglcontextrestored', onRestored)
     const eng = new Engine(canvas)
+    // a look's shader pictures come back from the library, through the same library-only reader as step graphics
+    eng.readImage = readStepImage
     // Persistence debounced: a synchronous localStorage write per emitted state
     // (~16/s while dragging a remote slider) blocks the render thread
     let persistTimer = 0

@@ -244,9 +244,13 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
       const file = inp.files?.[0]
       if (!file) return
       const reader = new FileReader()
-      reader.onload = () => {
-        engine.setCustomImage(inputName, String(reader.result))
-        pushToast(`Immagine assegnata a "${inputName}"`, `isf-img-${inputName}`, undefined, 'ok')
+      reader.onload = async () => {
+        const url = String(reader.result)
+        // into the media library: a look then keeps the picture by path, and a setlist export carries it
+        const path = await window.api?.librarySave?.(file.name, url).then(i => i.path, () => undefined)
+        engine.setCustomImage(inputName, url, path)
+        if (path) pushToast(`Immagine assegnata a "${inputName}"`, `isf-img-${inputName}`, undefined, 'ok')
+        else pushToast(`Immagine assegnata a "${inputName}", ma non salvata nella libreria: i look non la ricorderanno`, `isf-img-${inputName}`, undefined, 'err')
       }
       reader.readAsDataURL(file)
     }

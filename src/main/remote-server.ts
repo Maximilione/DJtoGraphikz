@@ -114,8 +114,8 @@ let rawEngineState: unknown = null
 let strippedEngineState: unknown = null
 function engineState(): unknown {
   if (strippedEngineState === null && rawEngineState && typeof rawEngineState === 'object') {
-    const { customImages, customImageInputs, keystone, ...rest } = rawEngineState as Record<string, unknown>
-    void customImages; void customImageInputs; void keystone
+    const { customImages, customImageInputs, customImagePaths, keystone, ...rest } = rawEngineState as Record<string, unknown>
+    void customImages; void customImageInputs; void customImagePaths; void keystone
     strippedEngineState = rest
   }
   return strippedEngineState ?? rawEngineState

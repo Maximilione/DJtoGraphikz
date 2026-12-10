@@ -148,6 +148,20 @@ function cleanOverlay(o: unknown): StepOverlay | null {
   return ov
 }
 
+/** A name → string map out of somebody's file, or undefined; own keys only, so `__proto__` stays a plain key */
+function strMap(v: unknown): Record<string, string> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const entries = Object.entries(v).filter(([, x]) => typeof x === 'string' && x)
+  return entries.length ? Object.fromEntries(entries) : undefined
+}
+
+/** A step's look with its shader pictures (N7) reduced to plain strings */
+function cleanPreset(p: Preset): Preset {
+  const { customImagePaths, customImageMedia, ...rest } = p
+  const paths = strMap(customImagePaths), media = strMap(customImageMedia)
+  return { ...rest, ...(paths ? { customImagePaths: paths } : {}), ...(media ? { customImageMedia: media } : {}) }
+}
+
 /** One stored entry → a sequence, whatever version wrote it */
 export function migrate(raw: StoredSequence): Sequence {
   const stored = raw.mode ?? raw.advanceMode
@@ -158,6 +172,7 @@ export function migrate(raw: StoredSequence): Sequence {
       .filter((s): s is SequenceStep => !!s && typeof s === 'object' && okPreset(s.preset))
       .map(s => ({
         ...s,
+        preset: cleanPreset(s.preset),
         name: typeof s.name === 'string' ? s.name : (s.preset.name ?? 'Senza nome'),
         // rendered as <img src>: anything but an inline picture would be a request to somebody's server
         thumb: typeof s.thumb === 'string' && s.thumb.startsWith('data:image/') ? s.thumb : undefined,
@@ -272,6 +287,9 @@ export interface SequenceBundle {
   media: Record<string, string>
 }
 
+/** Last part of a path, either separator: the name a library file is exported under */
+const fileName = (path: string): string => path.split(/[\\/]/).pop() || path
+
 /** What export and import need to know of a library file */
 export interface LibraryFile { name?: string; path: string; size?: number }
 
@@ -328,10 +346,14 @@ export async function packSequences(
   const wanted: { path: string; name: string }[] = []
   const seen = new Set<string>()
   let outside = 0
-  for (const seq of seqs) for (const step of seq.steps) for (const ov of step.overlays ?? []) {
-    if (ov.kind === 'text' || !ov.path || ov.dataUrl) continue
-    if (!sizes.has(ov.path)) { outside++; continue }
-    if (!seen.has(ov.path)) { seen.add(ov.path); wanted.push({ path: ov.path, name: ov.name }) }
+  const want = (path: string, name: string) => {
+    if (!sizes.has(path)) { outside++; return }
+    if (!seen.has(path)) { seen.add(path); wanted.push({ path, name }) }
+  }
+  for (const seq of seqs) for (const step of seq.steps) {
+    for (const ov of step.overlays ?? []) if (ov.kind !== 'text' && ov.path && !ov.dataUrl) want(ov.path, ov.name)
+    // the custom shader's pictures (N7): same library files, same media table
+    for (const path of Object.values(step.preset.customImagePaths ?? {})) want(path, fileName(path))
   }
 
   // keyed by path, not by name: two different files called logo.png used to
@@ -369,17 +391,28 @@ export async function packSequences(
     await tick()
   }
 
+  const packPreset = (p: Preset): Preset => {
+    if (!p.customImagePaths) return p
+    const all = Object.entries(p.customImagePaths)
+    const paths = all.filter(([, path]) => !keyOf.has(path))
+    const media = all.filter(([, path]) => keyOf.has(path)).map(([input, path]) => [input, keyOf.get(path)!])
+    const { customImagePaths: _local, ...rest } = p
+    return { ...rest, ...(paths.length ? { customImagePaths: Object.fromEntries(paths) } : {}), ...(media.length ? { customImageMedia: Object.fromEntries(media) } : {}) }
+  }
   const out = seqs.map(seq => ({
     ...seq,
-    steps: seq.steps.map(step => step.overlays ? {
+    steps: seq.steps.map(step => ({
       ...step,
-      overlays: step.overlays.map(ov => {
-        const key = ov.kind !== 'text' && !ov.dataUrl && ov.path ? keyOf.get(ov.path) : undefined
-        if (key === undefined) return ov
-        const { path: _local, ...rest } = ov
-        return { ...rest, media: key }
-      }),
-    } : step),
+      preset: packPreset(step.preset),
+      ...(step.overlays ? {
+        overlays: step.overlays.map(ov => {
+          const key = ov.kind !== 'text' && !ov.dataUrl && ov.path ? keyOf.get(ov.path) : undefined
+          if (key === undefined) return ov
+          const { path: _local, ...rest } = ov
+          return { ...rest, media: key }
+        }),
+      } : {}),
+    })),
   }))
   return {
     parts: [`{"format":${JSON.stringify(BUNDLE_FORMAT)},"version":2,"sequences":${JSON.stringify(out)},"media":{`, ...media, '}}'],
@@ -416,8 +449,9 @@ export function unpackSequences(
 /** The media keys the steps actually use: a picture no step shows is not worth a place in the library */
 export function usedMedia(seqs: Sequence[]): Set<string> {
   const used = new Set<string>()
-  for (const seq of seqs) for (const step of seq.steps) for (const ov of step.overlays ?? []) {
-    if (ov.kind !== 'text' && !ov.dataUrl) used.add(ov.media ?? ov.name)
+  for (const seq of seqs) for (const step of seq.steps) {
+    for (const ov of step.overlays ?? []) if (ov.kind !== 'text' && !ov.dataUrl) used.add(ov.media ?? ov.name)
+    for (const key of Object.values(step.preset.customImageMedia ?? {})) used.add(key)
   }
   return used
 }
@@ -444,11 +478,28 @@ export function localizeSequences(
     dropped++
     return null
   }
+  // the shader's pictures by the same rules: from the file, or this library's own file, or gone
+  const localPreset = (p: Preset): Preset => {
+    const { customImagePaths, customImageMedia, ...rest } = p
+    if (!customImagePaths && !customImageMedia) return p
+    const paths = new Map<string, string>()
+    for (const [input, key] of Object.entries(customImageMedia ?? {})) {
+      const here = saved.get(key)
+      if (here) { paths.set(input, here); repointed++ }
+    }
+    for (const [input, path] of Object.entries(customImagePaths ?? {})) {
+      if (!paths.has(input) && library.has(path)) { paths.set(input, path); kept++ }
+    }
+    dropped += new Set([...Object.keys(customImageMedia ?? {}), ...Object.keys(customImagePaths ?? {})]).size - paths.size
+    return paths.size ? { ...rest, customImagePaths: Object.fromEntries(paths) } : rest
+  }
   const sequences = seqs.map(seq => ({
     ...seq,
-    steps: seq.steps.map(step => step.overlays
-      ? { ...step, overlays: step.overlays.map(local).filter((o): o is StepOverlay => !!o) }
-      : step),
+    steps: seq.steps.map(step => ({
+      ...step,
+      preset: localPreset(step.preset),
+      ...(step.overlays ? { overlays: step.overlays.map(local).filter((o): o is StepOverlay => !!o) } : {}),
+    })),
   }))
   return { sequences, repointed, kept, dropped }
 }
