@@ -967,16 +967,28 @@ export class AudioAnalyzer {
       // levels fade out instead of freezing on the last frame — a kick stuck
       // on, or the energy pinned high, for the whole backoff is not "paused".
       const d = this.data
-      d.sub *= 0.9; d.bass *= 0.9; d.mid *= 0.9; d.high *= 0.9; d.presence *= 0.9
-      d.energy *= 0.9
+      // per 60 fps frame, scaled by the real frame time: the fade is as long at 30 Hz as at 144
+      const nowIdle = performance.now()
+      const dtMs = this.lastUpdateAt ? Math.min(100, nowIdle - this.lastUpdateAt) : 16.667
+      this.lastUpdateAt = nowIdle
+      const fade = Math.pow(0.9, dtMs / 16.667), hitFade = Math.pow(0.85, dtMs / 16.667)
+      d.sub *= fade; d.bass *= fade; d.mid *= fade; d.high *= fade; d.presence *= fade
+      d.energy *= fade
       // raw is the gated "is there music" signal: no analysis, no music
       d.bassRaw = 0; d.energyRaw = 0
-      d.bassHit *= 0.85; d.midHit *= 0.85; d.highHit *= 0.85
+      d.bassHit *= hitFade; d.midHit *= hitFade; d.highHit *= hitFade
       d.spectrum = EMPTY_SPECTRUM
       d.waveform = EMPTY_WAVEFORM
       const ext = this.externalClock()
-      if (ext) this.applyClock(ext)
-      else d.beatDetected = false
+      if (ext) {
+        // a clock that stopped: its last tempo keeps the phase turning, no beats claimed
+        if (!this.applyClock(ext) && d.bpm > 0) this.freeRun(d.bpm, dtMs, false)
+      } else if (this.bpmMode === 'manual' || this.bpmMode === 'tap') {
+        // The operator's tempo needs no input: with the card gone (or never
+        // started) the beat froze, and everything beat-driven with it.
+        d.bpm = this.manualBpm
+        this.freeRun(this.manualBpm, dtMs, true)
+      } else d.beatDetected = false
       return d
     }
 
@@ -1052,7 +1064,7 @@ export class AudioAnalyzer {
     // Per-band hit pulses: adaptive threshold per band, decaying envelope
     const bandFluxN = this.bandFluxN
     bandFluxN[0] = bandFlux[0] / binCount; bandFluxN[1] = bandFlux[1] / binCount; bandFluxN[2] = bandFlux[2] / binCount
-    const hits = this.bandHits.update(bandFluxN, gated)
+    const hits = this.bandHits.update(bandFluxN, gated, dtF)
     this.data.bassHit = hits[0]
     this.data.midHit = hits[1]
     this.data.highHit = hits[2]
@@ -1078,8 +1090,17 @@ export class AudioAnalyzer {
     return this.data
   }
 
-  /** Overwrite tempo and phase from the clock, when it is running. */
-  private applyClock(clock: MidiClock | ProDjLinkClock): void {
+  /** No analysis to lock onto: the grid turns on the tempo alone, from where it was. */
+  private freeRun(bpm: number, dtMs: number, beats: boolean): void {
+    const d = this.data
+    const bar = d.barPhase * 4 + (dtMs / 1000) * (bpm / 60)
+    d.beatDetected = beats && Math.floor(bar) !== Math.floor(d.barPhase * 4)
+    d.barPhase = (bar / 4) % 1
+    d.beatPhase = bar % 1
+  }
+
+  /** Overwrite tempo and phase from the clock, when it is running (returns whether it is). */
+  private applyClock(clock: MidiClock | ProDjLinkClock): boolean {
     const c = clock.read(performance.now())
     // Same rule as getEffectiveBpm, from the read we already have: a stopped
     // transport keeps the tempo it last sent.
@@ -1088,7 +1109,7 @@ export class AudioAnalyzer {
       // Clock gone mid-set: keep the last tempo and stop claiming beats rather
       // than snapping the visuals back to whatever the microphone thinks.
       this.data.beatDetected = false
-      return
+      return false
     }
     this.data.beatPhase = c.beatPhase
     this.data.barPhase = c.barPhase
@@ -1096,6 +1117,7 @@ export class AudioAnalyzer {
     // This is the one caller per frame that consumes it; every other read of
     // the clock (the panel, getEffectiveBpm) is a peek.
     clock.clearBeat()
+    return true
   }
 
   getEffectiveBpm(): number {

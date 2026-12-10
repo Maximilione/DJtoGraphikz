@@ -323,4 +323,21 @@ reset(); timers.length = 0; a = new AudioAnalyzer(); devices = [dev('m', '')]; l
 gumImpl = () => new Promise(r => { rel19 = () => r(mkStream('MacBook Pro Microphone')) })
 const q19 = a.start(undefined); await tick(); assert.equal(timers.length, 0, 'no timeout under the permission prompt'); rel19(); await q19
 assert.equal(a.isRunning, true); a.stop()
+
+// 20. manual and tap tempo need no input: with the graph down the beat keeps turning
+reset(); a = new AudioAnalyzer(); a.setBpmMode('manual'); a.setManualBpm(120)
+let beats20 = 0, last20 = 0, back20 = 0
+for (let i = 0; i < 300; i++) { clock += 1000 / 60; const d = a.update(); if (d.beatDetected) beats20++; if (d.beatPhase < last20 - 0.5) back20++; last20 = d.beatPhase }
+assert.ok(beats20 >= 9 && beats20 <= 11, `manual 120 BPM, no input, 5 s: 10 beats, got ${beats20}`); assert.equal(back20, beats20, 'the phase wraps once per beat')
+assert.equal(a.update().bpm, 120)
+// auto has nothing to run on: no beats invented
+a.setBpmMode('auto'); beats20 = 0; for (let i = 0; i < 120; i++) { clock += 1000 / 60; if (a.update().beatDetected) beats20++ }
+assert.equal(beats20, 0, 'auto with no input claims no beats')
+// a MIDI clock that stops leaves ITS tempo to the phase, not the manual one
+a.setBpmMode('midi'); a.setManualBpm(128)
+for (let i = 0; i < 96; i++) { clock += 60000 / (140 * 24); a.midiClock.onByte(0xf8, clock) }
+assert.equal(a.update().bpm, 140); clock += 2000   // silence: the clock is gone
+const ph0 = a.update().barPhase; let ph1; for (let i = 0; i < 30; i++) { clock += 60000 / 140 / 30; ph1 = a.update() }
+assert.ok(Math.abs(((ph1.barPhase - ph0 + 1) % 1) - 0.25) < 0.01, 'one beat at 140 later the bar moved a quarter'); assert.equal(ph1.beatDetected, false, 'a stopped clock claims no beats')
+assert.equal(ph1.bpm, 140)
 console.log('audio recovery ok')

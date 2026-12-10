@@ -1,7 +1,8 @@
 /**
  * Per-band hit pulses: for each of three bands (bass, mid, high) a flux value
  * per frame goes into a short history, and a frame whose flux stands above
- * mean + k·std fires a pulse of 1 that decays by 0.85 a frame.
+ * mean + k·std fires a pulse of 1 that decays by 0.85 per 60 fps frame
+ * (scaled by the real frame time: the same tail at 30 Hz and at 144).
  *
  * It used to live inline in AudioAnalyzer. It is its own class because the
  * phase replay tool (`scripts/check-phases.mjs`) must detect kicks exactly the
@@ -29,9 +30,13 @@ export class BandHits {
     this.pulse[0] = this.pulse[1] = this.pulse[2] = 0
   }
 
-  /** `flux` per band, already divided by the bin count. Returns the three pulses (one array, reused). */
-  update(flux: ArrayLike<number>, gated: number): [number, number, number] {
+  /**
+   * `flux` per band, already divided by the bin count; `frames` = time since the
+   * last call in 60 fps frames. Returns the three pulses (one array, reused).
+   */
+  update(flux: ArrayLike<number>, gated: number, frames = 1): [number, number, number] {
     const size = this.historySize
+    const decay = frames === 1 ? 0.85 : Math.pow(0.85, frames)
     for (let b = 0; b < 3; b++) {
       const f = flux[b]
       const hist = this.buf[b]
@@ -50,7 +55,7 @@ export class BandHits {
         const std = Math.sqrt(sq / n)
         if (f > mean + std * this.sensitivity && f > 0.0008) this.pulse[b] = 1
       }
-      this.pulse[b] *= 0.85
+      this.pulse[b] *= decay
     }
     const out = this.out
     out[0] = gated * this.pulse[0]; out[1] = gated * this.pulse[1]; out[2] = gated * this.pulse[2]
