@@ -88,7 +88,14 @@ check('il pacchetto sACN ha le lunghezze, il vettore, il CID e lo start code al 
 
 check('una configurazione sporca torna sana', () => {
   const c = sanitizePixelMap({ cols: 0, rows: 99999, fps: 'x', protocol: 'nope', universe: -3 })
-  assert.deepEqual([c.cols, c.rows, c.fps, c.protocol, c.universe], [1, 1024, 30, 'sacn', 0])
+  assert.deepEqual([c.cols, c.rows, c.fps, c.protocol, c.universe], [1, 1024, 30, 'sacn', 1])
+})
+
+check('sACN non ha l\'universo 0 (E1.31: 1..63999), ArtNet si\'', () => {
+  assert.equal(sanitizePixelMap({ protocol: 'sacn', universe: 0 }).universe, 1)
+  assert.equal(sanitizePixelMap({ protocol: 'artnet', universe: 0 }).universe, 0)
+  // un profilo salvato in ArtNet sull'universo 0 e poi passato a sACN
+  assert.equal(sanitizePixelMap({ ...sanitizePixelMap({ protocol: 'artnet', universe: 0 }), protocol: 'sacn' }).universe, 1)
 })
 
 check('ArtNet indirizza 15 bit: universo 40000 non esce come 7232, e il pannello sta sotto il massimo', () => {

@@ -35,12 +35,14 @@ export function sanitizePixelMap(raw: unknown): PixelMapConfig {
   // ArtNet addresses 15 bits (Net+SubUni): universe 40000 would silently go
   // out as 7232. The whole panel must fit below the protocol's last universe.
   const maxU = protocol === 'artnet' ? 32767 : 63999
+  // ...and sACN has no universe 0 (E1.31: 1..63999); ArtNet does
+  const minU = protocol === 'artnet' ? 0 : 1
   return {
     enabled: !!r.enabled,
     protocol,
     cols,
     rows,
-    universe: Math.min(int(r.universe, 0, maxU, PIXEL_MAP_DEFAULTS.universe), Math.max(0, maxU - universesFor(cols, rows) + 1)),
+    universe: Math.min(int(r.universe, minU, maxU, PIXEL_MAP_DEFAULTS.universe), Math.max(minU, maxU - universesFor(cols, rows) + 1)),
     host: typeof r.host === 'string' ? r.host.trim() : '',
     fps: int(r.fps, 1, 60, PIXEL_MAP_DEFAULTS.fps),
     snake: !!r.snake,

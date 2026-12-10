@@ -15,7 +15,21 @@ const OP_POLL = 0x2000
 const PROT_VER = 14
 
 let socket: Socket | null = null
-let sequence = 1
+
+/**
+ * One sequence per universe, as both protocols ask: a receiver orders the
+ * packets of each universe by it. With one counter for everything, universe 5
+ * of a 59-universe panel saw 5, 64, 123: the jumps it is told to read as loss
+ * or reordering. ArtNet runs 1..255 (0 means "no sequence"), sACN 0..255.
+ */
+const artSeq = new Map<number, number>()
+const sacnSeq = new Map<number, number>()
+export function nextSeq(seqs: Map<number, number>, universe: number, artnet: boolean): number {
+  const prev = seqs.get(universe)
+  const n = artnet ? (prev ?? 0) % 255 + 1 : ((prev ?? -1) + 1) & 255
+  seqs.set(universe, n)
+  return n
+}
 
 function ensureSocket(): Socket {
   if (socket) return socket
@@ -40,18 +54,29 @@ function ensureSocket(): Socket {
  * ran getaddrinfo in the libuv threadpool — hundreds of lookups a second at
  * 30-60fps × N universes, jitter included. Resolve once, refresh every 30s;
  * until the first answer the frame is skipped. A literal IP passes through.
+ *
+ * The entry is written before the lookup starts, answer or not: a name that
+ * does not resolve (typo, node off, no DNS in the venue) used to have no entry
+ * and so a new lookup at every frame, which is the flood this cache is for.
+ * A failed name is tried again every few seconds.
  */
-const resolved = new Map<string, { ip: string; at: number }>()
-const RESOLVE_TTL_MS = 30_000
-function hostIp(h: string): string | null {
+type Lookup = (host: string, opts: { family: 4 }, cb: (err: Error | null, ip?: string) => void) => void
+const resolved = new Map<string, { ip: string | null; at: number }>()
+export const RESOLVE_TTL_MS = 30_000
+export const RESOLVE_RETRY_MS = 3_000
+export function hostIp(h: string, now = Date.now(), look: Lookup = lookup as Lookup): string | null {
   if (!h || isIP(h)) return h
-  const r = resolved.get(h)
-  const now = Date.now()
-  if (!r || now - r.at > RESOLVE_TTL_MS) {
-    if (r) r.at = now   // one refresh in flight, not one per frame
-    lookup(h, { family: 4 }, (err, ip) => { if (!err && ip) resolved.set(h, { ip, at: Date.now() }) })
+  let r = resolved.get(h)
+  if (!r || now - r.at > (r.ip === null ? RESOLVE_RETRY_MS : RESOLVE_TTL_MS)) {
+    if (!r) {
+      if (resolved.size >= 64) resolved.clear()   // a field retyped all night: start over
+      resolved.set(h, r = { ip: null, at: now })
+    }
+    r.at = now   // one lookup in flight, not one per frame
+    const entry = r
+    look(h, { family: 4 }, (err, ip) => { if (!err && ip) entry.ip = ip })   // a failed refresh keeps the last good address
   }
-  return r?.ip ?? null
+  return r.ip
 }
 
 /** values from IPC: a Uint8Array (pixel map) or a number[] (DMX panel), both to bytes */
@@ -61,15 +86,15 @@ function toBytes(values: Uint8Array | number[]): Uint8Array {
 
 /** ArtDMX packet: header + opcode + protver + seq + physical + universe + length + data */
 function artDmxPacket(universe: number, data: Uint8Array): Buffer {
+  universe &= 0x7fff
   const len = Math.min(512, Math.max(2, data.length + (data.length % 2))) // even, 2..512
   const buf = Buffer.alloc(18 + len)
   HEADER.copy(buf, 0)
   buf.writeUInt16LE(OP_DMX, 8)
   buf.writeUInt16BE(PROT_VER, 10)
-  buf.writeUInt8(sequence, 12)
-  sequence = sequence % 255 + 1
+  buf.writeUInt8(nextSeq(artSeq, universe, true), 12)
   buf.writeUInt8(0, 13)                      // physical
-  buf.writeUInt16LE(universe & 0x7fff, 14)   // SubUni + Net
+  buf.writeUInt16LE(universe, 14)            // SubUni + Net
   buf.writeUInt16BE(len, 16)
   buf.set(data.subarray(0, Math.min(len, data.length)), 18)
   return buf
@@ -84,8 +109,6 @@ function artPollPacket(): Buffer {
   return buf
 }
 
-let sacnSeq = 0
-
 export function setupArtnet() {
   // Pixel map (I6): several universes a frame, ArtNet or sACN.
   // {host, protocol, frames: [{universe, values}]}
@@ -95,14 +118,14 @@ export function setupArtnet() {
     const sock = ensureSocket()
     const host = hostIp(typeof msg.host === 'string' && msg.host.trim() ? msg.host.trim() : '')
     if (host === null) return   // name not resolved yet: this frame is skipped
-    sacnSeq = (sacnSeq + 1) & 255
     for (const f of frames) {
       const v = f?.values
       if (!(v instanceof Uint8Array || Array.isArray(v)) || !v.length) continue
       const data = toBytes(v)
       try {
         if (msg.protocol === 'artnet') sock.send(artDmxPacket(f.universe, data), ARTNET_PORT, host || '255.255.255.255')
-        else sock.send(sacnPacket(f.universe, data, sacnSeq), SACN_PORT, host || sacnMulticast(f.universe))
+        // sACN has no universe 0: 239.255.0.0 is nobody's group
+        else if (f.universe >= 1) sock.send(sacnPacket(f.universe, data, nextSeq(sacnSeq, f.universe & 0xffff, false)), SACN_PORT, host || sacnMulticast(f.universe))
       } catch (e: any) {
         console.error('[PixelMap] send failed:', e.message)
       }

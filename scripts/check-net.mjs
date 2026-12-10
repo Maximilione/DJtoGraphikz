@@ -100,6 +100,57 @@ await check('OSC: tetto ai datagrammi al secondo, prima del parsing', () => {
   assert.ok(gate(2000), 'il secondo dopo si riparte')
 })
 
+// ---- ArtNet / sACN ----
+const { hostIp, nextSeq, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
+
+await check('DNS: un nome che non risolve costa una ricerca ogni pochi secondi, non una a frame', () => {
+  let lookups = 0
+  const fail = (_h, _o, cb) => { lookups++; cb(new Error('ENOTFOUND')) }
+  const T = 1_000_000
+  // 10 s a 60 fps x 4 universi
+  for (let i = 0; i < 2400; i++) assert.equal(hostIp('nodo-spento.invalid', T + i * (10_000 / 2400), fail), null)
+  assert.ok(lookups >= 2 && lookups <= Math.ceil(10_000 / RESOLVE_RETRY_MS) + 1, `${lookups} ricerche in 10 s`)
+})
+
+await check('DNS: una ricerca ancora in volo non ne fa partire altre', () => {
+  let lookups = 0
+  let answer = null
+  const slow = (_h, _o, cb) => { lookups++; answer = cb }
+  const T = 2_000_000
+  for (let i = 0; i < 100; i++) assert.equal(hostIp('nodo-lento.invalid', T + i, slow), null)
+  assert.equal(lookups, 1)
+  answer(null, '10.0.0.9')
+  assert.equal(hostIp('nodo-lento.invalid', T + 200, slow), '10.0.0.9')
+})
+
+await check('DNS: nome risolto tenuto 30 s; un rinnovo fallito non spegne le luci', () => {
+  let lookups = 0
+  let ok = true
+  const look = (_h, _o, cb) => { lookups++; ok ? cb(null, '10.0.0.5') : cb(new Error('EAI_AGAIN')) }
+  const T = 3_000_000
+  assert.equal(hostIp('nodo.invalid', T, look), '10.0.0.5')
+  for (let i = 1; i < 1000; i++) hostIp('nodo.invalid', T + i, look)
+  assert.equal(lookups, 1)
+  ok = false
+  assert.equal(hostIp('nodo.invalid', T + RESOLVE_TTL_MS + 1, look), '10.0.0.5')
+  assert.equal(lookups, 2)
+  assert.equal(hostIp('10.0.0.7', T, () => { throw new Error('un IP non si cerca') }), '10.0.0.7')
+  assert.equal(hostIp('', T, () => { throw new Error('vuoto non si cerca') }), '')
+})
+
+await check('sequenza per universo: ognuno conta per se\', ArtNet 1..255 senza zero, sACN 0..255', () => {
+  const art = new Map(), sacn = new Map()
+  // 3 universi a frame: ognuno vede +1, non +3
+  for (let frame = 1; frame <= 4; frame++) for (const u of [1, 2, 3]) assert.equal(nextSeq(art, u, true), frame)
+  const seen = new Set()
+  for (let i = 0; i < 600; i++) seen.add(nextSeq(art, 9, true))
+  assert.ok(!seen.has(0) && seen.size === 255)
+  assert.equal(nextSeq(sacn, 1, false), 0)
+  for (let i = 1; i < 256; i++) assert.equal(nextSeq(sacn, 1, false), i)
+  assert.equal(nextSeq(sacn, 1, false), 0, 'sACN rientra a 0')
+  assert.equal(nextSeq(sacn, 2, false), 0, 'un altro universo parte da capo')
+})
+
 rmSync(out, { recursive: true, force: true })
 if (failed) { console.log(`\n${failed} fallite`); process.exit(1) }
 console.log('\ncheck-net: tutto ok')

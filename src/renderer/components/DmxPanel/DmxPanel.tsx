@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import type { Engine } from '@engine/Engine'
 import { Panel } from '../Panel/Panel'
-import { universesFor, type PixelMapConfig } from '../../pixelmap'
+import { sanitizePixelMap, universesFor, type PixelMapConfig } from '../../pixelmap'
 import { loadDmxConfig, saveDmxConfig, type DmxConfig } from '../../useDmxOutput'
 
 /**
@@ -54,7 +54,9 @@ export function DmxPanel({ engine }: DmxPanelProps) {
   }
 
   const pm = cfg.pixelMap
-  const setPm = (patch: Partial<PixelMapConfig>) => set({ pixelMap: { ...pm, ...patch } })
+  // sanitized on the way in: switching to sACN with universe 0 lands on 1, not on a group nobody listens to
+  const setPm = (patch: Partial<PixelMapConfig>) => set({ pixelMap: sanitizePixelMap({ ...pm, ...patch }) })
+  const pmMinU = pm.protocol === 'sacn' ? 1 : 0
   // fixtures past channel 512 stay dark in silence (useDmxOutput breaks the loop there)
   const chPerFixture = cfg.hasDimmer ? 4 : 3
   const fit = Math.floor((513 - cfg.baseChannel) / chPerFixture)
@@ -139,7 +141,7 @@ export function DmxPanel({ engine }: DmxPanelProps) {
         </div>
         <div className="slider-row">
           <span className="label">Universo</span>
-          <CommitInput type="number" min={0} max={63999} value={pm.universe} onCommit={v => setPm({ universe: int(v, pm.universe, 0, 63999) })} style={{ width: 64 }} aria-label="Universo pixel map" />
+          <CommitInput type="number" min={pmMinU} max={63999} value={pm.universe} onCommit={v => setPm({ universe: int(v, pm.universe, pmMinU, 63999) })} style={{ width: 64 }} aria-label="Universo pixel map" />
           <span className="label" style={{ marginLeft: 8 }}>fps</span>
           <CommitInput type="number" min={1} max={60} value={pm.fps} onCommit={v => setPm({ fps: int(v, pm.fps, 1, 60) })} style={{ width: 48 }} aria-label="fps pixel map" />
         </div>
