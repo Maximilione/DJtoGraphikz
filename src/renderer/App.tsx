@@ -557,7 +557,8 @@ export function App() {
         // the release sweep sets effects itself and measures them: idle must not move the picture under it.
         // The watch is reset while it is not in charge: a silence from minutes ago
         // must not count the moment the Auto VJ is switched off.
-        if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; return }
+        // lastFx is forgotten too: effects changed meanwhile by the Auto VJ/sequence are not a hand pick (N5).
+        if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; lastFx = null; return }
         const nowMs = performance.now()
         const cur = eng.getCurrentEffect()
         if (lastFx !== null && cur !== lastFx && cur !== idleFx) { userHold = true; idleBeforeRef.current = null }
