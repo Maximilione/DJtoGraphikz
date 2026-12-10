@@ -1,6 +1,6 @@
 {
   "name": "djtographikz",
-  "version": "0.86.0-beta",
+  "version": "0.87.0-beta",
   "private": true,
   "license": "UNLICENSED",
   "description": "Real-time audio-reactive visual generator for tekno club nights",
@@ -36,6 +36,8 @@
     "check:pairing": "node scripts/check-pairing.mjs",
     "check:rateclock": "node scripts/check-rateclock.mjs",
     "check:intensity": "node scripts/check-intensity.mjs",
+    "check:effectparams": "node scripts/check-effectparams.mjs",
+    "check:enginestate": "node scripts/check-enginestate.mjs",
     "check:presence": "node scripts/check-presence.mjs",
     "check:lineboost": "node scripts/check-lineboost.mjs",
     "check:pipes": "node scripts/check-pipes.mjs",
@@ -50,6 +52,7 @@
     "check:storage": "node scripts/check-storage.mjs",
     "check:venues": "node scripts/check-venues.mjs",
     "check:outputs": "node scripts/check-outputs.mjs",
+    "check:net": "node scripts/check-net.mjs",
     "check:reactivity": "node scripts/check-reactivity.mjs",
     "check:autovj": "node scripts/check-autovj.mjs",
     "check:phases": "node scripts/check-phases.mjs",
@@ -69,6 +72,7 @@
     "check:videodeck": "node scripts/check-videodeck.mjs",
     "check:trackchange": "node scripts/check-trackchange.mjs",
     "check:hap": "node scripts/check-hap.mjs",
+    "check:media": "node scripts/check-media.mjs",
     "shader:preview": "python3 scripts/shader-preview.py"
   },
   "build": {

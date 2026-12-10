@@ -16,10 +16,18 @@ import assert from 'node:assert/strict'
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 
 async function load(entry, platform) {
-  const out = await build({ entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform })
+  const out = await build({
+    entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform,
+    // prodjlink.ts imports electron only for the listener it sets up: nothing of it runs at load
+    plugins: [{ name: 'no-electron', setup(b) {
+      b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const app = {}, ipcMain = {}' }))
+    } }],
+  })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
 const { parseBeat, parseKeepAlive, parseStatus, buildKeepAlive, MAGIC } = await load('src/main/prodjlink-packets.ts', 'node')
+const { ifaceForAnnounce, refreshIface, fromAnnounced } = await load('src/main/prodjlink.ts', 'node')
 const { ProDjLinkClock } = await load('src/engine/audio/ProDjLinkClock.ts', 'neutral')
 
 let checks = 0
@@ -239,6 +247,52 @@ check('i lettori annunciati compaiono nell\'elenco; reset dimentica tutto', () =
   assert.equal(c.devices.size, 0)
   assert.equal(c.read(t).running, false)
   assert.equal(c.sourceLabel, '')
+})
+
+// ---- who we listen to (no authentication in the protocol: the fence is the wire) ----
+
+const ETH = { address: '169.254.20.7', netmask: '255.255.0.0', mac: '00:e0:36:00:00:01' }
+const WIFI = { address: '192.168.1.50', netmask: '255.255.255.0', mac: '00:e0:36:00:00:02' }
+const ALL = [WIFI, ETH]
+
+check('il primo lettore porta sull\'interfaccia della sua sottorete', () => {
+  assert.equal(ifaceForAnnounce(WIFI, ALL, '169.254.20.11', '169.254.20.11', 0), ETH)
+  assert.equal(ifaceForAnnounce(null, ALL, '169.254.20.11', '169.254.20.11', 0), ETH)
+  assert.equal(ifaceForAnnounce(ETH, ALL, '169.254.20.11', '169.254.20.11', 3), ETH)
+})
+
+check('keep-alive rifiutato: IP dichiarato diverso dal mittente, o sottorete che non e\' nostra', () => {
+  assert.equal(ifaceForAnnounce(ETH, ALL, '169.254.20.11', '169.254.20.99', 0), null, 'dichiara l\'IP di un altro')
+  assert.equal(ifaceForAnnounce(ETH, ALL, '10.9.9.9', '10.9.9.9', 0), null, 'non e\' su nessuna nostra rete')
+  assert.equal(ifaceForAnnounce(null, [], '169.254.20.11', '169.254.20.11', 0), null)
+})
+
+check('con lettori vivi su una rete, un keep-alive dall\'altra non sposta l\'interfaccia', () => {
+  assert.equal(ifaceForAnnounce(ETH, ALL, '192.168.1.66', '192.168.1.66', 2), null)
+  // senza lettori si', e' cosi' che si trova la rete dei CDJ
+  assert.equal(ifaceForAnnounce(ETH, ALL, '192.168.1.66', '192.168.1.66', 0), WIFI)
+})
+
+check('battiti e stato solo da un lettore annunciato, e dal suo indirizzo', () => {
+  const devices = new Map([[1, { name: 'CDJ-3000', ip: '169.254.20.11', seen: 0 }]])
+  assert.ok(fromAnnounced(devices, 1, '169.254.20.11'))
+  assert.ok(!fromAnnounced(devices, 1, '169.254.20.99'), 'numero giusto, host sbagliato')
+  assert.ok(!fromAnnounced(devices, 2, '169.254.20.11'), 'lettore mai annunciato')
+  assert.ok(!fromAnnounced(new Map(), 1, '169.254.20.11'))
+})
+
+check('il nostro indirizzo cambia sulla stessa rete: il keep-alive porta quello nuovo', () => {
+  const renewed = { ...ETH, address: '169.254.77.3' }
+  assert.equal(refreshIface(ETH, [WIFI, renewed], 2), renewed)
+  assert.equal(refreshIface(ETH, ALL, 2), ETH)
+  assert.equal(refreshIface(null, ALL, 0), WIFI, 'all\'avvio la prima interfaccia vera')
+  assert.equal(refreshIface(null, [], 0), null)
+})
+
+check('rete dei lettori sparita: resta finche\' ci sono lettori in elenco, poi si riparte dalla prima', () => {
+  assert.equal(refreshIface(ETH, [WIFI], 2), ETH)
+  assert.equal(refreshIface(ETH, [WIFI], 0), WIFI)
+  assert.equal(refreshIface(ETH, [], 0), null)
 })
 
 console.log(`\n${checks} controlli passati`)

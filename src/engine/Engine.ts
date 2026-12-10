@@ -7,7 +7,7 @@ import { PRESENCE_DEFAULT, sanitizePresence } from './presence'
 import { IMPACT_DEFAULT, IMPACT_NEUTRAL, impactActive, newImpactRuntime, sanitizeImpact, stepImpact, type ImpactOut, type ImpactState } from './impact'
 import { TrackChangeDetector, type TrackChangeEvent } from './audio/TrackChange'
 import type { Phase } from './AutoVJ'
-import { COMMON_PARAMS, EFFECT_PARAMS, type EffectParam, type ParamState, type AudioSource, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
+import { COMMON_PARAMS, EFFECT_PARAMS, type EffectParam, type ParamState, type AudioSource, sanitizeEffectParams, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
 import { recommendedFor } from './recommendedMappings'
 import { GifDecoder, GifFrame } from './GifDecoder'
 import { splitCustomPasses } from './customPasses'
@@ -741,6 +741,10 @@ export class Engine {
   // blocks straight into a THREE.CompressedTexture (see hapContainer.ts / hap.ts)
   private deckHap: HapPlayer | null = null
   private deckHapKey = ''          // clip path the current HapPlayer probed (or is probing)
+  // Clips already probed as not HAP: going back to one starts its <video> at
+  // once instead of blanking the deck for another probe.
+  // shortcut: the output window never clears this (its clip list arrives as a new object every sync), so a file re-exported as HAP under the same path plays there after a restart; key on mtime if that ever matters.
+  private deckNotHap = new Set<string>()
   private deckHapTex: THREE.CompressedTexture | null = null
   private deckHapTexTime = -1      // clip time already uploaded to deckHapTex (dedupe re-uploads)
   private hapExtOk: boolean | undefined   // WEBGL_compressed_texture_s3tc present? checked once, lazily
@@ -853,6 +857,13 @@ export class Engine {
   private transitionDuration = 0.8 // seconds
   private transitionProgress = -1  // -1 = not transitioning
   private transitionFrom: EffectId = 'tunnel'
+  /**
+   * Type and duration of the transition that is running, taken when it
+   * started. The Auto VJ and the idle fade set theirs, call setEffect and put
+   * the user's back in the same tick: read live, every frame after the first
+   * (and the snapshot for the output window) saw the user's values.
+   */
+  private transitionLive: { type: TransitionType; duration: number } = { type: 'crossfade', duration: 0 }
   private transitionOldMaterial: THREE.ShaderMaterial | null = null
   private rtTransition: THREE.WebGLRenderTarget
   private transitionMaterial: THREE.ShaderMaterial
@@ -1129,6 +1140,11 @@ export class Engine {
     canvas.addEventListener('webglcontextrestored', () => {
       console.warn('[Engine] WebGL context restored')
       this.renderer.resetState()
+      // every render target came back empty: a simulation must seed itself
+      // again (uFrame 0), and the frozen frame is gone — holding it would
+      // hold black. On the output window the next snapshot freezes it again.
+      for (const chain of this.chains.values()) chain.frames = 0
+      if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.emitState() }
     })
 
     this.handleResize()
@@ -1245,7 +1261,7 @@ export class Engine {
     // Curated per-effect uniforms start at their defaults; the render loop
     // drives the ACTIVE effect's ones from param state every frame
     const paramUniforms: Record<string, THREE.IUniform> = {}
-    for (const d of EFFECT_PARAMS[id] ?? []) paramUniforms[d.key] = { value: d.default }
+    for (const d of this.ownParams(id)) paramUniforms[d.key] = { value: d.default }
     // Simulation buffers: every pass of the effect can read every buffer, and
     // always sees last frame's contents (the write target is a different one)
     for (const name of buffers) {
@@ -1297,7 +1313,7 @@ export class Engine {
       // galaxy: the camera's cos/sin (yaw, tilt) depend on the clocks alone, so
       // applyEffectUniforms computes them once a frame instead of per vertex
       ...(id === 'galaxy' ? { uCamRot: { value: new THREE.Vector4(1, 0, 1, 0) } } : {}),
-    }, EFFECT_PARAMS[id] ?? [])
+    }, this.ownParams(id))
   }
 
   /** Give a uniform block the `<key>Clock` of every rate param in `defs` (none: untouched) */
@@ -1328,7 +1344,8 @@ export class Engine {
     // An unknown id passes `undefined` as fragmentShader and three keeps its
     // default_fragment — a full red screen on the projector. Imported presets,
     // remote/OSC commands and restored settings can all carry a stale id.
-    if (!EFFECT_SHADERS[id]) id = 'tunnel'
+    // hasOwn: `constructor`, `toString` are truthy on the table's prototype
+    if (!Object.hasOwn(EFFECT_SHADERS, id)) id = 'tunnel'
     const def = EFFECT_SHADERS[id]
     const geometry = typeof def === 'object' && 'build' in def ? def : null
     const multi = typeof def === 'object' && 'main' in def ? def : null
@@ -1696,8 +1713,13 @@ export class Engine {
 
   // ---- Public API ----
 
-  setEffect(id: EffectId) {
-    if (!EFFECT_SHADERS[id]) return   // stale id from a preset/remote/settings
+  /**
+   * `immediate` skips the beat-sync queue. The Auto VJ and the idle fade pick
+   * their own moment (a downbeat, the drop) and set the scene's params right
+   * after: queued, those landed on the effect that was still on air.
+   */
+  setEffect(id: EffectId, opts?: { immediate?: boolean }) {
+    if (!Object.hasOwn(EFFECT_SHADERS, id)) return   // stale id from a preset/remote/settings
     if (this.usingCustom) {
       // leave custom-shader mode: rebuild the stock material even for the same id
       this.usingCustom = false
@@ -1708,7 +1730,7 @@ export class Engine {
     if (id === this.currentEffect) { this.transitionPending = null; return }
 
     // If beat-sync is on and no beat right now, queue the transition
-    if (this.transitionBeatSync) {
+    if (this.transitionBeatSync && !opts?.immediate) {
       this.transitionPending = id
       this.transitionPendingSince = performance.now()
       return
@@ -1743,6 +1765,9 @@ export class Engine {
       this.setRenderSize(this.outputWidth, this.outputHeight)
     }
 
+    // Built before anything below changes: if it throws, currentEffect and
+    // mainMaterial still describe what is on screen.
+    const next = this.createEffectMaterial(id)
     const fromEffect = this.currentEffect
     this.transitionFrom = fromEffect
 
@@ -1750,7 +1775,7 @@ export class Engine {
       // Instant switch
       this.currentEffect = id
       this.disposeEffectMaterial(this.mainMaterial)
-      this.mainMaterial = this.createEffectMaterial(id)
+      this.mainMaterial = next
       this.quad.material = this.mainMaterial
       this.emitState()
       return
@@ -1758,10 +1783,11 @@ export class Engine {
 
     // Start transition: keep old material, create new
     this.transitionOldMaterial = this.mainMaterial
-    this.mainMaterial = this.createEffectMaterial(id)
+    this.mainMaterial = next
     this.quad.material = this.mainMaterial
     this.currentEffect = id
     this.transitionProgress = 0
+    this.transitionLive = { type: this.transitionType, duration: this.transitionDuration }
 
     // Emit state with transition info for output window. The panels listen
     // too: with a transition > 0 the grid, the "In onda" line and the params
@@ -2150,7 +2176,7 @@ export class Engine {
     const key = this.usingCustom ? '__custom__' : this.currentEffect
     if (this.paramDefsKey !== key) {
       this.paramDefsKey = key
-      const own = this.usingCustom ? this.customParamDefs : (EFFECT_PARAMS[this.currentEffect] ?? [])
+      const own = this.usingCustom ? this.customParamDefs : this.ownParams(this.currentEffect)
       // an effect may redefine a common key (e.g. speed with its own range): its def wins, no duplicate row
       this.paramDefsCache = [...COMMON_PARAMS.filter(c => !own.some(d => d.key === c.key)), ...own]
     }
@@ -2166,6 +2192,11 @@ export class Engine {
   isUsingCustomShader(): boolean { return this.usingCustom }
   getCustomShaderSource(): string { return this.usingCustom ? this.customShaderSource : '' }
   getCustomImageInputs(): string[] { return this.usingCustom ? this.customImageInputs : [] }
+
+  /** An effect's own params; hasOwn, or an id like `constructor` reads a function off the table's prototype */
+  private ownParams(id: string): EffectParam[] {
+    return Object.hasOwn(EFFECT_PARAMS, id) ? EFFECT_PARAMS[id] : []
+  }
 
   private paramBucket(): Record<string, ParamState> {
     const key = this.usingCustom ? '__custom__' : this.currentEffect
@@ -2210,7 +2241,7 @@ export class Engine {
    * Ritorna quanti parametri ha toccato.
    */
   applyRecommendedMapping(effect: string, onlyUnmapped = true): number {
-    const defs = [...COMMON_PARAMS, ...(EFFECT_PARAMS[effect] ?? [])]
+    const defs = [...COMMON_PARAMS, ...this.ownParams(effect)]
     const bucket = (this.paramState[effect] ??= {})
     let n = 0
     for (const [key, rec] of Object.entries(recommendedFor(effect))) {
@@ -2232,7 +2263,8 @@ export class Engine {
   private effParamValue(def: EffectParam): number {
     const st = this.paramBucket()[def.key]
     const base = this.withIntensity(def, st?.value ?? def.default)
-    if (!st || st.source === 'none' || st.depth === 0) return base
+    // a source that is not a string (a hand-written file) or a depth of 0/NaN: no modulation, no throw
+    if (!st || typeof st.source !== 'string' || st.source === 'none' || !st.depth) return base
 
     let mod: number
     if (st.source.startsWith('lfo-')) {
@@ -2329,10 +2361,12 @@ export class Engine {
   // ---- Deck B / crossfader ----
 
   setDeckBEffect(id: EffectId) {
-    if (!EFFECT_SHADERS[id]) return   // stale id from a preset/remote/settings
-    this.deckBEffect = id
+    if (!Object.hasOwn(EFFECT_SHADERS, id)) return   // stale id from a preset/remote/settings
+    // built first: a throw in here must leave the deck on what it had, not on a disposed material
+    const next = this.createEffectMaterial(id)
     this.disposeEffectMaterial(this.deckBMaterial)
-    this.deckBMaterial = this.createEffectMaterial(id)
+    this.deckBEffect = id
+    this.deckBMaterial = next
     this.emitState()
   }
   getDeckBEffect(): EffectId { return this.deckBEffect }
@@ -2464,7 +2498,7 @@ export class Engine {
   setVideoDeck(patch: Partial<VideoDeck>) {
     if (patch.clip !== undefined && patch.clipStartBeat === undefined) patch = { ...patch, clipStartBeat: this.beatClock, bars: 0 }
     const next = clampClip({ ...this.videoDeck, ...patch })
-    if (patch.clips) this.deckClipErrors.clear()   // a changed list may fix the clip: report again
+    if (patch.clips) { this.deckClipErrors.clear(); this.deckNotHap.clear() }   // a changed list may fix the clip: report again, probe again
     if (next.clip !== this.videoDeck.clip || next.clipStartBeat !== this.videoDeck.clipStartBeat) this.deckVideoSeek = true
     this.videoDeck = next
     this.emitState()
@@ -2492,7 +2526,8 @@ export class Engine {
       const p = new SequencePlayer(clip.frames)
       this.deckSeq = p
       this.deckSeqKey = clip.path
-      p.ready().catch(err => console.error('[Engine] sequenza deck illeggibile:', clip.path, err))
+      // was console-only: the wall went blank with no word in the UI
+      p.ready().catch(err => this.reportDeckClipError(clip.path, err))
     }
     const p = this.deckSeq
     if (!p.hasFrame) return null
@@ -2598,19 +2633,26 @@ export class Engine {
     if (clip.frames) { this.teardownDeckHap(); return this.tickDeckSeq(clip as VideoClip & { frames: string[] }) }
     if (this.deckSeq) { this.deckSeq.dispose(); this.deckSeq = null; this.deckSeqKey = '' }
 
-    if (this.deckHapKey !== clip.path) {
-      this.teardownDeckHap()
-      const p = new HapPlayer(clip.path)
-      this.deckHap = p
-      this.deckHapKey = clip.path
-      p.ready().catch(err => this.reportDeckClipError(clip.path, err))
-    }
-    const hap = this.deckHap!
-    if (hap.status === 'pending') return null   // probing the fourcc — same brief blank as a sequence's first frame
-    if (hap.status === 'error') return null     // unsupported HAP variant or unreadable file — already logged once above
-    if (hap.status === 'hap') {
-      if (this.deckVideo && this.deckVideoPath) { this.deckVideo.pause(); this.deckVideo.removeAttribute('src'); this.deckVideoPath = '' }
-      return this.tickDeckHapFrame(hap, bpm, clip)
+    if (this.deckNotHap.has(clip.path)) this.teardownDeckHap()
+    else {
+      if (this.deckHapKey !== clip.path) {
+        this.teardownDeckHap()
+        const p = new HapPlayer(clip.path)
+        this.deckHap = p
+        this.deckHapKey = clip.path
+        // frames unreadable past the player's retry limit (file gone mid-set)
+        p.onError = err => this.reportDeckClipError(clip.path, err)
+        p.ready()
+          .then(() => { if (p.status === 'not-hap') this.deckNotHap.add(clip.path) })
+          .catch(err => this.reportDeckClipError(clip.path, err))
+      }
+      const hap = this.deckHap!
+      if (hap.status === 'pending') return null   // probing the fourcc — same brief blank as a sequence's first frame
+      if (hap.status === 'error') return null     // unsupported HAP variant or unreadable frames — already reported once above
+      if (hap.status === 'hap') {
+        if (this.deckVideo && this.deckVideoPath) { this.deckVideo.pause(); this.deckVideo.removeAttribute('src'); this.deckVideoPath = '' }
+        return this.tickDeckHapFrame(hap, bpm, clip)
+      }
     }
 
     // status === 'not-hap': the clip decodes natively — same <video> path as before
@@ -2707,7 +2749,7 @@ export class Engine {
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.motionBlur === 'number') this.motionBlur = state.motionBlur
     if (state.grade) this.setGrade(state.grade)
-    if (state.effectParams) this.paramState = state.effectParams
+    if (state.effectParams) this.paramState = sanitizeEffectParams(state.effectParams)
     if (state.transitionType) this.transitionType = state.transitionType
     if (typeof state.transitionBeatSync === 'boolean') this.transitionBeatSync = state.transitionBeatSync
     if (typeof state.colorSpeed === 'number') this.setColorTransitionSpeed(state.colorSpeed)
@@ -2776,7 +2818,7 @@ export class Engine {
   /** Apply engine state received over IPC (output window) */
   applyRemoteState(state: EngineState) {
     this.remoteStateCount++
-    if (state.effectParams) this.paramState = state.effectParams
+    if (state.effectParams) this.paramState = sanitizeEffectParams(state.effectParams)
     if (state.customShader) {
       // Recompile only when the source actually changed — the shader now
       // rides every snapshot, and validation renders are not free
@@ -3239,12 +3281,15 @@ export class Engine {
 
   applyPreset(preset: Preset) {
     // Batch: update post and colors without emitting state individually
-    this.postChain = preset.post
+    this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
       .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
-    this.targetColors[0].set(preset.colors[0])
-    this.targetColors[1].set(preset.colors[1])
-    this.targetColors[2].set(preset.colors[2])
+    // a look without colours (the bank keeps those, see presetShapeOk) leaves the palette alone
+    if (Array.isArray(preset.colors) && preset.colors.length >= 3) {
+      this.targetColors[0].set(preset.colors[0])
+      this.targetColors[1].set(preset.colors[1])
+      this.targetColors[2].set(preset.colors[2])
+    }
 
     if (preset.grade) this.setGrade(preset.grade)
     if (typeof preset.motionBlur === 'number') this.motionBlur = preset.motionBlur
@@ -3252,11 +3297,13 @@ export class Engine {
     if (typeof preset.crossfade === 'number') this.setCrossfade(preset.crossfade)
     if (preset.blendMode && BLEND_MODES.includes(preset.blendMode)) this.blendMode = preset.blendMode
     if (typeof preset.maskSoft === 'number') this.maskSoft = preset.maskSoft
-    if (preset.effectParams) this.paramState = JSON.parse(JSON.stringify(preset.effectParams))
+    if (preset.effectParams) this.paramState = sanitizeEffectParams(preset.effectParams)   // a fresh copy: the look keeps its own
 
     if (preset.customShader) {
       if (!this.usingCustom || preset.customShader !== this.customShaderSource) {
-        this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)
+        // a shader that does not compile emits nothing, but post, colours and
+        // params above already changed: the output window must hear of them
+        if (!this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)) this.emitState()
       } else {
         this.emitState()
       }
@@ -3275,7 +3322,9 @@ export class Engine {
       // since removed) makes setEffect a no-op — but the post chain and the
       // colours above already changed, and without this nobody hears about it:
       // the projector would keep the old post FX.
-      if (!EFFECT_SHADERS[preset.effect]) this.emitState()
+      // Same with beat-sync on: the effect is only queued, and the emit comes
+      // with the transition a beat (or 2 s) later.
+      if (!Object.hasOwn(EFFECT_SHADERS, preset.effect) || this.transitionPending) this.emitState()
     }
   }
 
@@ -3338,7 +3387,7 @@ export class Engine {
       customImageInputs: this.usingCustom ? this.customImageInputs : undefined,
       customImages: this.usingCustom ? this.customImages : undefined,
       customImagePaths: this.usingCustom ? this.currentImagePaths() : undefined,
-      transition: this.transitionProgress >= 0 ? { type: this.transitionType, duration: this.transitionDuration, fromEffect: this.transitionFrom } : undefined,
+      transition: this.transitionProgress >= 0 ? { ...this.transitionLive, fromEffect: this.transitionFrom } : undefined,
       transitionType: this.transitionType,
       transitionDuration: this.transitionDuration,
       transitionBeatSync: this.transitionBeatSync,
@@ -3537,6 +3586,9 @@ export class Engine {
     }
   }
 
+  /** The GPU context is gone: frames still count, nothing reaches the screen */
+  isContextLost(): boolean { return this.renderer.getContext().isContextLost() }
+
   /** One-line health summary: what a black projector needs to explain itself */
   health(): string {
     const u = this.masterMaterial?.uniforms
@@ -3549,6 +3601,7 @@ export class Engine {
       `brightness=${this.brightness.toFixed(2)}`,
       `blackout=${this.blackout}`,
       `frozen=${this.frozen}`,
+      `ctxLost=${this.isContextLost()}`,
       `masterBrightness=${u?.uBrightness?.value ?? '?'}`,
       `lastFrameAgo=${Math.round(performance.now() - this.lastFrameAt)}ms`,
       `stateReceived=${this.remoteStateCount}`,
@@ -3761,7 +3814,7 @@ export class Engine {
 
       // Effect transition blending
       if (this.transitionProgress >= 0 && this.transitionOldMaterial) {
-        this.transitionProgress += dt / Math.max(this.transitionDuration, 0.01)
+        this.transitionProgress += dt / Math.max(this.transitionLive.duration, 0.01)
 
         if (this.transitionProgress >= 1) {
           // Transition complete
@@ -3781,7 +3834,7 @@ export class Engine {
           tu.tOld.value = this.rtTransition.texture
           tu.tNew.value = cur.texture
           tu.uProgress.value = this.transitionProgress
-          tu.uType.value = TRANSITION_TYPE_INDEX[this.transitionType]
+          tu.uType.value = TRANSITION_TYPE_INDEX[this.transitionLive.type] ?? 0
           this.renderPass(this.transitionMaterial, alt)
           swap()
         }

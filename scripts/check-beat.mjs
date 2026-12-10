@@ -28,7 +28,7 @@ const { BeatTracker } = await import('file://' + bundle)
 
 const BINS = 512                     // 43 Hz per bin: the kick spans a few bins, as in the app (1024)
 const BIN_HZ = 22050 / BINS
-const FPS = 100                      // the app feeds the tracker on a 100Hz grid
+const FPS = 100                      // the tracker resamples onto a 100Hz grid; the app feeds it once a frame (see `fps` below)
 
 /** Deterministic noise: a seeded run makes this a regression guard, not a dice roll */
 function rng(seed) {
@@ -37,10 +37,14 @@ function rng(seed) {
 }
 
 /** Synthetic kick train: a bass-heavy burst every beat, decaying over ~80ms */
-function run(bpm, seconds, stab = false) {
+function run(bpm, seconds, stab = false, { prior = bpm, fps = FPS, library = 0, manual = 0, offbeat = 0 } = {}) {
+  const FPS = fps
   const rand = rng(12345)
   const tracker = new BeatTracker()
-  tracker.tempoPrior = bpm   // the app centres the prior on the genre's tempo
+  tracker.tempoPrior = prior   // the app centres the prior on the genre's tempo; 126 when nobody chose one
+  // the BPM library's number is a guess the tracker may overrule, the operator's is not
+  tracker.externalBpm = library || manual
+  tracker.externalIsGuess = !!library
   const spec = new Float32Array(BINS)
   const period = 60 / bpm
   const frames = Math.round(seconds * FPS)
@@ -57,7 +61,8 @@ function run(bpm, seconds, stab = false) {
     const hit = stab ? 0.8 * Math.exp(-sinceStab / 0.05) : 0
     for (let i = 0; i < BINS; i++) {
       const hz = i * BIN_HZ
-      const bass = hz < 150 ? kick : 0
+      // `offbeat`: a bass note on the eighth between two kicks, that much quieter than the kick
+      const bass = hz < 150 ? Math.max(kick, offbeat * Math.exp(-((t + period / 2) % period) / 0.08)) : 0
       // magnitudes 0..1 as the app feeds them (byte/255). The old 0..40 scale
       // put the noise floor in the steep part of log1p and the threshold
       // tracked the noise, not the kicks.
@@ -67,11 +72,13 @@ function run(bpm, seconds, stab = false) {
     if (tracker.update(spec, BIN_HZ, t * 1000).beat) { beats++; beatTimes.push(t) }
   }
   lastAccepted = { ...tracker.accepted, acfBpm: Math.round(tracker.acfBpm) }
+  lastBpm = tracker.bpm()
   lastBeatTimes = beatTimes
   return beatTimes.filter(t => t > 8).length
 }
 let lastBeatTimes = []
 let lastAccepted = null
+let lastBpm = 0
 
 let failures = 0
 for (const bpm of [120, 128, 140, 174]) {
@@ -83,6 +90,60 @@ for (const bpm of [120, 128, 140, 174]) {
   console.log(`${bpm} BPM: ${beats} beat rilevati su ~${expected.toFixed(0)} attesi (${(ratio * 100).toFixed(0)}%) ${ok ? 'ok' : 'FALLITO'}`)
   if (!ok) failures++
 }
+
+// Nobody chose a genre: the prior sits at 126 (the genre is not saved, so this
+// is every start of the app) and the tempo is anything from hip hop to techno.
+// A kick train reads as well at half its tempo as at its own, and from 174 up
+// the half wins: 185 BPM gets a beat on 41% of the kicks. The octave check that
+// fixes it runs only once a hard genre is chosen (prior from 150 up) — at the
+// neutral prior it doubled slow tracks, see below.
+const DEFAULT_PRIOR = 126
+const HARD_PRIOR = 155               // hard-tekno, the slowest of the hard genres
+for (const fps of [100, 60, 30]) {
+  for (const [bpm, prior] of [[75, DEFAULT_PRIOR], [95, DEFAULT_PRIOR], [128, DEFAULT_PRIOR], [150, DEFAULT_PRIOR],
+    [150, HARD_PRIOR], [160, HARD_PRIOR], [174, HARD_PRIOR], [185, HARD_PRIOR], [200, HARD_PRIOR], [210, HARD_PRIOR]]) {
+    const seconds = 30
+    const beats = run(bpm, seconds, false, { prior, fps })
+    const ratio = beats / ((bpm / 60) * (seconds - 8))
+    const ok = ratio > 0.85 && ratio < 1.15 && Math.abs(lastBpm - bpm) < bpm * 0.02
+    console.log(`${bpm} BPM, prior ${prior}, ${fps} fps: tempo ${lastBpm.toFixed(1)}, ${(ratio * 100).toFixed(0)}% dei beat ${ok ? 'ok' : 'FALLITO'}`)
+    if (!ok) failures++
+  }
+}
+
+// The BPM library folds every tempo into 90-180 and reports the fold as stable.
+// The tracker's own estimate overrules it when it is sure and more than 3% away
+// (the fold of a fast track: with a hard genre chosen, as above);
+// a number the operator typed is never overruled.
+for (const [bpm, library, prior] of [[200, 100, HARD_PRIOR], [185, 93, HARD_PRIOR], [75, 150, DEFAULT_PRIOR], [128, 128, DEFAULT_PRIOR], [140, 141, DEFAULT_PRIOR], [128, 150, DEFAULT_PRIOR]]) {
+  const seconds = 30
+  const beats = run(bpm, seconds, false, { prior, fps: 60, library })
+  const ratio = beats / ((bpm / 60) * (seconds - 8))
+  // within 3% the library's number stands (it is steadier than ours)
+  // ...and in the octave ours names (the fold undone) when they agree but for the fold
+  const want = [1, 2, 0.5].map(k => library * k).find(v => Math.abs(v - bpm) < bpm * 0.03) ?? bpm
+  const ok = ratio > 0.85 && ratio < 1.15 && Math.abs(lastBpm - want) < bpm * 0.02
+  console.log(`${bpm} BPM, libreria ${library}, prior ${prior}: tempo ${lastBpm.toFixed(1)}, ${(ratio * 100).toFixed(0)}% dei beat ${ok ? 'ok' : 'FALLITO'}`)
+  if (!ok) failures++
+}
+run(200, 20, false, { prior: DEFAULT_PRIOR, fps: 60, manual: 100 })
+assert.equal(lastBpm, 100, 'il tempo scritto dall\'operatore non viene corretto dal rilevamento')
+
+// A slow track is never doubled at the prior the app starts on: a bass note on
+// the off-beat eighths, a fifth to nearly half as loud as the kick, is most of
+// the music between 80 and 110 BPM — and with the octave check at this prior a
+// third was enough to read 100 as 200. The last row: a genre slow by choice.
+const SLOW = []
+for (const bpm of [80, 90, 100, 110]) for (const offbeat of [0.2, 0.3, 0.4]) SLOW.push([bpm, DEFAULT_PRIOR, offbeat])
+for (const [bpm, prior, offbeat] of [...SLOW, [95, 95, 0.7]]) {
+  run(bpm, 30, false, { prior, fps: 60, offbeat })
+  const ok = Math.abs(lastBpm - bpm) < bpm * 0.02
+  console.log(`${bpm} BPM con basso in levare a ${offbeat}, prior ${prior}: tempo ${lastBpm.toFixed(1)} ${ok ? 'ok' : 'FALLITO (raddoppiato?)'}`)
+  if (!ok) failures++
+}
+// ...and a genre that is slow by choice keeps its tempo even with a kick on every eighth
+run(190, 30, false, { prior: 95, fps: 60 })
+assert.ok(Math.abs(lastBpm - 95) < 2, `prior 95, kick ogni 316 ms: resta 95, non ${lastBpm.toFixed(1)}`)
 
 // syncopation: with a stab every 3/16 the grid must stay on the kick, not
 // re-anchor on every stab (that ran the beat count at 4/3 of the tempo).

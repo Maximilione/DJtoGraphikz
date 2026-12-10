@@ -152,6 +152,50 @@ check('source e hold conservati solo se sensati', () => {
   assert.equal(d.source, undefined); assert.equal(d.hold, undefined)
 })
 
+// ---- what the phone is allowed to read of the engine snapshot ----
+const { build } = await import('esbuild')
+const rsBundle = join(out, 'remote-server.cjs')
+await build({
+  entryPoints: [join(REPO, 'src/main/remote-server.ts')], bundle: true, format: 'cjs', platform: 'node',
+  outfile: rsBundle, logLevel: 'silent',
+  plugins: [{ name: 'no-electron', setup(b) {
+    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
+  } }],
+})
+const { phoneState } = createRequire(import.meta.url)(rsBundle)
+
+check('stato per il telefono: nessun percorso locale, nessun sorgente shader, niente immagini', () => {
+  const raw = {
+    activeEffect: 'plasma', brightness: 0.8,
+    customShader: 'void main(){ /* /Users/dj/segreto */ }',
+    customImages: { a: 'data:image/png;base64,AAAA' }, customImageInputs: ['a'], customImagePaths: { a: '/Users/dj/Pictures/a.png' },
+    keystone: [0, 0, 1, 0, 1, 1, 0, 1],
+    meshModel: { name: 'logo.glb', path: '/Users/dj/Modelli/logo.glb' },
+    imgbeatImages: [{ name: 'x.png', path: '/Users/dj/Pictures/x.png' }],
+    videoDeck: { enabled: true, clip: 1, barsPerClip: 4, clipStartBeat: 12, clips: [
+      { path: '/Users/dj/Video/intro.mp4', name: 'intro.mp4', bpm: 126 },
+      { path: '/Users/dj/Video/seq', name: 'seq', bpm: 120, frames: ['/Users/dj/Video/seq/0001.png'], fps: 25 },
+    ] },
+  }
+  const frozen = JSON.stringify(raw)
+  const st = phoneState(raw)
+  assert.ok(!JSON.stringify(st).includes('/Users/'), JSON.stringify(st))
+  assert.strictEqual(st.customShader, true)
+  assert.deepEqual(st.videoDeck, { enabled: true, clip: 1, barsPerClip: 4, clipStartBeat: 12, clips: [{ name: 'intro.mp4' }, { name: 'seq' }] })
+  for (const k of ['customImages', 'customImageInputs', 'customImagePaths', 'keystone', 'meshModel', 'imgbeatImages']) assert.ok(!(k in st), k)
+  assert.equal(st.activeEffect, 'plasma')
+  assert.equal(st.brightness, 0.8)
+  assert.equal(JSON.stringify(raw), frozen, 'lo snapshot del motore non viene toccato: e\' quello che va alle uscite')
+})
+check('stato per il telefono: senza shader resta false, deck sporco o assente non rompe', () => {
+  assert.strictEqual(phoneState({ customShader: null }).customShader, false)
+  assert.ok(!('customShader' in phoneState({ activeEffect: 'x' })))
+  assert.deepEqual(phoneState({ videoDeck: { enabled: false, clips: 'no' } }).videoDeck, { enabled: false, clips: [] })
+  assert.deepEqual(phoneState({ videoDeck: { clips: [null, { path: '/a' }] } }).videoDeck.clips, [{ name: '' }, { name: '' }])
+  assert.equal(phoneState(null), null)
+})
+
 rmSync(out, { recursive: true, force: true })
 if (failed) { console.log(`\n${failed} fallite`); process.exit(1) }
 console.log('\ncheck-phone: tutto ok')

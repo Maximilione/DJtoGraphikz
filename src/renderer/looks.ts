@@ -5,6 +5,7 @@
  * copies of presets with neither.
  */
 import type { Engine, Preset } from '@engine/Engine'
+import { presetShapeOk } from '@engine/EffectParams'
 import { grabFrame } from './fxThumbs'
 import { readJson, readString, writeJson, writeString } from './storage'
 
@@ -29,7 +30,7 @@ let cache: (SavedLook | null)[] = []
 function isLook(x: unknown): x is SavedLook {
   const l = x as SavedLook
   return !!l && typeof l === 'object' && typeof l.name === 'string'
-    && !!l.preset && typeof l.preset === 'object' && !Array.isArray(l.preset)
+    && presetShapeOk(l.preset, true)
 }
 
 function readBank(): (SavedLook | null)[] {

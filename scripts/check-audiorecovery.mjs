@@ -7,7 +7,7 @@ await build({ entryPoints: ['src/engine/audio/AudioAnalyzer.ts'], bundle: true, 
   alias: { 'realtime-bpm-analyzer': new URL('./stub-bpm.mjs', import.meta.url).pathname } })
 const realST = globalThis.setTimeout
 const tick = (ms = 0) => new Promise(r => realST(r, ms))
-let ctxs = [], streams = [], gum = [], devices = [], gumImpl
+let ctxs = [], streams = [], gum = [], devices = [], gumImpl, level = 0.5
 const listeners = {}
 const timers = []   // fake restart timers: run on demand
 const mkNode = () => ({ connect() {}, disconnect() {}, gain: {} })
@@ -15,7 +15,9 @@ class AC {
   constructor() { this.state = 'running'; this.sampleRate = 48000; ctxs.push(this) }
   resume() { return Promise.resolve() }
   close() { this.state = 'closed'; return Promise.resolve() }
-  createAnalyser() { return { ...mkNode(), frequencyBinCount: 1024, fftSize: 2048 } }
+  // `level`: the peak sample a side-opened card shows (the signal check before a switch)
+  createAnalyser() { return { ...mkNode(), frequencyBinCount: 1024, fftSize: 2048, getFloatTimeDomainData: b => b.fill(level),
+    getByteFrequencyData() {}, getByteTimeDomainData() {} } }
   createGain() { return mkNode() }
   createMediaStreamSource() { return mkNode() }
 }
@@ -280,4 +282,138 @@ await a.start('c'); assert.equal(a.isRunning, true); assert.equal(a.currentLabel
 assert.equal(a.fallbackFrom, '', 'saved input missing at start: a fallback, not a new choice')
 devices = [MIC, CARD]; await devchange()
 assert.equal(a.currentDeviceId, 'c', 'the saved card plugged in later is taken'); assert.equal(a.fallbackFrom, null); a.stop()
+
+// 17. on the room mic, a card is plugged in with nothing playing on it (or a loopback nobody routes to):
+// listened to beside the mic, found silent, not taken; taken when it carries signal
+reset(); warns.length = 0; timers.length = 0; a = new AudioAnalyzer(); devices = [MIC]; gumImpl = byList; await a.start(undefined)
+const mic17 = streams.at(-1); devices = [MIC, CARD]; level = 0; g9 = gum.length
+await devchange()
+for (let i = 0; i < 6; i++) { const t = timers.shift(); assert.equal(t.ms, 100, 'listening, 100 ms at a time'); await t(); await tick() }
+assert.equal(gum.length, g9 + 1, 'the card was opened beside the mic'); assert.equal(a.currentLabel, 'MacBook Pro Microphone', 'a silent card is not taken')
+assert.equal(mic17.t.stopped, false, 'the working input is untouched'); assert.equal(live(), 1, 'the silent side stream is released')
+assert.ok(warns.some(w => /"Scarlett 2i2 USB" is silent — staying on "MacBook Pro Microphone"/.test(w)))
+assert.equal(timers.length, 1, 'one listen again later'); level = 0.5; await runProbe()
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'signal on the card: taken'); assert.equal(open(), 1); assert.equal(live(), 1)
+// the input the operator chose and lost is taken back silent or not
+await drop(); timers.length = 0; level = 0; devices = [MIC, CARD]; await devchange()
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'the chosen card comes back without a signal check'); assert.equal(a.fallbackFrom, null); level = 0.5
+
+// 18. a switch by hand to an input that will not open: the error goes up, the input that was playing is back
+reset(); warns.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD, dev('o', 'DJM-900NXS2')]; gumImpl = flaky; bad = new Set(); await a.start('c')
+bad = new Set(['o']); await assert.rejects(a.start('o'), { name: 'NotReadableError' }); bad = new Set()
+assert.equal(a.isRunning, true, 'failed switch: audio still running'); assert.equal(a.currentDeviceId, 'c'); assert.equal(a.currentLabel, 'Scarlett 2i2 USB')
+assert.equal(a.fallbackFrom, null); assert.equal(open(), 1); assert.equal(live(), 1)
+// nothing was playing: nothing to go back to, just the error
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = flaky; bad = new Set(['c'])
+await assert.rejects(a.start('c'), { name: 'NotReadableError' }); assert.equal(a.isRunning, false); bad = new Set()
+
+// 19. getUserMedia that never answers (a hung driver): 8 s, then an error like any other —
+// the recovery falls back instead of waiting on it all night
+reset(); warns.length = 0; timers.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList; await a.start('c')
+gumImpl = c => (c.audio.deviceId?.exact === 'c' ? new Promise(() => {}) : byList(c))
+streams.at(-1).t.onended(); const restart19 = timers.shift()(); await tick()
+const hang = timers.shift(); assert.equal(hang.ms, 8000, 'the open is timed'); hang(); await restart19; await tick()
+assert.equal(a.isRunning, true, 'hung card: the recovery went on to another input'); assert.equal(a.currentLabel, 'MacBook Pro Microphone')
+assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB'); a.stop()
+// from the panel it is an error, not a start that never ends
+reset(); timers.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = () => new Promise(() => {})
+const p19 = a.start('c'); await tick(); timers.shift()(); await assert.rejects(p19, { name: 'TimeoutError' }); assert.equal(open(), 0)
+// no labels = the permission dialog may be up: that wait is not timed
+reset(); timers.length = 0; a = new AudioAnalyzer(); devices = [dev('m', '')]; let rel19
+gumImpl = () => new Promise(r => { rel19 = () => r(mkStream('MacBook Pro Microphone')) })
+const q19 = a.start(undefined); await tick(); assert.equal(timers.length, 0, 'no timeout under the permission prompt'); rel19(); await q19
+assert.equal(a.isRunning, true); a.stop()
+
+// 20. manual and tap tempo need no input: with the graph down the beat keeps turning
+reset(); a = new AudioAnalyzer(); a.setBpmMode('manual'); a.setManualBpm(120)
+let beats20 = 0, last20 = 0, back20 = 0
+for (let i = 0; i < 300; i++) { clock += 1000 / 60; const d = a.update(); if (d.beatDetected) beats20++; if (d.beatPhase < last20 - 0.5) back20++; last20 = d.beatPhase }
+assert.ok(beats20 >= 9 && beats20 <= 11, `manual 120 BPM, no input, 5 s: 10 beats, got ${beats20}`); assert.equal(back20, beats20, 'the phase wraps once per beat')
+assert.equal(a.update().bpm, 120)
+// auto has nothing to run on: no beats invented
+a.setBpmMode('auto'); beats20 = 0; for (let i = 0; i < 120; i++) { clock += 1000 / 60; if (a.update().beatDetected) beats20++ }
+assert.equal(beats20, 0, 'auto with no input claims no beats')
+// a MIDI clock that stops leaves ITS tempo to the phase, not the manual one
+a.setBpmMode('midi'); a.setManualBpm(128)
+for (let i = 0; i < 96; i++) { clock += 60000 / (140 * 24); a.midiClock.onByte(0xf8, clock) }
+assert.equal(a.update().bpm, 140); clock += 2000   // silence: the clock is gone
+const ph0 = a.update().barPhase; let ph1; for (let i = 0; i < 30; i++) { clock += 60000 / 140 / 30; ph1 = a.update() }
+assert.ok(Math.abs(((ph1.barPhase - ph0 + 1) % 1) - 0.25) < 0.01, 'one beat at 140 later the bar moved a quarter'); assert.equal(ph1.beatDetected, false, 'a stopped clock claims no beats')
+assert.equal(ph1.bpm, 140)
+
+// 21. the noise gate against the one it replaced. Pink noise through a model of
+// the AnalyserNode (Blackman, 2048-point FFT, 0.4 smoothing, -90..-10 dB bytes),
+// a quiet input lifted with "Guadagno". `main` is the gate before the audit
+// (spectrum average >= 0.015 after the gain), `dB` the audit's first try (gain
+// taken off that average in dB: shut on every quiet input with gain above 1).
+// The rule: where main opened on an input from -50 to -60 dBFS, this one opens.
+{
+  const { gateStep, NOISE_GATE } = await import(pathToFileURL('/tmp/djg-aa.mjs').href)
+  const N = 2048, HALF = N / 2, SR = 48000, FPS = 60
+  const win = Float64Array.from({ length: N }, (_, i) => 0.42 - 0.5 * Math.cos(2 * Math.PI * i / N) + 0.08 * Math.cos(4 * Math.PI * i / N))
+  const re = new Float64Array(N), im = new Float64Array(N)
+  const fft = x => {
+    for (let i = 0; i < N; i++) { re[i] = x[i] * win[i]; im[i] = 0 }
+    for (let i = 1, j = 0; i < N; i++) { let b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t } }
+    for (let len = 2; len <= N; len <<= 1) for (let i = 0; i < N; i += len) for (let k = 0; k < len / 2; k++) {
+      const c = Math.cos(-2 * Math.PI * k / len), s = Math.sin(-2 * Math.PI * k / len), p = i + k, q = p + len / 2
+      const tr = re[q] * c - im[q] * s, ti = re[q] * s + im[q] * c
+      re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti
+    }
+  }
+  const pink = dbfs => {   // Paul Kellet's filter on seeded white noise, scaled to the RMS asked for
+    let seed = 7, b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, sq = 0
+    const o = new Float64Array(SR * 2)
+    for (let i = 0; i < o.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0; const w = seed / 2147483648 - 1
+      b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.969 * b2 + w * 0.153852
+      b3 = 0.8665 * b3 + w * 0.3104856; b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898
+      o[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362; b6 = w * 0.115926; sq += o[i] * o[i]
+    }
+    const k = 10 ** (dbfs / 20) / Math.sqrt(sq / o.length)
+    return o.map(v => v * k)
+  }
+  /** Share of the frames each gate is open on, after the smoothing has settled */
+  const gates = (dbfs, gain) => {
+    const pcm = dbfs === -Infinity ? new Float64Array(SR * 2) : pink(dbfs), sm = new Float64Array(HALF)
+    let open = false, n = 0, main = 0, dB = 0, now = 0
+    for (let f = 0; f * SR / FPS + N <= pcm.length; f++) {
+      const x = pcm.subarray(Math.floor(f * SR / FPS), Math.floor(f * SR / FPS) + N).map(v => v * gain)
+      fft(x)
+      let sum = 0, count = 0, sq = 0
+      for (let i = 0; i < HALF; i++) {
+        sm[i] = 0.4 * sm[i] + 0.6 * Math.hypot(re[i], im[i]) / N
+        const byte = Math.max(0, Math.min(255, Math.floor(255 * (20 * Math.log10(sm[i] || 1e-12) + 90) / 80)))
+        const w = i < HALF / 4 ? 2 : 1; sum += byte / 255 * w; count += w
+      }
+      for (const v of x) sq += v * v
+      const rawEnergy = sum / count
+      open = gateStep(open, rawEnergy, Math.sqrt(sq / N), gain)
+      if (f < 10) continue
+      n++; if (rawEnergy >= NOISE_GATE) main++; if (rawEnergy - 20 * Math.log10(gain) / 80 >= NOISE_GATE) dB++; if (open) now++
+    }
+    return { main: main / n, dB: dB / n, now: now / n }
+  }
+  const pct = v => `${Math.round(v * 100)}%`.padStart(4)
+  let lost = 0
+  for (const dbfs of [-50, -55, -60]) for (const gain of [1, 2, 4, 10]) {
+    const g = gates(dbfs, gain)
+    console.log(`  gate, rosa ${dbfs} dBFS x${String(gain).padEnd(2)}: main ${pct(g.main)}  dB ${pct(g.dB)}  ora ${pct(g.now)}`)
+    if (g.main > 0 && g.dB === 0) lost++
+    // main flickering on its threshold counts as open: the hysteresis holds it
+    assert.ok(g.now >= g.main, `${dbfs} dBFS x${gain}: main apriva sul ${pct(g.main)} dei frame, ora ${pct(g.now)}`)
+    if (g.main === 1) assert.equal(g.now, 1, `${dbfs} dBFS x${gain}: aperto senza buchi`)
+  }
+  assert.ok(lost >= 6, 'il modello vede la regressione: il gate in dB chiudeva dove main apriva')
+  // what stays out: nothing at all, and the hiss of a card with nothing plugged in — at any gain
+  for (const [dbfs, gain] of [[-Infinity, 1], [-Infinity, 10], [-80, 1], [-70, 1], [-80, 10], [-70, 10]]) {
+    assert.equal(gates(dbfs, gain).now, 0, `${dbfs} dBFS x${gain} resta chiuso`)
+  }
+  // and at gain 1 nothing opens that main kept shut
+  for (const dbfs of [-50, -55, -60, -65]) { const g = gates(dbfs, 1); assert.ok(g.main > 0 || g.now === 0, `${dbfs} dBFS x1: chiuso come su main`) }
+  // hysteresis: opens at the threshold, holds down to 70% of it
+  assert.equal(gateStep(false, NOISE_GATE * 0.8, 1, 1), false); assert.equal(gateStep(true, NOISE_GATE * 0.8, 1, 1), true); assert.equal(gateStep(true, NOISE_GATE * 0.6, 1, 1), false)
+  // gain at 0 is the operator muting the input: shut, and no division by zero
+  assert.equal(gateStep(false, 0, 0, 0), false)
+}
 console.log('audio recovery ok')

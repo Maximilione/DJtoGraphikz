@@ -12,7 +12,8 @@ import { useEffect } from 'react'
 import type { Engine } from '@engine/Engine'
 import { readJson, writeJson } from './storage'
 import { DMX_STORE_KEY } from './venues'
-import { PIXEL_MAP_DEFAULTS, packUniverses, sanitizePixelMap, type PixelMapConfig } from './pixelmap'
+import { PIXEL_MAP_DEFAULTS, movedUniverse, packUniverses, sanitizePixelMap, type PixelMapConfig } from './pixelmap'
+import { pushToast } from './components/Toasts/Toasts'
 import { guardListener } from './safeListener'
 
 // One simple fixture model covers the common club rig: RGB PAR with optional
@@ -21,6 +22,8 @@ import { guardListener } from './safeListener'
 export interface DmxConfig {
   enabled: boolean
   host: string        // '' = broadcast
+  /** network interface name ('en7') broadcast and multicast leave from; '' = the system's default route */
+  iface: string
   universe: number
   fixtures: number    // how many identical fixtures in a row
   baseChannel: number // 1-based DMX address of the first fixture
@@ -32,7 +35,7 @@ export interface DmxConfig {
 }
 
 export const DMX_DEFAULTS: DmxConfig = {
-  enabled: false, host: '', universe: 0,
+  enabled: false, host: '', iface: '', universe: 0,
   fixtures: 4, baseChannel: 1, hasDimmer: true,
   dimmerSource: 'energy', strobeOnBeat: false,
   pixelMap: PIXEL_MAP_DEFAULTS,
@@ -43,7 +46,23 @@ export const DMX_CONFIG_EVENT = 'djg:dmx-config'
 
 export function loadDmxConfig(): DmxConfig {
   const raw = readJson<Partial<DmxConfig>>(DMX_STORE_KEY, {})
-  return { ...DMX_DEFAULTS, ...raw, pixelMap: sanitizePixelMap(raw.pixelMap) }
+  return { ...DMX_DEFAULTS, ...raw, iface: typeof raw.iface === 'string' ? raw.iface : '', pixelMap: sanitizePixelMap(raw.pixelMap) }
+}
+
+/**
+ * The load of the sender. A saved universe that had to be moved (sACN has no
+ * universe 0) is a panel now sending where no receiver listens: said once —
+ * the moved number is saved, the next load finds what it sends on.
+ */
+function loadForSender(): DmxConfig {
+  const cfg = loadDmxConfig()
+  const was = movedUniverse(readJson<Partial<DmxConfig>>(DMX_STORE_KEY, {}).pixelMap, cfg.pixelMap)
+  if (was !== null) {
+    writeJson(DMX_STORE_KEY, cfg)
+    pushToast(`Pixel map: l'universo ${was} non esiste in ${cfg.pixelMap.protocol === 'sacn' ? 'sACN' : 'ArtNet'}, ora trasmette dal ${cfg.pixelMap.universe} — controlla i ricevitori`,
+      'pixelmap-universe', undefined, 'err')
+  }
+  return cfg
 }
 
 /**
@@ -67,7 +86,7 @@ const ZERO_FRAME = new Uint8Array(64)
 export function useDmxOutput(engine: Engine | null): void {
   useEffect(() => {
     if (!engine) return
-    let cfg = loadDmxConfig()
+    let cfg = loadForSender()
     let last = 0
     // one buffer, resized only when the rig changes: a fresh number[] a frame
     // was a clone per element over IPC and garbage at 30 Hz
@@ -111,32 +130,33 @@ export function useDmxOutput(engine: Engine | null): void {
         }
       }
       // send() serializes synchronously: the buffer can be reused next frame
-      window.api?.sendDmxFrame?.({ host: c.host, universe: c.universe, values })
+      window.api?.sendDmxFrame?.({ host: c.host, universe: c.universe, iface: c.iface, values })
     }))
 
     // pixel map: the engine samples the master frame, this packs and sends it
     let pmKey = ''
     const applyPixelMap = () => {
       const pm = cfg.pixelMap
-      const key = pm.enabled ? JSON.stringify(pm) : ''
+      const iface = cfg.iface
+      const key = pm.enabled ? JSON.stringify(pm) + iface : ''
       if (key === pmKey) return
       pmKey = key
       if (!pm.enabled) { engine.setPixelMap(null); engine.onPixelFrame = null; return }
       engine.setPixelMap({ cols: pm.cols, rows: pm.rows, fps: pm.fps })
       engine.onPixelFrame = (rgba) => {
-        window.api?.sendPixelMap?.({ host: pm.host, protocol: pm.protocol, frames: packUniverses(rgba, pm) })
+        window.api?.sendPixelMap?.({ host: pm.host, protocol: pm.protocol, iface, frames: packUniverses(rgba, pm) })
       }
     }
     applyPixelMap()
 
     const onConfig = (e: Event) => {
-      const next = (e as CustomEvent<DmxConfig | undefined>).detail ?? loadDmxConfig()
+      const next = (e as CustomEvent<DmxConfig | undefined>).detail ?? loadForSender()
       // blackout on the on→off transition only: one zero frame so the lights
       // don't stay stuck on. It used to go out at every mount too — with DMX
       // off, opening the app or loading a venue blacked out whatever console
       // shared the universe.
       if (cfg.enabled && !next.enabled) {
-        window.api?.sendDmxFrame?.({ host: cfg.host, universe: cfg.universe, values: ZERO_FRAME })
+        window.api?.sendDmxFrame?.({ host: cfg.host, universe: cfg.universe, iface: cfg.iface, values: ZERO_FRAME })
       }
       cfg = next
       applyPixelMap()

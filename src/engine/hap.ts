@@ -55,6 +55,13 @@ const COMPRESSOR_SNAPPY = 0x0b
 // siblings). Listed explicitly so hitting one is a clear error, not a guess.
 const OUT_OF_SCOPE_TYPES = new Set([0xaf, 0xbf, 0xcf, 0xac, 0xbc, 0xcc, 0xa1, 0xb1, 0xc1, 0x0d])
 
+/**
+ * Longest side a clip may declare. The container gives 16 bits each way:
+ * 65535x65535 DXT5 is a 4 GB allocation per frame, asked for by a 40-byte
+ * header. 16384 is the largest texture any GPU this runs on will take.
+ */
+export const HAP_MAX_DIMENSION = 16384
+
 function hex(n: number): string { return n.toString(16).padStart(2, '0') }
 
 /** A frame WxH compresses into ceil(W/4)*ceil(H/4) blocks, 8 (DXT1) or 16 (DXT5) byte each. */
@@ -81,9 +88,12 @@ function readSection(buf: Uint8Array, offset: number): Section {
   if (size24 === 0) {
     if (offset + 8 > buf.length) throw new Error('HAP: sezione header lungo troncato')
     const type = b3
-    const size = buf[offset + 4] | (buf[offset + 5] << 8) | (buf[offset + 6] << 16) | (buf[offset + 7] * 0x1000000)
+    // >>> 0: `|` yields a signed 32-bit, and a size with the top bit set came
+    // out negative — 0xFFFFFFF8 was -8, the section "ended" where it began
+    // and the sub-section loop below never advanced (the tab hung for good)
+    const size = (buf[offset + 4] | (buf[offset + 5] << 8) | (buf[offset + 6] << 16) | (buf[offset + 7] << 24)) >>> 0
     const start = offset + 8
-    if (start + size > buf.length) throw new Error('HAP: sezione (header lungo) oltre la fine del buffer')
+    if (start + size > buf.length || start + size <= offset) throw new Error('HAP: sezione (header lungo) oltre la fine del buffer')
     return { type, payload: buf.subarray(start, start + size), end: start + size }
   }
   const type = b3
@@ -155,6 +165,9 @@ function decodeInstructions(outerPayload: Uint8Array, format: HapFormat, expecte
  */
 export function decodeHapFrame(frame: Uint8Array, fourcc: 'Hap1' | 'Hap5', width: number, height: number): Uint8Array {
   const format = HAP_FOURCC_FORMAT[fourcc]
+  if (!(width >= 1 && width <= HAP_MAX_DIMENSION && height >= 1 && height <= HAP_MAX_DIMENSION)) {
+    throw new Error(`HAP: dimensioni ${width}x${height} fuori dai limiti (massimo ${HAP_MAX_DIMENSION} per lato)`)
+  }
   const expectedSize = dxtBufferSize(format, width, height)
   const top = readSection(frame, 0)
   const wantDxt1 = format === 'dxt1'

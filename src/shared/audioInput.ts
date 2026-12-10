@@ -12,7 +12,43 @@ const BUILT_IN = /built-?in|integrat|incorporat|internal|interno|predefinit|\bma
 const BLUETOOTH = /airpods|bluetooth|\bbeats\b|\bbuds\b|hands-?free|headset|\bhfp\b/i
 // Call apps' virtual mics (Teams, Zoom, Webex...): capturing one wakes that app's
 // microphone. Never picked automatically; still selectable by hand.
-const VIRTUAL_CALL = /teams|zoom|webex|krisp|discord|skype|slack|google meet|nvidia broadcast|camo/i
+// (Zoom the recorder maker is not Zoom the call app: "ZOOM H6 Audio", "ZOOM L-12" are real cards)
+const VIRTUAL_CALL = /teams|zoom(?!\s+[a-z]-?\d)|webex|krisp|discord|skype|slack|google meet|nvidia broadcast|camo/i
+// Inputs that are listed, open fine and carry nothing unless someone routed audio
+// into them, or carry the wrong thing: loopback drivers, video tools' virtual
+// devices, macOS aggregates, the microphone of a webcam, of a phone (Continuity),
+// of a monitor. None is "the sound card": the app left a working microphone for
+// BlackHole and the night went silent. Never picked automatically; a choice by
+// hand in the menu still stands.
+const NOT_A_CARD = new RegExp([
+  // loopback / virtual drivers
+  'blackhole', 'soundflower', 'vb-?audio', 'vb-?cable', 'cable (output|input)', 'voicemeeter', 'virtual',
+  'ishowu', 'rogue amoeba', 'stereo mix', 'missaggio stereo', 'what u hear', '\\bmonitor of\\b',
+  // video tools
+  '\\bobs\\b', '\\bndi\\b', 'streamlabs', 'xsplit', 'snap camera', 'epoccam', 'droidcam', 'iriun',
+  // macOS Audio MIDI Setup constructs (en / it)
+  'aggregate', 'multi-?output', 'dispositivo (combinato|aggregato|multiuscita|multi-uscita)',
+  // cameras
+  'webcam', 'camera', 'fotocamera', 'videocamera', '\\bcam\\b', 'facetime', 'logitech (brio|c\\d|streamcam)', '\\bbrio\\b',
+  '\\bc9[0-9]{2}\\b', 'streamcam', 'facecam', 'obsbot', 'kiyo',
+  // phones and tablets
+  'iphone', 'ipad', 'continuity',
+  // monitors with a microphone
+  'display', 'ultrafine', '\\bhdmi\\b', 'displayport',
+].join('|'), 'i')
+// "Loopback" and "Monitor" are also channels of a real interface, which then
+// names itself in brackets: "Loopback 1-2 (Focusrite USB Audio)", "Monitor Mix
+// (Audient iD4)". Without a card in brackets they are the driver and the screen.
+const LOOPBACK_OR_MONITOR = /loopback|\bmonitor\b/i
+/** The card a channel names in brackets — not when the brackets are the screen itself: "Microphone (LG Monitor)" */
+const cardInBrackets = (label: string) => {
+  const inside = /\(([^)]*)/.exec(label)?.[1] ?? ''
+  return /[a-z]{3}/i.test(inside) && !LOOPBACK_OR_MONITOR.test(inside)
+}
+// Real sources the list above would catch by a word: Dante Virtual Soundcard is
+// the venue's audio network, and an HDMI grabber (the mixer's or a camera's
+// program feed, with its audio) is not a monitor's microphone nor a webcam.
+const REAL_SOURCE = /\bdante\b|\bdvs\b|cam link|\bhdmi\b.*\bcapture\b|\bcapture\b.*\bhdmi\b/i
 // Chromium labels the default entry "Default - <real device>": judge the device behind it
 const DEFAULT_PREFIX = /^(default|communications|predefinit\w*)\s*-\s*/i
 
@@ -31,6 +67,12 @@ export function isBluetoothLabel(label: string): boolean {
 
 export function isVirtualCallLabel(label: string): boolean {
   return VIRTUAL_CALL.test(label)
+}
+
+/** Loopback, virtual, camera, phone, monitor: an input, but not a sound card to switch to unasked. */
+export function isNotACardLabel(label: string): boolean {
+  if (REAL_SOURCE.test(label)) return false
+  return NOT_A_CARD.test(label) || (LOOPBACK_OR_MONITOR.test(label) && !cardInBrackets(label))
 }
 
 /** A label without Chromium's "Default - " alias: the same card reads the same either way. */
@@ -55,9 +97,14 @@ export function findWanted<T extends Dev>(devices: T[], wanted: Dev, twins?: { h
   return named.length === 1 ? named[0] : undefined
 }
 
-/** First real external card. Unlabelled entries (no mic permission yet) and headsets are not trusted. */
+/**
+ * First real external card. Unlabelled entries (no mic permission yet), headsets,
+ * call apps and everything in NOT_A_CARD are not trusted. A name can only rule
+ * things out: whether the card found carries the music is the analyser's check
+ * (it listens to it before leaving a working input for it).
+ */
 export function findExternal<T extends Dev>(devices: T[]): T | undefined {
-  return devices.find(d => d.label && !isBuiltIn(d) && !isBluetoothLabel(d.label) && !isVirtualCallLabel(d.label))
+  return devices.find(d => d.label && !isBuiltIn(d) && !isBluetoothLabel(d.label) && !isVirtualCallLabel(d.label) && !isNotACardLabel(d.label))
 }
 
 /**

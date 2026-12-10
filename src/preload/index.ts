@@ -82,11 +82,11 @@ const api = {
   sendSelfTestData: (buf: ArrayBuffer) => ipcRenderer.send('selftest:data', buf),
 
   // ArtNet DMX (main wraps the values in ArtDMX packets)
-  sendDmxFrame: (frame: { host: string; universe: number; values: number[] | Uint8Array }) =>
+  sendDmxFrame: (frame: { host: string; universe: number; iface?: string; values: number[] | Uint8Array }) =>
     ipcRenderer.send('dmx:frame', frame),
   // Pixel map: the frame sampled at the LED panel's resolution, one message per
   // frame, many universes — Uint8Array views on one buffer, cloned once
-  sendPixelMap: (msg: { host: string; protocol: 'artnet' | 'sacn'; frames: { universe: number; values: number[] | Uint8Array }[] }) =>
+  sendPixelMap: (msg: { host: string; protocol: 'artnet' | 'sacn'; iface?: string; frames: { universe: number; values: number[] | Uint8Array }[] }) =>
     ipcRenderer.send('pixelmap:frame', msg),
 
   // Soundcheck (P3): on-demand probes, one invoke each
@@ -99,6 +99,8 @@ const api = {
     return () => ipcRenderer.removeListener('output:probe', handler)
   },
   sendOutputProbe: (id: number, data: unknown) => ipcRenderer.send('output:probe-result', id, data),
+  /** Network interfaces with an IPv4 address, for the DMX panel's "Interfaccia" menu */
+  getDmxIfaces: (): Promise<{ name: string; address: string }[]> => ipcRenderer.invoke('dmx:ifaces'),
   probeDmx: (host: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('dmx:probe', host),
   getDiskFree: (): Promise<number> => ipcRenderer.invoke('disk:free'),
 
@@ -144,9 +146,15 @@ const api = {
     ipcRenderer.on('prolink:track', handler)
     return () => { ipcRenderer.removeListener('prolink:track', handler) }
   },
+  // A port that would not bind: main has stopped the link
+  onProLinkError: (callback: (message: string) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, message: string) => callback(message)
+    ipcRenderer.on('prolink:error', handler)
+    return () => { ipcRenderer.removeListener('prolink:error', handler) }
+  },
 
   // Output window status (U1.3)
-  getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; display: string; count?: number }> =>
+  getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] }> =>
     ipcRenderer.invoke('output:info'),
   reopenOutput: () => ipcRenderer.send('output:reopen'),
   onOutputChanged: (callback: () => void) => {

@@ -7,6 +7,7 @@
  * into sequences whose steps all inherit the list-wide interval.
  */
 import type { Preset, TransitionType, GifSyncMode } from '@engine/Engine'
+import { presetShapeOk } from '@engine/EffectParams'
 import { imageMime, IMAGE_RE } from '../../../shared/mediaFormats'
 import { OVERLAY_DEFAULTS } from './sequencePlayer'
 
@@ -80,6 +81,10 @@ export const MODE_LABELS: Record<SequenceMode, string> = {
 }
 
 const MODES = new Set<string>(Object.keys(MODE_LABELS))
+// a Record so a TransitionType added to the engine fails to compile here until it is listed
+const TRANSITION_TYPES: Record<TransitionType, true> = { crossfade: true, 'wipe-left': true, 'wipe-down': true, radial: true, dissolve: true }
+/** A name out of somebody's file: rendered, trimmed and compared as a string everywhere */
+const nameOf = (...candidates: unknown[]): string => candidates.find((c): c is string => typeof c === 'string') ?? 'Senza nome'
 
 /** Does this mode advance by itself after `hold`? */
 export function usesHold(mode: SequenceMode): boolean {
@@ -99,7 +104,7 @@ export function clampHold(hold: number, mode: SequenceMode): number {
  */
 const okPreset = (p: unknown): p is Preset => {
   const x = p as Preset
-  return !!x && typeof x === 'object' && Array.isArray(x.post) && Array.isArray(x.colors) && x.colors.length >= 3
+  return !!x && typeof x === 'object' && Array.isArray(x.post) && presetShapeOk(x)
 }
 
 const KINDS = new Set(['image', 'gif', 'text'])
@@ -173,16 +178,18 @@ export function migrate(raw: StoredSequence): Sequence {
       .map(s => ({
         ...s,
         preset: cleanPreset(s.preset),
-        name: typeof s.name === 'string' ? s.name : (s.preset.name ?? 'Senza nome'),
+        name: nameOf(s.name, s.preset.name),
+        // the engine indexes its shader table with this: an unknown one stays the user's own transition
+        transition: typeof s.transition === 'string' && Object.hasOwn(TRANSITION_TYPES, s.transition) ? s.transition : undefined,
         // rendered as <img src>: anything but an inline picture would be a request to somebody's server
         thumb: typeof s.thumb === 'string' && s.thumb.startsWith('data:image/') ? s.thumb : undefined,
         overlays: Array.isArray(s.overlays) ? s.overlays.map(cleanOverlay).filter((o): o is StepOverlay => !!o) : undefined,
         hold: clampHold(s.hold ?? defaultHold, mode),
       }))
     // legacy playlist: every preset held for the one list-wide interval
-    : (Array.isArray(raw.presets) ? raw.presets : []).filter(okPreset).map(p => ({ name: p.name, preset: p, hold: defaultHold }))
+    : (Array.isArray(raw.presets) ? raw.presets : []).filter(okPreset).map(p => ({ name: nameOf(p.name), preset: p, hold: defaultHold }))
   return {
-    name: raw.name ?? 'Senza nome',
+    name: nameOf(raw.name),
     steps,
     loop: raw.loop ?? true,
     mode,

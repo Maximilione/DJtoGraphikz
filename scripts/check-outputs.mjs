@@ -15,12 +15,12 @@ import assert from 'node:assert/strict'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const out = await build({
-  entryPoints: [join(REPO, 'src/renderer/outputs.ts')],
+  entryPoints: [join(REPO, 'src/shared/outputs.ts')],
   bundle: true, format: 'esm', write: false, platform: 'neutral',
 })
 const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
-  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET,
+  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
@@ -118,6 +118,79 @@ check('il conto dei pixel e\' quello che decide se la GPU regge', () => {
   assert.ok(totalPixels([hd, hd]) < PIXEL_BUDGET, 'due 1080p devono passare')
   assert.ok(totalPixels([hd, { ...hd, width: 3840, height: 2160 }]) > PIXEL_BUDGET,
     '1080p + 4K deve far scattare l\'avviso')
+})
+
+// Laptop (interno, all'origine) + due proiettori: la disposizione di una sala
+const LAPTOP = { id: 1, internal: true, x: 0, y: 0 }
+const PROJ_A = { id: 2, internal: false, x: 1512, y: 0 }
+const PROJ_B = { id: 3, internal: false, x: 3432, y: 0 }
+const ROOM = [LAPTOP, PROJ_A, PROJ_B]
+
+check('lo schermo configurato vince, se c\'e\' ed e\' libero', () => {
+  assert.equal(pickDisplay(ROOM, [3], [], [1], false), 3)
+  assert.equal(pickDisplay(ROOM, [9, 3], [], [1], false), 3)      // il primo non c'e': il secondo
+  assert.equal(pickDisplay(ROOM, [1], [], [1], false), 1)         // scelto a mano: anche quello della console
+})
+
+check('una seconda uscita non finisce mai sopra un\'altra (A3)', () => {
+  // il suo schermo e' scollegato: aspetta, non ripiega sul proiettore dell'uscita 1
+  assert.equal(pickDisplay([LAPTOP, PROJ_A], [3], [2], [1], false), null)
+  assert.equal(pickDisplay(ROOM, [9], [], [1], false), null)
+  // il suo schermo e' gia' di un'uscita viva
+  assert.equal(pickDisplay(ROOM, [2], [2], [1], false), null)
+  // nessuno schermo scelto: uno esterno libero, mai quello occupato
+  assert.equal(pickDisplay(ROOM, [null], [2], [1], false), 3)
+  assert.equal(pickDisplay([LAPTOP, PROJ_A], [null], [2], [1], false), null)
+  // un'uscita in finestra senza schermo (null) non occupa niente
+  assert.equal(pickDisplay(ROOM, [null], [null], [1], false), 2)
+})
+
+check('il proiettore ripiega su uno schermo esterno libero, o resta in finestra', () => {
+  assert.equal(pickDisplay(ROOM, [9], [], [1], true), 2)
+  assert.equal(pickDisplay(ROOM, [2], [2], [1], true), 3)
+  assert.equal(pickDisplay([LAPTOP], [null], [], [1], true), null)
+  // lascia stare lo schermo configurato per un'altra uscita
+  assert.equal(pickDisplay(ROOM, [null], [], [1, 2], true), 3)
+})
+
+check('da solo non sceglie mai lo schermo della console, e preferisce un esterno', () => {
+  // console sul proiettore A: resta B
+  assert.equal(pickDisplay(ROOM, [null], [], [2], true), 3)
+  // un solo monitor esterno (desktop, o `internal` sempre false): e' quello della console
+  assert.equal(pickDisplay([{ id: 5, internal: false, x: 0, y: 0 }], [null], [], [5], true), null)
+  // l'esterno all'origine (schermo principale) batte l'interno spostato: prima contava solo la posizione
+  const desk = [{ id: 1, internal: true, x: -1512, y: 0 }, { id: 2, internal: false, x: 0, y: 0 }]
+  assert.equal(pickDisplay(desk, [null], [], [null], true), 2)
+  // console sull'esterno: resta il pannello interno, solo se non e' lo schermo principale
+  assert.equal(pickDisplay(desk, [null], [], [2], true), 1)
+  assert.equal(pickDisplay([LAPTOP, { id: 2, internal: false, x: 1512, y: 0 }], [null], [], [2], true), null)
+})
+
+check('un\'uscita bloccata si riavvia una volta per stato, mai in ciclo', () => {
+  // un link di shader pesante o un modello 3D tengono il thread 8-12 s: non e' un blocco
+  for (const ms of [8_000, 12_000, 20_000, HANG_GRACE_MS - 1]) assert.equal(hangVerdict(ms, 0, undefined), 'wait')
+  assert.ok(HANG_GRACE_MS >= 30_000)
+  assert.equal(hangVerdict(HANG_GRACE_MS, 0, undefined), 'kill')
+
+  // Il watchdog come lo guida main: un ping ogni 4 s, il renderer riavviato
+  // riceve lo stesso stato e si blocca di nuovo. Un'ora cosi': un solo riavvio.
+  const watch = (minutes, changeAt = []) => {
+    let rev = 0, killedAt, stuckSince = 0, kills = 0, warned = false
+    for (let t = 0; t < minutes * 60_000; t += 4000) {
+      if (changeAt.includes(t)) rev++
+      const v = hangVerdict(t - stuckSince, rev, killedAt)
+      if (v === 'kill') { kills++; killedAt = rev; stuckSince = t; warned = false }   // ricreato, si blocca subito
+      if (v === 'warn') warned = true
+    }
+    return { kills, warned }
+  }
+  assert.deepEqual(watch(60), { kills: 1, warned: true })
+  // l'operatore cambia effetto: un tentativo in piu', non un ciclo
+  assert.deepEqual(watch(60, [600_000]), { kills: 2, warned: true })
+  // un'uscita mai riavviata per blocco non e' "gia' provata" solo perche' lo stato e' al numero 0
+  assert.equal(hangVerdict(HANG_GRACE_MS, 0, undefined), 'kill')
+  assert.equal(hangVerdict(HANG_GRACE_MS, 5, 5), 'warn')
+  assert.equal(hangVerdict(HANG_GRACE_MS, 6, 5), 'kill')
 })
 
 console.log(`\n${checks} controlli passati`)

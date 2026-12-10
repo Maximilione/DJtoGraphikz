@@ -23,7 +23,9 @@ const GRID_MS = 10              // onset envelope on a FIXED 100Hz grid: frame
                                 // biasing the lag→BPM conversion
 const ENV_SIZE = 1024           // ~10.2s of envelope
 const BPM_MIN = 70
-const BPM_MAX = 190
+// gabber and frenchcore sit at 190-220; the octave check in estimateTempo keeps
+// the wider range from turning a slow track into its double
+const BPM_MAX = 225
 
 function acfAt(acf: Float32Array, i: number, max: number): number {
   return i >= 0 && i <= max ? acf[i] : 0
@@ -100,6 +102,8 @@ export class BeatTracker {
 
   /** external tempo (library/manual) the PLL free-runs on; 0 = unknown */
   externalBpm = 0
+  /** externalBpm is another estimate (the BPM library), not the operator's number: a confident ACF may overrule it */
+  externalIsGuess = false
   /** why each beat was accepted — the replay tool reads it; nothing in the app does */
   readonly accepted = { anchor: 0, grid: 0, flip: 0, resync: 0, free: 0, recentre: 0 }
   /** last adaptive threshold — the replay tool reads it */
@@ -138,7 +142,16 @@ export class BeatTracker {
 
   /** Best tempo this tracker knows: caller's external BPM wins when the ACF agrees or is unsure */
   bpm(): number {
-    if (this.externalBpm > 0) return this.externalBpm
+    if (this.externalBpm > 0) {
+      if (!this.externalIsGuess || this.acfConfidence <= 0.5) return this.externalBpm
+      // The library folds every tempo into 90-180 (200 is reported as 100, 75 as
+      // 150) and holds a stale value across a mix. Our own estimate, when sure,
+      // names the octave; the library's number is kept where the two agree within
+      // 3% (it is the steadier one), and dropped when they are simply apart.
+      for (const k of [1, 2, 0.5]) {
+        if (Math.abs(this.acfBpm - this.externalBpm * k) <= this.externalBpm * k * 0.03) return this.externalBpm * k
+      }
+    }
     if (this.acfConfidence > 0.5) return this.acfBpm
     // a breakdown takes the confidence away, not the tempo: the PLL keeps the
     // last tempo it trusted instead of falling back to free onset detection,
@@ -263,7 +276,9 @@ export class BeatTracker {
           const d = Math.min(this.phase, 1 - this.phase)
           const refractoryOk = since > period * 0.4
           if (beat) { /* anchored above */ }
-          else if (refractoryOk && d < 0.15) {
+          // (never narrower than two frames: at 30 fps and 200 BPM a frame is
+          // a ninth of a beat, and an onset one frame late fell outside a fixed window)
+          else if (refractoryOk && d < Math.min(0.25, Math.max(0.15, 2 * dt / period))) {
             beat = true
             this.accepted.grid++
             // kick-band strength, not full flux: the grid belongs to the kick,
@@ -438,15 +453,51 @@ export class BeatTracker {
     }
     if (!bestLag) return
 
-    // parabolic interpolation → sub-slot BPM precision
-    let lagF = bestLag
-    if (bestLag > lagMin && bestLag < lagMax) {
-      const y0 = acfK[bestLag - 1], y1 = acfK[bestLag], y2 = acfK[bestLag + 1]
-      const denom = y0 - 2 * y1 + y2
-      if (Math.abs(denom) > 1e-9) {
-        const off = 0.5 * (y0 - y2) / denom
-        lagF = bestLag + Math.max(-0.6, Math.min(0.6, off))
+    // Octave check. The comb sums the ACF at multiples of the lag, so twice the
+    // period always scores as well as the period: a kick every 300 ms (200 BPM)
+    // read as 100, and the prior alone cannot tell them apart. The kick band can:
+    // a kick on every half period puts a peak there as high as the one at the lag;
+    // a kick on the beat with hats in between does not.
+    // Only when a hard genre was chosen (prior from 150 up), and only for a half
+    // period nearly as strong as the period: at the neutral prior, and at 0.75,
+    // a 90-110 BPM track with a bass note on the off-beat a third as loud as the
+    // kick read double — far more music than the 185+ this is for.
+    // shortcut: with no hard genre chosen, a kick train from ~174 BPM up reads at
+    // half its tempo, as it always did. Telling it from a slow track with a loud
+    // off-beat needs the snare (2 and 4), which nothing here looks for yet.
+    // (summed over three lags: an onset is one or two slots wide, and a period that
+    // falls between two slots splits its peak across them)
+    const peakAt = (lag: number) => acfAt(acfK, lag - 1, lagTop) + acfAt(acfK, lag, lagTop) + acfAt(acfK, lag + 1, lagTop)
+    const half = bestLag >> 1
+    if (half > lagMin && this.tempoPrior >= 150) {
+      // an odd lag halves between two slots: the window is centred there
+      const h = peakAt(half) + (bestLag & 1 ? acfAt(acfK, half + 2, lagTop) : 0)
+      if (h > 0.3 && h > 0.9 * peakAt(bestLag)) {
+        bestLag = half
+        if (acfK[half + 1] > acfK[bestLag]) bestLag = half + 1
+        if (acfK[half - 1] > acfK[bestLag]) bestLag = half - 1
       }
+    }
+
+    // parabolic interpolation → sub-slot BPM precision
+    const interp = (i: number) => {
+      if (i <= lagMin || i >= lagTop) return i
+      const y0 = acfK[i - 1], y1 = acfK[i], y2 = acfK[i + 1]
+      const denom = y0 - 2 * y1 + y2
+      if (Math.abs(denom) < 1e-9) return i
+      return i + Math.max(-0.6, Math.min(0.6, 0.5 * (y0 - y2) / denom))
+    }
+    let lagF = interp(bestLag)
+    // Refine on the furthest multiple of the lag the window holds: the same peak
+    // k periods out is k times as precise. At 30 fps the onsets are quantised to
+    // 33 ms frames and the first peak alone read 174 BPM as 168.
+    for (let k = 2; k <= 4; k++) {
+      const c = Math.round(lagF * k)
+      if (c + k >= lagTop) break
+      let m = c
+      for (let i = c - k; i <= c + k; i++) if (acfK[i] > acfK[m]) m = i
+      if (acfK[m] < 0.3) break
+      lagF = interp(m) / k
     }
     const bpm = 60000 / (lagF * GRID_MS)
 

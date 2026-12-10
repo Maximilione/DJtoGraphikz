@@ -65,6 +65,8 @@ type WallState = 'air' | 'black' | 'frozen' | 'off'
 // A healthy wall carries no tag: only the states that need the operator's eye are named.
 const WALL_LABEL: Record<Exclude<WallState, 'air'>, string> = { black: 'BLACK', frozen: 'FREEZE', off: 'ANTEPRIMA' }
 const MODE_KEY = 'djtographikz-ui-mode'
+/** A running input silent for this long is a fault to point at (Pro, Live); shorter is a breakdown or a mix. */
+const SILENT_INPUT_MS = 15_000
 const ONBOARDED_KEY = 'djtographikz-onboarded'
 const SETTINGS_KEY = 'djtographikz-settings'
 const PREVIEW_COMPACT_KEY = 'djtographikz-preview-compact-v2'
@@ -230,6 +232,9 @@ export function App() {
   // is signal; this reads it at 2 Hz and changes state only when the word changes.
   const lastSoundRef = useRef(-Infinity)
   const [flow, setFlow] = useState<SimpleFlow>('fermo')
+  /** the input is running and has been silent for SILENT_INPUT_MS: the banner outside Simple */
+  const [silentInput, setSilentInput] = useState(false)
+  const runningSinceRef = useRef(-1)
 
   // U2.1/U2.2 — menu aiuto + overlay scorciatoie/guida
   const [showHelpMenu, setShowHelpMenu] = useState(false)
@@ -305,9 +310,16 @@ export function App() {
   }, [engine, outputs, mappingOut, primaryOut])
 
   // U1.3 — output window status chip
-  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number } | null>(null)
+  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] } | null>(null)
   const refreshOutputInfo = useCallback(() => {
-    window.api?.getOutputInfo?.().then(setOutputInfo).catch(() => {})
+    window.api?.getOutputInfo?.().then(info => {
+      setOutputInfo(info)
+      // hung on the show it was already restarted for: main no longer kills it (a loop), the operator decides
+      if (info.hung?.length) {
+        pushToast(`Uscita ${info.hung.join(', ')} bloccata: non risponde. Cambia effetto o riaprila`, 'output-hung',
+          { label: 'Riapri uscita', fn: () => window.api?.reopenOutput?.() }, 'err')
+      }
+    }).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -367,8 +379,10 @@ export function App() {
     // setItem is skipped for those.
     let latest: EngineState | null = null
     let lastWrite = performance.now()
+    let idleQueued = false
     const flush = () => {
       persistTimer = 0
+      idleQueued = false
       if (latest === null) return
       // paramDefs, the audio readings and the running transition are never
       // read back by applySettings: out of the file, and out of the compare —
@@ -397,11 +411,16 @@ export function App() {
       // slot so the MB serialization does not land inside a frame.
       latest = state
       clearTimeout(persistTimer)
-      if (performance.now() - lastWrite > 5000) { flush(); return }
-      persistTimer = window.setTimeout(() => {
+      const whenIdle = () => {
+        if (idleQueued) return
+        idleQueued = true
         if ('requestIdleCallback' in window) requestIdleCallback(flush, { timeout: 1000 })
         else flush()
-      }, 400)
+      }
+      // the 5 s fallback waits for an idle slot too: it used to serialize the
+      // MB inside whichever frame happened to emit (a drag, an Auto VJ cut)
+      if (performance.now() - lastWrite > 5000) { whenIdle(); return }
+      persistTimer = window.setTimeout(whenIdle, 400)
     }
     eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split('/').pop()}`, 'deck-clip-err', undefined, 'err')
     // the last look must survive a close: flush on the way out
@@ -501,7 +520,9 @@ export function App() {
         const prevSeconds = eng.getTransitionDuration()
         eng.setTransitionType(cut.type)
         eng.setTransitionDuration(cut.seconds)
-        eng.setEffect(scene.effect)
+        // immediate: the Auto VJ already waited for its downbeat, and with
+        // beat sync the params below would land on the outgoing effect
+        eng.setEffect(scene.effect, { immediate: true })
         eng.setTransitionType(prevType)
         eng.setTransitionDuration(prevSeconds)
         // tuned params + audio mappings make the scene, not just the effect
@@ -535,7 +556,7 @@ export function App() {
       idleFx = effect
       const prevType = eng.getTransitionType(), prevSeconds = eng.getTransitionDuration()
       eng.setTransitionType('crossfade'); eng.setTransitionDuration(seconds)
-      eng.setEffect(effect)
+      eng.setEffect(effect, { immediate: true })   // queued, it would start with the user's transition instead of this fade
       eng.setTransitionType(prevType); eng.setTransitionDuration(prevSeconds)
     }
     const unIdle = onIdleSettings(s => {
@@ -713,9 +734,21 @@ export function App() {
   }, [engine])
   useVisibleInterval(() => {
     if (!engine) return
-    const next = flowState(engine.audioAnalyzer.getStatus() === 'running', performance.now() - lastSoundRef.current)
+    const a = engine.audioAnalyzer
+    const quietMs = performance.now() - lastSoundRef.current
+    const next = flowState(a.getStatus() === 'running', quietMs)
     setFlow(prev => (prev === next ? prev : next))
-  }, engine && mode === 'simple' ? 500 : null)
+    // Pro and Live had no word for "running, and nothing comes in": a cable out
+    // or the wrong input looked like a working one all night. Simple says it on
+    // the preview after 4 s; here a banner, later (a breakdown or the gap between
+    // two tracks is not a fault) and never for a file on pause.
+    // (counted from the start of the input too: before the first sound `quietMs` is infinite)
+    if (next === 'fermo') runningSinceRef.current = -1
+    else if (runningSinceRef.current < 0) runningSinceRef.current = performance.now()
+    const dead = next === 'silenzio' && Math.min(quietMs, performance.now() - runningSinceRef.current) >= SILENT_INPUT_MS
+      && !(a.getSourceKind() === 'file' && !a.isPlaying())
+    setSilentInput(prev => (prev === dead ? prev : dead))
+  }, engine ? 500 : null)
 
   // The control engine follows the projector's size from wherever it is set
   // (toolbar, Uscite panel, a venue): the Uscite panel used to change the
@@ -1013,6 +1046,9 @@ export function App() {
     return restore
   }, [toggleVJ, toggleVJHold])
 
+  // The genre is not saved: at every start the Auto VJ is on its default
+  // (hard-tekno) and nobody chose it. The tempo search stays on its neutral
+  // prior (126) until a genre is really picked, here or in the onboarding.
   const changeVJGenre = useCallback((g: Genre) => {
     vjRef.current.setGenre(g)
     // the genre is the best tempo hint we have — center the BPM search on it
@@ -1709,7 +1745,10 @@ export function App() {
               {(outputInfo.count ?? 1) > 1 ? ` +${(outputInfo.count ?? 1) - 1}` : ''}</span>
               {(outputInfo.count ?? 1) < outputs.length && (
                 // a secondary wall that closed or crashed out: main recreates the missing ones on the list
-                <button className="btn btn-sm output-reopen" onClick={() => window.api?.setOutputs?.(outputs)} title="Un'uscita secondaria è chiusa — riaprila">
+                <button className="btn btn-sm output-reopen" onClick={() => window.api?.reopenOutput?.()}
+                  title={outputInfo.waiting?.length
+                    ? `Uscita ${outputInfo.waiting.join(', ')}: schermo non collegato o già usato da un'altra uscita`
+                    : "Un'uscita secondaria è chiusa — riaprila"}>
                   Riapri uscite
                 </button>
               )}
@@ -1849,6 +1888,12 @@ export function App() {
       )}
       {/* a standing condition, so a banner and not a toast; clears by itself when the input is back */}
       {audioFallback && <div className="audio-banner">{audioFallback}</div>}
+      {/* Simple says it on the preview itself */}
+      {mode !== 'simple' && silentInput && audioStatus === 'running' && (
+        <div className="audio-banner">
+          ⚠ Nessun segnale da «{engine?.audioAnalyzer.currentLabel || engine?.audioAnalyzer.getFileName() || 'ingresso audio'}» — controlla il cavo, il volume in uscita dal mixer o l’ingresso scelto
+        </div>
+      )}
       {/* Live has no Audio panel: an input that never came up (permission,
           card busy) had only a grey dot. A stop by the user is not a condition. */}
       {mode === 'live' && engine && audioStatus === 'stopped' && !engine.audioAnalyzer.isUserStopped() && (

@@ -5,7 +5,7 @@ import { networkInterfaces } from 'os'
 import { readFile } from 'fs/promises'
 import { basename, join } from 'path'
 import { AUDIO_SOURCES } from '../engine/EffectParams'
-import { encodeEvent, tokenFromRequest } from '../shared/obsWire'
+import { encodeEvent, feedStalled, tokenFromRequest, type FeedMark } from '../shared/obsWire'
 
 // Web remote: phone on the same wifi opens the QR, enters the pairing code,
 // gets a session token and drives the engine over plain HTTP.
@@ -83,18 +83,60 @@ export class PairGuard {
     if (bucketHit(this.global, PAIR_GLOBAL_MAX, now)) this.onGlobalLock()
   }
 
-  /** The operator asked for a new code at the computer: addresses start clean, the global count stays */
-  forgiveAddresses(): void {
+  /**
+   * The operator asked for a new code at the computer: everything starts
+   * clean, the global count too. It used to stay, so after a guesser tripped
+   * the global lock the one person at the computer could not let a phone in
+   * for ten minutes. The code changes in the same move, and only someone at
+   * the machine can ask for it.
+   */
+  forgive(): void {
     this.byAddr.clear()
     this.shared = emptyBucket()
+    this.global = emptyBucket()
   }
 }
 
-const MAX_SESSIONS = 4
+export const MAX_SESSIONS = 4
+
+/**
+ * Paired phones. A token is worth something only from the address that paired
+ * it: it travels in clear over HTTP on the venue wifi, and a sniffed one used
+ * to drive the wall from any other host. (A phone whose DHCP lease changes
+ * pairs again.) Pure: scripts/check-pairing.mjs drives it.
+ */
+export class Sessions {
+  private list: { token: string; ip: string }[] = []
+
+  /** @param onPair the code that let this phone in is spent: the owner changes it */
+  constructor(private onPair: () => void = () => {}) {}
+
+  /** A new token for `ip`; past MAX_SESSIONS the oldest phone is dropped */
+  add(ip: string): string {
+    const token = randomBytes(24).toString('hex')
+    this.list.push({ token, ip })
+    if (this.list.length > MAX_SESSIONS) this.list.shift()
+    this.onPair()
+    return token
+  }
+
+  has(token: string, ip: string): boolean {
+    if (token === '') return false
+    // ponytail: linear scan is fine at 4 tokens; each compare stays timing-safe
+    let ok = false
+    for (const s of this.list) if (safeEqual(token, s.token) && s.ip === ip) ok = true
+    return ok
+  }
+
+  clear(): void { this.list = [] }
+}
 
 let pairingCode = ''
-let sessionTokens: string[] = []   // up to MAX_SESSIONS phones paired at once
 const newPairingCode = () => String(randomInt(0, 1000000)).padStart(6, '0')
+// One code, one phone: whoever read the code off the screen (or over a
+// shoulder) could pair again and again, each time pushing the oldest phone
+// out. The Remote window re-reads the code while open.
+const sessions = new Sessions(() => { pairingCode = newPairingCode() })
 // The code changes at every global lock: a guesser never gets to cross codes
 // off a list. The Remote window re-reads it while open.
 const pairGuard = new PairGuard(() => {
@@ -112,13 +154,28 @@ let port = BASE_PORT
  */
 let rawEngineState: unknown = null
 let strippedEngineState: unknown = null
-function engineState(): unknown {
-  if (strippedEngineState === null && rawEngineState && typeof rawEngineState === 'object') {
-    const { customImages, customImageInputs, customImagePaths, keystone, ...rest } = rawEngineState as Record<string, unknown>
-    void customImages; void customImageInputs; void customImagePaths; void keystone
-    strippedEngineState = rest
+/**
+ * What of the snapshot a paired phone may read. Besides the heavy parts, no
+ * path of this computer leaves it: the page shows clip names and whether a
+ * custom shader is on, nothing else of these fields. Pure: check-phone.mjs.
+ */
+export function phoneState(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const { customImages, customImageInputs, customImagePaths, keystone, meshModel, imgbeatImages, ...rest } = raw as Record<string, unknown>
+  void customImages; void customImageInputs; void customImagePaths; void keystone; void meshModel; void imgbeatImages
+  if ('customShader' in rest) rest.customShader = !!rest.customShader
+  const deck = rest.videoDeck as { clips?: unknown } | null | undefined
+  if (deck && typeof deck === 'object') {
+    rest.videoDeck = {
+      ...deck,
+      clips: Array.isArray(deck.clips) ? deck.clips.map(c => ({ name: String((c as { name?: unknown } | null)?.name ?? '') })) : [],
+    }
   }
-  return strippedEngineState ?? rawEngineState
+  return rest
+}
+function engineState(): unknown {
+  if (strippedEngineState === null) strippedEngineState = phoneState(rawEngineState)
+  return strippedEngineState
 }
 let lastAudio: { bpm: number; energy: number; beatPulse: number } | null = null
 let lastVj: { enabled: boolean; genre: string } | null = null
@@ -144,12 +201,32 @@ export const getLastEngineState = () => engineState()
 // Honest limit: it is a second render — the GPU of whoever opens the page pays
 // for it. For capturing on this machine, OBS window-capture stays free.
 let outputToken = randomBytes(24).toString('hex')
-const feedClients = new Set<ServerResponse>()
-// A browser that stops reading would pile frames up in RAM at 30 msg/s
-const FEED_MAX_BACKLOG = 1 << 20
+/** Per client: bytes handed to it so far, and its last sign of reading (see feedStalled) */
+const feedClients = new Map<ServerResponse, { queued: number; mark: FeedMark }>()
 // Audio and state are "latest wins": a client this far behind gets the next
 // frame instead of a backlog of stale ones it would then show late
 const FEED_LAG_SKIP = 64 * 1024
+
+/**
+ * The one way a frame reaches a feed client — replay at connect, live frames
+ * and heartbeat alike, so all of them count against the same limits.
+ * False when the client was dropped instead.
+ */
+function feedWrite(res: ServerResponse, frame: string, droppable = false): boolean {
+  const c = feedClients.get(res)
+  if (!c) return false
+  const backlog = res.writableLength
+  if (feedStalled(c.mark, c.queued - backlog, backlog, Date.now())) {
+    console.warn(`[Remote] feed OBS: client fermo con ${backlog >> 10} kB in coda, chiuso`)
+    feedClients.delete(res)
+    res.destroy()
+    return false
+  }
+  if (droppable && backlog > FEED_LAG_SKIP) return true
+  c.queued += Buffer.byteLength(frame)
+  res.write(frame)   // overlays, slice, resolution: never skipped
+  return true
+}
 
 /** Same signature as `broadcastOutputs` in index.ts: the browsers are outputs too. */
 export function publishOutput(channel: string, ...args: unknown[]) {
@@ -160,11 +237,7 @@ export function publishOutput(channel: string, ...args: unknown[]) {
   const st = args[0] as Record<string, unknown> | null | undefined
   const droppable = channel === 'audio:data' ||
     (channel === 'engine:state-update' && !(st && typeof st === 'object' && 'customImages' in st))
-  for (const res of feedClients) {
-    if (res.writableLength > FEED_MAX_BACKLOG) { feedClients.delete(res); res.destroy(); continue }
-    if (droppable && res.writableLength > FEED_LAG_SKIP) continue
-    res.write(frame)   // overlays, slice, resolution: never skipped
-  }
+  for (const res of feedClients.keys()) feedWrite(res, frame, droppable)
 }
 
 /** Renderer bundle served to OBS: hashed names, read once, then immutable */
@@ -220,11 +293,7 @@ function json(res: ServerResponse, status: number, body: unknown) {
 function authorized(req: IncomingMessage): boolean {
   const header = req.headers.authorization || ''
   const token = header.startsWith('Bearer ') ? header.slice(7) : ''
-  if (token === '') return false
-  // ponytail: linear scan is fine at 4 tokens; each compare stays timing-safe
-  let ok = false
-  for (const t of sessionTokens) if (safeEqual(token, t)) ok = true
-  return ok
+  return sessions.has(token, req.socket.remoteAddress ?? '')
 }
 
 /**
@@ -311,9 +380,9 @@ export function setupRemoteServer(
         'Connection': 'keep-alive',
         'Access-Control-Allow-Origin': '*',
       })
-      res.write(': djtographikz output feed\n\n')
-      replayOutput((channel, ...args) => res.write(encodeEvent(channel, args)))
-      feedClients.add(res)
+      feedClients.set(res, { queued: 0, mark: { drained: 0, at: Date.now() } })
+      feedWrite(res, ': djtographikz output feed\n\n')
+      replayOutput((channel, ...args) => { feedWrite(res, encodeEvent(channel, args)) })
       res.on('close', () => feedClients.delete(res))
       res.on('error', () => feedClients.delete(res))
       return
@@ -336,10 +405,7 @@ export function setupRemoteServer(
         // count nothing yields.
         if (refused()) return
         if (typeof code === 'string' && safeEqual(code, pairingCode)) {
-          const token = randomBytes(24).toString('hex')
-          sessionTokens.push(token)
-          if (sessionTokens.length > MAX_SESSIONS) sessionTokens.shift()   // drop oldest
-          json(res, 200, { token })
+          json(res, 200, { token: sessions.add(client) })
         } else {
           pairGuard.fail(client, Date.now())
           json(res, 401, { error: 'Codice errato' })
@@ -417,7 +483,7 @@ export function setupRemoteServer(
   // A peer gone without a FIN (wifi drop, OBS killed) is only found out by
   // writing to it: a comment line every 15 s, which EventSource ignores, and
   // the dead ones close instead of staying in the set for the whole night.
-  const heartbeat = setInterval(() => { for (const res of feedClients) res.write(': ping\n\n') }, 15_000)
+  const heartbeat = setInterval(() => { for (const res of feedClients.keys()) feedWrite(res, ': ping\n\n') }, 15_000)
   heartbeat.unref()
 
   // Engine state already flows through the main process for the output
@@ -478,11 +544,11 @@ export function setupRemoteServer(
 
   // Invalidate all sessions and rotate the pairing code and the output token
   ipcMain.handle('remote:reset', () => {
-    sessionTokens = []
+    sessions.clear()
     pairingCode = newPairingCode()
-    pairGuard.forgiveAddresses()
+    pairGuard.forgive()
     outputToken = randomBytes(24).toString('hex')
-    for (const res of feedClients) res.destroy()
+    for (const res of feedClients.keys()) res.destroy()
     feedClients.clear()
     return { code: pairingCode, obsUrl: `http://${lanIp()}:${port}/output?token=${outputToken}` }
   })

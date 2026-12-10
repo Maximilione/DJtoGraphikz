@@ -103,7 +103,8 @@ setInterval(() => {
   // flagging that would put the placard on top of a working visual.
   const stalled = lastFrames >= 0 && frames === lastFrames
   lastFrames = frames
-  noSignal.classList.toggle('on', stalled)
+  // a lost GPU context keeps counting frames and paints none
+  noSignal.classList.toggle('on', stalled || engine.isContextLost())
 }, 2000)
 
 // Heartbeat: a black projector must be explainable from the log alone

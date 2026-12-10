@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { readJson, writeJson } from '../../storage'
 import { TRANSITIONS } from '../../catalog'
 import type { Engine, Preset, EffectId, TransitionType } from '@engine/Engine'
+import { presetShapeOk } from '@engine/EffectParams'
 import { loadLooks, makeThumb, type SavedLook } from '../../looks'
 import {
   migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval,
@@ -35,7 +36,7 @@ const MEDIA_CAP_MB = MEDIA_CAP_BYTES / (1024 * 1024)
  */
 const isPreset = (p: any): p is Preset =>
   !!p && typeof p === 'object' && typeof p.name === 'string' && typeof p.effect === 'string'
-  && Array.isArray(p.colors) && p.colors.length >= 3
+  && presetShapeOk(p)
 
 function loadPresets(): Preset[] {
   const raw = readJson<unknown>(STORAGE_KEY_PRESETS, [])

@@ -40,6 +40,8 @@ const EMPTY_SPECTRUM = new Uint8Array(128)
 const EMPTY_WAVEFORM = new Uint8Array(128).fill(128)
 // The signal as the card gives it: the browser's voice processing would eat the music
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+/** An input that does not answer getUserMedia in this long is hung (a driver, a half-dead hub), not slow. */
+const OPEN_TIMEOUT_MS = 8000
 /** Side-opens of a wanted input per rolling minute: a flapping hub must not thrash the card. */
 const PROBES_PER_MIN = 6
 
@@ -48,6 +50,30 @@ const PROBES_PER_MIN = 6
  * decks on the booth LAN — the two that are not a guess.
  */
 export type BpmMode = 'auto' | 'manual' | 'tap' | 'midi' | 'prodjlink'
+
+/** Intervals behind the library's top tempo below which it is a fresh guess, not a reading. */
+const LIBRARY_MIN_COUNT = 8
+
+/** Spectrum average (0..1, after the input gain) under which there is no music */
+export const NOISE_GATE = 0.015
+/** RMS of the input before the gain under which it is hiss whatever the gain: -64 dBFS */
+export const GATE_FLOOR_RMS = 6.3e-4
+
+/**
+ * Noise gate, one frame. Open when the spectrum the analysis works on has
+ * something in it — the level after the gain, which is what "Guadagno" is for:
+ * a quiet card at -55 dBFS with the gain at 4 is music and must open — and the
+ * input itself is above the hiss floor, measured on the samples and divided by
+ * the gain. (The floor used to be taken off the spectrum average in dB: bins
+ * under the analyser's -90 dB floor read 0 and cannot be shifted back, so any
+ * gain above 1 on a quiet input kept the gate shut and the app deaf.)
+ * Hysteresis on both: a level on the threshold switched the picture on and off
+ * frame by frame.
+ */
+export function gateStep(open: boolean, rawEnergy: number, rmsPostGain: number, inputGain: number): boolean {
+  const k = open ? 0.7 : 1
+  return rawEnergy >= NOISE_GATE * k && rmsPostGain >= GATE_FLOOR_RMS * k * inputGain
+}
 
 export class AudioAnalyzer {
   private context: AudioContext | null = null
@@ -66,6 +92,8 @@ export class AudioAnalyzer {
   private stream: MediaStream | null = null
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private waveData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
+  /** Float samples for the gate: the byte waveform is one step per -42 dBFS, a quiet input is all 128 */
+  private gateBuf: Float32Array<ArrayBuffer> = new Float32Array(0)
   private running = false
 
   // realtime-bpm-analyzer
@@ -106,7 +134,7 @@ export class AudioAnalyzer {
   // levels every visual is scaled to must not change with the frame rate.
   private peakEnergy = 0.2
   private lastUpdateAt = 0
-  private readonly NOISE_GATE = 0.015
+  private gateOpen = false
   // Scratch for the per-band flux the tracker fills each frame: no allocation in the hot path
   private readonly bandFlux = [0, 0, 0]
   private readonly bandFluxN = [0, 0, 0]
@@ -181,6 +209,29 @@ export class AudioAnalyzer {
     console.warn(`[AudioAnalyzer] input in use: "${inputName(this.activeLabel) || '?'}" — accepted by the operator`)
   }
 
+  /**
+   * getUserMedia that cannot hang. A driver that never answers left the start
+   * promise pending for good: no error, no retry, "reconnecting" all night.
+   * `timed` is false while the permission prompt may be up (no labels yet) —
+   * that wait is the user reading a dialog. A stream that arrives after the
+   * timeout is released, nobody is waiting for it.
+   */
+  private getStream(constraints: MediaStreamConstraints, timed: boolean): Promise<MediaStream> {
+    const p = navigator.mediaDevices.getUserMedia(constraints)
+    if (!timed) return p
+    return new Promise<MediaStream>((resolve, reject) => {
+      let late = false
+      const t = window.setTimeout(() => {
+        late = true
+        reject(new DOMException(`input not answering after ${OPEN_TIMEOUT_MS / 1000}s`, 'TimeoutError'))
+      }, OPEN_TIMEOUT_MS)
+      p.then(st => {
+        if (late) { st.getTracks().forEach(tr => tr.stop()); return }
+        clearTimeout(t); resolve(st)
+      }, err => { clearTimeout(t); if (!late) reject(err) })
+    })
+  }
+
   private async inputs(): Promise<MediaDeviceInfo[]> {
     try {
       return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput')
@@ -252,6 +303,31 @@ export class AudioAnalyzer {
   private probeTimes: number[] = []
   private probeGen = -1
 
+  /**
+   * Is anything coming in on this stream? Listened to for half a second beside
+   * the running graph. A card that is merely plugged in (nothing playing yet, a
+   * loopback nobody routes to) is not worth leaving a working input for.
+   */
+  /** Peak sample (0..1) a side-opened card must show to be taken for the one with the music: about -48 dBFS. */
+  private readonly SIGNAL_MIN = 0.004
+  private async hasSignal(ctx: AudioContext, stream: MediaStream, gen: number): Promise<boolean> {
+    const src = ctx.createMediaStreamSource(stream)
+    const an = ctx.createAnalyser()
+    an.fftSize = 2048
+    src.connect(an)
+    const buf = new Float32Array(an.fftSize)
+    let peak = 0
+    try {
+      for (let i = 0; i < 6 && gen === this.gen; i++) {
+        an.getFloatTimeDomainData(buf)
+        for (let k = 0; k < buf.length; k++) { const v = Math.abs(buf[k]); if (v > peak) peak = v }
+        if (peak >= this.SIGNAL_MIN) return true
+        await new Promise(r => window.setTimeout(r, 100))
+      }
+      return false
+    } finally { src.disconnect() }
+  }
+
   private probeLater(ms: number) {
     clearTimeout(this.probeTimer)
     this.probeTimer = window.setTimeout(() => { this.probeTimer = 0; void this.handleDeviceChange() }, ms)
@@ -267,7 +343,7 @@ export class AudioAnalyzer {
     const gen = this.probeGen = this.gen
     let stream: MediaStream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, ...RAW } })
+      stream = await this.getStream({ audio: { deviceId: { exact: id }, ...RAW } }, true)
     } catch (err) {
       if (gen !== this.gen) return
       this.probeGen = -1
@@ -286,9 +362,27 @@ export class AudioAnalyzer {
       if (gen === this.gen) this.probeGen = -1
       return
     }
+    // The input the operator chose is taken back as it is. A card we only guessed
+    // at (first external in the list) has to carry signal first: the working input
+    // was dropped for an interface with nothing plugged in, and the night went silent.
+    const guessed = !(this.wanted && findWanted(ins, this.wanted, this.twins)?.deviceId === id)
+    if (guessed && !(await this.hasSignal(ctx, stream, gen))) {
+      stream.getTracks().forEach(t => t.stop())
+      if (gen !== this.gen) return
+      this.probeGen = -1
+      const plan = restartPlan(this.probeFails++)
+      if (plan.log) console.warn(`[AudioAnalyzer] "${inputName(stream.getAudioTracks()[0]?.label ?? '') || '?'}" is silent — staying on "${inputName(this.activeLabel) || '?'}", next listen in ${plan.delayMs}ms`)
+      this.probeLater(plan.delayMs)
+      return
+    }
+    if (gen !== this.gen || !this.running || this.context !== ctx || !this.gainNode) {
+      stream.getTracks().forEach(t => t.stop())
+      if (gen === this.gen) this.probeGen = -1
+      return
+    }
     this.probeGen = -1
     // Same context, gain, analyser and trackers: only the source changes, so tempo,
-    // beat phase, key and the level normalisation carry over the swap.
+    // beat phase and key carry over the swap (the level does not: resetLevels below).
     const old = this.stream
     this.source?.disconnect()
     this.stream = stream   // before stopping the old one: its onended looks at this
@@ -299,6 +393,7 @@ export class AudioAnalyzer {
     clearTimeout(this.restartTimer); this.restartTimer = 0; this.restartAttempts = 0
     this.probeFails = 0
     this.lastDeviceId = id
+    this.resetLevels()   // tempo and phase carry over; the old input's level does not
     console.warn('[AudioAnalyzer] input available again — switched to it, analysis not restarted')
     this.noteInput(stream, ins)
   }
@@ -361,9 +456,24 @@ export class AudioAnalyzer {
   }
 
   async start(deviceId?: string): Promise<void> {
+    // what is playing now: a switch that fails goes back to it
+    const prev = this.running && this.sourceKind === 'device' && this.lastDeviceId !== deviceId
+      ? { id: this.lastDeviceId, wanted: this.wanted } : null
     // From outside (panel, restore, onboarding) this is a choice: nothing lost is wanted back
     this.wanted = null
-    return this.begin(deviceId, false)
+    try {
+      await this.begin(deviceId, false)
+    } catch (err) {
+      // The operator picked an input that will not open. The error still goes up
+      // (the panel shows it), but the one that was working is not left torn down:
+      // a wrong click in the menu used to cost the audio until the next Start.
+      if (prev) {
+        console.warn('[AudioAnalyzer] switch failed — back on the previous input')
+        this.wanted = prev.wanted
+        await this.begin(prev.id).catch(e2 => { if (!this.giveUp(e2)) this.scheduleRestart('switch back failed') })
+      }
+      throw err
+    }
   }
 
   /** start() for the automatic paths (recovery, devicechange): keeps what was lost. */
@@ -431,6 +541,8 @@ export class AudioAnalyzer {
     this.makeAnalyser()
 
     const raw = RAW
+    // labels readable = permission already given: no dialog can be what we are waiting on
+    const timed = ins.some(d => d.label)
     const constraints: MediaStreamConstraints = {
       audio: deviceId ? { deviceId: { exact: deviceId }, ...raw } : raw
     }
@@ -438,7 +550,7 @@ export class AudioAnalyzer {
     let stream: MediaStream
     try {
       if (gone) throw new DOMException('not in the device list', 'NotFoundError')
-      stream = await navigator.mediaDevices.getUserMedia(constraints)
+      stream = await this.getStream(constraints, timed)
     } catch (err) {
       // name and message spelled out: the session log prints an Error object as "[object …]"
       if (!gone) console.error(`[AudioAnalyzer] getUserMedia failed: ${(err as Error)?.name}: ${(err as Error)?.message}`)
@@ -462,7 +574,7 @@ export class AudioAnalyzer {
       let fallback: MediaStream | null = null
       if (extId && !stale()) {
         try {
-          fallback = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: extId }, ...raw } })
+          fallback = await this.getStream({ audio: { deviceId: { exact: extId }, ...raw } }, timed)
           got(fallback)
           if (!stale()) this.lastDeviceId = extId
           console.warn(`[AudioAnalyzer] ${why} — using the card found`)
@@ -472,7 +584,7 @@ export class AudioAnalyzer {
       if (!fallback) {
         console.warn(`[AudioAnalyzer] ${why} — falling back to default input`)
         this.lastDeviceId = undefined
-        fallback = await navigator.mediaDevices.getUserMedia({ audio: raw })
+        fallback = await this.getStream({ audio: raw }, timed)
         got(fallback)
       }
       stream = fallback
@@ -609,6 +721,7 @@ export class AudioAnalyzer {
 
     this.freqData = new Uint8Array(this.analyser!.frequencyBinCount)
     this.waveData = new Uint8Array(this.analyser!.fftSize)
+    this.gateBuf = new Float32Array(this.analyser!.fftSize)
     this.specBuf = new Float32Array(this.analyser!.frequencyBinCount)
 
     // Reset detection state
@@ -620,9 +733,16 @@ export class AudioAnalyzer {
     this.libraryConfidence = 0
     this.libraryStable = false
     this.lastUpdateAt = 0
+    this.resetLevels()
     this.running = true
 
     void this.initBpmLibrary(gen, ctx)
+  }
+
+  /** Another input is another level: the peak everything is scaled to starts over, and the gate with it. */
+  private resetLevels(): void {
+    this.peakEnergy = 0.2
+    this.gateOpen = false
   }
 
   /** realtime-bpm-analyzer, in parallel to the analyser. Optional: a failure is a warning. */
@@ -644,11 +764,23 @@ export class AudioAnalyzer {
       this.bpmAnalyzer.on('bpm', (data: any) => {
         if (data.bpm && data.bpm.length > 0) {
           const top = data.bpm[0]
+          // A handful of intervals is the library starting over (it does every 10 s,
+          // and after a mix): that number is not the stable one any more, and it used
+          // to replace it while `libraryStable` stayed true for the rest of the night.
+          if (top.count < LIBRARY_MIN_COUNT) {
+            this.libraryStable = false
+            this.libraryConfidence = Math.min(this.libraryConfidence, top.count / 25)
+            if (this.libraryBpm > 0) return   // the last counted tempo stays on show until a new one is
+          }
           this.libraryBpm = Math.round(top.tempo)
           // the library's own confidence is always 0 (v5.0.2 groupByTempo): use the interval count
           this.libraryConfidence = top.count > 20 ? 0.8 : top.count / 25
         }
       })
+
+      // continuousAnalysis throws its peaks away every stabilizationTime: what it
+      // called stable was about the audio before that
+      this.bpmAnalyzer.on('analyzerReset', () => { this.libraryStable = false })
 
       this.bpmAnalyzer.on('bpmStable', (data: any) => {
         if (data.bpm && data.bpm.length > 0) {
@@ -842,7 +974,7 @@ export class AudioAnalyzer {
   getInputGain(): number { return this.inputGain }
 
   /** genre hint from AutoVJ: centers the tempo search prior */
-  setTempoPrior(bpm: number) { this.tracker.tempoPrior = Math.max(60, Math.min(200, bpm)) }
+  setTempoPrior(bpm: number) { if (Number.isFinite(bpm)) this.tracker.tempoPrior = Math.max(60, Math.min(220, bpm)) }
 
   getAutoBpm(): number { return this.libraryBpm }
   getBpmConfidence(): number { return this.libraryConfidence }
@@ -867,16 +999,28 @@ export class AudioAnalyzer {
       // levels fade out instead of freezing on the last frame — a kick stuck
       // on, or the energy pinned high, for the whole backoff is not "paused".
       const d = this.data
-      d.sub *= 0.9; d.bass *= 0.9; d.mid *= 0.9; d.high *= 0.9; d.presence *= 0.9
-      d.energy *= 0.9
+      // per 60 fps frame, scaled by the real frame time: the fade is as long at 30 Hz as at 144
+      const nowIdle = performance.now()
+      const dtMs = this.lastUpdateAt ? Math.min(100, nowIdle - this.lastUpdateAt) : 16.667
+      this.lastUpdateAt = nowIdle
+      const fade = Math.pow(0.9, dtMs / 16.667), hitFade = Math.pow(0.85, dtMs / 16.667)
+      d.sub *= fade; d.bass *= fade; d.mid *= fade; d.high *= fade; d.presence *= fade
+      d.energy *= fade
       // raw is the gated "is there music" signal: no analysis, no music
       d.bassRaw = 0; d.energyRaw = 0
-      d.bassHit *= 0.85; d.midHit *= 0.85; d.highHit *= 0.85
+      d.bassHit *= hitFade; d.midHit *= hitFade; d.highHit *= hitFade
       d.spectrum = EMPTY_SPECTRUM
       d.waveform = EMPTY_WAVEFORM
       const ext = this.externalClock()
-      if (ext) this.applyClock(ext)
-      else d.beatDetected = false
+      if (ext) {
+        // a clock that stopped: its last tempo keeps the phase turning, no beats claimed
+        if (!this.applyClock(ext) && d.bpm > 0) this.freeRun(d.bpm, dtMs, false)
+      } else if (this.bpmMode === 'manual' || this.bpmMode === 'tap') {
+        // The operator's tempo needs no input: with the card gone (or never
+        // started) the beat froze, and everything beat-driven with it.
+        d.bpm = this.manualBpm
+        this.freeRun(this.manualBpm, dtMs, true)
+      } else d.beatDetected = false
       return d
     }
 
@@ -912,8 +1056,12 @@ export class AudioAnalyzer {
     this.peakEnergy = Math.max(rawEnergy, this.peakEnergy * Math.pow(0.998, dtF), 0.05)
     const gain = 1 / this.peakEnergy
 
-    // Noise gate — below this the signal is room noise, not music
-    const gated = rawEnergy < this.NOISE_GATE ? 0 : 1
+    // Noise gate — below this the signal is room noise, not music (see gateStep).
+    this.analyser.getFloatTimeDomainData(this.gateBuf)
+    let sq = 0
+    for (let i = 0; i < this.gateBuf.length; i++) sq += this.gateBuf[i] * this.gateBuf[i]
+    this.gateOpen = gateStep(this.gateOpen, rawEnergy, Math.sqrt(sq / this.gateBuf.length), this.inputGain)
+    const gated = this.gateOpen ? 1 : 0
 
     this.data.bassRaw = gated * this.data.bass
     this.data.energyRaw = gated * rawEnergy
@@ -931,9 +1079,14 @@ export class AudioAnalyzer {
 
     // the tracker free-runs on the best external tempo we have; its own ACF
     // estimate fills in while the library is still stabilizing
+    // (a clock that stopped leaves its own last tempo to free-run on, not the
+    // manual one: the phase kept turning at 128 under a deck that had sent 140)
+    const clk = this.externalClock()
+    const clkBpm = clk ? clk.read(now).bpm : 0
+    this.tracker.externalIsGuess = this.bpmMode === 'auto'
     this.tracker.externalBpm = this.bpmMode === 'auto'
       ? (this.libraryStable ? this.libraryBpm : 0)
-      : this.manualBpm
+      : clkBpm > 0 ? clkBpm : this.manualBpm
     const bandFlux = this.bandFlux
     bandFlux[0] = bandFlux[1] = bandFlux[2] = 0
     const bt = this.tracker.update(this.specBuf, binHz, now, bandFlux, gated === 1)
@@ -947,7 +1100,7 @@ export class AudioAnalyzer {
     // Per-band hit pulses: adaptive threshold per band, decaying envelope
     const bandFluxN = this.bandFluxN
     bandFluxN[0] = bandFlux[0] / binCount; bandFluxN[1] = bandFlux[1] / binCount; bandFluxN[2] = bandFlux[2] / binCount
-    const hits = this.bandHits.update(bandFluxN, gated)
+    const hits = this.bandHits.update(bandFluxN, gated, dtF)
     this.data.bassHit = hits[0]
     this.data.midHit = hits[1]
     this.data.highHit = hits[2]
@@ -973,8 +1126,17 @@ export class AudioAnalyzer {
     return this.data
   }
 
-  /** Overwrite tempo and phase from the clock, when it is running. */
-  private applyClock(clock: MidiClock | ProDjLinkClock): void {
+  /** No analysis to lock onto: the grid turns on the tempo alone, from where it was. */
+  private freeRun(bpm: number, dtMs: number, beats: boolean): void {
+    const d = this.data
+    const bar = d.barPhase * 4 + (dtMs / 1000) * (bpm / 60)
+    d.beatDetected = beats && Math.floor(bar) !== Math.floor(d.barPhase * 4)
+    d.barPhase = (bar / 4) % 1
+    d.beatPhase = bar % 1
+  }
+
+  /** Overwrite tempo and phase from the clock, when it is running (returns whether it is). */
+  private applyClock(clock: MidiClock | ProDjLinkClock): boolean {
     const c = clock.read(performance.now())
     // Same rule as getEffectiveBpm, from the read we already have: a stopped
     // transport keeps the tempo it last sent.
@@ -983,7 +1145,7 @@ export class AudioAnalyzer {
       // Clock gone mid-set: keep the last tempo and stop claiming beats rather
       // than snapping the visuals back to whatever the microphone thinks.
       this.data.beatDetected = false
-      return
+      return false
     }
     this.data.beatPhase = c.beatPhase
     this.data.barPhase = c.barPhase
@@ -991,6 +1153,7 @@ export class AudioAnalyzer {
     // This is the one caller per frame that consumes it; every other read of
     // the clock (the panel, getEffectiveBpm) is a peek.
     clock.clearBeat()
+    return true
   }
 
   getEffectiveBpm(): number {
@@ -1006,11 +1169,14 @@ export class AudioAnalyzer {
       case 'tap':
         return this.manualBpm
       case 'auto':
-      default:
-        // stable library wins; then our live ACF estimate; then whatever's left
-        if (this.libraryStable && this.libraryBpm > 0) return this.libraryBpm
-        if (this.tracker.acfConfidence > 0.6 && this.tracker.acfBpm > 0) return Math.round(this.tracker.acfBpm)
+      default: {
+        // the tempo the beat grid itself runs on (stable library and our ACF, reconciled
+        // in BeatTracker.bpm()): the number on show and the grid cannot disagree.
+        // Then whatever the library has so far, then the manual tempo.
+        const t = this.tracker.externalIsGuess ? Math.round(this.tracker.bpm()) : 0
+        if (t > 0) return t
         return this.libraryBpm > 0 ? this.libraryBpm : this.manualBpm
+      }
     }
   }
 

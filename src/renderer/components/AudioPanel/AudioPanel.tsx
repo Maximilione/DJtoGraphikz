@@ -106,6 +106,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
   // (dropped card, saved id not plugged in); saving that moved the next launch onto it.
   const [preferred, setPreferred] = useState<string>(saved.deviceId ?? '')
   const [audioActive, setAudioActive] = useState(false)
+  /** mirrors the analyser's "stopped by the operator": what `running` is saved from */
+  const [userStopped, setUserStopped] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [bpmMode, setBpmMode] = useState<BpmMode>(saved.bpmMode ?? 'auto')
 
@@ -116,6 +118,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     window.api.setProLink(on)
     if (!on) engine?.audioAnalyzer.proLink.reset()
   }, [bpmMode, engine])
+  // main gave up on a port (taken, refused): the mode is selected but nothing listens
+  useEffect(() => window.api.onProLinkError(m => setError(`Pro DJ Link non parte (${m}). Chiudi l'altro programma che usa la rete dei CDJ e riseleziona il modo.`)), [])
   const [manualBpm, setManualBpm] = useState(saved.manualBpm ?? 128)
   const [displayBpm, setDisplayBpm] = useState(128)
   const [sensitivity, setSensitivity] = useState(saved.sensitivity ?? 0.5)
@@ -202,18 +206,23 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
           manualBpm,
           sensitivity,
           inputGain,
-          running: audioActive,
+          // "not stopped by the operator", not "running right now": a card that
+          // dropped (reconnecting, or given up on) saved false here, and the next
+          // launch came up with the audio off. `audioActive` only times the write.
+          running: engine ? !engine.audioAnalyzer.isUserStopped() : audioActive,
         }))
       } catch { /* private mode / quota — non-fatal */ }
     }, 250)
     return () => clearTimeout(t)
-  }, [preferred, bpmMode, manualBpm, sensitivity, inputGain, audioActive])
+  }, [engine, preferred, bpmMode, manualBpm, sensitivity, inputGain, audioActive, userStopped])
 
   // Audio and BPM mode can change from outside this panel (onboarding, Space
   // hotkey) — keep local state in sync
   useVisibleInterval(() => {
       if (!engine) return
       const running = engine.audioAnalyzer.isRunning
+      // a Stop from outside this panel (the phone, a hotkey) during a recovery changes nothing else the persist effect watches
+      setUserStopped(engine.audioAnalyzer.isUserStopped())
       if (running !== audioActive) {
         setAudioActive(running)
         if (running) startDraw()
@@ -302,8 +311,13 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     if (!engine) { setError('Engine non pronto'); return }
     try {
       setError(null)
-      // the chosen input not plugged in: ask for it anyway, the analyser falls back and takes it back when it shows up
-      const id = preferred && !devices.some(d => d.deviceId === preferred) ? preferred : selectedDevice
+      // The chosen input, not the one the menu sits on: after a fallback the menu
+      // shows the substitute, and Stop → Start made it the choice (saved, and the
+      // card that came back was never taken again). Listed: the usual pick (the room
+      // mic still gives way to a card). Not plugged in: asked for anyway, the
+      // analyser falls back and takes it back when it shows up.
+      const id = !preferred ? selectedDevice
+        : devices.some(d => d.deviceId === preferred) ? pickInput(devices, preferred) : preferred
       await engine.audioAnalyzer.start(id || undefined)
       applyAnalyzerSettings()
       setAudioActive(true)
@@ -559,9 +573,14 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             value={selectedDevice}
             onChange={e => {
               const id = e.target.value
+              const was = { selected: selectedDevice, preferred }
               setSelectedDevice(id); setPreferred(id)
               // with the audio on, the menu said B while the analysis stayed on A
-              if (audioActive) engine?.audioAnalyzer.start(id).catch(err => setError(audioErrorHelp(err, 'Errore audio')))
+              if (audioActive) engine?.audioAnalyzer.start(id).catch(err => {
+                setError(audioErrorHelp(err, 'Errore audio'))
+                // the analyser went back to the input that was playing: the menu and the saved choice follow it
+                setSelectedDevice(engine.audioAnalyzer.currentDeviceId ?? was.selected); setPreferred(was.preferred)
+              })
             }}
             title="Sorgente audio da analizzare"
             style={{ width: '100%' }}

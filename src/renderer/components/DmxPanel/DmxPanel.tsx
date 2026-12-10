@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import type { Engine } from '@engine/Engine'
 import { Panel } from '../Panel/Panel'
-import { universesFor, type PixelMapConfig } from '../../pixelmap'
+import { sanitizePixelMap, universesFor, type PixelMapConfig } from '../../pixelmap'
 import { loadDmxConfig, saveDmxConfig, type DmxConfig } from '../../useDmxOutput'
 
 /**
@@ -53,8 +53,15 @@ export function DmxPanel({ engine }: DmxPanelProps) {
     saveDmxConfig(next)
   }
 
+  // read on mount and each time the menu is opened: a dongle plugged in mid-setup shows up
+  const [ifaces, setIfaces] = useState<{ name: string; address: string }[]>([])
+  const readIfaces = () => { window.api.getDmxIfaces().then(setIfaces).catch(() => { /* the menu keeps what it had */ }) }
+  useEffect(readIfaces, [])
+
   const pm = cfg.pixelMap
-  const setPm = (patch: Partial<PixelMapConfig>) => set({ pixelMap: { ...pm, ...patch } })
+  // sanitized on the way in: switching to sACN with universe 0 lands on 1, not on a group nobody listens to
+  const setPm = (patch: Partial<PixelMapConfig>) => set({ pixelMap: sanitizePixelMap({ ...pm, ...patch }) })
+  const pmMinU = pm.protocol === 'sacn' ? 1 : 0
   // fixtures past channel 512 stay dark in silence (useDmxOutput breaks the loop there)
   const chPerFixture = cfg.hasDimmer ? 4 : 3
   const fit = Math.floor((513 - cfg.baseChannel) / chPerFixture)
@@ -78,6 +85,16 @@ export function DmxPanel({ engine }: DmxPanelProps) {
           <CommitInput type="text" placeholder="broadcast" value={cfg.host} aria-label="IP del nodo ArtNet"
             onCommit={v => set({ host: v.trim() })}
             style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-xs)' }} />
+        </div>
+        <div className="slider-row">
+          <span className="label">Interfaccia</span>
+          <select value={cfg.iface} onFocus={readIfaces} onChange={e => set({ iface: e.target.value })} style={{ flex: 1, minWidth: 0 }}
+            aria-label="Interfaccia di rete per broadcast e multicast"
+            title="Da quale scheda di rete escono broadcast (ArtNet) e multicast (sACN), PAR e pixel map. Con un IP di destinazione decide il sistema.">
+            <option value="">Automatica</option>
+            {ifaces.map(i => <option key={i.name} value={i.name}>{i.name} — {i.address}</option>)}
+            {cfg.iface && !ifaces.some(i => i.name === cfg.iface) && <option value={cfg.iface}>{cfg.iface} (non collegata: automatica)</option>}
+          </select>
         </div>
         <div className="slider-row">
           <span className="label">Universo</span>
@@ -139,7 +156,7 @@ export function DmxPanel({ engine }: DmxPanelProps) {
         </div>
         <div className="slider-row">
           <span className="label">Universo</span>
-          <CommitInput type="number" min={0} max={63999} value={pm.universe} onCommit={v => setPm({ universe: int(v, pm.universe, 0, 63999) })} style={{ width: 64 }} aria-label="Universo pixel map" />
+          <CommitInput type="number" min={pmMinU} max={63999} value={pm.universe} onCommit={v => setPm({ universe: int(v, pm.universe, pmMinU, 63999) })} style={{ width: 64 }} aria-label="Universo pixel map" />
           <span className="label" style={{ marginLeft: 8 }}>fps</span>
           <CommitInput type="number" min={1} max={60} value={pm.fps} onCommit={v => setPm({ fps: int(v, pm.fps, 1, 60) })} style={{ width: 48 }} aria-label="fps pixel map" />
         </div>

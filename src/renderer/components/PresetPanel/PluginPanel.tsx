@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Engine, Preset } from '@engine/Engine'
-import type { AudioSource } from '@engine/EffectParams'
+import { presetShapeOk, type AudioSource } from '@engine/EffectParams'
 import { loadISF } from '@engine/IsfLoader'
 import { getPlugins, isPluginEnabled, onPlugins, refreshPlugins, setPluginEnabled } from '../../plugins'
 import { migrateAll, type Sequence } from './sequences'
@@ -45,6 +45,8 @@ export function PluginPanel({ engine, sequences, persist }: Props) {
   }
 
   const apply = (preset: Record<string, unknown>) => {
+    // a plugin is somebody else's file: the same shape check as an imported preset
+    if (!presetShapeOk(preset)) return void pushToast('Preset non applicabile: formato non valido', 'plug-preset', undefined, 'err')
     try { engine?.applyPreset(preset as unknown as Preset) } catch (e: any) { pushToast(`Preset non applicabile: ${e?.message || e}`, 'plug-preset', undefined, 'err') }
   }
 

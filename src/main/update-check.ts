@@ -32,7 +32,8 @@ export function setupUpdateCheck(getControlWindow: () => BrowserWindow | null) {
 
   const check = async () => {
     try {
-      const res = await net.fetch(RELEASES_API, { headers: { 'User-Agent': 'DJtoGraphikz' } })
+      // a captive portal or a dead Wi-Fi left the request (and its socket) open for good
+      const res = await net.fetch(RELEASES_API, { headers: { 'User-Agent': 'DJtoGraphikz' }, signal: AbortSignal.timeout(15_000) })
       if (!res.ok) return
       const rel = await res.json() as { tag_name?: string }
       const tag = rel.tag_name || ''
@@ -44,7 +45,15 @@ export function setupUpdateCheck(getControlWindow: () => BrowserWindow | null) {
     } catch { /* offline in a club — retry at the next interval */ }
   }
 
-  ipcMain.on('update:open', () => { shell.openExternal(RELEASES_PAGE) })
+  // The toast lives in the renderer: a console that reloads (crash recovery)
+  // or finishes loading after the check lost it until the next version.
+  getControlWindow()?.webContents.on('did-finish-load', () => {
+    const win = getControlWindow()
+    if (notified && win && !win.isDestroyed()) win.webContents.send('update:available', { version: notified })
+  })
+
+  // no browser, no handler for https: a rejection nobody caught
+  ipcMain.on('update:open', () => { shell.openExternal(RELEASES_PAGE).catch(() => {}) })
 
   setTimeout(check, 15_000) // not during boot jank
   setInterval(check, CHECK_EVERY_MS)

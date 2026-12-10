@@ -18,6 +18,19 @@ import { getRemoteDefs, getLastEngineState } from './remote-server'
 
 const BASE_PORT = 9700
 const THROTTLE_MS = 33 // faders flood 100+/s — per-address throttle, latest wins
+/**
+ * Commands a second to the renderer, all addresses together. The per-address
+ * throttle alone was walked around by spreading a flood over many addresses.
+ * Ten faders moving at once are 300/s; what does not fit waits, latest value
+ * per address, and goes out in the next second.
+ */
+export const OSC_MAX_EMITS_PER_S = 300
+/** Datagrams a second before parsing, and messages in one bundle: a flood must not keep main busy decoding */
+export const OSC_MAX_PACKETS_PER_S = 2000
+const MAX_BUNDLE_MESSAGES = 256
+/** The look bank has 16 slots, a sequence bank well under 64: /djg/look/123456 is nobody's button */
+const MAX_LOOK = 16
+const MAX_SEQ = 64
 
 type OscArg = number | string
 
@@ -66,7 +79,7 @@ function parseMessage(buf: Buffer): { addr: string; args: OscArg[] } | null {
 
 // #bundle unpacking is trivial (timetag ignored — we act immediately)
 function unpackPackets(buf: Buffer, out: Buffer[], depth = 0): void {
-  if (depth > 4) return
+  if (depth > 4 || out.length >= MAX_BUNDLE_MESSAGES) return
   if (buf.length >= 16 && buf.toString('ascii', 0, 8) === '#bundle\0') {
     let off = 16 // 8 name + 8 timetag
     while (off + 4 <= buf.length) {
@@ -106,7 +119,7 @@ const GRADE_SCALE: Record<string, (v: number) => number> = {
   vignette: v => v,           // 0..1
 }
 
-function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | null {
+export function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | null {
   const f = typeof args[0] === 'number' ? args[0] : null
   const s = typeof args[0] === 'string' ? args[0] : null
   const on = f !== null && f > 0.5 // TouchOSC buttons send 1/0 floats
@@ -154,10 +167,10 @@ function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | null {
   }
 
   m = addr.match(/^\/djg\/seq\/start\/([1-9]\d*)$/)
-  if (m) return on ? { type: 'seqStart', value: parseInt(m[1], 10) - 1 } : null
+  if (m) return on && +m[1] <= MAX_SEQ ? { type: 'seqStart', value: parseInt(m[1], 10) - 1 } : null
 
   m = addr.match(/^\/djg\/look\/([1-9]\d*)$/)
-  if (m) return on ? { type: 'look', value: parseInt(m[1], 10) - 1 } : null
+  if (m) return on && +m[1] <= MAX_LOOK ? { type: 'look', value: parseInt(m[1], 10) - 1 } : null
 
   m = addr.match(/^\/djg\/grade\/(exposure|contrast|saturation|lift|vignette)$/)
   if (m) return f === null ? null : { type: 'grade', value: { key: m[1], value: GRADE_SCALE[m[1]](f) } }
@@ -192,16 +205,69 @@ function loadSetting(): { enabled: boolean; allow: string } {
   } catch { return { enabled: false, allow: '' } }   // no file yet, or unreadable: off
 }
 
+// ---- throttle ----
+
+/** True for the first `max` calls of each second, false for the rest */
+export function rateGate(max: number): (now: number) => boolean {
+  let winStart = 0
+  let n = 0
+  return now => {
+    if (now - winStart >= 1000) { winStart = now; n = 0 }
+    return ++n <= max
+  }
+}
+
+/**
+ * Per-address throttle: at most one command every THROTTLE_MS, and a trailing
+ * flush keeps the final fader value (the release position must never be
+ * dropped). Over that, OSC_MAX_EMITS_PER_S for all addresses together: a
+ * command past the budget is held like a throttled one, not lost.
+ * Pure but for the clock: scripts/check-net.mjs drives it.
+ */
+export function createThrottle(emit: (cmd: unknown) => void) {
+  const lastSent = new Map<string, number>()
+  const trailing = new Map<string, { cmd: unknown }>()
+  let winStart = 0
+  let winCount = 0
+  /** Takes a slot of this second's budget and returns 0, or the ms until the next second */
+  const slot = (now: number): number => {
+    if (now - winStart >= 1000) { winStart = now; winCount = 0 }
+    if (winCount < OSC_MAX_EMITS_PER_S) { winCount++; return 0 }
+    return winStart + 1000 - now
+  }
+  const flush = (addr: string, entry: { cmd: unknown }) => {
+    const now = Date.now()
+    const wait = slot(now)
+    if (wait > 0) { setTimeout(flush, wait, addr, entry); return }
+    trailing.delete(addr)
+    lastSent.set(addr, now)
+    emit(entry.cmd)
+  }
+  const send = (addr: string, cmd: unknown) => {
+    const pending = trailing.get(addr)
+    if (pending) { pending.cmd = cmd; return } // flush already scheduled — latest wins
+    const now = Date.now()
+    let wait = THROTTLE_MS - (now - (lastSent.get(addr) ?? 0))
+    if (wait <= 0) wait = slot(now)
+    if (wait <= 0) {
+      // an entry older than the throttle says nothing any more: keep the map small
+      if (lastSent.size > 256) for (const [k, t] of lastSent) if (now - t > THROTTLE_MS) lastSent.delete(k)
+      lastSent.set(addr, now)
+      emit(cmd)
+    } else {
+      const entry = { cmd }
+      trailing.set(addr, entry)
+      setTimeout(flush, wait, addr, entry)
+    }
+  }
+  return Object.assign(send, { size: () => lastSent.size + trailing.size })
+}
+
 // ---- server ----
 
 export function setupOscServer(controlWindow: BrowserWindow): void {
   const setting = loadSetting()
   let allowed = new Set(setting.allow ? setting.allow.split(', ') : [])
-  // Per-address throttle: send at most every THROTTLE_MS, trailing flush
-  // keeps the final fader value (release position must never be dropped)
-  const lastSent = new Map<string, number>()
-  const trailing = new Map<string, { cmd: unknown }>()
-
   // also called from the trailing-flush timer: a renderer mid-reload must not
   // turn into an uncaughtException
   const emit = (cmd: unknown) => {
@@ -210,27 +276,12 @@ export function setupOscServer(controlWindow: BrowserWindow): void {
     catch { /* reload: the next message gets through */ }
   }
 
-  const send = (addr: string, cmd: unknown) => {
-    const pending = trailing.get(addr)
-    if (pending) { pending.cmd = cmd; return } // flush already scheduled — latest wins
-    const now = Date.now()
-    const wait = THROTTLE_MS - (now - (lastSent.get(addr) ?? 0))
-    if (wait <= 0) {
-      lastSent.set(addr, now)
-      emit(cmd)
-    } else {
-      const entry = { cmd }
-      trailing.set(addr, entry)
-      setTimeout(() => {
-        trailing.delete(addr)
-        lastSent.set(addr, Date.now())
-        emit(entry.cmd)
-      }, wait)
-    }
-  }
+  const send = createThrottle(emit)
 
+  const gate = rateGate(OSC_MAX_PACKETS_PER_S)
   const onMessage = (msg: Buffer, rinfo: { address: string }) => {
     if (allowed.size > 0 && !allowed.has(rinfo.address)) return
+    if (!gate(Date.now())) return
     const packets: Buffer[] = []
     unpackPackets(msg, packets)
     for (const b of packets) {

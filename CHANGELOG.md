@@ -4,6 +4,36 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.87.0-beta] — 2026-12-10
+
+Dall'audit del backend del 2026-12-10 (`plans/audit-backend-2026-12-10.md`): 5 revisori e 3 verificatori, una voce critica, quattro alte, il resto media e bassa.
+
+### Added
+- **Interfaccia di rete per ArtNet e sACN**: menu **Interfaccia** nel pannello DMX (default Automatica). Con il wifi del locale acceso il nodo sulla scheda ethernet non riceveva niente (c7d4e32).
+- **Avviso "Nessun segnale" in Pro e Live**: dopo 15 s di silenzio con l'ingresso aperto un banner ne dice il nome e sparisce al primo suono; prima solo in Semplice (f8c049b).
+- **Suite nuove**: `check:media` (04e7f2d), `check:net` (bda11c2, 91ecc59), `check:effectparams` (f5373f3), `check:enginestate` sul motore vero (5f5b4f2).
+
+### Changed
+- **Tempo fino a 225 BPM**: con un genere hard scelto gabber e frenchcore non escono piu' dimezzati (185 BPM batteva sul 41% dei kick, 200 sempre la meta'). Il controllo d'ottava gira solo con un genere hard; senza, un brano lento con il basso in levare non viene raddoppiato. Il BPM della libreria, che piega tutto in 90-180, non e' piu' creduto alla cieca (8185b85, a7a1032).
+- **Ingresso audio scelto da solo**: driver virtuali (BlackHole, Loopback, VB-Cable, OBS, NDI, aggregati), webcam, iPhone e microfoni dei monitor non vengono piu' presi in automatico, restano scelta a mano; Dante, i canali loopback/monitor di un'interfaccia (Focusrite, MOTU, Audient) e i grabber HDMI si'. Una scheda solo indovinata viene ascoltata mezzo secondo e presa solo se porta segnale (3922889, 28fa38c).
+- **Telefono**: il token vale solo dall'indirizzo che ha fatto l'abbinamento, **un telefono che cambia IP si abbina di nuovo**; il codice cambia dopo ogni abbinamento riuscito; "Nuovo codice" dal computer toglie anche il blocco globale (b5f7df2). Al telefono non arrivano piu' percorsi locali ne' il sorgente dello shader custom (37feece).
+- **sACN parte dall'universo 1**: una configurazione salvata sull'universo 0 viene spostata e detta con un toast, una volta sola (91ecc59, 0595891).
+- **Pro DJ Link**: battiti e stato solo da lettori annunciati sulla sottorete locale (tre UDP da un host qualunque bastavano a prendersi il tempo); una porta che non si apre viene detta nel pannello Audio (a671f14).
+- **OSC**: 300 comandi al secondo in tutto, 2000 datagrammi al secondo, 256 messaggi per bundle, look fino a 16 e sequenze fino a 64 (bda11c2).
+- **Limiti sui file**: GIF e HAP con dimensioni fuori misura rifiutati prima di allocare, tabelle campioni MP4 oltre 500.000 voci, zip ISF entro 256 file e 16 MB, import online entro 4 MB e 20 s, asset oltre 128 MB saltati (70e21d0, 6f10775, aaf6ba7, a7f41cc).
+
+### Fixed
+- **Deck B nero su ogni clip video, da v0.77**: `djg-media` ignorava le richieste Range e il deck non arrivava mai al `<video>`. Ora risponde 206 da se' (f25bb1b). **HAP funziona**: larghezza e altezza erano lette dal punto sbagliato e ogni clip veniva rifiutata; un probe fallito su un file non HAP passa a `<video>` (aaf6ba7, 6f10775).
+- **Audio**: un cambio verso un ingresso che non si apre torna a quello che stava suonando (3f09607); `getUserMedia` che non risponde scade dopo 8 s (04eb4ef); tap e tempo manuale girano anche senza ingresso (bb0e929); noise gate sul livello prima del Guadagno, con isteresi, e non resta chiuso su un ingresso basso (7736595, cedb385); `running` salvato giusto, dopo una caduta l'audio riparte al riavvio (77d0d1c); Stop → Avvia su un ripiego non lo rende l'ingresso scelto (ebb5f7b). MIDI Clock stabile con timestamp al millisecondo (19c71df).
+- **Uscite**: una seconda uscita non si apre piu' sopra un'altra e, se il suo schermo manca, aspetta che torni (67ef910); un'uscita bloccata viene riavviata dopo 30 s, una volta sola per stato, poi toast d'errore con **Riapri uscita**, che ora la ricrea davvero (304fe51, e552184); un'uscita in finestra trascinata su un altro display ci resta (6ce74f6); `outputs:set` validato anche nel main (89a4029).
+- **ArtNet/sACN**: un nome del nodo che non risolve non fa piu' una ricerca DNS a ogni frame; numero di sequenza per universo (91ecc59).
+- **Feed OBS**: un client lento su un'altra macchina non viene piu' buttato fuori in loop mentre scarica il primo stato (a40477c).
+- **Auto VJ**: dopo il drop il picco tiene 8 s invece di tornare groove al fotogramma dopo (f890d3c); con il beat sync i parametri della scena arrivano sull'effetto nuovo (57b4666); il taglio del drop e la dissolvenza dell'idle non vanno piu' persi (5eb0914).
+- **File malformati**: preset, look e scalette di terzi vengono ripuliti invece di congelare le due finestre anche dopo il riavvio (f5373f3, 886d0d6, 7882df0); id effetto come `constructor` rifiutati (408a022); ISF e Shadertoy malformati danno un errore, non un'eccezione (bbebbe1); un look con lo shader custom rotto arriva comunque all'uscita (d3acf31).
+- **Contesto WebGL perso**: al ritorno le simulazioni ripartono e il cartello "nessun segnale" si accende anche a contesto perso (d735a73).
+- **Copia in libreria**: un file omonimo con altro contenuto non viene sovrascritto, diventa `nome-2.ext` (a7f41cc).
+- Aggiornamenti: timeout sulla richiesta e `openExternal` protetto (e740ac9); il salvataggio di ripiego dei 5 s non scrive piu' dentro il fotogramma (c84c004); import non usati tolti dal main (7bf01ba).
+
 ## [0.86.0-beta] — 2026-12-10
 
 ### Added
