@@ -27,7 +27,7 @@ await build({
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
   } }],
 })
-const { PairGuard, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS } = createRequire(import.meta.url)(bundle)
+const { PairGuard, Sessions, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -155,18 +155,43 @@ check('il codice cambia a ogni blocco globale, non prima', () => {
   assert.equal(rotations, 2)
 })
 
-check('nuovo codice dal computer: gli indirizzi ripartono, il conto globale no', () => {
+// Was: 'gli indirizzi ripartono, il conto globale no'. That left the operator
+// locked out with everyone else for ten minutes after a guesser tripped the
+// global lock. The reset is asked at the computer and changes the code too.
+check('nuovo codice dal computer: riparte tutto, anche il blocco globale', () => {
   const g = new PairGuard()
-  for (let i = 0; i < PAIR_ADDR_MAX; i++) guess(g, '10.0.0.7', T0)
-  assert.ok(g.blockedFor('10.0.0.7', T0 + 1) > 0)
-  g.forgiveAddresses()
+  for (let a = 0; a < 10; a++) for (let i = 0; i < PAIR_ADDR_MAX; i++) guess(g, ip(a), T0)
+  assert.ok(g.blockedFor('10.0.0.7', T0 + 1) > 0, 'blocco globale: nemmeno il telefono pulito')
+  g.forgive()
   assert.equal(g.blockedFor('10.0.0.7', T0 + 1), 0)
-  let accepted = PAIR_ADDR_MAX
-  for (let round = 0; round < 10; round++) {
-    for (let i = 0; i < 100; i++) if (guess(g, '10.0.0.7', T0 + 2)) accepted++
-    g.forgiveAddresses()
-  }
+  assert.equal(g.blockedFor(ip(0), T0 + 1), 0)
+  // senza reset il tetto globale vale ancora
+  let accepted = 0
+  for (let i = 0; i < 1000; i++) if (guess(g, ip(i), T0 + 2)) accepted++
   assert.equal(accepted, PAIR_GLOBAL_MAX)
+})
+
+check('il token vale solo dall\'indirizzo che ha abbinato', () => {
+  const s = new Sessions()
+  const t = s.add('192.168.1.20')
+  assert.ok(s.has(t, '192.168.1.20'))
+  assert.ok(!s.has(t, '192.168.1.66'), 'token copiato su un altro host')
+  assert.ok(!s.has('', '192.168.1.20'))
+  assert.ok(!s.has(t.slice(0, -1), '192.168.1.20'))
+  assert.ok(!s.has(t, ''))
+})
+
+check('oltre il massimo esce il telefono piu\' vecchio; clear li toglie tutti', () => {
+  let rotations = 0
+  const s = new Sessions(() => rotations++)
+  const tokens = []
+  for (let i = 0; i <= MAX_SESSIONS; i++) tokens.push(s.add(ip(i)))
+  assert.equal(rotations, tokens.length, 'un codice, un telefono: cambia a ogni abbinamento')
+  assert.equal(new Set(tokens).size, tokens.length)
+  assert.ok(!s.has(tokens[0], ip(0)))
+  for (let i = 1; i <= MAX_SESSIONS; i++) assert.ok(s.has(tokens[i], ip(i)))
+  s.clear()
+  assert.ok(!s.has(tokens[MAX_SESSIONS], ip(MAX_SESSIONS)))
 })
 
 rmSync(out, { recursive: true, force: true })

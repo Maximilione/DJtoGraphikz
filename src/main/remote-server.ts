@@ -83,18 +83,60 @@ export class PairGuard {
     if (bucketHit(this.global, PAIR_GLOBAL_MAX, now)) this.onGlobalLock()
   }
 
-  /** The operator asked for a new code at the computer: addresses start clean, the global count stays */
-  forgiveAddresses(): void {
+  /**
+   * The operator asked for a new code at the computer: everything starts
+   * clean, the global count too. It used to stay, so after a guesser tripped
+   * the global lock the one person at the computer could not let a phone in
+   * for ten minutes. The code changes in the same move, and only someone at
+   * the machine can ask for it.
+   */
+  forgive(): void {
     this.byAddr.clear()
     this.shared = emptyBucket()
+    this.global = emptyBucket()
   }
 }
 
-const MAX_SESSIONS = 4
+export const MAX_SESSIONS = 4
+
+/**
+ * Paired phones. A token is worth something only from the address that paired
+ * it: it travels in clear over HTTP on the venue wifi, and a sniffed one used
+ * to drive the wall from any other host. (A phone whose DHCP lease changes
+ * pairs again.) Pure: scripts/check-pairing.mjs drives it.
+ */
+export class Sessions {
+  private list: { token: string; ip: string }[] = []
+
+  /** @param onPair the code that let this phone in is spent: the owner changes it */
+  constructor(private onPair: () => void = () => {}) {}
+
+  /** A new token for `ip`; past MAX_SESSIONS the oldest phone is dropped */
+  add(ip: string): string {
+    const token = randomBytes(24).toString('hex')
+    this.list.push({ token, ip })
+    if (this.list.length > MAX_SESSIONS) this.list.shift()
+    this.onPair()
+    return token
+  }
+
+  has(token: string, ip: string): boolean {
+    if (token === '') return false
+    // ponytail: linear scan is fine at 4 tokens; each compare stays timing-safe
+    let ok = false
+    for (const s of this.list) if (safeEqual(token, s.token) && s.ip === ip) ok = true
+    return ok
+  }
+
+  clear(): void { this.list = [] }
+}
 
 let pairingCode = ''
-let sessionTokens: string[] = []   // up to MAX_SESSIONS phones paired at once
 const newPairingCode = () => String(randomInt(0, 1000000)).padStart(6, '0')
+// One code, one phone: whoever read the code off the screen (or over a
+// shoulder) could pair again and again, each time pushing the oldest phone
+// out. The Remote window re-reads the code while open.
+const sessions = new Sessions(() => { pairingCode = newPairingCode() })
 // The code changes at every global lock: a guesser never gets to cross codes
 // off a list. The Remote window re-reads it while open.
 const pairGuard = new PairGuard(() => {
@@ -220,11 +262,7 @@ function json(res: ServerResponse, status: number, body: unknown) {
 function authorized(req: IncomingMessage): boolean {
   const header = req.headers.authorization || ''
   const token = header.startsWith('Bearer ') ? header.slice(7) : ''
-  if (token === '') return false
-  // ponytail: linear scan is fine at 4 tokens; each compare stays timing-safe
-  let ok = false
-  for (const t of sessionTokens) if (safeEqual(token, t)) ok = true
-  return ok
+  return sessions.has(token, req.socket.remoteAddress ?? '')
 }
 
 /**
@@ -336,10 +374,7 @@ export function setupRemoteServer(
         // count nothing yields.
         if (refused()) return
         if (typeof code === 'string' && safeEqual(code, pairingCode)) {
-          const token = randomBytes(24).toString('hex')
-          sessionTokens.push(token)
-          if (sessionTokens.length > MAX_SESSIONS) sessionTokens.shift()   // drop oldest
-          json(res, 200, { token })
+          json(res, 200, { token: sessions.add(client) })
         } else {
           pairGuard.fail(client, Date.now())
           json(res, 401, { error: 'Codice errato' })
@@ -478,9 +513,9 @@ export function setupRemoteServer(
 
   // Invalidate all sessions and rotate the pairing code and the output token
   ipcMain.handle('remote:reset', () => {
-    sessionTokens = []
+    sessions.clear()
     pairingCode = newPairingCode()
-    pairGuard.forgiveAddresses()
+    pairGuard.forgive()
     outputToken = randomBytes(24).toString('hex')
     for (const res of feedClients) res.destroy()
     feedClients.clear()
