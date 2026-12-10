@@ -1697,7 +1697,12 @@ export class Engine {
 
   // ---- Public API ----
 
-  setEffect(id: EffectId) {
+  /**
+   * `immediate` skips the beat-sync queue. The Auto VJ and the idle fade pick
+   * their own moment (a downbeat, the drop) and set the scene's params right
+   * after: queued, those landed on the effect that was still on air.
+   */
+  setEffect(id: EffectId, opts?: { immediate?: boolean }) {
     if (!Object.hasOwn(EFFECT_SHADERS, id)) return   // stale id from a preset/remote/settings
     if (this.usingCustom) {
       // leave custom-shader mode: rebuild the stock material even for the same id
@@ -1709,7 +1714,7 @@ export class Engine {
     if (id === this.currentEffect) { this.transitionPending = null; return }
 
     // If beat-sync is on and no beat right now, queue the transition
-    if (this.transitionBeatSync) {
+    if (this.transitionBeatSync && !opts?.immediate) {
       this.transitionPending = id
       this.transitionPendingSince = performance.now()
       return
@@ -3287,7 +3292,9 @@ export class Engine {
       // since removed) makes setEffect a no-op — but the post chain and the
       // colours above already changed, and without this nobody hears about it:
       // the projector would keep the old post FX.
-      if (!Object.hasOwn(EFFECT_SHADERS, preset.effect)) this.emitState()
+      // Same with beat-sync on: the effect is only queued, and the emit comes
+      // with the transition a beat (or 2 s) later.
+      if (!Object.hasOwn(EFFECT_SHADERS, preset.effect) || this.transitionPending) this.emitState()
     }
   }
 

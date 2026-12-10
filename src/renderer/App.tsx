@@ -501,7 +501,9 @@ export function App() {
         const prevSeconds = eng.getTransitionDuration()
         eng.setTransitionType(cut.type)
         eng.setTransitionDuration(cut.seconds)
-        eng.setEffect(scene.effect)
+        // immediate: the Auto VJ already waited for its downbeat, and with
+        // beat sync the params below would land on the outgoing effect
+        eng.setEffect(scene.effect, { immediate: true })
         eng.setTransitionType(prevType)
         eng.setTransitionDuration(prevSeconds)
         // tuned params + audio mappings make the scene, not just the effect
@@ -535,7 +537,7 @@ export function App() {
       idleFx = effect
       const prevType = eng.getTransitionType(), prevSeconds = eng.getTransitionDuration()
       eng.setTransitionType('crossfade'); eng.setTransitionDuration(seconds)
-      eng.setEffect(effect)
+      eng.setEffect(effect, { immediate: true })   // queued, it would start with the user's transition instead of this fade
       eng.setTransitionType(prevType); eng.setTransitionDuration(prevSeconds)
     }
     const unIdle = onIdleSettings(s => {
