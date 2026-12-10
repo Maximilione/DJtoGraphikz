@@ -1245,7 +1245,7 @@ export class Engine {
     // Curated per-effect uniforms start at their defaults; the render loop
     // drives the ACTIVE effect's ones from param state every frame
     const paramUniforms: Record<string, THREE.IUniform> = {}
-    for (const d of EFFECT_PARAMS[id] ?? []) paramUniforms[d.key] = { value: d.default }
+    for (const d of this.ownParams(id)) paramUniforms[d.key] = { value: d.default }
     // Simulation buffers: every pass of the effect can read every buffer, and
     // always sees last frame's contents (the write target is a different one)
     for (const name of buffers) {
@@ -1297,7 +1297,7 @@ export class Engine {
       // galaxy: the camera's cos/sin (yaw, tilt) depend on the clocks alone, so
       // applyEffectUniforms computes them once a frame instead of per vertex
       ...(id === 'galaxy' ? { uCamRot: { value: new THREE.Vector4(1, 0, 1, 0) } } : {}),
-    }, EFFECT_PARAMS[id] ?? [])
+    }, this.ownParams(id))
   }
 
   /** Give a uniform block the `<key>Clock` of every rate param in `defs` (none: untouched) */
@@ -1328,7 +1328,8 @@ export class Engine {
     // An unknown id passes `undefined` as fragmentShader and three keeps its
     // default_fragment — a full red screen on the projector. Imported presets,
     // remote/OSC commands and restored settings can all carry a stale id.
-    if (!EFFECT_SHADERS[id]) id = 'tunnel'
+    // hasOwn: `constructor`, `toString` are truthy on the table's prototype
+    if (!Object.hasOwn(EFFECT_SHADERS, id)) id = 'tunnel'
     const def = EFFECT_SHADERS[id]
     const geometry = typeof def === 'object' && 'build' in def ? def : null
     const multi = typeof def === 'object' && 'main' in def ? def : null
@@ -1697,7 +1698,7 @@ export class Engine {
   // ---- Public API ----
 
   setEffect(id: EffectId) {
-    if (!EFFECT_SHADERS[id]) return   // stale id from a preset/remote/settings
+    if (!Object.hasOwn(EFFECT_SHADERS, id)) return   // stale id from a preset/remote/settings
     if (this.usingCustom) {
       // leave custom-shader mode: rebuild the stock material even for the same id
       this.usingCustom = false
@@ -1743,6 +1744,9 @@ export class Engine {
       this.setRenderSize(this.outputWidth, this.outputHeight)
     }
 
+    // Built before anything below changes: if it throws, currentEffect and
+    // mainMaterial still describe what is on screen.
+    const next = this.createEffectMaterial(id)
     const fromEffect = this.currentEffect
     this.transitionFrom = fromEffect
 
@@ -1750,7 +1754,7 @@ export class Engine {
       // Instant switch
       this.currentEffect = id
       this.disposeEffectMaterial(this.mainMaterial)
-      this.mainMaterial = this.createEffectMaterial(id)
+      this.mainMaterial = next
       this.quad.material = this.mainMaterial
       this.emitState()
       return
@@ -1758,7 +1762,7 @@ export class Engine {
 
     // Start transition: keep old material, create new
     this.transitionOldMaterial = this.mainMaterial
-    this.mainMaterial = this.createEffectMaterial(id)
+    this.mainMaterial = next
     this.quad.material = this.mainMaterial
     this.currentEffect = id
     this.transitionProgress = 0
@@ -2150,7 +2154,7 @@ export class Engine {
     const key = this.usingCustom ? '__custom__' : this.currentEffect
     if (this.paramDefsKey !== key) {
       this.paramDefsKey = key
-      const own = this.usingCustom ? this.customParamDefs : (EFFECT_PARAMS[this.currentEffect] ?? [])
+      const own = this.usingCustom ? this.customParamDefs : this.ownParams(this.currentEffect)
       // an effect may redefine a common key (e.g. speed with its own range): its def wins, no duplicate row
       this.paramDefsCache = [...COMMON_PARAMS.filter(c => !own.some(d => d.key === c.key)), ...own]
     }
@@ -2166,6 +2170,11 @@ export class Engine {
   isUsingCustomShader(): boolean { return this.usingCustom }
   getCustomShaderSource(): string { return this.usingCustom ? this.customShaderSource : '' }
   getCustomImageInputs(): string[] { return this.usingCustom ? this.customImageInputs : [] }
+
+  /** An effect's own params; hasOwn, or an id like `constructor` reads a function off the table's prototype */
+  private ownParams(id: string): EffectParam[] {
+    return Object.hasOwn(EFFECT_PARAMS, id) ? EFFECT_PARAMS[id] : []
+  }
 
   private paramBucket(): Record<string, ParamState> {
     const key = this.usingCustom ? '__custom__' : this.currentEffect
@@ -2210,7 +2219,7 @@ export class Engine {
    * Ritorna quanti parametri ha toccato.
    */
   applyRecommendedMapping(effect: string, onlyUnmapped = true): number {
-    const defs = [...COMMON_PARAMS, ...(EFFECT_PARAMS[effect] ?? [])]
+    const defs = [...COMMON_PARAMS, ...this.ownParams(effect)]
     const bucket = (this.paramState[effect] ??= {})
     let n = 0
     for (const [key, rec] of Object.entries(recommendedFor(effect))) {
@@ -2330,10 +2339,12 @@ export class Engine {
   // ---- Deck B / crossfader ----
 
   setDeckBEffect(id: EffectId) {
-    if (!EFFECT_SHADERS[id]) return   // stale id from a preset/remote/settings
-    this.deckBEffect = id
+    if (!Object.hasOwn(EFFECT_SHADERS, id)) return   // stale id from a preset/remote/settings
+    // built first: a throw in here must leave the deck on what it had, not on a disposed material
+    const next = this.createEffectMaterial(id)
     this.disposeEffectMaterial(this.deckBMaterial)
-    this.deckBMaterial = this.createEffectMaterial(id)
+    this.deckBEffect = id
+    this.deckBMaterial = next
     this.emitState()
   }
   getDeckBEffect(): EffectId { return this.deckBEffect }
@@ -3276,7 +3287,7 @@ export class Engine {
       // since removed) makes setEffect a no-op — but the post chain and the
       // colours above already changed, and without this nobody hears about it:
       // the projector would keep the old post FX.
-      if (!EFFECT_SHADERS[preset.effect]) this.emitState()
+      if (!Object.hasOwn(EFFECT_SHADERS, preset.effect)) this.emitState()
     }
   }
 
