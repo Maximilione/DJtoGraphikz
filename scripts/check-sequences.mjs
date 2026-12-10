@@ -450,5 +450,28 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   console.log('libreria: nessuna sovrascrittura, confronto dei byte, solo media e solo file veri in lettura')
 }
 
+// --- a setlist somebody else wrote: names, transitions and looks of the wrong shape ---
+{
+  const good = look('buono')
+  const hostile = migrate({
+    name: { toString: 1 },
+    steps: [
+      { name: 42, preset: { ...good, name: ['x'] }, transition: 'constructor' },
+      { name: 'ok', preset: good, transition: 'radial' },
+      { name: 'niente', preset: good, transition: 7 },
+      { name: 'parametri rotti', preset: { ...good, effectParams: 'x' } },
+      { name: 'colori rotti', preset: { ...good, colors: ['#000', 1, null] } },
+      { name: 'post rotto', preset: { ...good, post: 'bloom' } },
+    ],
+  })
+  assert.equal(hostile.name, 'Senza nome', 'nome della scaletta non stringa')
+  assert.deepEqual(hostile.steps.map(s => s.name), ['Senza nome', 'ok', 'niente'], 'passi con look malformato scartati, nomi stringa')
+  assert.deepEqual(hostile.steps.map(s => s.transition), [undefined, 'radial', undefined], 'solo transizioni note')
+  assert.ok(hostile.steps.every(s => typeof s.name === 'string'))
+  const legacyNames = migrate({ presets: [{ ...good, name: 9 }, good] })
+  assert.deepEqual(legacyNames.steps.map(s => s.name), ['Senza nome', 'buono'])
+  console.log('scaletta di terzi: nomi stringa, transizioni note, look malformati fuori')
+}
+
 rmSync(out, { recursive: true, force: true })
 console.log('OK: migrazione, durate per passo, scorrimento della scaletta, modi track/manual, grafica di passo')
