@@ -3281,7 +3281,9 @@ export class Engine {
 
     if (preset.customShader) {
       if (!this.usingCustom || preset.customShader !== this.customShaderSource) {
-        this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)
+        // a shader that does not compile emits nothing, but post, colours and
+        // params above already changed: the output window must hear of them
+        if (!this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)) this.emitState()
       } else {
         this.emitState()
       }
