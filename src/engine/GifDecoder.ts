@@ -1,4 +1,4 @@
-import { parseGIF, decompressFrames } from 'gifuct-js'
+import { parseGIF, decompressFrame } from 'gifuct-js'
 
 export interface GifFrame {
   imageData: ImageData
@@ -8,6 +8,35 @@ export interface GifFrame {
 // Memory caps: a 500-frame 800x600 GIF is ~1GB of RGBA, decoded in BOTH windows.
 const MAX_DIMENSION = 720 // longest side; overlay texture, VJ res doesn't need more
 const MAX_FRAMES = 240
+// What the file may DECLARE, before a single pixel is decompressed. The
+// compositing canvas is the logical screen at native size and every frame
+// patch is width*height*4 bytes: a 98-byte GIF declaring 65535x65535 frames
+// asked for 1.25 GB and took the renderer down.
+export const GIF_MAX_NATIVE = 4096
+
+/**
+ * The image frames worth decoding (at most MAX_FRAMES), after checking what
+ * the headers declare. Throws on a logical screen or a frame descriptor
+ * outside 1..GIF_MAX_NATIVE. No DOM, no decompression: checked by check-media.
+ */
+export function gifFramesToDecode(gif: ReturnType<typeof parseGIF>): any[] {
+  const ok = (n: unknown) => typeof n === 'number' && n >= 1 && n <= GIF_MAX_NATIVE
+  if (!ok(gif.lsd?.width) || !ok(gif.lsd?.height)) {
+    throw new Error(`GIF: schermo logico ${gif.lsd?.width}x${gif.lsd?.height} fuori dai limiti (massimo ${GIF_MAX_NATIVE} per lato)`)
+  }
+  const images = (gif.frames as any[]).filter(f => f?.image)
+  if (images.length > MAX_FRAMES) {
+    console.warn(`GifDecoder: frame cap hit — keeping ${MAX_FRAMES} of ${images.length} frames`)
+    images.length = MAX_FRAMES
+  }
+  for (const f of images) {
+    const d = f.image.descriptor
+    if (!ok(d?.width) || !ok(d?.height)) {
+      throw new Error(`GIF: frame ${d?.width}x${d?.height} fuori dai limiti (massimo ${GIF_MAX_NATIVE} per lato)`)
+    }
+  }
+  return images
+}
 
 export class GifDecoder {
   frames: GifFrame[] = []
@@ -22,7 +51,10 @@ export class GifDecoder {
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
 
     const gif = parseGIF(bytes.buffer as ArrayBuffer)
-    const rawFrames = decompressFrames(gif, true)
+    // decompressFrames() inflated every frame up front, whatever its size and
+    // however many: frames are now vetted first and decompressed one at a
+    // time inside the loop, so only one patch is alive at once
+    const rawFrames = gifFramesToDecode(gif)
 
     if (rawFrames.length === 0) return
 
@@ -59,13 +91,9 @@ export class GifDecoder {
     let prevDims: { left: number; top: number; width: number; height: number } | null = null
     let saved: ImageData | null = null
 
-    for (const frame of rawFrames) {
-      if (this.frames.length >= MAX_FRAMES) {
-        console.warn(
-          `GifDecoder: frame cap hit — keeping ${MAX_FRAMES} of ${rawFrames.length} frames`
-        )
-        break
-      }
+    for (const raw of rawFrames) {
+      const frame = decompressFrame(raw, gif.gct, true)
+      if (!frame) continue
       if (prevDisposal === 2 && prevDims) ctx.clearRect(prevDims.left, prevDims.top, prevDims.width, prevDims.height)
       else if (prevDisposal === 3 && saved) ctx.putImageData(saved, 0, 0)
       saved = frame.disposalType === 3 ? ctx.getImageData(0, 0, nativeW, nativeH) : null
