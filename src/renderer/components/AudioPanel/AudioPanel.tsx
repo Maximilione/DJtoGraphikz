@@ -561,9 +561,14 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             value={selectedDevice}
             onChange={e => {
               const id = e.target.value
+              const was = { selected: selectedDevice, preferred }
               setSelectedDevice(id); setPreferred(id)
               // with the audio on, the menu said B while the analysis stayed on A
-              if (audioActive) engine?.audioAnalyzer.start(id).catch(err => setError(audioErrorHelp(err, 'Errore audio')))
+              if (audioActive) engine?.audioAnalyzer.start(id).catch(err => {
+                setError(audioErrorHelp(err, 'Errore audio'))
+                // the analyser went back to the input that was playing: the menu and the saved choice follow it
+                setSelectedDevice(engine.audioAnalyzer.currentDeviceId ?? was.selected); setPreferred(was.preferred)
+              })
             }}
             title="Sorgente audio da analizzare"
             style={{ width: '100%' }}

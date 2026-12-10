@@ -407,9 +407,24 @@ export class AudioAnalyzer {
   }
 
   async start(deviceId?: string): Promise<void> {
+    // what is playing now: a switch that fails goes back to it
+    const prev = this.running && this.sourceKind === 'device' && this.lastDeviceId !== deviceId
+      ? { id: this.lastDeviceId, wanted: this.wanted } : null
     // From outside (panel, restore, onboarding) this is a choice: nothing lost is wanted back
     this.wanted = null
-    return this.begin(deviceId, false)
+    try {
+      await this.begin(deviceId, false)
+    } catch (err) {
+      // The operator picked an input that will not open. The error still goes up
+      // (the panel shows it), but the one that was working is not left torn down:
+      // a wrong click in the menu used to cost the audio until the next Start.
+      if (prev) {
+        console.warn('[AudioAnalyzer] switch failed — back on the previous input')
+        this.wanted = prev.wanted
+        await this.begin(prev.id).catch(e2 => { if (!this.giveUp(e2)) this.scheduleRestart('switch back failed') })
+      }
+      throw err
+    }
   }
 
   /** start() for the automatic paths (recovery, devicechange): keeps what was lost. */

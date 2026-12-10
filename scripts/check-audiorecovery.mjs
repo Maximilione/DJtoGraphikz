@@ -297,4 +297,13 @@ assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'signal on the card: taken'); a
 // the input the operator chose and lost is taken back silent or not
 await drop(); timers.length = 0; level = 0; devices = [MIC, CARD]; await devchange()
 assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'the chosen card comes back without a signal check'); assert.equal(a.fallbackFrom, null); level = 0.5
+
+// 18. a switch by hand to an input that will not open: the error goes up, the input that was playing is back
+reset(); warns.length = 0; a = new AudioAnalyzer(); devices = [MIC, CARD, dev('o', 'DJM-900NXS2')]; gumImpl = flaky; bad = new Set(); await a.start('c')
+bad = new Set(['o']); await assert.rejects(a.start('o'), { name: 'NotReadableError' }); bad = new Set()
+assert.equal(a.isRunning, true, 'failed switch: audio still running'); assert.equal(a.currentDeviceId, 'c'); assert.equal(a.currentLabel, 'Scarlett 2i2 USB')
+assert.equal(a.fallbackFrom, null); assert.equal(open(), 1); assert.equal(live(), 1)
+// nothing was playing: nothing to go back to, just the error
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = flaky; bad = new Set(['c'])
+await assert.rejects(a.start('c'), { name: 'NotReadableError' }); assert.equal(a.isRunning, false); bad = new Set()
 console.log('audio recovery ok')
