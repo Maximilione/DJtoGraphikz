@@ -21,6 +21,8 @@ import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
 import { DEFAULT_OUTPUT as DEFAULT_CFG, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
+import { stat } from 'fs/promises'
+import { mediaResponse } from './mediaRange'
 
 let controlWindow: BrowserWindow | null = null
 let quitting = false
@@ -670,8 +672,11 @@ app.whenReady().then(async () => {
       // images too: the library thumbnails, which used to cross IPC whole
       if (!path || !(VIDEO_EXT.test(path) || AUDIO_EXT.test(path) || SEQ_RE.test(path) || IMAGE_RE.test(path))) return new Response('', { status: 400 })
       // regular files only: a device or a FIFO with a media name would never end
-      if (!statSync(path).isFile()) return new Response('', { status: 400 })
-      return await net.fetch(pathToFileURL(path).toString())
+      const st = await stat(path)
+      if (!st.isFile()) return new Response('', { status: 400 })
+      // Range answered here: net.fetch(file://) ignored it (200, no length) and
+      // the HAP probe, unable to size the clip, left deck B black on every video
+      return mediaResponse(path, st.size, req.headers.get('range'))
     } catch {
       return new Response('', { status: 404 })
     }
