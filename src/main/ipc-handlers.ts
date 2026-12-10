@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, dialog, net, shell } from 'electron'
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, readdirSync, unlinkSync, lstatSync, realpathSync } from 'fs'
-import { statfs, readFile, writeFile, copyFile, readdir, rename, stat, rm } from 'fs/promises'
+import { readFileSync, mkdirSync, mkdtempSync, existsSync, readdirSync, unlinkSync, lstatSync, realpathSync } from 'fs'
+import { statfs, readFile, writeFile, copyFile, readdir, rename, stat, rm, open, realpath, constants } from 'fs/promises'
 import { basename, join, relative, isAbsolute } from 'path'
 import { homedir, tmpdir } from 'os'
 import { execFile } from 'child_process'
@@ -140,17 +140,75 @@ export async function saveToLibrary(dir: string, rawName: unknown, dataUrl: unkn
   throw new Error('troppi file con lo stesso nome')
 }
 
+/** Same bytes? Read side by side in 1MB pieces: a clip is never held whole. Callers have already matched the sizes. */
+async function sameBytes(a: string, b: string): Promise<boolean> {
+  const fa = await open(a, 'r')
+  try {
+    const fb = await open(b, 'r')
+    try {
+      const ba = Buffer.alloc(1 << 20), bb = Buffer.alloc(1 << 20)
+      for (;;) {
+        const [ra, rb] = await Promise.all([fa.read(ba, 0, ba.length), fb.read(bb, 0, bb.length)])
+        if (ra.bytesRead !== rb.bytesRead || !ba.subarray(0, ra.bytesRead).equals(bb.subarray(0, rb.bytesRead))) return false
+        if (ra.bytesRead === 0) return true
+      }
+    } finally { await fb.close() }
+  } finally { await fa.close() }
+}
+
+/**
+ * saveToLibrary for a file that is copied, not sent: same naming, same rule
+ * (never over somebody else's file). It used to copy straight onto
+ * `dir/name`: a second `intro.mp4` from another folder replaced the first,
+ * and the setlists that pointed at it played the wrong clip.
+ */
+export async function copyToLibrary(dir: string, rawName: unknown, sourcePath: unknown):
+  Promise<{ name: string; path: string; created: boolean }> {
+  const name = libraryName(rawName)
+  if (typeof sourcePath !== 'string' || !LIBRARY_RE.test(sourcePath)) throw new Error('tipo di file non ammesso nella libreria')
+  const size = await regularFileSize(sourcePath)
+  const source = await realpath(sourcePath)
+  const existing = await readdir(dir)
+  const dot = name.lastIndexOf('.')
+  for (let n = 1; n < 1000; n++) {
+    const candidate = n === 1 ? name : `${name.slice(0, dot)}-${n}${name.slice(dot)}`
+    const hit = existing.find(f => f.toLowerCase() === candidate.toLowerCase())
+    const file = join(dir, hit ?? candidate)
+    if (!hit) {
+      // COPYFILE_EXCL: if the file appeared since readdir, fail instead of writing over it
+      try { await copyFile(sourcePath, file, constants.COPYFILE_EXCL) } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
+        throw e
+      }
+      return { name: candidate, path: file, created: true }
+    }
+    try {
+      // picked from the library itself, or the same clip imported twice: it is already here
+      if (await realpath(file) === source) return { name: hit, path: file, created: false }
+      if (await regularFileSize(file) === size && await sameBytes(file, sourcePath)) return { name: hit, path: file, created: false }
+    } catch { /* unreadable: not ours to touch, try the next name */ }
+  }
+  throw new Error('troppi file con lo stesso nome')
+}
+
 // ponytail: minimal ZIP reader (stored + deflate) — the ISF site ships .fs/.vs
 // in a zip and a full zip lib is overkill for extracting two text files.
 // Only the entries `want` asks for are inflated, and never past 4MB: a shader
 // source is kilobytes, and a corrupt or hostile zip must not expand in main.
 const UNZIP_MAX_ENTRY = 4 * 1024 * 1024
+/** Each extracted shader becomes a file and an effect: a pack is tens, not thousands. The rest of the zip is left alone. */
+export const UNZIP_MAX_ENTRIES = 256
+/** All the wanted entries together. 4MB each was no limit at all: 65535 entries of it are 256 GB. */
+export const UNZIP_MAX_TOTAL = 16 * 1024 * 1024
+/** The zip itself is read whole: the site's download is kilobytes */
+export const ISF_ZIP_MAX = 64 * 1024 * 1024
 export function unzipEntries(buf: Buffer, want: (name: string) => boolean): { name: string; data: Buffer }[] {
   const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
   if (eocd < 0) throw new Error('ZIP non valido')
   const count = buf.readUInt16LE(eocd + 10)
   let off = buf.readUInt32LE(eocd + 16)
   const out: { name: string; data: Buffer }[] = []
+  let left = UNZIP_MAX_TOTAL
   for (let i = 0; i < count; i++) {
     if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) break
     const method = buf.readUInt16LE(off + 10)
@@ -162,11 +220,23 @@ export function unzipEntries(buf: Buffer, want: (name: string) => boolean): { na
     const name = buf.toString('utf8', off + 46, off + 46 + nameLen)
     off += 46 + nameLen + extraLen + commentLen
     if (name.endsWith('/') || !want(name)) continue
+    if (out.length >= UNZIP_MAX_ENTRIES) { console.warn(`[ZIP] oltre ${UNZIP_MAX_ENTRIES} file: gli altri sono ignorati`); break }
     if (lho + 30 > buf.length) throw new Error('ZIP troncato')
     const dataStart = lho + 30 + buf.readUInt16LE(lho + 26) + buf.readUInt16LE(lho + 28)
     if (dataStart + csize > buf.length) throw new Error('ZIP troncato')
     const cdata = buf.subarray(dataStart, dataStart + csize)
-    out.push({ name, data: method === 0 ? Buffer.from(cdata) : inflateRawSync(cdata, { maxOutputLength: UNZIP_MAX_ENTRY }) })
+    // stored entries are counted before the copy, deflated ones are stopped by zlib at whatever is left
+    if (method === 0 && csize > Math.min(UNZIP_MAX_ENTRY, left)) throw new Error('ZIP troppo grande una volta estratto')
+    let data: Buffer
+    try {
+      data = method === 0 ? Buffer.from(cdata) : inflateRawSync(cdata, { maxOutputLength: Math.max(1, Math.min(UNZIP_MAX_ENTRY, left)) })
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw new Error('ZIP troppo grande una volta estratto')
+      throw e
+    }
+    left -= data.length
+    if (left < 0) throw new Error('ZIP troppo grande una volta estratto')
+    out.push({ name, data })
   }
   return out
 }
@@ -174,6 +244,45 @@ export function unzipEntries(buf: Buffer, want: (name: string) => boolean): { na
 const ISF_API = 'https://editor.isf.video/api/shaders'
 const ISF_INDEX_CACHE = join(USER_DATA_DIR, 'isf-index.json')
 const ISF_INDEX_TTL = 24 * 3600_000
+
+const ISF_FETCH_TIMEOUT_MS = 20_000
+/** One shader with its metadata: the source is kilobytes */
+const ISF_SHADER_MAX = 4 * 1024 * 1024
+
+/** The body as text, given up on past `max` bytes — `res.json()` reads whatever the server sends. */
+export async function readCapped(res: Response, max: number): Promise<string> {
+  if (Number(res.headers.get('content-length')) > max) { void res.body?.cancel().catch(() => {}); throw new Error('risposta troppo grande') }
+  const reader = res.body?.getReader()
+  if (!reader) return ''
+  const parts: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > max) { void reader.cancel().catch(() => {}); throw new Error('risposta troppo grande') }
+    parts.push(value)
+  }
+  return Buffer.concat(parts).toString('utf-8')
+}
+
+/**
+ * A shader into `dir` as `name.fs`, never over a different one: two shaders
+ * of the online library share a title more often than not ("Plasma"), and
+ * the second import replaced the first on disk with no word. Same source:
+ * already here. Other source: `name-2.fs`. Returns the name it got.
+ */
+export async function writeIsfFile(dir: string, name: string, source: string): Promise<string> {
+  for (let n = 1; n < 1000; n++) {
+    const candidate = n === 1 ? name : `${name}-${n}`
+    const file = join(dir, candidate + '.fs')
+    try { await writeFile(file, source, { flag: 'wx' }); return candidate } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+    }
+    try { if (await readFile(file, 'utf-8') === source) return candidate } catch { /* unreadable: next name */ }
+  }
+  throw new Error('troppi shader con lo stesso nome')
+}
 
 function stripIsfExt(name: string): string {
   return safeName(name).replace(/\.(fs|frag|glsl)$/i, '').trim() || 'shader'
@@ -200,14 +309,7 @@ export function setupIpcHandlers(
   // main's heap and the thread stays free while a USB stick is read.
   // Only media, only regular files: this used to copy any path the renderer
   // named, /dev/zero included, to a place asset:read-file would then serve.
-  ipcMain.handle('library:save-copy', async (_e, name: string, sourcePath: string) => {
-    const safe = libraryName(name)
-    if (typeof sourcePath !== 'string' || !LIBRARY_RE.test(sourcePath)) throw new Error('tipo di file non ammesso nella libreria')
-    await regularFileSize(sourcePath)
-    const file = join(ASSETS_DIR, safe)
-    await copyFile(sourcePath, file)
-    return { name: safe, path: file }
-  })
+  ipcMain.handle('library:save-copy', (_e, name: string, sourcePath: string) => copyToLibrary(ASSETS_DIR, name, sourcePath))
 
   // `size` lets the setlist export leave an oversized file out without reading it
   ipcMain.handle('library:list', async () => {
@@ -297,13 +399,15 @@ export function setupIpcHandlers(
 
   // Import one shader from the online library into ~/.djtographikz/isf
   ipcMain.handle('isf:import-online', async (_e, id: string, title: string) => {
-    const res = await net.fetch(`${ISF_API}/${encodeURIComponent(id)}`)
+    // a timeout (the club wifi stalls: the button used to spin for good) and a
+    // ceiling on what is read into main
+    const res = await net.fetch(`${ISF_API}/${encodeURIComponent(String(id))}`, { signal: AbortSignal.timeout(ISF_FETCH_TIMEOUT_MS) })
     if (!res.ok) throw new Error(`editor.isf.video ha risposto ${res.status}`)
-    const s = await res.json() as any
-    if (!s.rawFragmentSource) throw new Error('sorgente mancante nella risposta')
-    const name = stripIsfExt(title || s.title || id)
-    writeFileSync(join(ISF_DIR, name + '.fs'), s.rawFragmentSource)
-    return { name, source: s.rawFragmentSource as string }
+    const s = JSON.parse(await readCapped(res, ISF_SHADER_MAX)) as any
+    const source: unknown = s?.rawFragmentSource
+    if (typeof source !== 'string' || !source) throw new Error('sorgente mancante nella risposta')
+    const name = await writeIsfFile(ISF_DIR, stripIsfExt(title || s.title || String(id)), source)
+    return { name, source }
   })
 
   // Import local .fs/.zip files (the site's download is a zip with .fs + .vs;
@@ -320,6 +424,8 @@ export function setupIpcHandlers(
     for (const fp of r.filePaths) {
       try {
         if (/\.zip$/i.test(fp)) {
+          // stat first: readFile on a multi-GB "zip" filled main's heap before anything looked at it
+          if (await regularFileSize(fp) > ISF_ZIP_MAX) throw new Error('ZIP troppo grande')
           for (const ent of unzipEntries(await readFile(fp), isShader)) {
             const name = stripIsfExt(ent.name)
             await writeFile(join(ISF_DIR, name + '.fs'), ent.data)
@@ -327,6 +433,7 @@ export function setupIpcHandlers(
           }
         } else {
           const name = stripIsfExt(fp)
+          if (await regularFileSize(fp) > UNZIP_MAX_ENTRY) throw new Error('shader troppo grande')
           const source = await readFile(fp, 'utf-8')
           await writeFile(join(ISF_DIR, name + '.fs'), source)
           imported.push({ name, source })
@@ -443,6 +550,10 @@ export function setupIpcHandlers(
         path = png
         name = name.replace(/\.[^.]+$/, '') + '.png'
       }
+      // the picture crosses IPC as one base64 string: same ceiling as the way back (library:save)
+      try {
+        if (await regularFileSize(path) > LIBRARY_SAVE_MAX) { console.error('[Asset] import saltato, file troppo grande:', name); continue }
+      } catch { continue }
       const data = await readFile(path)
       out.push({ name, ext: name.split('.').pop() || 'png', data: `data:${imageMime(name)};base64,${data.toString('base64')}` })
     }
