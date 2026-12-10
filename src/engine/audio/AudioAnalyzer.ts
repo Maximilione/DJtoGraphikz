@@ -49,6 +49,9 @@ const PROBES_PER_MIN = 6
  */
 export type BpmMode = 'auto' | 'manual' | 'tap' | 'midi' | 'prodjlink'
 
+/** Intervals behind the library's top tempo below which it is a fresh guess, not a reading. */
+const LIBRARY_MIN_COUNT = 8
+
 export class AudioAnalyzer {
   private context: AudioContext | null = null
   private analyser: AnalyserNode | null = null
@@ -644,11 +647,23 @@ export class AudioAnalyzer {
       this.bpmAnalyzer.on('bpm', (data: any) => {
         if (data.bpm && data.bpm.length > 0) {
           const top = data.bpm[0]
+          // A handful of intervals is the library starting over (it does every 10 s,
+          // and after a mix): that number is not the stable one any more, and it used
+          // to replace it while `libraryStable` stayed true for the rest of the night.
+          if (top.count < LIBRARY_MIN_COUNT) {
+            this.libraryStable = false
+            this.libraryConfidence = Math.min(this.libraryConfidence, top.count / 25)
+            if (this.libraryBpm > 0) return   // the last counted tempo stays on show until a new one is
+          }
           this.libraryBpm = Math.round(top.tempo)
           // the library's own confidence is always 0 (v5.0.2 groupByTempo): use the interval count
           this.libraryConfidence = top.count > 20 ? 0.8 : top.count / 25
         }
       })
+
+      // continuousAnalysis throws its peaks away every stabilizationTime: what it
+      // called stable was about the audio before that
+      this.bpmAnalyzer.on('analyzerReset', () => { this.libraryStable = false })
 
       this.bpmAnalyzer.on('bpmStable', (data: any) => {
         if (data.bpm && data.bpm.length > 0) {
@@ -842,7 +857,7 @@ export class AudioAnalyzer {
   getInputGain(): number { return this.inputGain }
 
   /** genre hint from AutoVJ: centers the tempo search prior */
-  setTempoPrior(bpm: number) { this.tracker.tempoPrior = Math.max(60, Math.min(200, bpm)) }
+  setTempoPrior(bpm: number) { if (Number.isFinite(bpm)) this.tracker.tempoPrior = Math.max(60, Math.min(220, bpm)) }
 
   getAutoBpm(): number { return this.libraryBpm }
   getBpmConfidence(): number { return this.libraryConfidence }
@@ -931,9 +946,14 @@ export class AudioAnalyzer {
 
     // the tracker free-runs on the best external tempo we have; its own ACF
     // estimate fills in while the library is still stabilizing
+    // (a clock that stopped leaves its own last tempo to free-run on, not the
+    // manual one: the phase kept turning at 128 under a deck that had sent 140)
+    const clk = this.externalClock()
+    const clkBpm = clk ? clk.read(now).bpm : 0
+    this.tracker.externalIsGuess = this.bpmMode === 'auto'
     this.tracker.externalBpm = this.bpmMode === 'auto'
       ? (this.libraryStable ? this.libraryBpm : 0)
-      : this.manualBpm
+      : clkBpm > 0 ? clkBpm : this.manualBpm
     const bandFlux = this.bandFlux
     bandFlux[0] = bandFlux[1] = bandFlux[2] = 0
     const bt = this.tracker.update(this.specBuf, binHz, now, bandFlux, gated === 1)
@@ -1006,11 +1026,14 @@ export class AudioAnalyzer {
       case 'tap':
         return this.manualBpm
       case 'auto':
-      default:
-        // stable library wins; then our live ACF estimate; then whatever's left
-        if (this.libraryStable && this.libraryBpm > 0) return this.libraryBpm
-        if (this.tracker.acfConfidence > 0.6 && this.tracker.acfBpm > 0) return Math.round(this.tracker.acfBpm)
+      default: {
+        // the tempo the beat grid itself runs on (stable library and our ACF, reconciled
+        // in BeatTracker.bpm()): the number on show and the grid cannot disagree.
+        // Then whatever the library has so far, then the manual tempo.
+        const t = this.tracker.externalIsGuess ? Math.round(this.tracker.bpm()) : 0
+        if (t > 0) return t
         return this.libraryBpm > 0 ? this.libraryBpm : this.manualBpm
+      }
     }
   }
 

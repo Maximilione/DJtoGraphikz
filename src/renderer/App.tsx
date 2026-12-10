@@ -1022,6 +1022,13 @@ export function App() {
     return restore
   }, [toggleVJ, toggleVJHold])
 
+  // The genre is restored from the last session without passing through
+  // changeVJGenre: the tempo search sat on its default (126) until the genre was
+  // changed by hand, whatever was selected — gabber included.
+  useEffect(() => {
+    engine?.audioAnalyzer.setTempoPrior(GENRE_CONFIGS[vjRef.current.getGenre()].preferredBpm)
+  }, [engine])
+
   const changeVJGenre = useCallback((g: Genre) => {
     vjRef.current.setGenre(g)
     // the genre is the best tempo hint we have — center the BPM search on it
