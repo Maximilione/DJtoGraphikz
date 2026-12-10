@@ -49,6 +49,16 @@ export function sanitizePixelMap(raw: unknown): PixelMapConfig {
   }
 }
 
+/**
+ * The universe a saved config asked for, when `sanitizePixelMap` had to move it
+ * (sACN universe 0, or a panel past the protocol's last one) — null otherwise.
+ * The receivers are patched to the old number: the operator has to be told.
+ */
+export function movedUniverse(raw: unknown, clean: PixelMapConfig): number | null {
+  const u = (raw as Partial<PixelMapConfig> | null | undefined)?.universe
+  return typeof u === 'number' && Number.isFinite(u) && Math.round(u) !== clean.universe ? u : null
+}
+
 export function universesFor(cols: number, rows: number): number {
   return Math.ceil((cols * rows) / PIXELS_PER_UNIVERSE)
 }

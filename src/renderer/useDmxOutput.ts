@@ -12,7 +12,8 @@ import { useEffect } from 'react'
 import type { Engine } from '@engine/Engine'
 import { readJson, writeJson } from './storage'
 import { DMX_STORE_KEY } from './venues'
-import { PIXEL_MAP_DEFAULTS, packUniverses, sanitizePixelMap, type PixelMapConfig } from './pixelmap'
+import { PIXEL_MAP_DEFAULTS, movedUniverse, packUniverses, sanitizePixelMap, type PixelMapConfig } from './pixelmap'
+import { pushToast } from './components/Toasts/Toasts'
 import { guardListener } from './safeListener'
 
 // One simple fixture model covers the common club rig: RGB PAR with optional
@@ -49,6 +50,22 @@ export function loadDmxConfig(): DmxConfig {
 }
 
 /**
+ * The load of the sender. A saved universe that had to be moved (sACN has no
+ * universe 0) is a panel now sending where no receiver listens: said once —
+ * the moved number is saved, the next load finds what it sends on.
+ */
+function loadForSender(): DmxConfig {
+  const cfg = loadDmxConfig()
+  const was = movedUniverse(readJson<Partial<DmxConfig>>(DMX_STORE_KEY, {}).pixelMap, cfg.pixelMap)
+  if (was !== null) {
+    writeJson(DMX_STORE_KEY, cfg)
+    pushToast(`Pixel map: l'universo ${was} non esiste in ${cfg.pixelMap.protocol === 'sacn' ? 'sACN' : 'ArtNet'}, ora trasmette dal ${cfg.pixelMap.universe} — controlla i ricevitori`,
+      'pixelmap-universe', undefined, 'err')
+  }
+  return cfg
+}
+
+/**
  * Persists and hands the config to the sender in the same move, so the lights
  * follow the panel even when the quota refuses the write (the toast says so).
  */
@@ -69,7 +86,7 @@ const ZERO_FRAME = new Uint8Array(64)
 export function useDmxOutput(engine: Engine | null): void {
   useEffect(() => {
     if (!engine) return
-    let cfg = loadDmxConfig()
+    let cfg = loadForSender()
     let last = 0
     // one buffer, resized only when the rig changes: a fresh number[] a frame
     // was a clone per element over IPC and garbage at 30 Hz
@@ -133,7 +150,7 @@ export function useDmxOutput(engine: Engine | null): void {
     applyPixelMap()
 
     const onConfig = (e: Event) => {
-      const next = (e as CustomEvent<DmxConfig | undefined>).detail ?? loadDmxConfig()
+      const next = (e as CustomEvent<DmxConfig | undefined>).detail ?? loadForSender()
       // blackout on the on→off transition only: one zero frame so the lights
       // don't stay stuck on. It used to go out at every mount too — with DMX
       // off, opening the app or loading a venue blacked out whatever console

@@ -16,7 +16,7 @@ const load = async (entry, platform = 'neutral') => {
   const out = await build({ entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
-const { packUniverses, universesFor, sanitizePixelMap, PIXELS_PER_UNIVERSE } = await load('src/renderer/pixelmap.ts')
+const { packUniverses, universesFor, sanitizePixelMap, movedUniverse, PIXELS_PER_UNIVERSE } = await load('src/renderer/pixelmap.ts')
 const { sacnPacket, sacnMulticast, CID } = await load('src/main/sacn.ts', 'node')
 
 let checks = 0
@@ -96,6 +96,19 @@ check('sACN non ha l\'universo 0 (E1.31: 1..63999), ArtNet si\'', () => {
   assert.equal(sanitizePixelMap({ protocol: 'artnet', universe: 0 }).universe, 0)
   // un profilo salvato in ArtNet sull'universo 0 e poi passato a sACN
   assert.equal(sanitizePixelMap({ ...sanitizePixelMap({ protocol: 'artnet', universe: 0 }), protocol: 'sacn' }).universe, 1)
+})
+
+check('un universo salvato e poi spostato viene detto, uno rimasto dov\'era no', () => {
+  const moved = raw => movedUniverse(raw, sanitizePixelMap(raw))
+  assert.equal(moved({ protocol: 'sacn', universe: 0 }), 0)
+  assert.equal(moved({ protocol: 'artnet', universe: 40000 }), 40000)
+  assert.equal(moved({ protocol: 'artnet', universe: 0 }), null)
+  assert.equal(moved({ protocol: 'sacn', universe: 7 }), null)
+  // mai salvato, o salvato senza universo: niente da dire
+  assert.equal(moved(undefined), null)
+  assert.equal(moved({ protocol: 'sacn' }), null)
+  // dopo il salvataggio della versione spostata non lo ripete
+  assert.equal(moved(sanitizePixelMap({ protocol: 'sacn', universe: 0 })), null)
 })
 
 check('ArtNet indirizza 15 bit: universo 40000 non esce come 7232, e il pannello sta sotto il massimo', () => {
