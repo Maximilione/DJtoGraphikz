@@ -255,6 +255,31 @@ export class AudioAnalyzer {
   private probeTimes: number[] = []
   private probeGen = -1
 
+  /**
+   * Is anything coming in on this stream? Listened to for half a second beside
+   * the running graph. A card that is merely plugged in (nothing playing yet, a
+   * loopback nobody routes to) is not worth leaving a working input for.
+   */
+  /** Peak sample (0..1) a side-opened card must show to be taken for the one with the music: about -48 dBFS. */
+  private readonly SIGNAL_MIN = 0.004
+  private async hasSignal(ctx: AudioContext, stream: MediaStream, gen: number): Promise<boolean> {
+    const src = ctx.createMediaStreamSource(stream)
+    const an = ctx.createAnalyser()
+    an.fftSize = 2048
+    src.connect(an)
+    const buf = new Float32Array(an.fftSize)
+    let peak = 0
+    try {
+      for (let i = 0; i < 6 && gen === this.gen; i++) {
+        an.getFloatTimeDomainData(buf)
+        for (let k = 0; k < buf.length; k++) { const v = Math.abs(buf[k]); if (v > peak) peak = v }
+        if (peak >= this.SIGNAL_MIN) return true
+        await new Promise(r => window.setTimeout(r, 100))
+      }
+      return false
+    } finally { src.disconnect() }
+  }
+
   private probeLater(ms: number) {
     clearTimeout(this.probeTimer)
     this.probeTimer = window.setTimeout(() => { this.probeTimer = 0; void this.handleDeviceChange() }, ms)
@@ -289,9 +314,27 @@ export class AudioAnalyzer {
       if (gen === this.gen) this.probeGen = -1
       return
     }
+    // The input the operator chose is taken back as it is. A card we only guessed
+    // at (first external in the list) has to carry signal first: the working input
+    // was dropped for an interface with nothing plugged in, and the night went silent.
+    const guessed = !(this.wanted && findWanted(ins, this.wanted, this.twins)?.deviceId === id)
+    if (guessed && !(await this.hasSignal(ctx, stream, gen))) {
+      stream.getTracks().forEach(t => t.stop())
+      if (gen !== this.gen) return
+      this.probeGen = -1
+      const plan = restartPlan(this.probeFails++)
+      if (plan.log) console.warn(`[AudioAnalyzer] "${inputName(stream.getAudioTracks()[0]?.label ?? '') || '?'}" is silent — staying on "${inputName(this.activeLabel) || '?'}", next listen in ${plan.delayMs}ms`)
+      this.probeLater(plan.delayMs)
+      return
+    }
+    if (gen !== this.gen || !this.running || this.context !== ctx || !this.gainNode) {
+      stream.getTracks().forEach(t => t.stop())
+      if (gen === this.gen) this.probeGen = -1
+      return
+    }
     this.probeGen = -1
     // Same context, gain, analyser and trackers: only the source changes, so tempo,
-    // beat phase, key and the level normalisation carry over the swap.
+    // beat phase and key carry over the swap (the level does not: resetLevels below).
     const old = this.stream
     this.source?.disconnect()
     this.stream = stream   // before stopping the old one: its onended looks at this

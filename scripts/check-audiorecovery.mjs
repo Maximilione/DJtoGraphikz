@@ -7,7 +7,7 @@ await build({ entryPoints: ['src/engine/audio/AudioAnalyzer.ts'], bundle: true, 
   alias: { 'realtime-bpm-analyzer': new URL('./stub-bpm.mjs', import.meta.url).pathname } })
 const realST = globalThis.setTimeout
 const tick = (ms = 0) => new Promise(r => realST(r, ms))
-let ctxs = [], streams = [], gum = [], devices = [], gumImpl
+let ctxs = [], streams = [], gum = [], devices = [], gumImpl, level = 0.5
 const listeners = {}
 const timers = []   // fake restart timers: run on demand
 const mkNode = () => ({ connect() {}, disconnect() {}, gain: {} })
@@ -15,7 +15,9 @@ class AC {
   constructor() { this.state = 'running'; this.sampleRate = 48000; ctxs.push(this) }
   resume() { return Promise.resolve() }
   close() { this.state = 'closed'; return Promise.resolve() }
-  createAnalyser() { return { ...mkNode(), frequencyBinCount: 1024, fftSize: 2048 } }
+  // `level`: the peak sample a side-opened card shows (the signal check before a switch)
+  createAnalyser() { return { ...mkNode(), frequencyBinCount: 1024, fftSize: 2048, getFloatTimeDomainData: b => b.fill(level),
+    getByteFrequencyData() {}, getByteTimeDomainData() {} } }
   createGain() { return mkNode() }
   createMediaStreamSource() { return mkNode() }
 }
@@ -280,4 +282,19 @@ await a.start('c'); assert.equal(a.isRunning, true); assert.equal(a.currentLabel
 assert.equal(a.fallbackFrom, '', 'saved input missing at start: a fallback, not a new choice')
 devices = [MIC, CARD]; await devchange()
 assert.equal(a.currentDeviceId, 'c', 'the saved card plugged in later is taken'); assert.equal(a.fallbackFrom, null); a.stop()
+
+// 17. on the room mic, a card is plugged in with nothing playing on it (or a loopback nobody routes to):
+// listened to beside the mic, found silent, not taken; taken when it carries signal
+reset(); warns.length = 0; timers.length = 0; a = new AudioAnalyzer(); devices = [MIC]; gumImpl = byList; await a.start(undefined)
+const mic17 = streams.at(-1); devices = [MIC, CARD]; level = 0; g9 = gum.length
+await devchange()
+for (let i = 0; i < 6; i++) { const t = timers.shift(); assert.equal(t.ms, 100, 'listening, 100 ms at a time'); await t(); await tick() }
+assert.equal(gum.length, g9 + 1, 'the card was opened beside the mic'); assert.equal(a.currentLabel, 'MacBook Pro Microphone', 'a silent card is not taken')
+assert.equal(mic17.t.stopped, false, 'the working input is untouched'); assert.equal(live(), 1, 'the silent side stream is released')
+assert.ok(warns.some(w => /"Scarlett 2i2 USB" is silent — staying on "MacBook Pro Microphone"/.test(w)))
+assert.equal(timers.length, 1, 'one listen again later'); level = 0.5; await runProbe()
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'signal on the card: taken'); assert.equal(open(), 1); assert.equal(live(), 1)
+// the input the operator chose and lost is taken back silent or not
+await drop(); timers.length = 0; level = 0; devices = [MIC, CARD]; await devchange()
+assert.equal(a.currentLabel, 'Scarlett 2i2 USB', 'the chosen card comes back without a signal check'); assert.equal(a.fallbackFrom, null); level = 0.5
 console.log('audio recovery ok')
