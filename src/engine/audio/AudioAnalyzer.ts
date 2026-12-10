@@ -54,6 +54,27 @@ export type BpmMode = 'auto' | 'manual' | 'tap' | 'midi' | 'prodjlink'
 /** Intervals behind the library's top tempo below which it is a fresh guess, not a reading. */
 const LIBRARY_MIN_COUNT = 8
 
+/** Spectrum average (0..1, after the input gain) under which there is no music */
+export const NOISE_GATE = 0.015
+/** RMS of the input before the gain under which it is hiss whatever the gain: -64 dBFS */
+export const GATE_FLOOR_RMS = 6.3e-4
+
+/**
+ * Noise gate, one frame. Open when the spectrum the analysis works on has
+ * something in it — the level after the gain, which is what "Guadagno" is for:
+ * a quiet card at -55 dBFS with the gain at 4 is music and must open — and the
+ * input itself is above the hiss floor, measured on the samples and divided by
+ * the gain. (The floor used to be taken off the spectrum average in dB: bins
+ * under the analyser's -90 dB floor read 0 and cannot be shifted back, so any
+ * gain above 1 on a quiet input kept the gate shut and the app deaf.)
+ * Hysteresis on both: a level on the threshold switched the picture on and off
+ * frame by frame.
+ */
+export function gateStep(open: boolean, rawEnergy: number, rmsPostGain: number, inputGain: number): boolean {
+  const k = open ? 0.7 : 1
+  return rawEnergy >= NOISE_GATE * k && rmsPostGain >= GATE_FLOOR_RMS * k * inputGain
+}
+
 export class AudioAnalyzer {
   private context: AudioContext | null = null
   private analyser: AnalyserNode | null = null
@@ -71,6 +92,8 @@ export class AudioAnalyzer {
   private stream: MediaStream | null = null
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private waveData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
+  /** Float samples for the gate: the byte waveform is one step per -42 dBFS, a quiet input is all 128 */
+  private gateBuf: Float32Array<ArrayBuffer> = new Float32Array(0)
   private running = false
 
   // realtime-bpm-analyzer
@@ -111,7 +134,6 @@ export class AudioAnalyzer {
   // levels every visual is scaled to must not change with the frame rate.
   private peakEnergy = 0.2
   private lastUpdateAt = 0
-  private readonly NOISE_GATE = 0.015
   private gateOpen = false
   // Scratch for the per-band flux the tracker fills each frame: no allocation in the hot path
   private readonly bandFlux = [0, 0, 0]
@@ -699,6 +721,7 @@ export class AudioAnalyzer {
 
     this.freqData = new Uint8Array(this.analyser!.frequencyBinCount)
     this.waveData = new Uint8Array(this.analyser!.fftSize)
+    this.gateBuf = new Float32Array(this.analyser!.fftSize)
     this.specBuf = new Float32Array(this.analyser!.frequencyBinCount)
 
     // Reset detection state
@@ -1033,13 +1056,11 @@ export class AudioAnalyzer {
     this.peakEnergy = Math.max(rawEnergy, this.peakEnergy * Math.pow(0.998, dtF), 0.05)
     const gain = 1 / this.peakEnergy
 
-    // Noise gate — below this the signal is room noise, not music. Judged on the
-    // level before the input gain (the analyser sits after it, and its scale is
-    // dB: gain 10 lifts every bin by a quarter of the range, so hiss opened the
-    // gate), and with hysteresis: a level sitting on the threshold used to switch
-    // the whole picture on and off frame by frame.
-    const preGain = rawEnergy - 20 * Math.log10(Math.max(0.05, this.inputGain)) / 80
-    this.gateOpen = preGain >= (this.gateOpen ? this.NOISE_GATE * 0.7 : this.NOISE_GATE)
+    // Noise gate — below this the signal is room noise, not music (see gateStep).
+    this.analyser.getFloatTimeDomainData(this.gateBuf)
+    let sq = 0
+    for (let i = 0; i < this.gateBuf.length; i++) sq += this.gateBuf[i] * this.gateBuf[i]
+    this.gateOpen = gateStep(this.gateOpen, rawEnergy, Math.sqrt(sq / this.gateBuf.length), this.inputGain)
     const gated = this.gateOpen ? 1 : 0
 
     this.data.bassRaw = gated * this.data.bass
