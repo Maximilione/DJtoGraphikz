@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.88.0-beta] — 2026-12-14
+
+### Changed
+- **Finestra di controllo sul Clean Design System**, tema scuro: superfici nero/grafite, testo in due livelli leggibili (tutti sopra 4.5:1, `check:contrast` verde), font Geist e Geist Mono inclusi nell'app (funzionano offline), bottoni a pillola, azione primaria in blu, il verde resta solo per cio' che e' in onda, congelato in teal. Selettore Semplice/Pro/Live come segmented control, interruttori 38x24, campi e menu con raggio 8 e bordo blu al fuoco, spazi e raggi sulla serie del design system. La finestra output non cambia (dfc3fe9).
+
 ## [0.87.0-beta] — 2026-12-10
 
 Dall'audit del backend del 2026-12-10 (`plans/audit-backend-2026-12-10.md`): 5 revisori e 3 verificatori, una voce critica, quattro alte, il resto media e bassa.
