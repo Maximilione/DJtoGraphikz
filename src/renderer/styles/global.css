@@ -1,19 +1,49 @@
 /* ============================================================
    DJtoGraphikz — global stylesheet
-   Token-driven dark UI. Identity: near-black var(--bg0), off-white
-   var(--text-primary), neon iris var(--accent) reserved for live/active states.
+   Clean Design System, tema scuro: superfici quiete, blu per l'azione
+   primaria, verde solo per cio' che e' in onda, bottoni a pillola.
    ============================================================ */
 
+/* Clean Design System, tema scuro (collezione Color, modo Dark).
+   La UI di controllo e' sempre scura: si usa in sala buia, il tema chiaro
+   abbaglierebbe il DJ. I nomi storici (--bg0, --accent...) restano come alias
+   dei token CDS, cosi' le ~1800 righe di regole non cambiano. */
 :root {
   color-scheme: dark;
 
-  /* -- Elevation backgrounds (app → panel → raised → hover) --
-     Four levels you can tell apart in a dark room: the old four sat within
-     ten units of each other and the hierarchy was invisible. */
-  --bg0: #08080c;
-  --bg1: #111118;
-  --bg2: #1b1b25;
-  --bg3: #272733;
+  /* -- Token CDS (stessi nomi di tokens.css / Figma) -- */
+  --surface-special-l1-d0: #000000;
+  --surface-special-l0-d1: #1C1C1E;
+  --surface-special-l0-d2: #2C2C2E;
+  --surface-special-l2-d3: #3A3A3C;
+  --surface-special-l3-d4: #48484A;
+  --text-high-em: #F5F5F7;
+  --text-med-em: #AEAEB2;
+  --text-low-em: #636366;
+  --text-on-accent: #FFFFFF;
+  --accent-high-em: #0071E3;
+  --accent-high-em-hover: #147CE5;
+  --accent-med-em: #3D9FFF;
+  --accent-low-em: #172C43;
+  --border-low-em: #38383A;
+  --border-med-em: #636366;
+  --border-focus: #3D9FFF;
+  --success-high-em: #30D158;
+  --success-med-em: #34D260;
+  --success-low-em: #1F3A26;
+  --warning-high-em: #FF9F0A;
+  --warning-med-em: #FFA424;
+  --warning-low-em: #42321A;
+  --danger-high-em: #FF6E66;
+  --danger-low-em: #432424;
+  --chart-3: #5AC8DA;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* -- Livelli: pagina, pannello, controllo, hover -- */
+  --bg0: var(--surface-special-l1-d0);
+  --bg1: var(--surface-special-l0-d1);
+  --bg2: var(--surface-special-l0-d2);
+  --bg3: var(--surface-special-l2-d3);
 
   /* legacy aliases still referenced by components */
   --bg-primary: var(--bg0);
@@ -21,51 +51,50 @@
   --bg-card: var(--bg1);
 
   /* -- Borders -- */
-  --line: #2c2c3a;
-  --line-strong: #4a4a5e;
+  --line: var(--border-low-em);
+  --line-strong: var(--border-med-em);
   --border: var(--line);
 
-  /* -- Text -- */
-  --text-primary: #ecedf4;
-  --text-secondary: #adadc4;
-  /* 4.5:1 su tutte e quattro le superfici — verificato da scripts/check-contrast.mjs.
-     Era #5e5e78, che si fermava a 2.63:1 su --bg3: illeggibile nella stanza
-     in cui questa app viene usata, e lo ereditano 32 classi. */
-  --text-muted: #9494ae;
+  /* -- Text: gerarchia con peso e dimensione, due livelli leggibili.
+     text/low_em (#636366) e' solo decorativo: sotto 4.5:1. -- */
+  --text-primary: var(--text-high-em);
+  --text-secondary: var(--text-med-em);
+  --text-muted: var(--text-med-em);
 
-  /* -- Accent (live/active only; --accent-dim is the hover tint) -- */
-  --accent: #00ff88;
-  --accent-dim: #00cc6a;
-  --accent-glow: rgba(0, 255, 136, 0.12);
-  --accent-bg: rgba(0, 255, 136, 0.06);
-  /* 3:1 come bordo di componente (WCAG 1.4.11). Chiaro, non verde: il verde
-     e' riservato agli stati, il fuoco e' navigazione. */
-  --focus-ring: rgba(236, 237, 244, 0.75);
-  --danger: #ff4d5e;
-  --danger-dim: #e03546;   /* the hover, which was written out by hand */
-  --warning: #ffaa00;
+  /* -- Live/on air = success (verde, come il toggle attivo CDS).
+     Il blu accent e' solo azione primaria e selezione. -- */
+  --accent: var(--success-high-em);
+  --accent-dim: var(--success-med-em);
+  --accent-glow: rgba(48, 209, 88, 0.12);
+  --accent-bg: var(--success-low-em);
+  --focus-ring: var(--border-focus);
+  /* danger/med_em CDS (#FF6E66) arriva a 4.15:1 sull'hover --bg3: un passo
+     piu' chiaro per il testo, il pieno resta il token. */
+  --danger: #FF8078;
+  --danger-fill: var(--danger-high-em);
+  --danger-dim: var(--danger-high-em);
+  --warning: var(--warning-med-em);
 
   /* -- Stati: una tinta e una forma per ogni stato, mai solo la tinta.
-     Regola: uno stato sano non ha colore. Pieno verde = sul muro adesso;
-     contorno + tinta = acceso o primario; tratteggio ambra = armato; rosso =
-     pericolo; ghiaccio = congelato. Selezione, fader e marca sono neutri. -- */
-  --sel-bg: var(--bg3);
+     Pieno verde = sul muro adesso; contorno + tinta = acceso; tratteggio
+     ambra = armato; rosso = pericolo; teal = congelato. -- */
+  --sel-bg: var(--accent-low-em);
   --sel-fg: var(--text-primary);
-  --sel-line: var(--text-primary);
+  --sel-line: var(--accent-med-em);
   --state-on: var(--accent);
-  --state-on-bg: rgba(0, 255, 136, 0.10);
+  --state-on-bg: var(--success-low-em);
   --state-air: var(--accent);
   --state-armed: var(--warning);
-  --state-armed-bg: rgba(255, 170, 0, 0.12);
+  --state-armed-bg: var(--warning-low-em);
   --state-danger: var(--danger);
-  --state-danger-bg: rgba(255, 77, 94, 0.10);
-  --state-frozen: #5cd0ff;
-  --state-frozen-bg: rgba(92, 208, 255, 0.12);
-  /* text on any filled state: --text-primary on --danger is 2.78:1 */
+  --state-danger-bg: var(--danger-low-em);
+  --state-frozen: var(--chart-3);
+  --state-frozen-bg: rgba(90, 200, 218, 0.14);
+  /* testo su uno stato pieno (verde, rosso, teal): il bianco non regge */
   --on-fill: #000;
 
   /* -- Densita': un token per modalita' (Pro di default, Simple e Live
-     sovrascrivono in features.css) -- */
+     sovrascrivono in features.css). 28 compatto, 36 standard, 44 touch. -- */
   --h-ctl: 28px;
   --h-emg: 36px;
   --h-head: 32px;
@@ -74,63 +103,53 @@
   --cap-w: 12px;
   --cap-h: 20px;
 
-  /* -- The audio bands, which are a second colour system: the same six hues
-        name a source on a mapping chip, in the source picker, and nowhere
-        else. They were literals repeated in two selectors each. -- */
+  /* -- Bande audio: il secondo sistema di colore, dalla palette grafici CDS -- */
   --band-bass: var(--accent);
-  --band-mid: #ffb020;
-  --band-high: #37c9ff;
-  --band-energy: #f0f0f5;
+  --band-mid: var(--warning-high-em);
+  --band-high: var(--accent-med-em);
+  --band-energy: var(--text-high-em);
   --band-beat: var(--danger);
-  --band-lfo: #b06dff;
+  --band-lfo: #9592FF;
 
   /* -- Sliders -- */
   --slider-track: var(--bg3);
   --slider-thumb: var(--text-primary);
 
-  /* -- Spacing scale --
-     Base 2px, not 4px: the declared 4/8/12/16/24/32 was not the scale this
-     interface uses. 6px alone appeared 51 times — more than any token — while
-     --s4 and --s6 had zero references anywhere. A scale nobody can reach for
-     is not a scale. */
+  /* -- Spazi: serie CDS 2/4/8/12/16/24/32 (il vecchio 6 diventa 8) -- */
   --s1: 2px;
   --s2: 4px;
-  --s3: 6px;
+  --s3: 8px;
   --s4: 8px;
   --s5: 12px;
   --s6: 16px;
   --s7: 24px;
   --s8: 32px;
 
-  /* -- Type scale (11px floor for body copy) --
-     --fs-2xs is the mono chips in ParamControls (uppercase, tracked). The small
-     steps were 10/11/12 and are 11/12/13 now: legible from a metre away in a
-     dark room. 18 and 24 are the two heading sizes. They were all
-     literals before, which is why the audit counted nine rendered sizes
-     against a scale of four. */
-  --fs-2xs: 11px;
+  /* -- Tipografia CDS: caption 12, footnote 13, subhead 15, callout 16,
+     headline 17, title-3 20, title-lg 34, hero 56. Minimo 12. -- */
+  --fs-2xs: 12px;
   --fs-xs: 12px;
   --fs-sm: 13px;
-  --fs-md: 14px;
-  --fs-lg: 16px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
   --fs-xl: 20px;
-  /* the +/-, the x, the icon glyph: sized as a mark, not as text */
-  --fs-icon: 14px;
-  --fs-2xl: 32px;
-  --fs-hero: 48px;
+  --fs-icon: 15px;
+  --fs-2xl: 34px;
+  --fs-hero: 56px;
 
-  /* -- Radii -- */
-  --r-sm: 3px;
-  --r-md: 4px;
-  --r-lg: 8px;
+  /* -- Raggi CDS: xs 4, sm 6, md 8, lg 12, full -- */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-full: 9999px;
   --panel-radius: var(--r-md);
 
-  /* -- Motion -- */
-  --t-fast: 140ms ease-out;
+  /* -- Movimento: hover e pressione 150 ms -- */
+  --t-fast: 150ms var(--ease);
 
-  /* -- Fonts: system stack, SF on macOS -- */
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Fira Code', monospace;
+  --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 * {
@@ -166,7 +185,7 @@ h4 {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
   background: var(--line-strong);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   border: 2px solid var(--bg0);
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
@@ -223,13 +242,13 @@ input[type="range"] {
   appearance: none;
   height: var(--h-range);
   background: transparent;
-  border-radius: 2px;
+  border-radius: var(--r-xs);
   cursor: pointer;
 }
 
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 1px;
+  border-radius: var(--r-xs);
   background: linear-gradient(to right, var(--text-secondary) var(--p, 0%), var(--slider-track) var(--p, 0%));
 }
 
@@ -239,7 +258,7 @@ input[type="range"]::-webkit-slider-thumb {
   width: var(--cap-w);
   height: var(--cap-h);
   margin-top: calc((4px - var(--cap-h)) / 2); /* centres the cap on the 4px track */
-  border-radius: 2px;
+  border-radius: var(--r-xs);
   border: 1px solid var(--bg0);
   background: var(--slider-thumb);
   cursor: pointer;
@@ -332,35 +351,34 @@ input[type="range"]:active::-webkit-slider-thumb {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 0 6px;
+  padding: 0 var(--s4);
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
   background: var(--bg2);
   font-size: var(--fs-xs);
 }
 
-/* ---- Buttons: four ranks ----
-   ghost = only its label; normal = surface + line; primary = tint + green
-   outline; danger = filled red. Nothing else is filled: a filled green is
-   "on the wall", a filled red is "dangerous now". */
+/* ---- Buttons: four ranks, a pillola (Clean Design System) ----
+   ghost = only its label; normal = riempimento grigio; primary = blu pieno,
+   uno per vista; danger = rosso pieno. Il verde pieno resta "sul muro". */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--s2);
   min-height: var(--h-ctl);
-  padding: 4px 10px;
-  border-radius: var(--r-sm);
+  padding: 4px 12px;
+  border-radius: var(--r-full);
   font-size: var(--fs-ctl);
   font-weight: 500;
-  background: var(--bg2);
-  border: 1px solid var(--line);
+  background: var(--bg3);
+  border: 1px solid transparent;
   color: var(--text-primary);
+  transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast);
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--bg3);
-  border-color: var(--line-strong);
+  background: var(--surface-special-l3-d4);
 }
 
 /* One pressed / disabled look for every button-like control */
@@ -370,7 +388,7 @@ input[type="range"]:active::-webkit-slider-thumb {
 .tab:active:not(:disabled),
 .row-item:active:not(:disabled),
 .mode-switch button:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.97);
 }
 
 .btn:disabled,
@@ -383,24 +401,23 @@ input[type="range"]:active::-webkit-slider-thumb {
   cursor: not-allowed;
 }
 
-/* Primary = the next step, not a state: neutral. Green is the wall's alone. */
+/* Primary = il prossimo passo, blu accent. Il verde resta del muro. */
 .btn-primary {
-  background: var(--bg3);
-  border-color: var(--text-primary);
-  color: var(--text-primary);
+  background: var(--accent-high-em);
+  border-color: var(--accent-high-em);
+  color: var(--text-on-accent);
   font-weight: 600;
 }
 .btn-primary:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: var(--text-primary);
-  filter: brightness(1.15);
+  background: var(--accent-high-em-hover);
+  border-color: var(--accent-high-em-hover);
 }
 
 /* .btn-secondary is .btn: the class stays in the markup as a no-op */
 
 .btn-danger {
-  background: var(--danger);
-  border-color: var(--danger);
+  background: var(--danger-fill);
+  border-color: var(--danger-fill);
   color: var(--on-fill);
 }
 .btn-danger:hover:not(:disabled) {
@@ -416,9 +433,8 @@ input[type="range"]:active::-webkit-slider-thumb {
 }
 
 .btn-sm {
-  padding: 3px 8px;
+  padding: 2px 8px;
   font-size: var(--fs-xs);
-  border-radius: var(--r-sm);
 }
 
 /* ---- BLACK / FREEZE / PANIC: one trio, one colour each, the key in the corner ---- */
@@ -426,16 +442,14 @@ input[type="range"]:active::-webkit-slider-thumb {
   position: relative;
   min-height: var(--h-emg);
   min-width: calc(var(--h-emg) * 2.2);
-  padding-inline: var(--s6);
+  padding-inline: var(--s6) var(--s7);
   font-size: var(--fs-ctl);
   font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
 }
 .emg-key {
   position: absolute;
   top: 2px;
-  right: 4px;
+  right: 12px;
   font: 600 var(--fs-2xs) var(--font-mono);
   opacity: 0.7;
 }
@@ -447,14 +461,14 @@ input[type="range"]:active::-webkit-slider-thumb {
   color: var(--on-fill);
 }
 .btn-freeze { background: var(--state-frozen-bg); border-color: var(--state-frozen); color: var(--state-frozen); }
-.btn-freeze:hover:not(:disabled) { background: rgba(92, 208, 255, 0.2); border-color: var(--state-frozen); }
+.btn-freeze:hover:not(:disabled) { background: rgba(90, 200, 218, 0.24); border-color: var(--state-frozen); }
 .btn-freeze.on, .btn-freeze.on:hover:not(:disabled) {
   background: var(--state-frozen);
   border-color: var(--state-frozen);
   color: var(--on-fill);
 }
 .btn-panic { background: var(--state-danger-bg); border: 2px solid var(--state-danger); color: var(--state-danger); }
-.btn-panic:hover:not(:disabled) { background: rgba(255, 77, 94, 0.22); border-color: var(--state-danger); }
+.btn-panic:hover:not(:disabled) { background: var(--danger-low-em); filter: brightness(1.3); border-color: var(--state-danger); }
 
 /* No surface: a button that is only its label. Was .tiny-btn, .media-remove,
    .media-device-cancel, .look-del, .look-edit and .toast-undo, which were six
@@ -513,7 +527,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   font-weight: 600;
   box-shadow: inset 0 0 0 2px var(--state-air);
 }
-.fx-btn.active .fx-name { background: var(--state-air); color: var(--on-fill); padding: 0 var(--s2); border-radius: 2px; }
+.fx-btn.active .fx-name { background: var(--state-air); color: var(--on-fill); padding: 0 var(--s2); border-radius: var(--r-xs); }
 .fx-btn .fx-ico { font-size: var(--fs-sm); line-height: 1; flex-shrink: 0; opacity: 0.5; }
 .fx-btn.active .fx-ico { opacity: 1; }
 .fx-btn .fx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -528,9 +542,9 @@ input[type="range"]:active::-webkit-slider-thumb {
 
 /* ---- Toggle switch ---- */
 .toggle {
-  width: 32px;
-  height: 18px;
-  border-radius: 9px;
+  width: 38px;
+  height: 24px;
+  border-radius: var(--r-full);
   background: var(--bg3);
   position: relative;
   flex-shrink: 0;
@@ -542,17 +556,17 @@ input[type="range"]:active::-webkit-slider-thumb {
 .toggle::after {
   content: '';
   position: absolute;
-  width: 12px;
-  height: 12px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--text-primary);
-  top: 3px;
-  left: 3px;
+  top: 2px;
+  left: 2px;
   transition: left var(--t-fast);
 }
 .toggle.active::after {
-  left: 17px;
-  background: var(--on-fill);
+  left: 16px;
+  background: #fff;
 }
 
 /* ---- Slider row ---- */
@@ -710,10 +724,8 @@ input[type="range"]:active::-webkit-slider-thumb {
   display: inline-flex;
   align-items: center;
   padding: 0 var(--s2);
-  border-radius: 2px;
+  border-radius: var(--r-xs);
   font: 700 var(--fs-2xs)/16px var(--font-mono);
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
   background: var(--state-air);
   color: var(--on-fill);
   white-space: nowrap;
@@ -738,32 +750,43 @@ input[type="range"]:active::-webkit-slider-thumb {
 }
 
 /* ---- Simple / Pro mode switch ---- */
+/* Segmented control CDS: binario grigio, segmento scelto piu' chiaro */
 .mode-switch {
   display: flex;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  overflow: hidden;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg3);
+  border-radius: var(--r-full);
 }
 .mode-switch button {
-  min-height: var(--h-ctl);
-  padding: var(--s2) 10px;
+  min-height: calc(var(--h-ctl) - 4px);
+  padding: var(--s1) var(--s5);
+  border-radius: var(--r-full);
   font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.8px;
-  background: var(--bg2);
-  color: var(--text-muted);
+  font-weight: 500;
+  background: transparent;
+  color: var(--text-secondary);
+  transition: background var(--t-fast), color var(--t-fast);
 }
 .mode-switch button:hover:not(.active) {
-  background: var(--bg3);
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
-/* ---- Selection: neutral, one rule. A selected mode, pill or tab is where
-   you are, not what is on the wall: light surface, light text, 2px underline. ---- */
-.mode-switch button.active,
-.pill.active,
-.tab.active {
+/* ---- Selezione: dove sei, non cosa e' sul muro. Segmento chiaro nel
+   segmented control, accent/low_em sui toggle button, riga blu sulle tab. ---- */
+.mode-switch button.active {
+  background: var(--surface-special-l3-d4);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.pill.active {
   background: var(--sel-bg);
+  color: var(--sel-fg);
+  border-color: var(--sel-line);
+  font-weight: 600;
+}
+.tab.active {
+  background: transparent;
   color: var(--sel-fg);
   box-shadow: inset 0 -2px 0 var(--sel-line);
   border-color: transparent;
@@ -809,7 +832,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   padding: var(--s7);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--s5);
 }
 
 .onboarding-card h2 {
@@ -826,8 +849,8 @@ input[type="range"]:active::-webkit-slider-thumb {
 .onboarding-error {
   padding: var(--s4);
   border-radius: var(--r-sm);
-  background: rgba(255, 68, 85, 0.12);
-  border: 1px solid rgba(255, 68, 85, 0.35);
+  background: var(--state-danger-bg);
+  border: 1px solid var(--danger-fill);
   font-size: var(--fs-xs);
   color: var(--danger);
 }
@@ -858,7 +881,7 @@ input[type="range"]:active::-webkit-slider-thumb {
 
 .onboarding-select {
   width: 100%;
-  padding: 10px;
+  padding: var(--s5);
   font-size: var(--fs-md);
 }
 
@@ -872,7 +895,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-start;
-  padding: 10px;
+  padding: var(--s5);
   border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--bg2);
@@ -888,7 +911,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   margin-bottom: var(--s2);
 }
 .onboarding-genre .genre-swatches { display: flex; gap: 2px; }
-.onboarding-genre .genre-swatches span { width: 12px; height: 12px; border-radius: 2px; display: block; }
+.onboarding-genre .genre-swatches span { width: 12px; height: 12px; border-radius: var(--r-xs); display: block; }
 
 .onboarding-check {
   display: flex;
@@ -934,7 +957,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   display: flex;
   align-items: center;
   gap: var(--s3);
-  padding: var(--s2) 10px;
+  padding: var(--s2) var(--s5);
   background: var(--bg1);
   border-top: 1px solid var(--line);
   flex-shrink: 0;
@@ -957,7 +980,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  padding: var(--s1) 10px;
+  padding: var(--s1) var(--s5);
   background: var(--bg1);
   border-top: 1px solid var(--line);
   flex-shrink: 0;
@@ -971,7 +994,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   gap: var(--s1);
   padding: 2px var(--s2);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   white-space: nowrap;
   color: var(--text-secondary);
 }
@@ -1000,10 +1023,10 @@ select {
   appearance: none;
   min-height: var(--h-ctl);
   padding: var(--s2) var(--s7) var(--s2) var(--s4);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   border: 1px solid var(--line);
   background-color: var(--bg2);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23adadc4' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23AEAEB2' stroke-width='1.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 8px center;
   color: var(--text-primary);
@@ -1011,11 +1034,11 @@ select {
   cursor: pointer;
 }
 select:hover { border-color: var(--line-strong); background-color: var(--bg3); }
-select:focus { border-color: var(--line-strong); }
+select:focus { border-color: var(--border-focus); }
 
 /* ---- Checkbox / radio: the system blue was the one colour from outside the system ---- */
 input[type="checkbox"], input[type="radio"] {
-  accent-color: var(--state-on);
+  accent-color: var(--accent-high-em);
   width: 16px;
   height: 16px;
 }
@@ -1024,7 +1047,7 @@ input[type="checkbox"], input[type="radio"] {
 input[type="text"], input[type="number"] {
   min-height: var(--h-ctl);
   padding: var(--s2) var(--s4);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: var(--bg2);
   color: var(--text-primary);
@@ -1036,7 +1059,7 @@ input[type="number"] {
 input[type="text"]:hover, input[type="number"]:hover {
   border-color: var(--line-strong);
 }
-input[type="text"]:focus, input[type="number"]:focus { border-color: var(--line-strong); }
+input[type="text"]:focus, input[type="number"]:focus { border-color: var(--border-focus); }
 
 /* ---- Color input ---- */
 input[type="color"] {
@@ -1163,12 +1186,12 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 }
 .look-slot .look-del {
   right: 0;
-  border-radius: 0 0 0 4px;
+  border-radius: 0 0 0 var(--r-xs);
   color: var(--danger);
 }
 .look-slot .look-edit {
   right: 28px;   /* .look-del is 28px wide: at 22px it covered rename's edge */
-  border-radius: 0 0 0 4px;
+  border-radius: 0 0 0 var(--r-xs);
   color: var(--text-primary);
 }
 
@@ -1293,7 +1316,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   height: 14px;
   min-height: 14px;   /* .btn's 28px turned the switch into a square */
   border: none;
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: var(--bg3);
   position: relative;
   cursor: pointer;
@@ -1331,7 +1354,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 .media-badge {
   flex-shrink: 0;
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   background: var(--bg0);
   color: var(--text-muted);
   font-family: var(--font-mono);
@@ -1476,7 +1499,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   width: 32px;
   height: 22px;
   object-fit: cover;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   background: #000;
   flex-shrink: 0;
 }
@@ -1505,7 +1528,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 /* the name must read over any snapshot: a dark plate behind it */
-.fx-thumb .fx-name { background: rgba(8, 8, 12, 0.8); padding: 1px var(--s2); border-radius: 2px; }
+.fx-thumb .fx-name { background: rgba(0, 0, 0, 0.8); padding: 1px var(--s2); border-radius: var(--r-xs); }
 .fx-thumb.active,
 .fx-thumb:hover {
   /* the inline thumb background wins over class backgrounds — border/color still signal state */
@@ -1560,30 +1583,30 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 .u-error {
   padding: var(--s2) var(--s3);
   border-radius: var(--r-sm);
-  background: rgba(255, 68, 85, 0.12);
-  border: 1px solid rgba(255, 68, 85, 0.35);
+  background: var(--state-danger-bg);
+  border: 1px solid var(--danger-fill);
   font-size: var(--fs-xs);
   color: var(--danger);
 }
 
 /* layout helpers */
 .u-col { display: flex; flex-direction: column; gap: var(--s4); }
-.u-row { display: flex; align-items: center; gap: 6px; }
+.u-row { display: flex; align-items: center; gap: var(--s4); }
 
 /* pill segmented buttons */
 .pill {
   flex: 1 1 auto;
   min-height: var(--h-ctl);
   white-space: nowrap;
-  padding: var(--s2) var(--s3);
-  border-radius: var(--r-sm);
-  border: 1px solid var(--line);
-  background: var(--bg2);
+  padding: var(--s2) var(--s4);
+  border-radius: var(--r-full);
+  border: 1px solid transparent;
+  background: var(--bg3);
   color: var(--text-secondary);
   font-size: var(--fs-xs);
   cursor: pointer;
 }
-.pill:hover:not(.active):not(:disabled) { background: var(--bg3); border-color: var(--line-strong); }
+.pill:hover:not(.active):not(:disabled) { background: var(--surface-special-l3-d4); color: var(--text-primary); }
 
 /* panel section tabs (EffectPanel, Simple deck) */
 .tab-bar {
@@ -1607,7 +1630,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 .tab-count.on {
   opacity: 1;
   padding: 0 5px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--state-on);
   color: var(--on-fill);
 }
@@ -1695,20 +1718,20 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 .pal-btn.active .pal-name { color: var(--text-primary); font-weight: 600; }
 
 .pal-swatches { display: flex; gap: 1px; }
-.pal-sw { display: block; border-radius: 2px; }
+.pal-sw { display: block; border-radius: var(--r-xs); }
 
 /* The three sizes this app actually uses: the cycle chooser, the Effetti
    panel, and Simple mode's big targets. */
 .pal-grid-sm .pal-btn { padding: var(--s1); }
 .pal-grid-sm .pal-btn:not(.active) { opacity: 0.4; }
-.pal-grid-sm .pal-sw { width: 8px; height: 8px; border-radius: 1px; }
+.pal-grid-sm .pal-sw { width: 8px; height: 8px; border-radius: var(--r-xs); }
 
 .pal-grid-md .pal-btn { padding: var(--s2) var(--s1) 3px; }
 .pal-grid-md .pal-sw { width: 12px; height: 12px; }
 
 .pal-grid-lg .pal-btn { padding: 7px var(--s2); }
 .pal-grid-lg .pal-swatches { gap: var(--s1); }
-.pal-grid-lg .pal-sw { width: 14px; height: 14px; border-radius: 3px; }
+.pal-grid-lg .pal-sw { width: 14px; height: 14px; border-radius: var(--r-xs); }
 
 
 /* NumberInput — flex-shrink: 0 because it lives next to a `flex: 1` range,
@@ -1732,7 +1755,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   cursor: ns-resize;
   user-select: none;
   padding: 1px 3px;
-  border-radius: 2px;
+  border-radius: var(--r-xs);
   border: 1px solid transparent;
 }
 .num-value:hover { border-color: var(--line-strong); }
@@ -1742,7 +1765,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   width: 100%;
   min-height: 0;
   padding: 1px 3px;
-  border-radius: 2px;
+  border-radius: var(--r-xs);
   border: 1px solid var(--accent);
   background: var(--bg0);
   color: var(--accent);

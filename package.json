@@ -1,6 +1,6 @@
 {
   "name": "djtographikz",
-  "version": "0.87.0-beta",
+  "version": "0.88.0-beta",
   "private": true,
   "license": "UNLICENSED",
   "description": "Real-time audio-reactive visual generator for tekno club nights",
@@ -142,6 +142,8 @@
     }
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "gifuct-js": "^2.1.2",
     "mp4box": "^2.4.1",
     "qrcode": "^1.5.4",

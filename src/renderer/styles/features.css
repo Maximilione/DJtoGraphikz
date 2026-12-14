@@ -18,7 +18,7 @@
 
 /* U1.2 — banner audio: static, il layout si sposta una volta sola (niente overlay) */
 .audio-banner {
-  background: rgba(255, 170, 0, 0.12);
+  background: var(--state-armed-bg);
   border-bottom: 1px solid var(--warning);
   color: var(--warning);
   font-size: var(--fs-sm);
@@ -58,9 +58,9 @@
   border: 1px solid var(--border);
   color: var(--text-primary);
   padding: var(--s3) var(--s5);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   font-size: var(--fs-sm);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 2px rgba(0,0,0,.3), 0 12px 32px -8px rgba(0,0,0,.5);
   animation: toast-in 0.15s ease-out;
 }
 /* Severity: full border plus a tint, so a failure differs from news by more
@@ -223,12 +223,12 @@
   transition: border-color var(--t-fast), color var(--t-fast);
 }
 .pm-chip.open { border-color: var(--accent); }
-.pm-chip.bass, .pm-src.bass.on { color: var(--accent); border-color: rgba(0, 255, 136, 0.5); }
-.pm-chip.mid, .pm-src.mid.on { color: var(--band-mid); border-color: rgba(255, 176, 32, 0.5); }
-.pm-chip.high, .pm-src.high.on { color: var(--band-high); border-color: rgba(55, 201, 255, 0.5); }
-.pm-chip.energy, .pm-src.energy.on { color: var(--band-energy); border-color: rgba(240, 240, 245, 0.5); }
-.pm-chip.beat, .pm-src.beat.on { color: var(--danger); border-color: rgba(255, 68, 85, 0.5); }
-.pm-chip.lfo, .pm-src.lfo.on { color: var(--band-lfo); border-color: rgba(176, 109, 255, 0.5); }
+.pm-chip.bass, .pm-src.bass.on { color: var(--accent); border-color: color-mix(in srgb, var(--band-bass) 50%, transparent); }
+.pm-chip.mid, .pm-src.mid.on { color: var(--band-mid); border-color: color-mix(in srgb, var(--band-mid) 50%, transparent); }
+.pm-chip.high, .pm-src.high.on { color: var(--band-high); border-color: color-mix(in srgb, var(--band-high) 50%, transparent); }
+.pm-chip.energy, .pm-src.energy.on { color: var(--band-energy); border-color: color-mix(in srgb, var(--band-energy) 50%, transparent); }
+.pm-chip.beat, .pm-src.beat.on { color: var(--danger); border-color: color-mix(in srgb, var(--band-beat) 50%, transparent); }
+.pm-chip.lfo, .pm-src.lfo.on { color: var(--band-lfo); border-color: color-mix(in srgb, var(--band-lfo) 50%, transparent); }
 
 .pm-pop {
   margin: var(--s1) 0 var(--s2);
@@ -273,7 +273,7 @@
   cursor: pointer;
 }
 .pm-rate.on { color: var(--accent); border-color: var(--accent); }
-.pm-pop .micro { font-size: var(--fs-xs); color: var(--text-muted); width: 62px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.5px; }
+.pm-pop .micro { font-size: var(--fs-xs); color: var(--text-muted); width: 62px; flex-shrink: 0; }
 
 /* Il proiettore non deve mai restare nero senza dirlo: blackout o master a
    zero sono indistinguibili da un output rotto se non li annunci. */
@@ -282,7 +282,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s5);
-  background: rgba(255, 68, 85, 0.14);
+  background: var(--state-danger-bg);
   border-bottom: 1px solid var(--danger);
   color: var(--danger);
   font-size: var(--fs-sm);
@@ -502,7 +502,7 @@
   background: var(--bg2);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 6px rgba(0,0,0,.3), 0 24px 60px -12px rgba(0,0,0,.6);
 }
 .tb-menu > .btn { justify-content: flex-start; }
 .tb-menu label { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); color: var(--text-secondary); min-height: var(--h-ctl); }
@@ -591,10 +591,10 @@
 .audio-go { min-height: 48px; font-size: var(--fs-lg); }
 /* genres as tiles: pick by the colours */
 .sf-genres { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
-.genre-tile { flex-direction: column; align-items: flex-start; gap: var(--s2); min-height: 44px; padding: var(--s3) var(--s4); text-align: left; }
+.genre-tile { flex-direction: column; align-items: flex-start; gap: var(--s2); min-height: 44px; border-radius: var(--r-lg); padding: var(--s3) var(--s4); text-align: left; }
 .genre-tile .genre-label { font-size: var(--fs-sm); font-weight: 600; }
 .genre-tile .genre-swatches { display: flex; gap: 3px; }
-.genre-tile .genre-swatches span { width: 10px; height: 10px; border-radius: 2px; display: block; }
+.genre-tile .genre-swatches span { width: 10px; height: 10px; border-radius: var(--r-xs); display: block; }
 .genre-tile.active { background: var(--sel-bg); border-color: var(--sel-line); }
 /* step 3 stays in view: the footer of the column */
 .sf-go-wrap { margin-top: auto; position: sticky; bottom: 0; background: var(--bg0); border-bottom: 0; border-top: 1px solid var(--line); }
@@ -602,7 +602,7 @@
 .sf-go { width: 100%; flex-direction: column; gap: var(--s1); min-height: 64px; padding: var(--s4); }
 .sf-go-title { display: inline-flex; align-items: center; gap: var(--s3); font-size: var(--fs-lg); font-weight: 700; }
 .sf-go .sf-num { background: var(--text-primary); color: var(--on-fill); }
-.sf-go-sub { font-size: var(--fs-xs); font-weight: 400; color: var(--text-secondary); }
+.sf-go-sub { font-size: var(--fs-xs); font-weight: 400; color: var(--text-on-accent); }
 .sf-card { display: flex; flex-direction: column; gap: var(--s4); }
 .sf-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .sf-now { font-size: var(--fs-xl); font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
