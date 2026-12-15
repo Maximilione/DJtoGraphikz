@@ -4,6 +4,19 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.89.0-beta] — 2026-12-15
+
+### Added
+- **Sezioni ridimensionabili in Pro**: si trascina il bordo tra colonna sinistra, preview, Look Bank, effetti, parametri e pannello di destra. Le misure restano tra un avvio e l'altro, doppio clic ripristina, frecce da tastiera a passi di 16 px (e76539a).
+
+### Changed
+- **Tema total black**: pagina e pannelli neri, separati dai bordi; il grigio resta solo nei controlli (e76539a).
+- **Top bar su una riga**: tutti i controlli alti uguali (36 Pro, 40 Simple), testo 13, pallino del beat e BPM in una pillola, icone tonde; quando lo spazio manca si stringono prima i fader e il nome dell'uscita (e76539a).
+- **Barra di destra**: Scena, Reazione e Impianto sono titoli di gruppo, distinti dalle voci rientrate (e76539a).
+
+### Fixed
+- **Look Bank**: in hover una pillola grigia copriva la miniatura (e76539a).
+
 ## [0.88.0-beta] — 2026-12-14
 
 ### Changed

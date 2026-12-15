@@ -739,7 +739,7 @@ app.whenReady().then(async () => {
             const counts = await controlWindow.webContents.executeJavaScript(`(async () => {
               const SEL = 'button, select, input, textarea, a[href], [role="button"]'
               const modes = [...document.querySelectorAll('button')]
-                .filter(b => ['SIMPLE', 'PRO', 'LIVE'].includes(b.textContent.trim()))
+                .filter(b => b.closest('.mode-switch'))
               // Clicking a mode persists it. Put the stored value back, or the
               // count leaves the app in whatever mode happened to be last.
               const KEY = 'djtographikz-ui-mode'
