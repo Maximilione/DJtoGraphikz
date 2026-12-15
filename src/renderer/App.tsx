@@ -1,6 +1,7 @@
 import './styles/features.css'
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { AudioPanel } from './components/AudioPanel/AudioPanel'
+import { Splitter, resetSize } from './components/Splitter/Splitter'
 import { Toasts, pushToast } from './components/Toasts/Toasts'
 import { useVisibleInterval } from './components/useVisibleInterval'
 import { encodeGif, gifTiming, barsSeconds } from './gifEncoder'
@@ -244,6 +245,8 @@ export function App() {
   // Preview riducibile: compatta la striscia video, i pannelli prendono spazio
   const [previewCompact, setPreviewCompact] = React.useState(() => readString(PREVIEW_COMPACT_KEY) !== '0')
   const togglePreviewCompact = React.useCallback(() => {
+    // espandi/riduci decide di nuovo l'altezza: vale piu' di un trascinamento vecchio
+    resetSize('--h-stage')
     setPreviewCompact(c => {
       writeString(PREVIEW_COMPACT_KEY, c ? '0' : '1')
       return !c
@@ -1561,16 +1564,16 @@ export function App() {
   // one handler each, rendered in exactly one place per mode. beatDotRef is a
   // single ref, so the tempo block is mounted once.
   const tempo = (
-    <>
+    <span className="tb-tempo">
       <span
         ref={beatDotRef}
         className={`beat-dot${audioStatus === 'running' ? '' : ' beat-dot-off'}`}
         title={audioStatus === 'running' ? 'Audio attivo — lampeggia sul beat' : audioStatus === 'reconnecting' ? 'Audio perso — riconnessione…' : 'Audio fermo'}
       />
       <span className="tb-bpm" title="BPM rilevato (la modalità BPM si cambia da Regolazioni audio, in Simple o Pro)">
-        <b>{audioStatus === 'running' && bpm > 0 ? bpm : '—'}</b> BPM
+        <b className={audioStatus === 'running' && bpm > 0 ? '' : 'is-empty'}>{audioStatus === 'running' && bpm > 0 ? bpm : '—'}</b> BPM
       </span>
-    </>
+    </span>
   )
   const faders = (
     <>
@@ -1635,7 +1638,7 @@ export function App() {
   )
   const recButton = (
     <button
-      className={`btn btn-sm${recording ? ' btn-danger' : ''}`}
+      className={`btn btn-sm${recording ? ' btn-danger' : mode === 'live' ? '' : ' btn-icon'}`}
       onClick={toggleRecording}
       title={recording ? 'Ferma e salva la registrazione WebM' : 'Registra la preview in WebM'}
       aria-label={recording ? 'Ferma e salva la registrazione WebM' : 'Registra la preview in WebM'}>
@@ -1685,7 +1688,7 @@ export function App() {
               onClick={() => changeMode('simple')}
               title="Modalità Simple — controlli essenziali"
             >
-              SIMPLE
+              Simple
             </button>
             <button
               className={mode === 'pro' ? 'active' : ''}
@@ -1693,7 +1696,7 @@ export function App() {
               onClick={() => changeMode('pro')}
               title="Modalità Pro — tutti i pannelli"
             >
-              PRO
+              Pro
             </button>
             <button
               className={mode === 'live' ? 'active' : ''}
@@ -1701,7 +1704,7 @@ export function App() {
               onClick={() => changeMode('live')}
               title="Modalità Live — solo preview e Look Bank"
             >
-              LIVE
+              Live
             </button>
           </div>
         </div>
@@ -1728,13 +1731,13 @@ export function App() {
 
         <div className="tb-group tb-right">
           {mode !== 'live' && (
-            <button className="btn btn-sm" onClick={screenshot} title="Screenshot PNG" aria-label="Screenshot PNG">
+            <button className="btn btn-sm btn-icon" onClick={screenshot} title="Screenshot PNG" aria-label="Screenshot PNG">
               <IconCamera />
             </button>
           )}
           {(recording || mode !== 'live') && recButton}
           {mode !== 'live' && (
-            <button className="btn btn-sm" onClick={() => setShowRemote(true)} title="Remote dal telefono (QR + codice)" aria-label="Remote dal telefono (QR + codice)">
+            <button className="btn btn-sm btn-icon" onClick={() => setShowRemote(true)} title="Remote dal telefono (QR + codice)" aria-label="Remote dal telefono (QR + codice)">
               <IconPhone />
             </button>
           )}
@@ -1869,7 +1872,7 @@ export function App() {
             )}
           </span>
           <button
-            className="btn btn-sm"
+            className="btn btn-sm btn-icon"
             onClick={() => setShowHelpMenu(v => !v)}
             title="Aiuto — scorciatoie, guida, configurazione (?)"
            aria-label="Aiuto — scorciatoie, guida, configurazione (?)">
@@ -1987,6 +1990,9 @@ export function App() {
           )}
         </div>
         )}
+        {mode === 'pro' && (
+          <Splitter name="--w-left" target=".mode-pro .sidebar" axis="x" min={220} max={560} label="Larghezza della colonna sinistra" />
+        )}
 
         {/* Center — Preview (+ deck crossfader in pro, Look Bank in live) */}
         <div className={`center-area${fxCenter ? ' center-fx-on' : ''}`}>
@@ -2016,6 +2022,11 @@ export function App() {
               {outputInfo?.open ? outputInfo.display : 'proiettore non collegato'}
             </span>
           </div>
+          {fxCenter && (
+            <Splitter name="--w-preview" target=".center-fx-on .preview-container" axis="x" min={200}
+              max={() => (document.querySelector('.center-fx-on .stage-row')?.clientWidth ?? 1200) - 240}
+              label="Larghezza della preview" />
+          )}
           {mode === 'simple' && (
             <SimpleDeck engine={engine} vjEnabled={vjEnabled} onVJToggle={toggleVJ} tab={simpleTab} onTab={setSimpleTab} />
           )}
@@ -2026,6 +2037,10 @@ export function App() {
             </div>
           )}
           </div>
+          {fxCenter && (
+            <Splitter name="--h-stage" target=".center-fx-on .stage-row" axis="y" min={160}
+              max={() => Math.round(window.innerHeight * 0.75)} label="Altezza di preview e Look Bank" />
+          )}
           {mode === 'pro' && <PanelBoundary name="Deck"><DeckPanel engine={engine} /></PanelBoundary>}
           {fxCenter && <div className="center-fx"><PanelBoundary name="Effetti"><EffectPanel engine={engine} onManual={onManual} /></PanelBoundary></div>}
           {mode === 'live' && (
@@ -2103,6 +2118,9 @@ export function App() {
           // A rail of tabs with one drawer: the ten headers are always in view, the
           // open panel's body is the drawer on their left. Order follows the show:
           // what goes on the wall, how it reacts, where it comes out.
+          <>
+          <Splitter name="--w-drawer" target=".sidebar-right .panel-body" axis="x" dir={-1} min={260} max={680}
+            label="Larghezza del pannello di destra" className="splitter-drawer" />
           <div className="sidebar-right">
             <div className="rail-label">Scena</div>
             <PanelBoundary name="Overlay"><OverlayPanel engine={engine} /></PanelBoundary>
@@ -2121,6 +2139,7 @@ export function App() {
             <PanelBoundary name="MIDI"><MidiPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="Posti"><VenuePanel capture={captureVenue} apply={applyVenue} /></PanelBoundary>
           </div>
+          </>
         )}
       </div>
 

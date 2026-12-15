@@ -12,6 +12,9 @@
   color-scheme: dark;
 
   /* -- Token CDS (stessi nomi di tokens.css / Figma) -- */
+  --surface-s0: #000000;
+  --surface-s1: #1C1C1E;
+  --surface-s2: #2C2C2E;
   --surface-special-l1-d0: #000000;
   --surface-special-l0-d1: #1C1C1E;
   --surface-special-l0-d2: #2C2C2E;
@@ -39,11 +42,12 @@
   --chart-3: #5AC8DA;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
 
-  /* -- Livelli: pagina, pannello, controllo, hover -- */
-  --bg0: var(--surface-special-l1-d0);
-  --bg1: var(--surface-special-l0-d1);
-  --bg2: var(--surface-special-l0-d2);
-  --bg3: var(--surface-special-l2-d3);
+  /* -- Livelli, total black: pagina e pannelli neri, separati dai bordi;
+     il grigio resta solo nei controlli (riempimento, hover). -- */
+  --bg0: var(--surface-s0);
+  --bg1: var(--surface-s0);
+  --bg2: var(--surface-s1);
+  --bg3: var(--surface-s2);
 
   /* legacy aliases still referenced by components */
   --bg-primary: var(--bg0);
@@ -181,12 +185,13 @@ h4 {
 }
 
 /* ---- Scrollbar ---- */
-::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: var(--r-sm);
-  border: 2px solid var(--bg0);
+  background: var(--bg3);
+  border-radius: var(--r-full);
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
 
@@ -371,14 +376,14 @@ input[type="range"]:active::-webkit-slider-thumb {
   border-radius: var(--r-full);
   font-size: var(--fs-ctl);
   font-weight: 500;
-  background: var(--bg3);
+  background: var(--bg2);
   border: 1px solid transparent;
   color: var(--text-primary);
   transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast);
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--surface-special-l3-d4);
+  background: var(--bg3);
 }
 
 /* One pressed / disabled look for every button-like control */
@@ -620,21 +625,20 @@ input[type="range"]:active::-webkit-slider-thumb {
 .top-bar {
   display: flex;
   align-items: center;
-  gap: var(--s4);
-  padding: var(--s2) var(--s4);
+  gap: var(--s6);
+  padding: var(--s2) var(--s6);
   background: var(--bg1);
   border-bottom: 1px solid var(--line);
-  min-height: 40px;
+  min-height: 56px;
   flex-wrap: wrap;           /* finestra stretta: va a capo, mai tagliata */
   row-gap: var(--s2);
   flex-shrink: 0;
 }
 .top-bar .title {
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  color: var(--text-secondary);
-  letter-spacing: 1.2px;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
 }
 .top-bar .spacer { flex: 1; }
 
@@ -755,7 +759,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   display: flex;
   gap: 2px;
   padding: 2px;
-  background: var(--bg3);
+  background: var(--bg2);
   border-radius: var(--r-full);
 }
 .mode-switch button {
@@ -775,7 +779,7 @@ input[type="range"]:active::-webkit-slider-thumb {
 /* ---- Selezione: dove sei, non cosa e' sul muro. Segmento chiaro nel
    segmented control, accent/low_em sui toggle button, riga blu sulle tab. ---- */
 .mode-switch button.active {
-  background: var(--surface-special-l3-d4);
+  background: var(--bg3);
   color: var(--text-primary);
   font-weight: 600;
 }
@@ -1111,7 +1115,12 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   padding: 0;
   cursor: pointer;
   z-index: 1;
+  border-radius: 0;
 }
+/* e' un .btn solo per il comportamento: niente pillola grigia ne' scala
+   sopra la miniatura (era il glitch in hover) */
+.look-hit:hover:not(:disabled), .look-hit:active:not(:disabled) { background: none; transform: none; }
+.look-slot:has(.look-hit:hover) { border-color: var(--line-strong); }
 .look-slot img,
 .look-slot .look-num,
 .look-slot .look-name { pointer-events: none; }
@@ -1601,12 +1610,12 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   padding: var(--s2) var(--s4);
   border-radius: var(--r-full);
   border: 1px solid transparent;
-  background: var(--bg3);
+  background: var(--bg2);
   color: var(--text-secondary);
   font-size: var(--fs-xs);
   cursor: pointer;
 }
-.pill:hover:not(.active):not(:disabled) { background: var(--surface-special-l3-d4); color: var(--text-primary); }
+.pill:hover:not(.active):not(:disabled) { background: var(--bg3); color: var(--text-primary); }
 
 /* panel section tabs (EffectPanel, Simple deck) */
 .tab-bar {
@@ -1706,6 +1715,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 .pal-grid-lg { gap: var(--s2); }
 
 .pal-btn {
+  border-radius: var(--r-md);   /* riquadro su due righe: non pillola */
   min-width: 0;
   min-height: 28px;
   flex-direction: column;

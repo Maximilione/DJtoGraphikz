@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { Splitter } from '../Splitter/Splitter'
 import { addUserPalette, allPalettes, onPalettes, paletteIndexOf, paletteMover, selectionFollower, userPalettes } from '../../palettes'
 import { DEFAULT_GRADE, type Engine, type EffectId, type PostId, type TransitionType, type Grade } from '@engine/Engine'
 import type { EffectParam } from '@engine/EffectParams'
@@ -438,6 +439,8 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
         {/* ====== EFFECTS TAB ====== */}
         {section === 'fx' && (
           <div className="u-col fx-cols">
+            <Splitter name="--w-params" target=".fx-panel .fx-params" axis="x" dir={-1} min={260} max={680}
+              label="Larghezza dei parametri" className="splitter-params" />
             <div className={`fx-params u-col${search ? ' searching' : ''}`}>
             {/* Per-effect params + audio mapping */}
             <ParamControls engine={engine} key={activeEffect} />
