@@ -34,7 +34,6 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 ## 4. PROVE — vogliono una persona o un apparecchio, zero codice
 
 - [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`)
-- [ ] **Quota di localStorage piena**: salvare un preset deve dare errore e non farlo comparire in elenco (`plans/02-track-a-redesign.md:248`)
 - [ ] **I2 Uscita dentro OBS** — fatta in v0.54.0, mai provata in OBS
 - [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
 - [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
@@ -65,6 +64,7 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [x] **UI28 Nessun titolo nella UI principale** — fatto in v0.91.4-beta (204bda2): h2 attorno al bottone di ogni pannello (`Panel.tsx`, `display: contents`), h1 sul nome dell'app, nascosto solo alla vista sotto i 1500px. Albero di accessibilità via CDP: da 0 a 14 titoli
 - [x] **UI31 Glifi di stato rimasti** — fatto in v0.91.5-beta (73d56cd): 9 icone in più in `Icons.tsx` (play, pausa, passo prima/dopo, chevron giù/su/destra, avviso, spunta), e i marcatori CSS fatti con la stessa forma come mask. Restano solo ● ○ disegnati sul canvas dello spettro audio
 - [x] **A1 Auto VJ che guida camera master e Intensità** — fatto in v0.92.0-beta (c0b248b), deciso «per fase»: `PHASE_DRIVE` in `AutoVJ.ts` con override per genere (`drive`), niente campi nelle scene. Vince la mano fino alla fase dopo, «Ferma qui» lo sospende, spegnendo tornano i valori di prima · check:autovj
+- [x] **Quota di localStorage piena** — verificato il 2026-12-17 su v0.92.0-beta, senza modifiche al codice: interfaccia buildata in Chrome headless via CDP, localStorage riempito (5,2 M caratteri), poi «Salva» su un preset: compare il toast rosso «Spazio di salvataggio esaurito», il preset non entra né in elenco né in storage. Controprova a spazio libero: salvato, in elenco, toast verde
 
 ### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
 
