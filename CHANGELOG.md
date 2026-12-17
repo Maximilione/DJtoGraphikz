@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.94.3-beta] — 2026-12-17
+
+### Added
+- **`yarn check:render` (C29)**: la prima suite che guarda i pixel finali della pipeline di rendering invece dello stato. Gira l'Engine vero in due istanze, controllo e uscita (`remote`), collegate come la finestra di output: stato con `applyRemoteState`, audio con `setAudioData`. Su entrambe controlla che ci sia un'immagine, che il blackout sia nero, che il master a 0,5 dimezzi la luce, che `invert` ribalti la luminanza, che saturazione 0 lasci solo grigi, e che con una transizione colori lenta l'uscita arrivi alla palette nuova. Provata rompendo apposta cinque punti della catena: li trova tutti. Circa 17 s, in locale; come `check:enginestate` non gira in CI perché avvia Electron (12c7e43).
+
 ## [0.94.2-beta] — 2026-12-17
 
 Esce al posto della 0.94.1, la cui release si è fermata nei test prima di produrre gli installer: contiene il logo corretto della 0.94.1.
