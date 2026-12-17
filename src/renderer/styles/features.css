@@ -588,6 +588,11 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   box-shadow: 0 2px 6px rgba(0,0,0,.3), 0 24px 60px -12px rgba(0,0,0,.6);
 }
 .tb-menu > .btn { justify-content: flex-start; }
+/* Aiuto: stesso menu di Strumenti (prima stili inline con token vecchi e hover in JS) */
+.help-scrim { position: fixed; inset: 0; z-index: 900; }
+.help-menu { top: 52px; right: var(--s5); position: fixed; }
+.help-menu .btn { justify-content: flex-start; white-space: nowrap; }
+.help-key { margin-left: auto; font: 600 var(--fs-2xs) var(--font-mono); color: var(--text-secondary); }
 .tb-menu label { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); color: var(--text-secondary); min-height: var(--h-ctl); }
 .tb-menu label select { max-width: 150px; }
 .tb-menu-sub { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); background: var(--bg1); border-radius: var(--r-sm); }

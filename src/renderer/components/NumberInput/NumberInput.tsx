@@ -7,6 +7,8 @@ interface NumberInputProps {
   step: number
   onChange: (value: number) => void
   suffix?: string
+  /** spoken name: role=spinbutton needs one (SliderRow passes its label) */
+  label?: string
 }
 
 /**
@@ -17,7 +19,7 @@ interface NumberInputProps {
  * - Displays formatted value normally
  */
 export function NumberInput({
-  value, min, max, step, onChange, suffix = '',
+  value, min, max, step, onChange, suffix = '', label,
 }: NumberInputProps) {
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState('')
@@ -104,6 +106,12 @@ export function NumberInput({
       className="num-input"
       onKeyDown={handleKeyDown}
       tabIndex={0}
+      role="spinbutton"
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      aria-valuetext={`${formatValue(value, step)}${suffix}`}
     >
       {editing ? (
         <input

@@ -77,6 +77,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
               value={deviceId}
               onChange={e => setDeviceId(e.target.value)}
               className="onboarding-select"
+              aria-label="Ingresso audio"
             >
               {devices.length === 0 && <option value="">Nessun dispositivo trovato</option>}
               {devices.map(d => (

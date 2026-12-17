@@ -567,11 +567,12 @@ input[type="range"]:active::-webkit-slider-thumb {
   background: var(--text-primary);
   top: 2px;
   left: 2px;
-  transition: left var(--t-fast);
+  /* transform, non left: niente layout a ogni frame della corsa */
+  transition: transform var(--t-fast);
 }
 .toggle.active::after {
-  left: 16px;
-  background: #fff;
+  transform: translateX(14px);
+  background: var(--text-primary);
 }
 
 /* ---- Slider row ---- */
@@ -1210,6 +1211,10 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 .look-slot:focus-within .look-edit {
   opacity: 1;
 }
+/* touch e penna non hanno hover: le azioni restano sempre visibili */
+@media (hover: none) {
+  .look-slot .look-del, .look-slot .look-edit { opacity: 1; }
+}
 
 /* U3.3 — Look Bank: empty-slot save hint, rename input, drag feedback */
 .look-slot.empty::after { content: '+'; }
@@ -1332,6 +1337,8 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   flex-shrink: 0;
 }
 
+/* presa da 24px senza cambiare il disegno da 28x14 (WCAG 2.5.8) */
+.media-toggle::before { content: ''; position: absolute; inset: -5px 0; }
 .media-toggle::after {
   content: '';
   position: absolute;

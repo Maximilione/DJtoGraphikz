@@ -168,6 +168,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
     onDrop: (e: React.DragEvent) => {
       e.preventDefault()
       setDragOver(-1)
+      if (dragFrom.current < 0) return
       swapLooks(dragFrom.current, i)
       dragFrom.current = -1
     },
@@ -184,6 +185,9 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
             className={`look-slot${active === i ? ' active' : ''}${last === i ? ' last' : ''}${dragOver === i ? ' drag-over' : ''}`}
             draggable={renaming !== i}
             onDragStart={() => { dragFrom.current = i }}
+            // a cancelled drag left the old index behind: the next drop from
+            // outside (a file, another panel) swapped looks nobody dragged
+            onDragEnd={() => { dragFrom.current = -1; setDragOver(-1) }}
             {...dropHandlers(i)}
           >
             {/* The slot is a drag target and a stacking context, so it cannot
@@ -192,8 +196,26 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
             <button
               type="button"
               className="btn look-hit"
-              title={`${look.name} — click: applica · Shift+click o Shift+Invio: sovrascrivi · trascina per riordinare${i < 10 ? ` · Shift+${(i + 1) % 10} (tieni premuto: momentaneo)` : ''}`}
+              title={`${look.name} — click: applica · Shift+click o Shift+Invio: sovrascrivi · trascina o Alt+frecce per riordinare${i < 10 ? ` · Shift+${(i + 1) % 10} (tieni premuto: momentaneo)` : ''}`}
+              aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
               onClick={e => e.shiftKey ? saveLook(i) : trigger(i)}
+              onKeyDown={e => {
+                // riordino da tastiera: il drag era l'unico modo
+                if (!e.altKey) return
+                const cols = 4
+                const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.key]
+                if (d === undefined) return
+                const j = i + d
+                if (j < 0 || j >= looks.length) return
+                e.preventDefault(); e.stopPropagation()
+                swapLooks(i, j)
+                // il fuoco segue il look spostato
+                const grid = e.currentTarget.closest('.look-bank-grid')
+                requestAnimationFrame(() => {
+                  const el = grid?.querySelectorAll<HTMLElement>(':scope > .look-slot')[j]
+                  ;(el?.matches('button') ? el : el?.querySelector<HTMLElement>('.look-hit'))?.focus()
+                })
+              }}
             />
             {look.thumb ? <img src={look.thumb} alt="" />
               : <span className="look-fill" style={{ background: `linear-gradient(135deg, ${look.preset.colors.join(', ')})` }} />}
@@ -202,6 +224,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
               <input
                 className="look-rename"
                 type="text"
+                aria-label={`Nome del look ${i + 1}`}
                 value={renameText}
                 autoFocus
                 onChange={e => setRenameText(e.target.value)}

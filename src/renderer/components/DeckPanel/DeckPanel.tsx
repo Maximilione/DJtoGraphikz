@@ -126,8 +126,8 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
           {video.clips.map((c, i) => (
             <span key={c.path + i} className={`deck-clip${i === video.clip ? ' active' : ''}`} title={c.path}>
               <button className="btn btn-ghost btn-sm deck-clip-name" aria-pressed={i === video.clip} onClick={() => engine?.setVideoDeck({ clip: i })}>{c.name}</button>
-              {c.frames && <NumberInput value={c.fps ?? SEQ_DEFAULT_FPS} min={1} max={120} step={1} suffix="fps" onChange={v => setClipFps(i, v)} />}
-              <NumberInput value={c.bpm} min={40} max={300} step={1} suffix="bpm" onChange={v => setClipBpm(i, v)} />
+              {c.frames && <NumberInput value={c.fps ?? SEQ_DEFAULT_FPS} min={1} max={120} step={1} suffix="fps" label="Fotogrammi al secondo della clip" onChange={v => setClipFps(i, v)} />}
+              <NumberInput value={c.bpm} min={40} max={300} step={1} suffix="bpm" label="BPM della clip" onChange={v => setClipBpm(i, v)} />
               <button className="btn btn-sm" title="Togli la clip" onClick={() => removeClip(i)}>✕</button>
             </span>
           ))}
@@ -202,6 +202,7 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
         <NumberInput
           value={motionBlur}
           min={0} max={0.95} step={0.05}
+          label="Motion blur"
           onChange={v => { setMotionBlur(v); engine?.setMotionBlur(v) }}
         />
       </div>
