@@ -6,7 +6,6 @@ uniform float uMid;
 uniform float uHigh;
 uniform float uEnergy;
 uniform float uBeat;
-uniform float uBeatClock;
 uniform float uBassHit;
 uniform float uHighHit;
 uniform sampler2D uSpectrum;
@@ -14,12 +13,12 @@ uniform vec3 uColor1;
 uniform vec3 uColor2;
 uniform vec3 uColor3;
 uniform vec2 uResolution;
+uniform sampler2D tBufferH;   // pulsar.sim.frag: where each column's ridge lines land
 
 varying vec2 vUv;
 
 uniform float lines;
 uniform float peaks;
-uniform float flow;
 
 // Unknown Pleasures as a linescape: slices of one continuous terrain drawn
 // near-to-far with running-max hidden-line removal, in perspective, so the
@@ -27,6 +26,8 @@ uniform float flow;
 // world X keeps the sides dead flat — that is the sleeve's signature. The
 // field scrolls toward the camera locked to the beat clock, and each kick
 // raises a ridge band that then travels in with the terrain.
+// The terrain itself is pulsar.sim.frag: one texel per column and slice holds
+// where that ridge line lands on screen, so this pass only walks the lines.
 
 #define FOCAL 2.144          // 50° vertical fov
 #define EYE_Y 0.28
@@ -38,38 +39,16 @@ float hash21(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-const mat2 ROT = mat2(0.80, 0.60, -0.60, 0.80);
-
-// Value noise split in two, so the slice loop can keep the four corner hashes
-// of a lattice cell: under one pixel, neighbouring slices mostly fall in the
-// same cell, and the hashes were most of what a slice cost.
-vec4 corners(vec2 i) {
-  return vec4(hash21(i), hash21(i + vec2(1.0, 0.0)), hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)));
-}
-
-float cellNoise(vec4 c, vec2 f) {
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(c.x, c.y, f.x), mix(c.z, c.w, f.x), f.y) - 0.5;
-}
-
 void main() {
   vec2 uv = gl_FragCoord.xy / uResolution;
   float aspect = uResolution.x / uResolution.y;
   vec2 p = vec2((uv.x - 0.5) * 2.0 * aspect, (uv.y - 0.5) * 2.0);
 
-  float slices = max(12.0, floor(lines));
+  float slices = clamp(floor(lines), 12.0, 96.0);
   float amp = peaks * (0.085 + 0.135 * uEnergy + 0.06 * uMid);
 
-  // the field runs toward the camera at a fixed 0.35 world units per beat. It was
-  // uBeatClock * flow: with flow mapped to energy the whole field jumped, more
-  // the longer the set ran. `flow` now only sets how strong the kick bands are.
-  float off = uBeatClock * 0.35 + uTime * 0.02;
-  // one band per beat: the field travels exactly bandLen in that time
-  float bandLen = 0.35;
-
-  // The live spectrum, sampled once per pixel: its column depends only on
-  // screen x, which the slice loop never changes. Three taps because the raw
-  // 512 bins are noisier than the sleeve's pen.
+  // The live spectrum under this column, for the ceiling below (the ridges
+  // themselves take it in pulsar.sim.frag)
   float su = clamp(p.x / (aspect * 1.15) + 0.5, 0.0, 1.0);
   float spec = texture2D(uSpectrum, vec2(su - 0.024, 0.5)).r * 0.12
              + texture2D(uSpectrum, vec2(su - 0.011, 0.5)).r * 0.23
@@ -94,8 +73,6 @@ void main() {
   float wx = p.x / (aspect * 0.52);
   float ampWin = amp * exp(-wx * wx);
   float bandK = 0.30 + 1.10 * uBass + 0.70 * uBassHit;
-  float nowK = smoothstep(0.02, 0.22, uEnergy);
-  float invBand = 1.0 / bandLen;
   float lw = 0.0024 + 0.0012 * uHigh + 0.0016 * uHighHit + 0.0012 * uBassHit;
   float glowInv = 1.0 / (0.008 + 0.024 * uBeat);
   float glowAmp = 0.09 + 0.18 * uEnergy;
@@ -103,7 +80,7 @@ void main() {
   // ceiling on any ridge under this pixel (body <= 0.57, spikes <= 1.66, the
   // spectrum, times the band boost): a slice whose highest possible line is
   // already hidden by a nearer one, or far below the pixel, is skipped before
-  // its terrain is read. Exact for hidden lines. This is most of the frame: sky
+  // its line is read. Exact for hidden lines. This is most of the frame: sky
   // and the flat sides.
   float hMax = (0.57 + 1.66 + specRidge) * ampWin * (0.70 + bandK);
   hMax /= 1.0 + hMax * 2.4;                    // the soft ceiling below is monotone
@@ -118,8 +95,6 @@ void main() {
   // slices are all too far below the pixel, so the walk starts past them
   float fStart = 0.0;
   if (kMax < 0.0) fStart = max(0.0, floor((q0 + (lowCut + dC) / kMax) / dq) - 1.0);
-  vec2 cellA = vec2(1e9), cellB = vec2(1e9), cellC = vec2(1e9);
-  vec4 hashA = vec4(0.0), hashB = vec4(0.0), hashC = vec4(0.0);
 
   for (int i = 0; i < 96; i++) {
     float fi = fStart + float(i);
@@ -132,54 +107,8 @@ void main() {
       continue;
     }
     if (dMax <= lh) continue;
-    float z = 1.0 / q;
-    float xw = p.x / (FOCAL * q);              // world X under this pixel
-    float zw = z + off;
-
-    // kick band: ridges born on a beat, riding in with the field
-    float ph = fract(zw * invBand);
-    float bt = min(ph, 1.0 - ph) * 5.0;
-    float band = exp(-bt * bt) * min(1.0, flow * 2.857);   // flow 0.35 = full bands
-
-    // the front slices are "now": the live spectrum rides on them and melts
-    // into the procedural landscape further back. Centred a few slices in,
-    // because slice 0 projects to the very bottom edge of the frame.
-    float nt = (fi - 7.0) * (1.0 / 6.5);
-    float now = exp(-nt * nt) * nowK;
-    float gain = ampWin * (0.70 + band * bandK);
-
-    // one noise walk, two readings: the low octaves are the rolling body, the
-    // high ones sharpened into the sleeve's spikes
-    vec2 pn = vec2(xw * 2.6, zw * 1.5);
-    vec2 ci = floor(pn);
-    if (ci != cellA) { cellA = ci; hashA = corners(ci); }
-    float o1 = cellNoise(hashA, fract(pn));
-    pn = ROT * pn * 2.03;
-    ci = floor(pn);
-    if (ci != cellB) { cellB = ci; hashB = corners(ci); }
-    float o2 = cellNoise(hashB, fract(pn));
-    // the third octave is the one that changes cell most often. Before paying
-    // for it: with o3 at its ceiling (0.5), can this line reach the pixel or
-    // rise above the nearer ones? Same test as dMax, two octaves tighter.
-    float sU = max(0.0, 0.55 * o2 + 0.345) * 3.2;
-    float hU = ((0.56 * o1 + 0.28 * o2 + 0.07) * 1.15 + sU * sU * 0.42 + specRidge * now) * gain;
-    hU /= 1.0 + max(hU, 0.0) * 2.4;
-    float dU = (hU - eye) * FOCAL * q + dC;
-    if (dU < -lowCut || dU <= lh) continue;
-    pn = ROT * pn * 2.01;
-    ci = floor(pn);
-    if (ci != cellC) { cellC = ci; hashC = corners(ci); }
-    float o3 = cellNoise(hashC, fract(pn));
-    float body = 0.56 * o1 + 0.28 * o2 + 0.14 * o3;
-    float sharp = max(0.0, 0.55 * o2 + 0.45 * o3 + 0.12) * 3.2;
-    float h = (body * 1.15 + sharp * sharp * 0.42 + specRidge * now) * gain;
-
-    // soft ceiling: a loud kick band used to throw the near ridges out of the
-    // top of the frame. Monotone, so hMax and hU above take the same ceiling.
-    h /= 1.0 + max(h, 0.0) * 2.4;
-
-    float py = (h - eye) * FOCAL * q + HORIZON;
-    float d = py - p.y;
+    vec2 py = texelFetch(tBufferH, ivec2(int(gl_FragCoord.x), int(fi)), 0).rg;
+    float d = py.x + py.y - p.y;
 
     if (d > lh) {
       lh = d;
