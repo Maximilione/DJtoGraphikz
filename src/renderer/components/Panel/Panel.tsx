@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { usePanelCollapsed } from '../usePanelCollapsed'
+import { IconChevronDown, IconChevronRight } from '../Icons/Icons'
 
 interface PanelProps {
   /** Stable key for the remembered collapsed state — never the visible title. */
@@ -43,7 +44,7 @@ export function Panel({ id, title, children, defaultCollapsed = false, group, ac
         title={collapsed ? `Espandi ${title}` : `Comprimi ${title}`}
       >
         <span>{title}{active && <i className="panel-dot" title="Attivo" aria-label="Attivo" />}</span>
-        <span className="panel-chev" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
+        <span className="panel-chev" aria-hidden="true">{collapsed ? <IconChevronRight size={12} /> : <IconChevronDown size={12} />}</span>
       </button></h2>
       {!collapsed && <div className="panel-body">{children}</div>}
     </div>

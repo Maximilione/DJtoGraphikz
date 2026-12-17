@@ -6,6 +6,7 @@ import { DMX_STORE_KEY } from '../../venues'
 import {
   INPUT_WINDOW_S, judgeDisk, judgeDmx, judgeFps, judgeInput, judgeOutput, judgeRemote, worst, type Row,
 } from '../../soundcheck'
+import { IconCheck, IconClose, IconWarning } from '../Icons/Icons'
 
 interface SoundcheckProps {
   engine: Engine | null
@@ -84,7 +85,7 @@ export function Soundcheck({ engine, outputRes, onClose }: SoundcheckProps) {
   const done = ORDER.every(id => rows[id])
   const overall = done ? worst(ORDER.map(id => rows[id])) : null
   // a glyph besides the colour: red and green alone did not read from a step away, nor for everyone
-  const SC_GLYPH: Record<string, [string, string]> = { ok: ['✓', 'ok'], warn: ['!', 'attenzione'], err: ['✕', 'errore'], pending: ['…', 'in corso'] }
+  const SC_GLYPH: Record<string, [React.ReactNode, string]> = { ok: [<IconCheck size={14} />, 'ok'], warn: [<IconWarning size={14} />, 'attenzione'], err: [<IconClose size={14} />, 'errore'], pending: ['…', 'in corso'] }
 
   return (
     <div className="onboarding-backdrop" onClick={onClose}>

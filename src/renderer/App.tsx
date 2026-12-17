@@ -31,7 +31,7 @@ import { Soundcheck } from './components/Soundcheck/Soundcheck'
 import { HelpMenu } from './components/Help/HelpMenu'
 import { CheatSheet } from './components/Help/CheatSheet'
 import { QuickGuide } from './components/Help/QuickGuide'
-import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconEye, IconMonitor, IconMonitorOff } from './components/Icons/Icons'
+import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconEye, IconMonitor, IconMonitorOff, IconChevronDown, IconChevronUp, IconNext, IconPrev, IconWarning } from './components/Icons/Icons'
 import { Engine, BLEND_MODES, type EffectId, type PostId, type EngineState, type TransitionType, type Preset } from '@engine/Engine'
 import { AutoVJ, GENRE_CONFIGS, type Genre, type Phase } from '@engine/AutoVJ'
 import { PHASE_LABEL } from './components/AutoVJ/AutoVJControl'
@@ -713,7 +713,7 @@ export function App() {
     const lost = engine.audioAnalyzer.fallbackFrom
     const now = engine.audioAnalyzer.currentLabel
     setAudioFallback(lost === null ? '' :
-      `⚠ ${lost ? `Ingresso audio perso: «${lost}»` : 'L’ingresso audio scelto non è disponibile'}. In ascolto da «${now || 'ingresso predefinito'}»`
+      `${lost ? `Ingresso audio perso: «${lost}»` : 'L’ingresso audio scelto non è disponibile'}. In ascolto da «${now || 'ingresso predefinito'}»`
       + `${engine.audioAnalyzer.fallbackSameName ? ' (un’altra scheda con lo stesso nome, non quella scelta)' : ''}`
       + `${isBuiltInLabel(now) ? ' (microfono del computer: segue il rumore della sala, non il mixer)' : ''} — torna da solo appena ricompare`)
     setBpm(Math.round(engine.audioAnalyzer.getData().bpm) || 0)
@@ -1726,11 +1726,11 @@ export function App() {
           // a playlist started from the phone drove the wall with no trace in Simple
           <button
             className="btn btn-sm"
-            style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            style={{ maxWidth: 180 }}
             onClick={seqPlayer.stop}
             title="Ferma la scaletta"
           >
-            ■ {seqPlayer.playingSeq.name} {seqPlayer.stepIndex + 1}/{seqPlayer.playingSeq.steps.length}
+            <IconStop size={12} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{seqPlayer.playingSeq.name} {seqPlayer.stepIndex + 1}/{seqPlayer.playingSeq.steps.length}</span>
           </button>
         )}
 
@@ -1783,7 +1783,7 @@ export function App() {
               aria-expanded={toolsOpen}
               title="Strumenti: foto, registrazione, GIF, reel, telefono, soundcheck, uscita"
             >
-              {gifBusy ?? 'Strumenti'} ▾
+              {gifBusy ?? 'Strumenti'} <IconChevronDown size={12} />
             </button>
             {toolsOpen && (
               <div className="tb-menu">
@@ -1894,24 +1894,24 @@ export function App() {
       {/* Banners: one stack. Static in Simple and Pro; in Live it floats over
           the monitor, so pads and rail never move while something is wrong. */}
       <div className="banner-stack" role="alert">
-      {gpuLost && <div className="audio-banner">⚠ Preview persa (contesto grafico), ripristino in corso… il proiettore ha il suo motore</div>}
+      {gpuLost && <div className="audio-banner"><IconWarning size={14} />Preview persa (contesto grafico), ripristino in corso… il proiettore ha il suo motore</div>}
       {/* U1.2 — slim static banner: layout shifts once, no overlay on the preview */}
       {audioStatus === 'reconnecting' && (
-        <div className="audio-banner">⚠ Audio perso — riconnessione in corso…</div>
+        <div className="audio-banner"><IconWarning size={14} />Audio perso — riconnessione in corso…</div>
       )}
       {/* a standing condition, so a banner and not a toast; clears by itself when the input is back */}
-      {audioFallback && <div className="audio-banner">{audioFallback}</div>}
+      {audioFallback && <div className="audio-banner"><IconWarning size={14} />{audioFallback}</div>}
       {/* Simple says it on the preview itself */}
       {mode !== 'simple' && silentInput && audioStatus === 'running' && (
         <div className="audio-banner">
-          ⚠ Nessun segnale da «{engine?.audioAnalyzer.currentLabel || engine?.audioAnalyzer.getFileName() || 'ingresso audio'}» — controlla il cavo, il volume in uscita dal mixer o l’ingresso scelto
+          <IconWarning size={14} />Nessun segnale da «{engine?.audioAnalyzer.currentLabel || engine?.audioAnalyzer.getFileName() || 'ingresso audio'}» — controlla il cavo, il volume in uscita dal mixer o l’ingresso scelto
         </div>
       )}
       {/* Live has no Audio panel: an input that never came up (permission,
           card busy) had only a grey dot. A stop by the user is not a condition. */}
       {mode === 'live' && engine && audioStatus === 'stopped' && !engine.audioAnalyzer.isUserStopped() && (
         <div className="audio-banner" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--s5)' }}>
-          <span>⚠ Audio fermo{engine.audioAnalyzer.lastError ? ` — ${engine.audioAnalyzer.lastError}` : ''}</span>
+          <span className="u-row" style={{ gap: 'var(--s2)' }}><IconWarning size={14} />Audio fermo{engine.audioAnalyzer.lastError ? ` — ${engine.audioAnalyzer.lastError}` : ''}</span>
           <button className="btn btn-sm" onClick={() => {
             const a = engine.audioAnalyzer, s = loadAudioSettings()
             // start() rebuilds the graph: the saved settings go back in after it
@@ -2021,7 +2021,7 @@ export function App() {
                 onClick={togglePreviewCompact}
                 title={previewCompact ? 'Espandi la preview' : 'Riduci la preview (i pannelli prendono lo spazio)'}
               >
-                {previewCompact ? '▴ espandi' : '▾ riduci'}
+                {previewCompact ? <><IconChevronUp size={12} /> espandi</> : <><IconChevronDown size={12} /> riduci</>}
               </button>
             )}
             {/* U4.2 — bordo che lampeggia sul beat (opacity via DOM diretto) */}
@@ -2103,7 +2103,7 @@ export function App() {
                     {seqPlayer.sequences.map((sq, i) => <option key={i} value={i}>{sq.name} · {sq.steps.length}</option>)}
                   </select>
                   <div className="u-row">
-                    <button className="btn" disabled={!seqPlayer.playing} onClick={seqPlayer.prev} title="Passo precedente" aria-label="Passo precedente">◀</button>
+                    <button className="btn" disabled={!seqPlayer.playing} onClick={seqPlayer.prev} title="Passo precedente" aria-label="Passo precedente"><IconPrev size={14} /></button>
                     <button
                       className={`btn${seqPlayer.playing ? ' btn-primary' : ''}`}
                       style={{ flex: 1 }}
@@ -2113,7 +2113,7 @@ export function App() {
                     >
                       {seqPlayer.playing && seqPlayer.playingSeq ? `Ferma · ${seqPlayer.stepIndex + 1}/${seqPlayer.playingSeq.steps.length}` : 'Avvia'}
                     </button>
-                    <button className="btn" disabled={!seqPlayer.playing} onClick={seqPlayer.next} title="Passo successivo" aria-label="Passo successivo">▶</button>
+                    <button className="btn" disabled={!seqPlayer.playing} onClick={seqPlayer.next} title="Passo successivo" aria-label="Passo successivo"><IconNext size={14} /></button>
                   </div>
                 </div>
               </div>

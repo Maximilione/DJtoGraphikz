@@ -18,7 +18,7 @@ import { Panel } from '../Panel/Panel'
 import { effectLabel } from '../../catalog'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { saveBlob } from '../../download'
-import { IconArrowDown, IconArrowUp, IconClose, IconDuplicate, IconEdit } from '../Icons/Icons'
+import { IconArrowDown, IconArrowUp, IconClose, IconDuplicate, IconEdit, IconPlay, IconStop } from '../Icons/Icons'
 
 interface PresetPanelProps {
   engine: Engine | null
@@ -516,7 +516,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
                     {p.name}
                   </span>
                   <button className="btn btn-secondary btn-sm" onClick={() => applyPreset(p)} title="Applica preset" aria-label="Applica preset">
-                    ▶
+                    <IconPlay size={12} />
                   </button>
                   <button className="btn btn-secondary btn-sm" onClick={() => {
                     addStep(p.name, p)
@@ -585,7 +585,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
                   <span className="row-sub" style={{ flexShrink: 0 }}>
                     {seq.steps.length} passi · {usesHold(seq.mode) ? `${totalHold(seq)}${HOLD_LIMITS[seq.mode].unit}` : MODE_LABELS[seq.mode].toLowerCase()}
                   </span>
-                  <button className="btn btn-secondary btn-sm" onClick={() => startSequence(seq)} disabled={playing && playingSeq === seq} title="Avvia la scaletta" aria-label="Avvia la scaletta">▶</button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => startSequence(seq)} disabled={playing && playingSeq === seq} title="Avvia la scaletta" aria-label="Avvia la scaletta"><IconPlay size={12} /></button>
                   <button className="btn btn-secondary btn-sm" onClick={() => editSequence(i)} title="Apri nell'editor" aria-label="Apri nell'editor"><IconEdit size={14} /></button>
                   <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)' }} onClick={() => deleteSequence(i)} title="Elimina la scaletta" aria-label="Elimina la scaletta"><IconClose size={14} /></button>
                 </div>
@@ -646,7 +646,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
                         title="Nome del passo"
                         style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}
                       />
-                      <button className={`btn btn-ghost btn-sm${trialStep === i ? ' active' : ''}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? '■' : 'Prova'}</button>
+                      <button className={`btn btn-ghost btn-sm${trialStep === i ? ' active' : ''}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? <IconStop size={12} /> : 'Prova'}</button>
                       {/* riordino senza mouse: il drag era l'unico modo */}
                       <button className="btn btn-ghost btn-sm" title="Sposta su" aria-label="Sposta il passo su" disabled={i === 0}
                         onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i - 1) }))}><IconArrowUp size={14} /></button>

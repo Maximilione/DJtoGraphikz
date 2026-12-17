@@ -3,6 +3,7 @@ import { listAudioInputs, pickInput } from '../../audioDevices'
 import { GENRE_CONFIGS, type Genre } from '@engine/AutoVJ'
 import { seedFactoryLooks } from '../../factoryLooks'
 import { useModal } from '../../useModal'
+import { IconCheck, IconPlay } from '../Icons/Icons'
 
 export interface OnboardingResult {
   deviceId: string
@@ -60,7 +61,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
         <div className="onboarding-steps">
           {steps.map((label, i) => (
             <div key={label} className={`onboarding-step${i === step ? ' active' : ''}${i < step ? ' done' : ''}`}>
-              <span className="dot">{i < step ? '✓' : i + 1}</span>
+              <span className="dot">{i < step ? <IconCheck size={12} /> : i + 1}</span>
               {label}
             </div>
           ))}
@@ -166,7 +167,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
               className="btn btn-primary onboarding-start"
               onClick={() => finish({ deviceId, genre, autoVJ })}
             >
-              ▶ INIZIA
+              <IconPlay size={14} /> INIZIA
             </button>
           )}
         </div>

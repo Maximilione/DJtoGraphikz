@@ -1,6 +1,7 @@
 import type { Genre, Phase } from '@engine/AutoVJ'
 import { GENRES, effectLabel } from '../../catalog'
 import type { EffectId } from '@engine/Engine'
+import { IconPause, IconPlay } from '../Icons/Icons'
 
 interface AutoVJControlProps {
   enabled: boolean
@@ -53,7 +54,7 @@ export function AutoVJControl({ enabled, genre, status, onToggle, onGenre, held 
           onClick={() => onHold(!held)}
           title="Tiene fermo il look attuale — fasi e palette continuano a seguire la musica sotto, pronte a ripartire"
         >
-          {held ? '▶ Riprendi' : '⏸ Ferma qui'}
+          {held ? <><IconPlay size={12} /> Riprendi</> : <><IconPause size={12} /> Ferma qui</>}
         </button>
       )}
       <select
