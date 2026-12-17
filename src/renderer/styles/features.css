@@ -327,6 +327,18 @@
   .tb-quick { display: none; }
   .tb-menu-quick { display: contents; }
 }
+/* finestra stretta (<1100): non ci stanno fader, trio e strumenti su una riga
+   (a 900 i fader finivano larghi 4px, sotto BLACK). La barra si compatta e i
+   fader scendono su una seconda riga, interi, con nome e valore. */
+@media (max-width: 1099px) {
+  .top-bar { gap: var(--s4); padding-inline: var(--s4); }
+  .top-bar .tb-eye { display: none; }
+  .top-bar .mode-switch button { padding-inline: var(--s4); }
+  .top-bar { flex-wrap: wrap; }
+  .top-bar .tb-faders { order: 10; flex: 1 1 100%; justify-content: flex-start; }
+  .tb-faders .fader .tb-master { flex-basis: 160px; }
+  .top-bar .tb-faders .deck-label { display: inline; }
+}
 /* il gruppo di destra non trabocca mai sopra le emergenze: si stringono i fader */
 .top-bar .tb-right { flex-shrink: 0; }
 .top-bar .tb-safety { flex-shrink: 0; }
@@ -390,6 +402,9 @@
 .mode-simple .tb-extra { display: none; }
 
 .mode-live .look-slot .look-name { font-size: var(--fs-sm); padding: 2px var(--s3); }
+/* Pro: i pad sono bassi (~22px) e numero e nome finivano uno sopra l'altro
+   ("Ł1ook 1"): il nome va a destra e lascia libero l'angolo del numero */
+.mode-pro .look-slot .look-name { text-align: right; padding-left: 30px; }
 /* in Live niente modifica/elimina: un tocco sbagliato davanti al pubblico costa un look */
 .mode-live .look-slot .look-edit, .mode-live .look-slot .look-del { display: none; }
 .mode-live .bottom-bar { font-size: var(--fs-sm); min-height: 28px; }
@@ -511,7 +526,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 }
 .sidebar-right .panel-header > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .sidebar-right .panel-header:hover { background: var(--bg1); color: var(--text-primary); }
-.sidebar-right .panel-header[aria-expanded="true"] { background: var(--bg2); color: var(--text-primary); font-weight: 600; box-shadow: inset 2px 0 0 var(--sel-line); }
+.sidebar-right .panel-header[aria-expanded="true"] { background: var(--sel-bg); color: var(--text-primary); font-weight: 600; }
 .sidebar-right .panel-chev { display: none; }
 .sidebar-right .panel-dot { margin-left: var(--s1); }
 .sidebar-right .panel-body { display: block; grid-column: 1; grid-row: 1 / -1; min-width: 0; overflow-y: auto; padding: var(--s4); background: var(--bg1); border-right: 1px solid var(--line); }
@@ -646,7 +661,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .mode-simple .sidebar { position: relative; }
 .simple-panel { gap: 0; padding: 0; min-height: 100%; }
 .sf-step { padding: var(--s5); border-bottom: 1px solid var(--line); }
-.sf-step.current { background: var(--bg2); box-shadow: inset 3px 0 0 var(--sel-line); }
+.sf-step.current { background: var(--bg2); outline: 1px solid var(--sel-line); outline-offset: -1px; }
 .sf-step.next { opacity: 0.7; }
 .sf-head { display: flex; align-items: center; gap: var(--s3); min-height: 32px; }
 .sf-num {

@@ -77,10 +77,10 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
         title={`Effetto ${fx.label}${pal ? ` — usa ${pal === 1 ? 'un solo colore' : 'due colori'} della palette` : ''} · tasto destro o S: ${fav ? 'togli dai' : 'aggiungi ai'} preferiti`}
         style={thumb ? { background: thumbBackground(thumb, isActive) } : undefined}
       >
-        <span className="fx-ico">{fx.icon}</span>
+        <span className="fx-ico" aria-hidden="true">{fx.icon}</span>
         <span className="fx-name">{fx.label}</span>
         {fav && <span className="fx-fav" aria-label="preferito">★</span>}
-        {pal && <span className="fx-pal" aria-label={`${pal} ${pal === 1 ? 'colore' : 'colori'}`}>{'●'.repeat(pal)}</span>}
+        {pal && <span className="fx-pal" role="img" aria-label={`${pal} ${pal === 1 ? 'colore' : 'colori'}`}>{Array.from({ length: pal }, (_, k) => <i key={k} />)}</span>}
       </button>
     )
   }
