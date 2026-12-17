@@ -31,7 +31,7 @@ import { Soundcheck } from './components/Soundcheck/Soundcheck'
 import { HelpMenu } from './components/Help/HelpMenu'
 import { CheatSheet } from './components/Help/CheatSheet'
 import { QuickGuide } from './components/Help/QuickGuide'
-import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconEye, IconMonitor } from './components/Icons/Icons'
+import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconEye, IconMonitor, IconMonitorOff } from './components/Icons/Icons'
 import { Engine, BLEND_MODES, type EffectId, type PostId, type EngineState, type TransitionType, type Preset } from '@engine/Engine'
 import { AutoVJ, GENRE_CONFIGS, type Genre, type Phase } from '@engine/AutoVJ'
 import { PHASE_LABEL } from './components/AutoVJ/AutoVJControl'
@@ -1928,7 +1928,7 @@ export function App() {
       {(blackout || brightness < 0.05) && (
         <div className="black-banner">
           <span>
-            ⬛ <strong>PROIETTORE NERO</strong> — {blackout ? 'blackout attivo (tasto B)' : 'master a 0%'}
+            <IconMonitorOff size={16} /> <strong>PROIETTORE NERO</strong> — {blackout ? 'blackout attivo (tasto B)' : 'master a 0%'}
           </span>
           <button
             className="btn btn-sm"

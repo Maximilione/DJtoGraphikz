@@ -49,7 +49,7 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
         <h3 style={h3Style}>Look Bank</h3>
         <p style={pStyle}>
           Griglia da 16 slot: click su uno slot vuoto salva lo stato corrente (effetto, post, colori, parametri).
-          Click su uno slot pieno lo applica; Shift+click lo sovrascrive; il pulsante ✎ lo rinomina.
+          Click su uno slot pieno lo applica; Shift+click lo sovrascrive; la matita lo rinomina.
           I primi 10 slot si richiamano con Shift+1-0. Alla prima apertura trovi 8 look di fabbrica.
         </p>
 
@@ -76,7 +76,7 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
 
         <h3 style={h3Style}>Remote: telefono, OSC, MIDI</h3>
         <p style={pStyle}>
-          Il pulsante 📱 mostra QR e codice: il telefono diventa un telecomando con look, blackout e master.
+          Il pulsante del telefono, in alto, mostra QR e codice: il telefono diventa un telecomando con look, blackout e master.
           OSC (spento di default: si accende nella stessa finestra) riceve su rete locale per integrarsi con altri software. Le superfici MIDI si mappano
           dal pannello MIDI in learn mode: giri una manopola, clicchi il controllo, fatto.
         </p>

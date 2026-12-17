@@ -4,6 +4,7 @@ import { midi, MIDI_TARGETS, bindingLabel } from '../../midi'
 import { gamepad, gpBindingLabel } from '../../gamepad'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
+import { IconClose } from '../Icons/Icons'
 
 interface MidiPanelProps {
   engine: Engine | null
@@ -85,7 +86,7 @@ export function MidiPanel({ engine }: MidiPanelProps) {
                   </button>
                   {b && (
                     <button className="btn btn-secondary btn-sm" title="Rimuovi binding"
-                      onClick={() => clearWithUndo(t.id, t.label)} aria-label={`Rimuovi binding ${t.label}`}>✕</button>
+                      onClick={() => clearWithUndo(t.id, t.label)} aria-label={`Rimuovi binding ${t.label}`}><IconClose size={14} /></button>
                   )}
                 </div>
               )
@@ -124,7 +125,7 @@ export function MidiPanel({ engine }: MidiPanelProps) {
                   onClick={() => {
                     gamepad.clearBinding(t.id)
                     pushToast(`Binding gamepad rimosso: ${t.label}`, `gp-clear-${t.id}`, { label: 'Annulla', fn: () => gamepad.setBinding(t.id, b) })
-                  }} aria-label={`Rimuovi binding gamepad ${t.label}`}>✕</button>
+                  }} aria-label={`Rimuovi binding gamepad ${t.label}`}><IconClose size={14} /></button>
               )}
             </div>
           )

@@ -6,6 +6,7 @@ import { Panel } from '../Panel/Panel'
 import { IMAGE_RE, MODEL_RE, imageMime } from '../../../shared/mediaFormats'
 import { SEQ_DEFAULT_FPS, SEQ_BEAT_CHOICES } from '../../../shared/imageSequence'
 import { useVisibleInterval } from '../useVisibleInterval'
+import { IconClose, IconCube, IconFrames, IconImage, IconVideo, IconWebcam } from '../Icons/Icons'
 
 interface OverlayPanelProps {
   engine: Engine | null
@@ -286,15 +287,15 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
       <div className="u-col">
         <div className="media-add">
           <button onClick={importImage} disabled={busy !== null} title="Importa un'immagine o una GIF come overlay">
-            {busy === 'img' ? 'Carico…' : '🖼 Immagine/GIF'}
+            {busy === 'img' ? 'Carico…' : <><IconImage size={14} /> Immagine/GIF</>}
           </button>
           <button onClick={importVideo} disabled={busy !== null} title="Importa un video come overlay">
-            {busy === 'video' ? 'Carico…' : '🎬 Video'}
+            {busy === 'video' ? 'Carico…' : <><IconVideo size={14} /> Video</>}
           </button>
           <button onClick={importSequence} disabled={busy !== null} title="Importa una cartella di frame numerati (PNG/JPG/WebP/AVIF, con alpha) come overlay animato">
-            {busy === 'seq' ? 'Carico…' : '🎞 Sequenza'}
+            {busy === 'seq' ? 'Carico…' : <><IconFrames size={14} /> Sequenza</>}
           </button>
-          <button onClick={onWebcamClick} title="Aggiungi la webcam come overlay">📷 Webcam</button>
+          <button onClick={onWebcamClick} title="Aggiungi la webcam come overlay"><IconWebcam size={14} /> Webcam</button>
         </div>
 
         {webcamChoices && (
@@ -496,13 +497,13 @@ function LibraryRow({ item, disabled, onAdd, onDelete }: {
         title={isModel ? "Usa come modello dell'effetto Mesh (cambia l'effetto in onda)" : 'Aggiungi come overlay'}>
         {isImage && !broken
           ? <img className="media-lib-thumb" src={thumbUrl(item.path)} loading="lazy" decoding="async" alt="" onError={() => setBroken(true)} />
-          : <span className="media-lib-icon">{isImage ? '🖼' : isModel ? '🧊' : '🎬'}</span>}
+          : <span className="media-lib-icon" aria-hidden="true">{isImage ? <IconImage size={18} /> : isModel ? <IconCube size={18} /> : <IconVideo size={18} />}</span>}
         <span className="media-lib-name">{item.name}</span>
         <span className="media-badge">{isImage ? (/\.gif$/i.test(item.name) ? 'GIF' : 'IMG') : isModel ? '3D' : 'VIDEO'}</span>
       </button>
       <button className={`btn btn-ghost btn-sm danger${armed ? ' active' : ''}`} onClick={del}
         title={armed ? 'Tocca ancora: cancella dal disco, senza annulla' : 'Cancella dalla libreria'} aria-label="Cancella dalla libreria">
-        {armed ? 'Sicuro?' : '✕'}
+        {armed ? 'Sicuro?' : <IconClose size={14} />}
       </button>
     </div>
   )

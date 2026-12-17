@@ -14,7 +14,7 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 
 Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. A1–A24 e A29 fatti in v0.90.0-beta (in ARCHIVIO); restano le voci uscite lavorando. Rifare `/impeccable audit` per il punteggio nuovo.
 
-- [ ] **UI25 Icone come glifi Unicode/emoji** — icone degli effetti (Ψ, ★…), ✎ ✕ ⧉ ↑ ↓ sui pad e sui passi, 🎬 🖼️ 📼 nel pannello Media, ✨ Magic Mapping, ⬛ nel banner: serve un set disegnato, un tratto e un peso (c'è già `Icons.tsx` con poche icone SVG) · **M**
+- [x] **UI25 Icone come glifi Unicode/emoji** — fatto in v0.91.1-beta (02df776): set SVG in `Icons.tsx` per tutte le azioni; glifi per effetto tolti (miniatura + nome). Restano glifi di stato non elencati: ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck
 - [ ] **UI26 Pro a 900px con cassetto aperto** — il centro resta di 330px: la riga deck (mix, BLUR) viene tagliata in fondo. Il cassetto potrebbe sovrapporsi al centro invece di spingerlo sotto i 1100px · **S** (P2)
 - [ ] **UI27 reduced-motion** — `global.css:222` azzera ogni transizione a 0.01ms: spariscono anche i feedback utili (lampo del richiamo look, cambio stato). Serve un'alternativa per stato (dissolvenza breve) invece del taglio globale · **S** (P3)
 - [ ] **UI28 Nessun titolo nella UI principale** — i titoli dei pannelli sono bottoni, niente h1/h2 per navigare con lo screen reader · **S** (P3)

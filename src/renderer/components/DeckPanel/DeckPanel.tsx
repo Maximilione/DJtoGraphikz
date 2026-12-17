@@ -6,6 +6,7 @@ import { NumberInput } from '../NumberInput/NumberInput'
 import { pushToast } from '../Toasts/Toasts'
 import { SEQ_DEFAULT_FPS } from '../../../shared/imageSequence'
 import { EFFECT_CATEGORIES } from '../../catalog'
+import { IconClose } from '../Icons/Icons'
 
 const MASK_FIRST = BLEND_MODES.indexOf('split-v')
 const MASK_LABELS: Partial<Record<BlendMode, string>> = {
@@ -128,7 +129,7 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
               <button className="btn btn-ghost btn-sm deck-clip-name" aria-pressed={i === video.clip} onClick={() => engine?.setVideoDeck({ clip: i })}>{c.name}</button>
               {c.frames && <NumberInput value={c.fps ?? SEQ_DEFAULT_FPS} min={1} max={120} step={1} suffix="fps" label="Fotogrammi al secondo della clip" onChange={v => setClipFps(i, v)} />}
               <NumberInput value={c.bpm} min={40} max={300} step={1} suffix="bpm" label="BPM della clip" onChange={v => setClipBpm(i, v)} />
-              <button className="btn btn-sm" title="Togli la clip" onClick={() => removeClip(i)}>✕</button>
+              <button className="btn btn-sm" title="Togli la clip" aria-label="Togli la clip" onClick={() => removeClip(i)}><IconClose size={14} /></button>
             </span>
           ))}
         </div>

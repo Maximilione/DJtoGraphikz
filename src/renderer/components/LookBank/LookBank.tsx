@@ -5,6 +5,7 @@ import type { Engine } from '@engine/Engine'
 import { pushToast } from '../Toasts/Toasts'
 import { loadLooks, persistLooks, makeThumb, SLOTS, type SavedLook } from '../../looks'
 import { Panel } from '../Panel/Panel'
+import { IconClose, IconEdit } from '../Icons/Icons'
 
 /** bare: the grid alone, no Panel — Live and Simple draw it full height. A Panel folded in Pro
  *  used to take the looks away from Live as well, body unmounted. */
@@ -250,7 +251,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
                 title="Rinomina look"
                 onClick={() => { setRenameText(look.name); setRenaming(i) }}
                aria-label="Rinomina look">
-                ✎
+                <IconEdit size={14} />
               </button>
             )}
             <button
@@ -258,7 +259,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
               title="Elimina look"
               onClick={() => deleteLook(i)}
              aria-label="Elimina look">
-              ✕
+              <IconClose size={14} />
             </button>
           </div>
         ) : (

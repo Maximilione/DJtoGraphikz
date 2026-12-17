@@ -14,6 +14,7 @@ import { PaletteGrid, warnDesaturated, warnPaletteLimit } from '../PaletteGrid/P
 import { SliderRow } from '../SliderRow/SliderRow'
 import { pushToast } from '../Toasts/Toasts'
 import { POST_CATEGORIES, EFFECT_COUNT, TRANSITIONS, effectLabel, postLabel } from '../../catalog'
+import { IconArrowDown, IconArrowUp, IconClose, IconImage } from '../Icons/Icons'
 
 interface EffectPanelProps {
   engine: Engine | null
@@ -421,7 +422,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                 style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}
               />
               {search && (
-                <button className="btn btn-sm" onClick={() => setSearch('')} title="Cancella la ricerca" aria-label="Cancella la ricerca">×</button>
+                <button className="btn btn-sm" onClick={() => setSearch('')} title="Cancella la ricerca" aria-label="Cancella la ricerca"><IconClose size={14} /></button>
               )}
             </div>
 
@@ -516,7 +517,6 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                             title={`Shader ISF: ${fx.name}`}
                             className={`fx-btn fx-btn-isf${isActive ? ' active' : ''}`}
                            >
-                            <span className="fx-ico">ƒ</span>
                             <span className="fx-name">
                               {fx.name.replace(/\.(fs|frag|glsl)$/i, '')}
                             </span>
@@ -545,7 +545,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                 <div style={{ marginTop: 6 }}>
                   {customImageInputs.map(inp => (
                     <button key={inp} className="btn" style={{ marginRight: 6, marginBottom: 4 }} onClick={() => pickIsfImage(inp)}>
-                      🖼 {inp}…
+                      <IconImage size={14} /> {inp}…
                     </button>
                   ))}
                 </div>
@@ -575,9 +575,9 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                     onChange={v => setPostAmount(entry.id, v)}
                   >
                     <span className="chain-ctl">
-                      <button className="btn btn-ghost btn-sm" title="Sposta su nella catena" onClick={() => movePost(entry.id, -1)} disabled={i === 0} aria-label="Sposta su nella catena">↑</button>
-                      <button className="btn btn-ghost btn-sm" title="Sposta giù nella catena" onClick={() => movePost(entry.id, 1)} disabled={i === postChain.length - 1} aria-label="Sposta giù nella catena">↓</button>
-                      <button className="btn btn-ghost btn-sm danger" title="Disattiva effetto" onClick={() => togglePost(entry.id)} aria-label="Disattiva effetto">×</button>
+                      <button className="btn btn-ghost btn-sm" title="Sposta su nella catena" onClick={() => movePost(entry.id, -1)} disabled={i === 0} aria-label="Sposta su nella catena"><IconArrowUp size={14} /></button>
+                      <button className="btn btn-ghost btn-sm" title="Sposta giù nella catena" onClick={() => movePost(entry.id, 1)} disabled={i === postChain.length - 1} aria-label="Sposta giù nella catena"><IconArrowDown size={14} /></button>
+                      <button className="btn btn-ghost btn-sm danger" title="Disattiva effetto" onClick={() => togglePost(entry.id)} aria-label="Disattiva effetto"><IconClose size={14} /></button>
                     </span>
                   </SliderRow>
                 ))}
@@ -597,9 +597,6 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                         onClick={() => togglePost(fx.id)}
                         title={`${isActive ? 'Disattiva' : 'Attiva'} ${fx.label}`}
                        >
-                        <span style={{ fontSize: '13px', lineHeight: 1, flexShrink: 0, opacity: isActive ? 1 : 0.4 }}>
-                          {fx.icon}
-                        </span>
                         <div className={`toggle${isActive ? ' active' : ''}`} />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div className="row-title">{fx.label}</div>
