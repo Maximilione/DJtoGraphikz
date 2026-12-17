@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.91.0-beta] — 2026-12-17
+
+### Added
+- **Intensità dei post per scena (N1)**: ogni scena dell'Auto VJ può dire a che dose va ciascun post, e la dose arriva davvero all'engine (prima ogni post partiva a 1). Trance e psytrance ora hanno il caleidoscopio dal mirror (6 e 8 spicchi), e nelle pause il displace è a onde morbide invece che a rumore pieno. Le scene salvate dall'utente tengono anche le intensità (a5212d6).
+
 ## [0.90.0-beta] — 2026-12-17
 
 Dall'audit dell'interfaccia del 2026-12-17 (`/impeccable audit`, 14/20; report in `.impeccable/audit/`), lavorato con adapt, harden, optimize, colorize e polish.
