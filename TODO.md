@@ -1,6 +1,6 @@
 # DJtoGraphikz — TODO
 
-Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.91.5-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
+Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.92.0-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
 le voci aperte di questo file, di `plans/`, dell'audit del codice del 2026-11-30 e
 dell'audit dell'interfaccia del 2026-12-01. In cima quello che è rischio o lavoro
 lasciato a metà, poi quello che si vede in serata, poi il codice, poi le prove che
@@ -8,7 +8,7 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 
 ## 1. SUBITO — rischio, o lavoro a metà
 
-- [ ] **R7 Rilasciare la v0.91.5-beta** — su main dal 2026-12-17, senza tag (l'ultimo è `v0.89.0-beta`): comprende 0.90…0.91.5. Prima guardare nell'app quello che è verificato solo con typecheck, build e render headless: Alt+frecce nella Look Bank in Simple, pallini della palette, ARIA dello Splitter, riempimento della mappatura (0.90); kaleido di trance e psytrance e displace morbido in pausa con l'Auto VJ (0.91.0); icone nuove in Media, scalette e banner del proiettore nero (0.91.1); deck intero su finestra bassa (0.91.2); VoiceOver che salta da un titolo di pannello all'altro (0.91.4); icone di trasporto, banner e Soundcheck (0.91.5). Poi `DJG_GATE_PREVIEW=1 yarn check:output` e tag annotato `v0.91.5-beta — comprende 0.90…0.91.5` · zero codice
+- [ ] **R7 Rilasciare la v0.92.0-beta** — su main dal 2026-12-17, senza tag (l'ultimo è `v0.89.0-beta`): comprende 0.90…0.92.0. Prima guardare nell'app quello che è verificato solo con typecheck, build e render headless: Alt+frecce nella Look Bank in Simple, pallini della palette, ARIA dello Splitter, riempimento della mappatura (0.90); kaleido di trance e psytrance e displace morbido in pausa con l'Auto VJ (0.91.0); icone nuove in Media, scalette e banner del proiettore nero (0.91.1); deck intero su finestra bassa (0.91.2); VoiceOver che salta da un titolo di pannello all'altro (0.91.4); icone di trasporto, banner e Soundcheck (0.91.5); con l'Auto VJ acceso, Intensità e spinta della camera che seguono pausa, salita e picco, la mano che vince fino alla fase dopo, PANIC che resta a zero (0.92.0). Poi `DJG_GATE_PREVIEW=1 yarn check:output` e tag annotato `v0.92.0-beta — comprende 0.90…0.92.0` · zero codice
 
 ## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
 
@@ -23,7 +23,6 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [ ] **N2 Isocontour: cursore `pace` debole** — dopo il passaggio al clock governa solo la piccola parte di moto non spinta dai bassi (0,15 contro 1,0). Rimetterlo forte vuol dire cambiare l'aspetto di default: da decidere dopo averlo visto · **S**
 - [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
 - [ ] **N6 Pulsar e Lissajous a 4K** — 12–25 ms a fotogramma anche dopo l'alleggerimento: a 4K non tengono i 60 Hz · **M**
-- [ ] **A1 Auto VJ che guida camera master e Intensità** — oggi restano manuali anche con l'Auto VJ acceso; `Scene` non ha campi per nessuno dei due. Non è un difetto: **decisione tua** prima di toccare lo schema delle scene · **M**
 - [ ] **Q4b Altre varianti HAP e ProRes** — HapY, HapM, HapA, Hap7, HapH: oggi rifiutate con un messaggio · **M/L**
 
 ## 3. CODICE — non si vede, ma costa
@@ -57,7 +56,7 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 
 ## ARCHIVIO — fatto
 
-### Chiuse il 2026-12-17 (v0.91.0 → v0.91.5)
+### Chiuse il 2026-12-17 (v0.91.0 → v0.92.0)
 
 - [x] **N1 Intensità dei post per scena** — fatto in v0.91.0-beta (a5212d6): `Scene.amounts` fino a `setActivePosts`; mirror kaleido in trance/psy, displace 0,3 in pausa · check:autovj
 - [x] **UI25 Icone come glifi Unicode/emoji** — fatto in v0.91.1-beta (02df776): set SVG in `Icons.tsx` per tutte le azioni; glifi per effetto tolti (miniatura + nome). Restano glifi di stato non elencati: ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck
@@ -65,6 +64,7 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [x] **UI27 reduced-motion** — fatto in v0.91.3-beta (6a872ae): restano le dissolvenze di colore, bordo e opacità, scattano solo transform e lo scivolamento del toast. Verificato con Chrome headless e `--force-prefers-reduced-motion` sul CSS buildato
 - [x] **UI28 Nessun titolo nella UI principale** — fatto in v0.91.4-beta (204bda2): h2 attorno al bottone di ogni pannello (`Panel.tsx`, `display: contents`), h1 sul nome dell'app, nascosto solo alla vista sotto i 1500px. Albero di accessibilità via CDP: da 0 a 14 titoli
 - [x] **UI31 Glifi di stato rimasti** — fatto in v0.91.5-beta (73d56cd): 9 icone in più in `Icons.tsx` (play, pausa, passo prima/dopo, chevron giù/su/destra, avviso, spunta), e i marcatori CSS fatti con la stessa forma come mask. Restano solo ● ○ disegnati sul canvas dello spettro audio
+- [x] **A1 Auto VJ che guida camera master e Intensità** — fatto in v0.92.0-beta (c0b248b), deciso «per fase»: `PHASE_DRIVE` in `AutoVJ.ts` con override per genere (`drive`), niente campi nelle scene. Vince la mano fino alla fase dopo, «Ferma qui» lo sospende, spegnendo tornano i valori di prima · check:autovj
 
 ### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
 

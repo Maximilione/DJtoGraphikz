@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.92.0-beta] — 2026-12-17
+
+### Added
+- **L'Auto VJ guida Intensità e spinta della camera (A1)**: a ogni fase imposta la macro Intensità e la spinta sul kick della camera master. In pausa è calma, nella salita cresce, al picco è piena con la spinta; hard tekno e gabber spingono di più, minimal e ambient di meno. Se muovi tu il fader o la camera vince la tua mano fino alla fase dopo, con «Ferma qui» non cambia niente, e spegnendo l'Auto VJ tornano i valori che avevi. PANIC azzera comunque l'intensità (c0b248b).
+
 ## [0.91.5-beta] — 2026-12-17
 
 ### Fixed
