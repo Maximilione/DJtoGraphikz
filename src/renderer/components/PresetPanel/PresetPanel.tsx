@@ -6,7 +6,7 @@ import { presetShapeOk } from '@engine/EffectParams'
 import { loadLooks, makeThumb, type SavedLook } from '../../looks'
 import {
   migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval,
-  packSequences, unpackSequences, usedMedia, localizeSequences, nextTask, MEDIA_CAP_BYTES, BUNDLE_FILE_CAP_BYTES, type LibraryFile,
+  packSequences, readBundle, usedMedia, localizeSequences, nextTask, MEDIA_CAP_BYTES, BUNDLE_FILE_CAP_BYTES, type LibraryFile,
   usesHold, HOLD_LIMITS, MODE_LABELS, type Sequence, type SequenceStep, type SequenceMode, type StepOverlay,
 } from './sequences'
 import { readStepImage, type SequencePlayer } from './useSequencePlayer'
@@ -28,6 +28,25 @@ interface PresetPanelProps {
 
 const STORAGE_KEY_PRESETS = 'djtographikz-presets'
 const MEDIA_CAP_MB = MEDIA_CAP_BYTES / (1024 * 1024)
+
+/**
+ * readBundle in a worker: the window keeps painting while a big export is
+ * parsed. A worker that cannot start falls back to reading it here.
+ * Rejects on a file that is not JSON.
+ */
+function unpackInWorker(file: File): ReturnType<typeof readBundle> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./unpack.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = (e: MessageEvent<{ ok: Awaited<ReturnType<typeof readBundle>> | null }>) => {
+      worker.terminate()
+      if (e.data.ok) resolve(e.data.ok)
+      else reject(new Error('File non leggibile'))
+    }
+    worker.onmessageerror = () => { worker.terminate(); reject(new Error('File non leggibile')) }
+    worker.onerror = (e) => { e.preventDefault(); worker.terminate(); readBundle(file).then(resolve, reject) }
+    worker.postMessage(file)
+  })
+}
 
 /**
  * A preset as this app writes it. An imported file used to be checked on its
@@ -411,9 +430,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
       const created: string[] = []
       try {
         pushToast('Importazione: lettura del file…', 'seq-import')
-        const text = await file.text()
-        await nextTask()
-        const { sequences: imported, media, refused } = unpackSequences(JSON.parse(text))
+        const { sequences: imported, media, refused } = await unpackInWorker(file)
         if (!imported.length) {
           pushToast('Nessuna scaletta nel file', 'seq-import', undefined, 'err')
           return

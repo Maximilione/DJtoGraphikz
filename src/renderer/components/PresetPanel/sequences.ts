@@ -453,6 +453,15 @@ export function unpackSequences(
   return { sequences: migrateAll(b.sequences), media, refused }
 }
 
+/**
+ * An export file as picked by the user → unpacked. Runs in unpack.worker.ts:
+ * a 128 MB file held the window for ~84 ms in JSON.parse alone, a visible
+ * stall on the projector. Throws on a file that is not JSON.
+ */
+export async function readBundle(file: Blob): Promise<ReturnType<typeof unpackSequences>> {
+  return unpackSequences(JSON.parse(await file.text()))
+}
+
 /** The media keys the steps actually use: a picture no step shows is not worth a place in the library */
 export function usedMedia(seqs: Sequence[]): Set<string> {
   const used = new Set<string>()
