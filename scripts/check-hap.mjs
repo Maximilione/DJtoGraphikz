@@ -292,6 +292,7 @@ const cases = ${JSON.stringify(cases)}, frag = ${JSON.stringify(frag)}, W = ${W}
 const out = {}
 try {
   const gl = document.createElement('canvas').getContext('webgl2')
+  if (!gl) throw new Error('WebGL2 non disponibile in Chrome headless')
   const dbg = gl.getExtension('WEBGL_debug_renderer_info')
   out.renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
   const s3tc = gl.getExtension('WEBGL_compressed_texture_s3tc'), bptc = gl.getExtension('EXT_texture_compression_bptc')
@@ -329,7 +330,10 @@ document.getElementById('out').textContent = JSON.stringify(out)
   const dir = mkdtempSync(join(tmpdir(), 'djg-hap-gpu-'))
   try {
     writeFileSync(join(dir, 'gpu.html'), page)
-    const r = spawnSync(CHROME, ['--headless=new', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${join(dir, 'profile')}`, '--dump-dom', 'file://' + join(dir, 'gpu.html')], { timeout: 60000 })
+    // Linux (CI) non ha GPU: SwiftShader esplicito. Senza questi flag Chrome a volte non ripiega da solo
+    // sul software e getContext('webgl2') torna null (release v0.94.1 fermata così). Su Mac resta la GPU vera.
+    const sw = process.platform === 'linux' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []
+    const r = spawnSync(CHROME, ['--headless=new', '--no-first-run', '--no-default-browser-check', ...sw, `--user-data-dir=${join(dir, 'profile')}`, '--dump-dom', 'file://' + join(dir, 'gpu.html')], { timeout: 60000 })
     const m = /<pre id="out">(.*?)<\/pre>/s.exec(r.stdout?.toString() ?? '')
     assert.ok(m, 'Chrome headless non ha risposto: ' + (r.stderr?.toString().slice(-400) ?? r.error))
     const res = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'))
