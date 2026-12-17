@@ -22,14 +22,15 @@ const bundle = join(out, 'sequences.cjs')
 const playerBundle = join(out, 'player.cjs')
 const mainBundle = join(out, 'ipc.cjs')
 
-for (const [src, dst] of [['sequences.ts', bundle], ['sequencePlayer.ts', playerBundle]]) {
+const workerBundle = join(out, 'worker.cjs')
+for (const [src, dst] of [['sequences.ts', bundle], ['sequencePlayer.ts', playerBundle], ['unpack.worker.ts', workerBundle]]) {
   execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/components/PresetPanel', src),
     '--bundle', '--format=cjs', '--platform=node', `--outfile=${dst}`],
     { cwd: REPO, stdio: 'pipe' })
 }
 
 const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, usesHold,
-  packSequences, unpackSequences, localizeSequences, usedMedia, isImageDataUrl, freeName, dataUrlBytes, BUNDLE_FORMAT } =
+  packSequences, unpackSequences, readBundle, localizeSequences, usedMedia, isImageDataUrl, freeName, dataUrlBytes, BUNDLE_FORMAT } =
   await import('file://' + bundle)
 // main's side of the same door; `electron` is only touched inside setupIpcHandlers
 writeFileSync(join(out, 'electron.cjs'), 'module.exports = {}')
@@ -471,6 +472,29 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   const legacyNames = migrate({ presets: [{ ...good, name: 9 }, good] })
   assert.deepEqual(legacyNames.steps.map(s => s.name), ['Senza nome', 'buono'])
   console.log('scaletta di terzi: nomi stringa, transizioni note, look malformati fuori')
+}
+
+// N11: the import file is read and parsed in a worker, the window keeps painting.
+// The worker answers { ok: result } or { ok: null } on a file that is not JSON —
+// PresetPanel shows the same toasts as when this ran on the main thread
+{
+  const png = 'data:image/png;base64,AAAA'
+  const file = new Blob([JSON.stringify({ format: BUNDLE_FORMAT, version: 2, sequences: [legacy], media: { 'a.png': png, 'x.html': png } })])
+  const direct = await readBundle(file)
+  assert.deepEqual([direct.sequences[0].steps.length, [...direct.media.keys()], direct.refused], [3, ['a.png'], ['x.html']])
+  await assert.rejects(readBundle(new Blob(['{non json'])), SyntaxError, 'JSON rotto: rifiuto, il pannello dice "File non leggibile"')
+  const posted = []
+  globalThis.self = { postMessage: m => posted.push(m) }
+  await import('file://' + workerBundle)
+  for (const data of [file, new Blob(['{non json']), new Blob(['[]'])]) await self.onmessage({ data })
+  assert.deepEqual(posted[0].ok.sequences, direct.sequences, 'il worker restituisce lo stesso risultato di readBundle')
+  assert.ok(posted[0].ok.media instanceof Map && posted[0].ok.media.get('a.png') === png)
+  // the reply must survive structured clone (postMessage): Map and plain data only
+  assert.deepEqual(structuredClone(posted[0]).ok.refused, ['x.html'])
+  assert.equal(posted[1].ok, null, 'file non JSON: nessun risultato, nessuna eccezione nel worker')
+  assert.deepEqual(posted[2].ok.sequences, [], 'file vuoto: "Nessuna scaletta nel file" come prima')
+  delete globalThis.self
+  console.log('N11: lettura e parse del file di import nel worker, stessi esiti di prima')
 }
 
 rmSync(out, { recursive: true, force: true })
