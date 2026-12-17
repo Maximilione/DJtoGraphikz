@@ -157,3 +157,51 @@ export const IconMonitorOff = icon(
     <path d="M5.5 14h5M8 11.3V14M2.4 1.4l11.2 11.2" />
   </>
 )
+
+// UI31 — transport, chevrons and status marks (▶ ◀ ⏸ ❚❚ ▾ ▴ ▸ ⚠ ✓) on the same grid
+
+export const IconPlay = icon(
+  <path d="M5 3.2v9.6c0 .5.5.8.9.5l7-4.8c.4-.3.4-.8 0-1.1l-7-4.8c-.4-.2-.9 0-.9.6Z" fill="currentColor" />
+)
+
+export const IconPause = icon(
+  <path d="M5.2 3.4v9.2M10.8 3.4v9.2" strokeWidth={2.4} />
+)
+
+export const IconPrev = icon(
+  <>
+    <path d="M11.6 3.6v8.8c0 .5-.5.7-.9.5L4.8 8.5c-.4-.3-.4-.7 0-1l5.9-4.4c.4-.2.9 0 .9.5Z" fill="currentColor" />
+    <path d="M3.4 3.4v9.2" />
+  </>
+)
+
+export const IconNext = icon(
+  <>
+    <path d="M4.4 3.6v8.8c0 .5.5.7.9.5l5.9-4.4c.4-.3.4-.7 0-1L5.3 3.1c-.4-.2-.9 0-.9.5Z" fill="currentColor" />
+    <path d="M12.6 3.4v9.2" />
+  </>
+)
+
+export const IconChevronDown = icon(
+  <path d="M4 6l4 4 4-4" />
+)
+
+export const IconChevronUp = icon(
+  <path d="M4 10l4-4 4 4" />
+)
+
+export const IconChevronRight = icon(
+  <path d="M6 4l4 4-4 4" />
+)
+
+export const IconWarning = icon(
+  <>
+    <path d="M7.1 2.4c.4-.7 1.4-.7 1.8 0l5.4 9.6c.4.7-.1 1.5-.9 1.5H2.6c-.8 0-1.3-.8-.9-1.5l5.4-9.6Z" />
+    <path d="M8 6.2v3" />
+    <circle cx="8" cy="11.2" r="0.6" fill="currentColor" stroke="none" />
+  </>
+)
+
+export const IconCheck = icon(
+  <path d="M3.2 8.4l3 3 6.6-6.8" />
+)

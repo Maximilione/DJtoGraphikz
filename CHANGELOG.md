@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.91.5-beta] — 2026-12-17
+
+### Fixed
+- **Ultimi glifi Unicode (UI31)**: ▶ ◀ ⏸ ❚❚ ■ ▾ ▴ ▸ ⚠ ✓ diventano icone dello stesso set disegnato: banner di audio e anteprima, trasporto del brano e delle scalette, «Ferma qui» dell'Auto VJ, frecce dei pannelli e delle categorie di effetti, menu Strumenti, Soundcheck, primo avvio, passi di Simple. Restano solo i segni disegnati dentro lo spettro audio (73d56cd).
+
 ## [0.91.4-beta] — 2026-12-17
 
 ### Fixed

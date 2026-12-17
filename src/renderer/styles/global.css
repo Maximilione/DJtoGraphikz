@@ -349,8 +349,8 @@ input[type="range"]:active::-webkit-slider-thumb {
 .panel-chev {
   order: -1;
   width: 12px;
-  text-align: center;
-  font-size: var(--fs-xs);
+  display: flex;
+  justify-content: center;
   color: var(--text-muted);
   line-height: 1;
 }
@@ -1690,8 +1690,9 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   border-bottom: 1px solid var(--line); margin-bottom: var(--s2);
 }
 .fx-cat > summary::-webkit-details-marker { display: none; }
-.fx-cat > summary::before { content: '▾'; width: 10px; }
-.fx-cat:not([open]) > summary::before { content: '▸'; }
+/* UI31: the chevron of Icons.tsx as a mask, it takes the text colour */
+.fx-cat > summary::before { content: ''; width: 12px; height: 12px; flex-shrink: 0; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") center / contain no-repeat; }
+.fx-cat:not([open]) > summary::before { transform: rotate(-90deg); }
 .fx-cat-n { font-weight: 400; letter-spacing: 0; }
 .fx-cat-on { margin-left: auto; color: var(--state-air); font-weight: 400; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Simple mode: the same grid, roomier rows for a bigger target in the dark */

@@ -6,6 +6,7 @@ import { getPlugins, isPluginEnabled, onPlugins, refreshPlugins, setPluginEnable
 import { migrateAll, type Sequence } from './sequences'
 import { pushToast } from '../Toasts/Toasts'
 import type { LoadedPlugin } from '../../../shared/plugins'
+import { IconPlay } from '../Icons/Icons'
 
 interface Props {
   engine: Engine | null
@@ -86,7 +87,7 @@ export function PluginPanel({ engine, sequences, persist }: Props) {
             {on && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                 {p.effects.map(fx => <button key={fx.id} className="btn btn-secondary btn-sm" title={`Effetto plugin ${fx.id}${fx.description ? ' — ' + fx.description : ''}`} onClick={() => runEffect(p, fx)}>{fx.name}</button>)}
-                {p.presets.map(x => <button key={x.id} className="btn btn-secondary btn-sm" title={`Preset plugin ${x.id}`} onClick={() => apply(x.preset)}>▶ {String(x.preset.name)}</button>)}
+                {p.presets.map(x => <button key={x.id} className="btn btn-secondary btn-sm" title={`Preset plugin ${x.id}`} onClick={() => apply(x.preset)}><IconPlay size={12} /> {String(x.preset.name)}</button>)}
                 {p.sequences.map(x => <button key={x.id} className="btn btn-secondary btn-sm" title={`Aggiunge la scaletta alle tue (${x.id})`} onClick={() => addSequence(x.sequence)}>+ scaletta {String(x.sequence.name)}</button>)}
                 {p.palettes.length > 0 && <span className="u-hint">{p.palettes.length} palette nella griglia colori</span>}
               </div>

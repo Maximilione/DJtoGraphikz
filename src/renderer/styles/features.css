@@ -18,6 +18,9 @@
 
 /* U1.2 — banner audio: static, il layout si sposta una volta sola (niente overlay) */
 .audio-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   background: var(--state-armed-bg);
   border-bottom: 1px solid var(--warning);
   color: var(--warning);
@@ -298,7 +301,7 @@
 .onboarding-card.soundcheck { width: 460px; }
 .sc-list { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: var(--s2); }
 .sc-row { display: grid; grid-template-columns: 14px 150px 1fr; align-items: baseline; gap: var(--s3); font-size: var(--fs-sm); }
-.sc-dot { color: var(--text-muted); font-weight: 700; text-align: center; }
+.sc-dot { color: var(--text-muted); font-weight: 700; display: flex; justify-content: center; align-self: start; margin-top: 2px; }
 .sc-dot.ok { color: var(--accent); }
 .sc-dot.warn { color: var(--warning); }
 .sc-dot.err { color: var(--danger); }
@@ -679,9 +682,8 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   flex-shrink: 0;
 }
 .sf-step.done .sf-num { background: var(--text-primary); color: var(--on-fill); }
-.sf-step.done .sf-num::before { content: '✓'; }
 .sf-step.done .sf-num { font-size: 0; }
-.sf-step.done .sf-num::before { font-size: var(--fs-sm); }
+.sf-step.done .sf-num::before { content: ''; width: 12px; height: 12px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3 3 6.6-6.8'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4l3 3 6.6-6.8'/%3E%3C/svg%3E") center / contain no-repeat; }
 .sf-title { font-size: var(--fs-lg); font-weight: 600; color: var(--text-primary); }
 .sf-sum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-secondary); text-align: right; }
 .sf-body { display: flex; flex-direction: column; gap: var(--s4); margin-top: var(--s4); }

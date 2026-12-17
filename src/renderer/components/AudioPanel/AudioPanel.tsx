@@ -17,6 +17,7 @@ import { Panel } from '../Panel/Panel'
 import { useVisibleInterval } from '../useVisibleInterval'
 // one source of truth: a venue profile rewrites this very store (P2)
 import { AUDIO_STORE_KEY } from '../../venues'
+import { IconPause, IconPlay } from '../Icons/Icons'
 
 interface AudioPanelProps {
   engine: Engine | null
@@ -551,7 +552,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
                 title={file.playing ? 'Pausa' : 'Riproduci'}
                 style={{ width: '52px' }}
               >
-                {file.playing ? '❚❚' : '▶'}
+                {file.playing ? <IconPause size={14} /> : <IconPlay size={14} />}
               </button>
               <input
                 type="range"
