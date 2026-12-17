@@ -39,6 +39,14 @@ interface Props {
 
 export function Splitter({ name, target, axis, dir = 1, min, max, label, className = '' }: Props) {
   const ref = React.useRef<HTMLDivElement>(null)
+  // a handle unmounted mid-drag (mode switch) gets no pointerup: end it here,
+  // or is-resizing-x stays on <body> with its global cursor
+  const endDrag = React.useRef<(() => void) | null>(null)
+  React.useEffect(() => () => endDrag.current?.(), [])
+  React.useEffect(() => {
+    const t = requestAnimationFrame(() => { const c = current(); if (c !== null) announce(Math.round(c)) })
+    return () => cancelAnimationFrame(t)
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const maxNow = () => Math.max(min, typeof max === 'function' ? max() : max)
   // aria-valuenow/min/max: a focusable separator must say how big it is
   const announce = (px: number, hi = maxNow()) => {
@@ -80,12 +88,14 @@ export function Splitter({ name, target, axis, dir = 1, min, max, label, classNa
     // pointermove that was a forced layout on every event, next to the preview
     const hi = maxNow()
     let pos = p0
+    endDrag.current = () => up()
     let raf = 0
     const move = (ev: PointerEvent) => {
       pos = axis === 'x' ? ev.clientX : ev.clientY
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; set(start + dir * (pos - p0), hi) })
     }
     const up = () => {
+      endDrag.current = null
       if (raf) { cancelAnimationFrame(raf); raf = 0; set(start + dir * (pos - p0), hi) }
       handle.removeEventListener('pointermove', move)
       handle.removeEventListener('pointerup', up)
@@ -123,7 +133,10 @@ export function Splitter({ name, target, axis, dir = 1, min, max, label, classNa
       tabIndex={0}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
-      onDoubleClick={() => { resetSize(name); window.dispatchEvent(new Event('resize')) }}
+      onDoubleClick={() => {
+        resetSize(name); window.dispatchEvent(new Event('resize'))
+        const c = current(); if (c !== null) announce(Math.round(c))
+      }}
     />
   )
 }

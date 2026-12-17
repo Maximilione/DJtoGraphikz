@@ -202,17 +202,22 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
               onKeyDown={e => {
                 // riordino da tastiera: il drag era l'unico modo
                 if (!e.altKey) return
-                const cols = 4
+                const grid = e.currentTarget.closest('.look-bank-grid')
+                if (!grid) return
+                // colonne vere della griglia (Simple e' auto-fill: 2, 4, 6...)
+                const cols = Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length)
                 const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.key]
                 if (d === undefined) return
-                const j = i + d
-                if (j < 0 || j >= looks.length) return
                 e.preventDefault(); e.stopPropagation()
+                const slots = grid.querySelectorAll<HTMLElement>(':scope > .look-slot')
+                // mai dentro uno slot nascosto (Simple compatto): il look sparirebbe
+                let j = i + d
+                while (j >= 0 && j < slots.length && slots[j].offsetParent === null) j += Math.sign(d)
+                if (j < 0 || j >= slots.length) return
                 swapLooks(i, j)
                 // il fuoco segue il look spostato
-                const grid = e.currentTarget.closest('.look-bank-grid')
                 requestAnimationFrame(() => {
-                  const el = grid?.querySelectorAll<HTMLElement>(':scope > .look-slot')[j]
+                  const el = grid.querySelectorAll<HTMLElement>(':scope > .look-slot')[j]
                   ;(el?.matches('button') ? el : el?.querySelector<HTMLElement>('.look-hit'))?.focus()
                 })
               }}
