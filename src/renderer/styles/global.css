@@ -183,6 +183,7 @@ html, body, #root {
 }
 
 /* ---- Heading hierarchy inside panels ---- */
+.panel-heading { display: contents; }
 h1 { font-size: var(--fs-xl); font-weight: 700; }
 h2 { font-size: var(--fs-lg); font-weight: 700; }
 h3 { font-size: var(--fs-md); font-weight: 600; }
@@ -652,6 +653,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   flex-shrink: 0;
 }
 .top-bar .title {
+  margin: 0;
   font-size: var(--fs-md);
   font-weight: 600;
   color: var(--text-primary);
