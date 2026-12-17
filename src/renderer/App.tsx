@@ -263,6 +263,8 @@ export function App() {
   const vjRef = useRef<AutoVJ>(null!)
   // the look the idle-on-silence faded away from; a ref so toggleVJ can drop it too
   const idleBeforeRef = useRef<EffectId | null>(null)
+  /** A1: Intensity and push as the user left them when the Auto VJ took over; put back when it lets go */
+  const preDriveRef = useRef<{ intensity: number; push: number } | null>(null)
   if (!vjRef.current) {
     vjRef.current = new AutoVJ()
     // Only AutoVJPanel handed the user scenes over, and it mounts in Pro only:
@@ -541,6 +543,8 @@ export function App() {
     }
     vj.onPostChange = (posts, amounts) => eng.setActivePosts(posts, amounts)
     vj.onPhaseChange = (phase) => setVjStatus(prev => ({ ...prev, phase }))
+    // A1: the phase sets Intensity and the camera push-in; a hand on them wins until the next phase
+    vj.onDriveChange = (d) => { eng.setIntensity(d.intensity); setIntensity(d.intensity); eng.setCamera({ push: d.push }) }
     vj.onPaletteChange = (colors) => eng.setColors(colors[0], colors[1], colors[2])
     // Idle on silence (S5): with the Auto VJ off, N seconds of nothing fade
     // the wall to a calm look and the music brings the old one back. The Auto
@@ -643,6 +647,7 @@ export function App() {
       vj.onPostChange = null
       vj.onPaletteChange = null
       vj.onPhaseChange = null
+      vj.onDriveChange = null
       eng.dispose()
       setEngine(null)
     }
@@ -1028,7 +1033,14 @@ export function App() {
   }, [engine])
 
   const toggleVJ = useCallback((on: boolean) => {
+    const eng = engineRef.current
+    if (eng && on && !vjRef.current.isEnabled()) preDriveRef.current = { intensity: eng.getIntensity(), push: eng.getCamera().push }
     vjRef.current.setEnabled(on)
+    if (eng && !on && preDriveRef.current) {
+      const p = preDriveRef.current
+      eng.setIntensity(p.intensity); setIntensity(p.intensity); eng.setCamera({ push: p.push })
+      preDriveRef.current = null
+    }
     setVjEnabled(on)
     idleBeforeRef.current = null   // a look remembered before the toggle is not the one to restore after it
     if (on) setVjStatus({ current: '', count: 0, phase: 'groove' })
@@ -1134,6 +1146,7 @@ export function App() {
       }
     }
     const u = panicUndo.current
+    toggleVJ(false)   // first: letting go puts back the pre-Auto-VJ Intensity, the reset below must win
     engine.setActivePosts([])
     engine.setCrossfade(0)
     engine.setMotionBlur(0)
@@ -1145,7 +1158,6 @@ export function App() {
     engine.setIntensity(0); setIntensity(0)
     engine.setBeatRoll(0); setBeatRollUi(0)
     seqPlayer.stop()
-    toggleVJ(false)
     pushToast(`PANIC · post, crossfade, intensità e beat-roll azzerati${u.vj ? ', Auto VJ spento' : ''}${u.seq ? ', scaletta fermata' : ''}`, 'panic-undo', {
       label: 'Annulla',
       fn: () => {
