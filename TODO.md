@@ -8,7 +8,7 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 
 ## 1. SUBITO — rischio, o lavoro a metà
 
-- [ ] **R7 Rilasciare la v0.92.0-beta** — su main dal 2026-12-17, senza tag (l'ultimo è `v0.89.0-beta`): comprende 0.90…0.92.0. Prima guardare nell'app quello che è verificato solo con typecheck, build e render headless: Alt+frecce nella Look Bank in Simple, pallini della palette, ARIA dello Splitter, riempimento della mappatura (0.90); kaleido di trance e psytrance e displace morbido in pausa con l'Auto VJ (0.91.0); icone nuove in Media, scalette e banner del proiettore nero (0.91.1); deck intero su finestra bassa (0.91.2); VoiceOver che salta da un titolo di pannello all'altro (0.91.4); icone di trasporto, banner e Soundcheck (0.91.5); con l'Auto VJ acceso, Intensità e spinta della camera che seguono pausa, salita e picco, la mano che vince fino alla fase dopo, PANIC che resta a zero (0.92.0). Poi `DJG_GATE_PREVIEW=1 yarn check:output` e tag annotato `v0.92.0-beta — comprende 0.90…0.92.0` · zero codice
+Niente di aperto.
 
 ## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
 
