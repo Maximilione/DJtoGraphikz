@@ -23,7 +23,7 @@ const load = async (entry) => {
   const out = await build({ entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform: 'neutral' })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
-const { AutoVJ, GENRE_CONFIGS, FAMILY, BREAK_CUT, DROP_CUT } = await load('src/engine/AutoVJ.ts')
+const { AutoVJ, GENRE_CONFIGS, FAMILY, BREAK_CUT, DROP_CUT, PHASE_DRIVE } = await load('src/engine/AutoVJ.ts')
 const { EFFECT_PARAMS, COMMON_PARAMS } = await load('src/engine/EffectParams.ts')
 
 // keep in sync with PostId in src/engine/Engine.ts — this list is a literal
@@ -87,6 +87,30 @@ check('intensita\' dei post per scena: kaleido in trance e psy, displace morbido
   const hit = got.find(g => g.posts.includes('mirror'))
   assert.ok(hit, 'nessuna scena con mirror in 40 cambi')
   assert.ok(hit.amounts?.mirror <= 0.2, `onPostChange senza intensita': ${JSON.stringify(hit.amounts)}`)
+})
+
+// A1: the phase drives Intensity and the camera push-in; the hand wins in
+// between, a hold freezes it, every genre's override is a real phase and range
+check('la fase guida intensita\' e spinta della camera (A1)', () => {
+  for (const [genre, cfg] of Object.entries(GENRE_CONFIGS)) for (const [ph, d] of Object.entries(cfg.drive ?? {})) {
+    assert.ok(ph in PHASE_DRIVE, `${genre}: fase '${ph}'`)
+    for (const [k, x] of Object.entries(d)) assert.ok(['intensity', 'push'].includes(k) && x >= 0 && x <= 1, `${genre}/${ph}.${k}=${x}`)
+  }
+  const vj = new AutoVJ()
+  const got = []
+  vj.onDriveChange = (d) => got.push(d)
+  vj['setPhase']('peak'); assert.equal(got.length, 0, 'spento: niente drive')
+  vj.setGenre('trance'); vj.setEnabled(true)
+  assert.deepEqual(got.at(-1), PHASE_DRIVE.groove, 'accensione: groove')
+  vj['setPhase']('break'); assert.deepEqual(got.at(-1), PHASE_DRIVE.break)
+  vj['setPhase']('peak'); assert.deepEqual(got.at(-1), PHASE_DRIVE.peak)
+  assert.ok(PHASE_DRIVE.peak.intensity > PHASE_DRIVE.groove.intensity && PHASE_DRIVE.groove.intensity > PHASE_DRIVE.break.intensity, 'pausa < groove < picco')
+  const n = got.length
+  vj['setPhase']('peak'); assert.equal(got.length, n, 'stessa fase: niente drive')
+  vj.setGenre('hard-tekno'); assert.equal(got.at(-1).intensity, 0.9, 'cambio genere: override del picco')
+  vj.setHeld(true); vj['setPhase']('break'); assert.equal(got.length, n + 1, 'tenuto: niente drive')
+  vj.setHeld(false); assert.deepEqual(got.at(-1), PHASE_DRIVE.break, 'rilascio: la fase attuale')
+  vj.setGenre('ambient'); vj['setPhase']('peak'); assert.equal(got.at(-1).push, 0, 'ambient: niente spinta')
 })
 
 check('ogni genere ha scene per pausa, groove e picco, e piu\' di una famiglia per fase', () => {

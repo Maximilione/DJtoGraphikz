@@ -80,6 +80,18 @@ export interface GenreConfig {
   cut: SceneCut
   /** typical BPM of the genre — centers the beat tracker's tempo prior */
   preferredBpm: number
+  /** where this genre leaves PHASE_DRIVE (A1): only the phases that differ */
+  drive?: Partial<Record<Phase, Partial<Drive>>>
+}
+
+/** What the Auto VJ sets on a phase change (A1): the Intensity macro and the master camera's push-in on the kick */
+export interface Drive { intensity: number; push: number }
+/** Calm in the pause, rising in the build, the push-in only at the peak. The hand wins until the next phase. */
+export const PHASE_DRIVE: Record<Phase, Drive> = {
+  break: { intensity: 0.1, push: 0 },
+  build: { intensity: 0.45, push: 0 },
+  groove: { intensity: 0.25, push: 0 },
+  peak: { intensity: 0.75, push: 0.35 },
 }
 
 /** One family per effect, written once: the rule needs it, the tables do not repeat it. */
@@ -246,6 +258,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
     phraseBars: 8,
     cut: { type: 'crossfade', seconds: 0.25 },
     preferredBpm: 155,
+    drive: { peak: { intensity: 0.9, push: 0.5 }, groove: { intensity: 0.35 } },
   },
 
   // Faster and meaner than tekno: half the phrase, dissolve cuts, no fades.
@@ -292,6 +305,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
     phraseBars: 4,
     cut: { type: 'dissolve', seconds: 0.15 },
     preferredBpm: 185,
+    drive: { peak: { intensity: 0.95, push: 0.55 }, groove: { intensity: 0.4 } },
   },
 
   // Concrete, rust, cold light. Slower cuts, longer scenes, grain everywhere.
@@ -500,6 +514,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
     phraseBars: 16,
     cut: { type: 'crossfade', seconds: 2 },
     preferredBpm: 128,
+    drive: { peak: { intensity: 0.5, push: 0.15 }, build: { intensity: 0.3 } },
   },
 
   'trance': {
@@ -688,6 +703,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
     phraseBars: 16,
     cut: { type: 'crossfade', seconds: 3 },
     preferredBpm: 95,
+    drive: { peak: { intensity: 0.35, push: 0 }, build: { intensity: 0.2 }, groove: { intensity: 0.15 } },
   },
 
   'tech-house': {
@@ -1062,13 +1078,30 @@ export class AutoVJ {
   public onPaletteChange: ((colors: [string, string, string]) => void) | null = null
   /** the phase lamps and the reel (I4) listen here; fires on every change, scene or not */
   public onPhaseChange: ((phase: Phase) => void) | null = null
+  /** A1: Intensity and camera push for the phase; fires on a phase change, on enable, genre change and release of the hold */
+  public onDriveChange: ((drive: Drive) => void) | null = null
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled
-    if (enabled) this.reset()
+    if (enabled) { this.reset(); this.drive() }
   }
   isEnabled(): boolean { return this.enabled }
-  setHeld(held: boolean) { this.held = held }
+  setHeld(held: boolean) {
+    const was = this.held
+    this.held = held
+    if (was && !held) this.drive()   // held = the look stays as it is, Intensity included
+  }
+
+  /** the phase's drive for the current genre */
+  getDrive(phase: Phase = this.phase): Drive {
+    return { ...PHASE_DRIVE[phase], ...GENRE_CONFIGS[this.genre].drive?.[phase] }
+  }
+
+  private drive() {
+    if (!this.enabled || this.held) return
+    const d = this.getDrive()
+    this.safe(() => this.onDriveChange?.(d))
+  }
   isHeld(): boolean { return this.held }
   getGenre(): Genre { return this.genre }
   getPhase(): Phase { return this.phase }
@@ -1091,12 +1124,14 @@ export class AutoVJ {
     // when continuity mattered most. The music's state didn't change just
     // because the VJ picked a different genre.
     this.resetScheduling()
+    this.drive()
   }
 
   private setPhase(phase: Phase) {
     if (phase === this.phase) return
     this.phase = phase
     this.safe(() => this.onPhaseChange?.(phase))
+    this.drive()
   }
 
   /**
