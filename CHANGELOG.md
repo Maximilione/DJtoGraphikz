@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.91.1-beta] — 2026-12-17
+
+### Fixed
+- **Icone (UI25)**: i glifi Unicode ed emoji (✎ ✕ ⧉ ↑ ↓ 🖼 🎬 🎞 📷 🧊 ✨ ★ ⬛) diventano un set SVG disegnato, stesso tratto e peso delle icone della barra in alto: Look Bank, scalette, catena post, MIDI, deck, Media, Magic Mapping, banner del proiettore nero. Le tessere degli effetti e le righe dei post perdono il glifo per effetto (Ψ, ✦…): restano miniatura e nome (02df776).
+
 ## [0.91.0-beta] — 2026-12-17
 
 ### Added
