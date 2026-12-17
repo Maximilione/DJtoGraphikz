@@ -67,6 +67,20 @@ const BAR_COLORS: string[] = Array.from({ length: 256 }, (_, v) => {
   return `hsl(${140 + val * 60}, 100%, ${40 + val * 30}%)`
 })
 
+/** the canvas cannot read var(--x): resolve the theme tokens once, so the
+ *  spectrum follows the UI instead of the old neon #00ff88 */
+let tokens: { bg: string; on: string; onRgb: string; dim: string } | null = null
+function themeTokens() {
+  if (tokens) return tokens
+  const cs = getComputedStyle(document.documentElement)
+  const get = (n: string, fb: string) => cs.getPropertyValue(n).trim() || fb
+  const on = get('--accent', '#30D158')
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(on)
+  const onRgb = m ? `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}` : '48, 209, 88'
+  tokens = { bg: get('--bg0', '#000'), on, onRgb, dim: get('--text-secondary', '#AEAEB2') }
+  return tokens
+}
+
 /** commit a number field on blur/Enter: typing "10" through a clamp at 3 used to snap on the "1" */
 const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') e.currentTarget.blur() }
 
@@ -374,7 +388,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     const c = canvasRef.current   // the panel may be collapsed: no canvas
     if (!c) return
     const ctx = c.getContext('2d')!
-    ctx.fillStyle = '#0a0a0a'
+    ctx.fillStyle = themeTokens().bg
     ctx.fillRect(0, 0, c.width, c.height)
   }
 
@@ -391,7 +405,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     const audioData = engine.audioAnalyzer.getData()
     const data = audioData.spectrum
 
-    ctx.fillStyle = '#0a0a0a'
+    const tk = themeTokens()
+    ctx.fillStyle = tk.bg
     ctx.fillRect(0, 0, w, h)
 
     if (data) {
@@ -411,7 +426,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       // Beat flash overlay
       if (audioData.beatDetected) beatFlashRef.current = 1.0
       if (beatFlashRef.current > 0.05) {
-        ctx.fillStyle = `rgba(0, 255, 136, ${beatFlashRef.current * 0.25})`
+        ctx.fillStyle = `rgba(${tk.onRgb}, ${beatFlashRef.current * 0.25})`
         ctx.fillRect(0, 0, w, h)
         beatFlashRef.current *= 0.85
       }
@@ -428,7 +443,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
         setConfidence(conf)
       }
 
-      ctx.fillStyle = '#00ff88'
+      ctx.fillStyle = tk.on
       ctx.font = '11px monospace'
       ctx.fillText(`Energia: ${(audioData.energy * 100).toFixed(0)}%`, 4, 12)   // the BPM is in the title above
       ctx.textAlign = 'right'   // right-hand column hugs the edge instead of running past it
@@ -443,7 +458,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
         let x = 4
         for (const ph of PHASES) {
           const on = ph === phaseRef.current
-          ctx.fillStyle = on ? '#00ff88' : 'rgba(255,255,255,0.28)'
+          ctx.fillStyle = on ? tk.on : tk.dim   // spente in grigio leggibile (era bianco al 28%, ~2.4:1)
           ctx.fillText(on ? `● ${PHASE_LABEL[ph]}` : `○ ${PHASE_LABEL[ph]}`, x, h - 5)
           x += ctx.measureText(`● ${PHASE_LABEL[ph]}`).width + 8
         }

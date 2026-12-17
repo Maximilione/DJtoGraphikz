@@ -132,7 +132,7 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
           {/* warped quad */}
           <polygon
             points={pts.map(p => p.join(',')).join(' ')}
-            fill="rgba(0,255,136,0.08)"
+            fill="var(--accent-bg)" fillOpacity={0.6}
             stroke="var(--accent)"
             strokeWidth="1.5"
           />
