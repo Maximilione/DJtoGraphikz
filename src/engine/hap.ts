@@ -61,6 +61,8 @@ const COMPRESSOR_SNAPPY = 0x0b
  * header. 16384 is the largest texture any GPU this runs on will take.
  */
 export const HAP_MAX_DIMENSION = 16384
+/** Largest area: 8K (8192x8192) is 64 MiB of DXT5 per frame, HapM twice that; per side alone allowed 16K² = 256 MiB. */
+export const HAP_MAX_PIXELS = 8192 * 8192
 
 function hex(n: number): string { return n.toString(16).padStart(2, '0') }
 
@@ -170,6 +172,8 @@ function decodeInstructions(outerPayload: Uint8Array, expectedSize: number): Uin
     out.set(decoded, dest)
     writeCursor += decoded.length
   }
+  // chunks partition the frame: fewer bytes would leave zeroed (black) blocks
+  if (writeCursor !== expectedSize) throw new Error(`HAP: Decode Instructions copre ${writeCursor} byte, attesi ${expectedSize}`)
   return out
 }
 
@@ -197,6 +201,7 @@ export function decodeHapFrame(frame: Uint8Array, fourcc: HapFourcc, width: numb
   if (!(width >= 1 && width <= HAP_MAX_DIMENSION && height >= 1 && height <= HAP_MAX_DIMENSION)) {
     throw new Error(`HAP: dimensioni ${width}x${height} fuori dai limiti (massimo ${HAP_MAX_DIMENSION} per lato)`)
   }
+  if (width * height > HAP_MAX_PIXELS) throw new Error(`HAP: ${width}x${height} oltre il limite di 8192x8192 pixel`)
   const top = readSection(frame, 0)
   const mismatch = (type: number) => new Error(`HAP: il type byte 0x${hex(type)} non combacia col fourcc dichiarato (${fourcc})`)
 

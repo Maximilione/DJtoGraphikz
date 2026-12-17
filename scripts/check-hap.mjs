@@ -192,6 +192,12 @@ await check('buffer della taglia sbagliata: errore (BC4 8 byte/blocco, BC7 16)',
   assert.throws(() => decodeHapFrame(section(0xac, tile(BC7_RED, NB - 1)), 'Hap7', W, H), /attesi 64/)
 })
 
+await check('Decode Instructions che non coprono il frame, frame oltre 8K: errore', () => {
+  // half the blocks in the chunks: the rest would stay zeroed (black)
+  assert.throws(() => decodeHapFrame(section(0xcb, complexPayload(tile(DXT1_RED, NB / 2), 2)), 'Hap1', W, H), /copre 16 byte, attesi 32/)
+  assert.throws(() => decodeHapFrame(section(0xab, new Uint8Array(8)), 'Hap5', 16384, 16384), /8192x8192/)
+})
+
 await check('dxtBufferSize arrotonda i blocchi per eccesso (10x6, 5x5)', () => {
   assert.equal(dxtBufferSize('dxt1', 10, 6), 3 * 2 * 8)
   assert.equal(dxtBufferSize('rgtc1', 10, 6), 3 * 2 * 8)
