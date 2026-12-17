@@ -81,8 +81,9 @@ void main() {
     float phase = t * (0.3 + fc * 0.1) + uHighTime * 0.15 * fc;
     float amplitude = (size + fc * 0.02 + uBeat * 0.05) * fit;
 
-    // far outside the figure the glow is under 1% of its peak: skip the curve
-    if (max(abs(uv.x), abs(uv.y)) > amplitude + 0.25) continue;
+    // farther than `reach` (below) from the figure's box the curve leaves no trace: skip it
+    float reach = 0.1 * (1.0 + uLineBoost);
+    if (max(abs(uv.x), abs(uv.y)) > amplitude + reach) continue;
     // The curve is a polyline: segments follow the frequency, a fixed 72 showed
     // its corners at the high end, and burned them on the slow default curves
     // for nothing (40 per cycle: at 20 the default 2:3 figure was a visible polygon)
@@ -129,10 +130,25 @@ void main() {
     // around the pixel (the two sag: polyline to curve and back; 1e-3: asin).
     // On axis 1 that is two arcs of angle per turn, each a short stretch of s;
     // a stretch is walked only if axis 2 is inside the square somewhere on it.
-    float rr = sqrt(ub2 + e1 * e1) + 2.0 * sag + 1e-3;
+    // Past `reach` the curve adds under half a level even after the beat flash
+    // and the dwell (glow <= 0.012, and the tone curve takes a fifth of that):
+    // nothing farther needs its exact distance, so the square stops there.
+    // This is what kept the pixels in the holes of the figure walking long
+    // stretches for a glow nobody sees.
+    float rr = min(sqrt(ub2 + e1 * e1), reach) + 2.0 * sag + 1e-3;
     vec2 al = asin(clamp((vec2(u1, u2) - rr) * invA, -1.0, 1.0)) - 1e-3;
     vec2 ah = asin(clamp((vec2(u1, u2) + rr) * invA, -1.0, 1.0)) + 1e-3;
     vec2 wd = ah - al;
+    // Either axis can pick the stretches, the other one filters them, and the
+    // stretches add up to 2 wd of s whatever the frequency: walk along the axis
+    // whose window is narrower. Near the edge of the figure on one axis the
+    // asin is steep and its window takes in half a turn.
+    if (wd.y < wd.x) {
+      sw = !sw;
+      f1 = sw ? freqB : freqA; f2 = sw ? freqA : freqB;
+      p1 = sw ? ph0.y : ph0.x; p2 = sw ? ph0.x : ph0.y;
+      al = al.yx; ah = ah.yx; wd = wd.yx;
+    }
     vec2 arc0 = vec2(al.x, PI - ah.x) - p1;
     arc0 += TAU * ceil(-(arc0 + wd.x) / TAU);
     vec2 row0 = vec2(al.y, PI - ah.y);
