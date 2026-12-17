@@ -4,6 +4,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.93.0-beta] — 2026-12-17
+
+### Added
+- **Tutte le varianti HAP sul deck video (Q4b)**: oltre a Hap1/Hap5 ora girano HapY (YCoCg), HapA (solo alpha), HapM (YCoCg + alpha), Hap7 (BC7) e HapH (BC6H). I frame compressi vanno direttamente in GPU; se la GPU non ha BPTC, Hap7/HapH danno un errore chiaro invece del nero. Frame che non coprono l'immagine o oltre 8192×8192 vengono rifiutati (5fe683a, 1f33de2). ProRes resta fuori: Chromium non lo decodifica.
+
+### Fixed
+- **Pulsar e Lissajous a 4K (N6)** tengono i 60 Hz: da 15–17 a 5–7 ms a fotogramma. Pulsar calcola il terreno una volta per colonna invece che per pixel, Lissajous misura la distanza esatta solo dove il bagliore si vede; immagine identica (differenza media sotto 0,1/255). Le passate dell'effetto uscente in una transizione usano i suoi parametri invece dei default (025b85a, 0994319, 5dca0f5).
+- **Import di una scaletta grande (N11)**: il file viene letto e analizzato in un worker, la finestra non si ferma più (da ~75 ms a 17–25 ms di fermo massimo su 126 MB) (d965d3f).
+
+### Changed
+- `scripts/shader-bench.py`: misura i ms a fotogramma di uno shader in Chrome headless (d391ead).
+
 ## [0.92.2-beta] — 2026-12-17
 
 ### Fixed
