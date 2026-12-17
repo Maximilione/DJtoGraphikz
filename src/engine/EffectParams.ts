@@ -15,9 +15,11 @@ export interface EffectParam {
   /**
    * Rate param: besides the plain `uniform float <key>`, the Engine integrates
    * the live value (after mapping and Intensity) into `uniform float <key>Clock`.
-   * 'time' advances with uTime, 'beat' with uBeatClock — see stepRateClock.
+   * 'time' advances with uTime, 'beat' with uBeatClock, 'bass' with uBassTime
+   * (only while the bass plays: motion the kick pushes, at a slope the param sets)
+   * — see stepRateClock.
    */
-  clock?: 'time' | 'beat'
+  clock?: 'time' | 'beat' | 'bass'
 }
 
 /** Uniform that carries the integral of a rate param */
@@ -37,8 +39,9 @@ export const clockUniform = (key: string): string => key + 'Clock'
  * resolves it to value * 1.2e-7, the same relative step uTime has after as
  * long on air (2.6% of a 60 fps frame step after 1 h, 15% after 6 h on one effect).
  */
-export function stepRateClock(acc: number, def: EffectParam, value: number, dTime: number, dBeat: number): number {
+export function stepRateClock(acc: number, def: EffectParam, value: number, dTime: number, dBeat: number, dBass = 0): number {
   if (def.clock === 'beat') return acc + dBeat * value
+  if (def.clock === 'bass') return acc + dBass * value
   return acc + dTime * (def.key === 'speed' ? 1 : value)
 }
 
@@ -517,7 +520,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'density', label: 'Linee', min: 6, max: 40, default: 18 },
     { key: 'shapes', label: 'Forme', min: 2, max: 4, default: 3 },
     { key: 'morph', label: 'Spigoli', min: 0, max: 1, default: 0.7 },
-    { key: 'pace', label: 'Andatura', min: 0, max: 2, default: 1, clock: 'time' },
+    { key: 'pace', label: 'Andatura', min: 0, max: 2, default: 1, clock: 'bass' },
   ],
   mycelium: [
     { key: 'density', label: 'Densità', min: 1.5, max: 6, default: 3 },

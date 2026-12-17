@@ -92,12 +92,14 @@ def effect_params(effect: str) -> str:
     for k, v in json.loads(os.environ.get("DJG_PARAMS", "{}")).items():
         out += f"  u1(p, '{k}', {float(v)});\n"
         values[k] = float(v)
-    # rate params (clock: 'time' | 'beat'): <key>Clock as the Engine integrates it
+    # rate params (clock: 'time' | 'beat' | 'bass'): <key>Clock as the Engine integrates it
     # for a value that never moved (EffectParams.stepRateClock): value * uTime or
     # value * uBeatClock; an own speed on 'time' is uTime itself
     for k, c in clocks.items():
         rate = 1.0 if (k == "speed" and c == "time") else values[k]
-        out += f"  u1(p, '{k}Clock', {rate} * time * {'128.0 / 60.0' if c == 'beat' else '1.0'});\n"
+        # 'bass' follows uBassTime, which this page runs at time * 0.6
+        scale = {'beat': '128.0 / 60.0', 'bass': '0.6'}.get(c, '1.0')
+        out += f"  u1(p, '{k}Clock', {rate} * time * {scale});\n"
     return out
 
 

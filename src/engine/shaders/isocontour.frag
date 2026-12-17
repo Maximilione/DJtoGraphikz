@@ -10,7 +10,6 @@ uniform float uBeat;
 uniform float uBeatClock;
 uniform float uBarPhase;
 uniform float uBassHit;
-uniform float uBassTime;
 uniform float uLineBoost;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
@@ -93,8 +92,10 @@ void main() {
   float beat = mod(uBeatClock, 256.0);
   // no mod() wrap: highp keeps sin/cos accurate for hours, and a wrap would
   // teleport every shape once every few minutes
-  // pace sets the slope of paceClock; the bass clock is no longer scaled by it
-  float t = uBassTime + 0.15 * paceClock;
+  // N2: paceClock is a 'bass' clock, the integral of pace over uBassTime: at
+  // pace 1 it is the kick-driven motion as it always was, and the slider now
+  // scales it (it used to reach only the 0.15 free drift). No jumps when moved.
+  float t = paceClock + 0.15 * uTime;
 
   float nSh = floor(clamp(shapes, 2.0, 4.0) + 0.5);
   // orbit direction reverses every 16 beats WITHOUT a position jump: a
