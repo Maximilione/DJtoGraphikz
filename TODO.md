@@ -1,6 +1,6 @@
 # DJtoGraphikz — TODO
 
-Riordinato per priorità il 2026-12-03; aggiornato a v0.85.0-beta lo stesso giorno, dopo il giro sulle voci di codice. Raccoglie in un posto solo
+Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.90.0-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
 le voci aperte di questo file, di `plans/`, dell'audit del codice del 2026-11-30 e
 dell'audit dell'interfaccia del 2026-12-01. In cima quello che è rischio o lavoro
 lasciato a metà, poi quello che si vede in serata, poi il codice, poi le prove che
@@ -8,7 +8,62 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 
 ## 1. SUBITO — rischio, o lavoro a metà
 
-- [ ] **R1 Provare la v0.85.0 nell'app, poi tag** — niente di quanto fatto il 2026-12-03 è stato visto girare. Da guardare con `yarn dev`: eroi di Titan Hand e Kaiju Stomp; finestre modali e tasti `S` / `Canc` / `Shift+Invio`; avviso dell'ingresso audio (staccare la scheda); MIDI con un controller; cursori dei 37 effetti convertiti al clock (nessun salto muovendoli, soprattutto Pistons, Kaiju Stomp `pace`, Static, Isocontour); scene Auto VJ con i post nuovi; export e import di una scaletta con immagini; menu Aiuto > Salva pacchetto diagnostico; anteprima e proiettore in fase fra loro; abbinamento del telefono (5 codici errati bloccano, il codice cambia dopo 20); OSC acceso dalla finestra Remote con un controller; scheda audio staccata e riattaccata (nessun silenzio al ritorno); import di una scaletta esportata; Lissajous a 3:3 in silenzio; Kaiju Stomp con Andatura in movimento; Pistons ai cinque ritmi. Poi `DJG_GATE_PREVIEW=1 yarn check:output` e tag: l'ultimo è `v0.83.0-beta` · zero codice
+- [ ] **R7 Rilasciare la v0.90.0-beta** — su main da 2026-12-17, senza tag (l'ultimo è `v0.89.0-beta`). Prima guardare nell'app quello che è verificato solo con typecheck e build: Alt+frecce nella Look Bank in Simple (colonne vere, slot nascosti saltati), pallini della palette disegnati, valori ARIA dello Splitter e cambio di modalità durante un trascinamento, riempimento della mappatura. Poi `DJG_GATE_PREVIEW=1 yarn check:output` e tag annotato `v0.90.0-beta — comprende 0.90` · zero codice
+
+## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
+
+Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. A1–A24 e A29 fatti in v0.90.0-beta (in ARCHIVIO); restano le voci uscite lavorando. Rifare `/impeccable audit` per il punteggio nuovo.
+
+- [ ] **UI25 Icone come glifi Unicode/emoji** — icone degli effetti (Ψ, ★…), ✎ ✕ ⧉ ↑ ↓ sui pad e sui passi, 🎬 🖼️ 📼 nel pannello Media, ✨ Magic Mapping, ⬛ nel banner: serve un set disegnato, un tratto e un peso (c'è già `Icons.tsx` con poche icone SVG) · **M**
+- [ ] **UI26 Pro a 900px con cassetto aperto** — il centro resta di 330px: la riga deck (mix, BLUR) viene tagliata in fondo. Il cassetto potrebbe sovrapporsi al centro invece di spingerlo sotto i 1100px · **S** (P2)
+- [ ] **UI27 reduced-motion** — `global.css:222` azzera ogni transizione a 0.01ms: spariscono anche i feedback utili (lampo del richiamo look, cambio stato). Serve un'alternativa per stato (dissolvenza breve) invece del taglio globale · **S** (P3)
+- [ ] **UI28 Nessun titolo nella UI principale** — i titoli dei pannelli sono bottoni, niente h1/h2 per navigare con lo screen reader · **S** (P3)
+- [ ] **UI30 CTA "Grafiche in automatico" in Simple** — fissa in fondo alla colonna, copre per metà la riga "2 Stile" quando la colonna scorre · **S** (P3)
+
+## 2. SERATA — quello che si vede mentre si suona
+
+- [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop · **S**, serve la registrazione
+- [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), generate sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp (la strada scorre più lenta del passo), la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
+- [ ] **N1 Intensità dei post per scena** — l'Auto VJ accende ogni post a piena intensità (`onPostChange` non passa valori). Per questo trance e psytrance non hanno il caleidoscopio (si attiva sotto 0,4) e displace nelle pause è a pieno. Un campo intensità nelle scene · **S/M**
+- [ ] **N2 Isocontour: cursore `pace` debole** — dopo il passaggio al clock governa solo la piccola parte di moto non spinta dai bassi (0,15 contro 1,0). Rimetterlo forte vuol dire cambiare l'aspetto di default: da decidere dopo averlo visto · **S**
+- [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
+- [ ] **N6 Pulsar e Lissajous a 4K** — 12–25 ms a fotogramma anche dopo l'alleggerimento: a 4K non tengono i 60 Hz · **M**
+- [ ] **A1 Auto VJ che guida camera master e Intensità** — oggi restano manuali anche con l'Auto VJ acceso; `Scene` non ha campi per nessuno dei due. Non è un difetto: **decisione tua** prima di toccare lo schema delle scene · **M**
+- [ ] **Q4b Altre varianti HAP e ProRes** — HapY, HapM, HapA, Hap7, HapH: oggi rifiutate con un messaggio · **M/L**
+
+## 3. CODICE — non si vede, ma costa
+
+- [ ] **C22 Allineamento della lingua, la parte che resta** — `lang="it"` e accenti fatti in v0.85.0-beta. Restano in inglese "Learn", "TAP", "Custom" e gli id dei blend mode: **decisione tua**, tutto italiano oppure termini tecnici tenuti di proposito e scritti in un elenco · **S**
+- [ ] **C29 Buchi nelle suite** — nessuna suite offline copre la pipeline di rendering, `applyRemoteState` o l'IPC; `check:colorsync` è una regex sul sorgente; `check:palette-use` misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`) Nel frattempo sono nate `check:hotkeys`, `check:log`, `check:rateclock`; in v0.87.0-beta `check:enginestate` e `check:effectparams` coprono `applyRemoteState` e le porte dello stato, `check:media` e `check:net` una parte dell'IPC e della rete; il buco sulla pipeline di rendering resta · **M**
+- [ ] **N11 Import di una scaletta: 84 ms di blocco** per leggere un file da 128 MB (`JSON.parse`); toglierlo vuole un lettore a flusso · **M**, bassa
+
+## 4. PROVE — vogliono una persona o un apparecchio, zero codice
+
+- [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`)
+- [ ] **Quota di localStorage piena**: salvare un preset deve dare errore e non farlo comparire in elenco (`plans/02-track-a-redesign.md:248`)
+- [ ] **I2 Uscita dentro OBS** — fatta in v0.54.0, mai provata in OBS
+- [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
+- [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
+- [ ] **R1 Giro di prova delle funzioni della v0.85** — la v0.85 è uscita (e poi 0.87, 0.89) con `check:output` verde, ma le funzioni del 2026-12-03 non le ha mai guardate una persona. Da guardare con `yarn dev`: eroi di Titan Hand e Kaiju Stomp; finestre modali e tasti `S` / `Canc` / `Shift+Invio`; avviso dell'ingresso audio (staccare la scheda); MIDI con un controller; cursori dei 37 effetti convertiti al clock (nessun salto muovendoli, soprattutto Pistons, Kaiju Stomp `pace`, Static, Isocontour); scene Auto VJ con i post nuovi; export e import di una scaletta con immagini; menu Aiuto > Salva pacchetto diagnostico; anteprima e proiettore in fase fra loro; abbinamento del telefono (5 codici errati bloccano, il codice cambia dopo 20); OSC acceso dalla finestra Remote con un controller; scheda audio staccata e riattaccata (nessun silenzio al ritorno); import di una scaletta esportata; Lissajous a 3:3 in silenzio; Kaiju Stomp con Andatura in movimento; Pistons ai cinque ritmi. · zero codice
+- [ ] **Installer Windows** — header e sidebar NSIS fatti in v0.85.0 (`build/make-nsis-art.py`), mai visti su Windows
+- [ ] **dmg in Finder** — sfondo e icone verificati solo sul volume montato
+
+## 5. DA COSTRUIRE, SENZA FRETTA
+
+- [ ] **I3b StagelinQ (Denon) e titolo del brano** — nessun codice StagelinQ in `src/`; il titolo vuole la sessione dbserver TCP che `prodjlink.ts` non apre · **L**
+
+## PARCHEGGIO — addon nativi, restano parcheggiati
+
+- [ ] **Ableton Link** — verificato il 2026-10-01: non esiste un'implementazione JS pura; i due pacchetti sono addon nativi da ricompilare a ogni aggiornamento di Electron. La resa equivalente c'è già con il MIDI Clock. Se mai: processo ponte separato (binario Link → OSC/UDP)
+- [ ] **Syphon/Spout** — condivisione di texture GPU
+- [ ] **NDI** — video via rete (SDK nativo); l'uscita OBS copre lo stesso uso
+- Pixel sorting come post: rimandato, costoso e di nicchia.
+
+## ARCHIVIO — fatto
+
+### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
+
+**Subito**
 - [x] **R2 Codice di abbinamento in chiaro nel log** — `remote-server.ts:341` scrive il codice a 6 cifre nel log di sessione; chi riceve un log per una diagnosi riceve anche il codice. Toglierlo o mascherarlo · **S** — **fatto in v0.85.0-beta: tolto dalla riga di avvio, e il log maschera comunque `pairing code NNNNNN`**
 - [x] **R4 Esito della serata** — ricavato dal log `~/.djtographikz/logs/20261128-223806.log` (v0.83.0-beta, 28 nov 22:38 → 29 nov 04:02, 5 h 25 min, proiettore 1920×1080):
   - **Tenuta:** 60 fps di mediana, 4 campioni su 3895 sotto i 50, mai sotto i 30; nessun buco nei battiti di salute, nessun blackout, ritardo massimo dell'ultimo fotogramma 25 ms.
@@ -20,20 +75,12 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 - [x] **R5 Scheda audio persa tre volte in serata** — dopo ogni caduta l'app ripiega sull'ingresso di default, e il log non dice quale: se era il microfono del portatile, dalle 23:28 alle 04:02 i visual hanno seguito la sala e non il mixer. Da capire: perché la scheda cade (cavo, hub, risparmio energetico), se al suo ritorno l'app la riprende da sola (`AudioAnalyzer.ts`, `shared/audioInput.ts`), e far comparire un avviso fisso quando l'ingresso non è più quello scelto · **S/M**, la prima parte è tua — **fatto in v0.85.0-beta per la parte di codice: l'app ricorda l'ingresso scelto, lo riprende al ritorno (anche con id nuovo), avviso fisso in ogni modalità, il log scrive l'ingresso in uso. **Resta tuo:** capire perché la scheda cade (cavo, hub, risparmio energetico) e provare staccandola davvero**
 - [x] **R6 MIDI negato all'avvio** — non era il controller scollegato: il processo principale rifiutava il permesso `midiSysex`, quindi il MIDI non partiva mai. Corretto in v0.84.1-beta, verificato in una finestra Electron 33 nuda (rifiutato senza il permesso, `OK` con). **Da provare con un controller vero**: learn, clock, pad
 
-- [ ] **R7 Rilasciare la v0.90.0-beta** — su main da 2026-12-17, senza tag (l'ultimo è `v0.89.0-beta`). Prima guardare nell'app quello che è verificato solo con typecheck e build: Alt+frecce nella Look Bank in Simple (colonne vere, slot nascosti saltati), pallini della palette disegnati, valori ARIA dello Splitter e cambio di modalità durante un trascinamento, riempimento della mappatura. Poi `DJG_GATE_PREVIEW=1 yarn check:output` e tag annotato `v0.90.0-beta — comprende 0.90` · zero codice
-
-## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
-
-Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. Tutto fatto in v0.90.0-beta (rifare `/impeccable audit` per il punteggio nuovo); sotto, quello che è uscito lavorando.
-
-**adapt (responsive)**
+**Audit interfaccia 2026-12-17 (v0.90.0-beta)**
 - [x] **A1 Top bar a 900px** — camera/registra/telefono finiscono sotto FREEZE e PANIC; "0%" del master sotto il cursore (P1) — **fatto in v0.90.0-beta**
 - [x] **A2 PANIC tocca la camera a 1280 in Simple** (P1) — **fatto in v0.90.0-beta**
 - [x] **A3 Pro a 900 con cassetto aperto** — 300+320+80px di colonne, il palco viene tagliato (P2) — **fatto in v0.90.0-beta**
 - [x] **A4 Splitter con massimi fissi (560/680)** — ignorano la finestra, le misure salvate stringono uno schermo piccolo (P2) — **fatto in v0.90.0-beta**
 - [x] **A5 Breakpoint invertito** — sidebar più larga sotto 1100px (300) che sopra (272) (P3) — **fatto in v0.90.0-beta**
-
-**harden (accessibilità)**
 - [x] **A6 NumberInput senza nome/ruolo/valore** — `NumberInput.tsx:100`, in ogni SliderRow (P1) — **fatto in v0.90.0-beta**
 - [x] **A7 8 controlli senza etichetta** — OutputsPanel 125/142/146/160, MappingPanel 114, DmxPanel 121, Onboarding 76, LookBank 202 (P1) — **fatto in v0.90.0-beta**
 - [x] **A8 HelpMenu senza role/aria-modal** — i tasti rapidi globali scattano col menu aperto (P1) — **fatto in v0.90.0-beta**
@@ -42,14 +89,10 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [x] **A11 LookBank senza onDragEnd** — drag annullato lascia `dragFrom` vecchio, un drop dopo scambia i look sbagliati (P2) — **fatto in v0.90.0-beta**
 - [x] **A12 Splitter senza aria-valuenow/min/max** (P3) — **fatto in v0.90.0-beta**
 - [x] **A13 `.media-toggle` 28×14px** — sotto i 24px (P3) — **fatto in v0.90.0-beta**
-
-**optimize (prestazioni)**
 - [x] **A14 Splitter: scrittura su :root + lettura clientWidth a ogni pointermove** — niente rAF (P2) — **fatto in v0.90.0-beta**
 - [x] **A15 Cattura GIF: setState sul percorso di render** (`App.tsx:884`) (P2) — **fatto in v0.90.0-beta**
 - [x] **A16 Rampa luminosità "Ripristina": setState in rAF per 400 ms** (`App.tsx:1928`) (P3) — **fatto in v0.90.0-beta**
 - [x] **A17 `.toggle::after` anima `left`** invece di transform (P3) — **fatto in v0.90.0-beta**
-
-**colorize (temi e colori)**
 - [x] **A18 Livelli collassati dal total black** — `--bg0`=`--bg1`, `--text-muted`=`--text-secondary` (P2) — **per scelta, non cambiato: il total black di v0.89 è voluto e il testo ha due livelli di proposito; la separazione passa ai bordi (A19)**
 - [x] **A19 `--line` 1.8:1 sul nero** — bordi sotto il 3:1 dei componenti non testuali (P2) — **fatto in v0.90.0-beta**
 - [x] **A20 Verde neon `#00ff88` residuo** — spettro AudioPanel 414/431/446, MappingPanel 135 (P2) — **fatto in v0.90.0-beta**
@@ -57,39 +100,20 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [x] **A22 Due rossi** — `--danger` #FF8078 cablato accanto a `--danger-high-em` (P3) — **fatto in v0.90.0-beta**
 - [x] **A23 Selettori definiti tre volte** — `.look-slot .look-num` (global 1125/1156, features 374), `.sidebar-right` morto (P3) — **fatto in v0.90.0-beta**
 - [x] **A24 Segnaposto "Cerca effetti…" 3.7:1; pallini palette 7px** (P3) — **fatto in v0.90.0-beta**
-
-**uscito da adapt/harden/polish (aperto)**
-- [ ] **A25 Icone come glifi Unicode/emoji** — icone degli effetti (Ψ, ★…), ✎ ✕ ⧉ ↑ ↓ sui pad e sui passi, 🎬 🖼️ 📼 nel pannello Media, ✨ Magic Mapping, ⬛ nel banner: serve un set disegnato, un tratto e un peso (c'è già `Icons.tsx` con poche icone SVG) · **M**
-- [ ] **A26 Pro a 900px con cassetto aperto** — il centro resta di 330px: la riga deck (mix, BLUR) viene tagliata in fondo. Il cassetto potrebbe sovrapporsi al centro invece di spingerlo sotto i 1100px · **S** (P2)
-- [ ] **A27 reduced-motion** — `global.css:222` azzera ogni transizione a 0.01ms: spariscono anche i feedback utili (lampo del richiamo look, cambio stato). Serve un'alternativa per stato (dissolvenza breve) invece del taglio globale · **S** (P3)
-- [ ] **A28 Nessun titolo nella UI principale** — i titoli dei pannelli sono bottoni, niente h1/h2 per navigare con lo screen reader · **S** (P3)
 - [x] **A29 Alt+frecce su/giù nella Look Bank** — salta di 4 slot; in Simple a 900px la griglia ha 2 colonne, su/giù non segue la riga che si vede · **S** (P3) — **fatto in v0.90.0-beta: legge le colonne vere della griglia e salta gli slot nascosti**
-- [ ] **A30 CTA "Grafiche in automatico" in Simple** — fissa in fondo alla colonna, copre per metà la riga "2 Stile" quando la colonna scorre · **S** (P3)
 
-## 2. SERATA — quello che si vede mentre si suona
-
+**Serata**
 - [x] **S10 Post F1–F6 nelle scene Auto VJ** — `feedback` è in 25 scene su 545; `frame-glitch`, `outline`, `displace`, `rgb-delay` e `mirror` in una ciascuno. Distribuirli per fase (warp nel groove ipnotico, glitch e outline al picco). Aspettava una serata a mano: c'è stata · **M** — **fatto in v0.85.0-beta: 276 scene su 545 portano uno dei sei post, con regola per fase e genere. Da giudicare con musica: displace a piena intensità nelle pause, outline che scurisce il picco al 35%**
-- [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop · **S**, serve la registrazione
 - [x] **S11 Drop dentro il cooldown del cambio canzone** — i 60 s di `TrackChange.ts` assorbono anche un drop: la scaletta non avanza sul momento più forte del pezzo · **S** — **fatto in v0.85.0-beta: dopo un cambio da tempo o tonalità un drop passa una volta, se la sua pausa è iniziata dopo. Costo noto: un cambio debole seguito da pausa e drop entro un minuto gira due pagine**
-- [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), generate sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp (la strada scorre più lenta del passo), la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
 - [x] **E2 Cursore Velocità in Pistons e Turbine** — il motore non passa `speed` agli shader, scala solo `uTime`. In Pistons i pistoni stanno sul battito e il cursore muove solo le luci; in Turbine la sfocatura non lo segue. Serve un clock di battito integrato con la velocità, come uniform nuovo · **S/M** — **fatto in v0.85.0-beta con il clock integrato per parametro**
-- [ ] **N1 Intensità dei post per scena** — l'Auto VJ accende ogni post a piena intensità (`onPostChange` non passa valori). Per questo trance e psytrance non hanno il caleidoscopio (si attiva sotto 0,4) e displace nelle pause è a pieno. Un campo intensità nelle scene · **S/M**
-- [ ] **N2 Isocontour: cursore `pace` debole** — dopo il passaggio al clock governa solo la piccola parte di moto non spinta dai bassi (0,15 contro 1,0). Rimetterlo forte vuol dire cambiare l'aspetto di default: da decidere dopo averlo visto · **S**
 - [x] **N3 Doppia girata con il CDJ collegato** — l'ascolto dall'audio riprende 30 s dopo ogni nuovo brano del Pro DJ Link, quindi il primo drop di quel brano gira una seconda pagina di scaletta (`TrackChange.ts`, `feedProLink`) · **S** — **fatto in v0.85.0-beta: con il CDJ sul link l'ascolto dall'audio resta spento, torna 30 s dopo che il link tace**
-- [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
 - [x] **N9 Titan Hand fuori griglia** — la coreografia gira su `tempoClock`: a valori di **Tempo** diversi da 0,5 / 1 / 2 non cade sul battito, come succedeva a Kaiju Stomp prima della correzione · **S**
-- [ ] **N6 Pulsar e Lissajous a 4K** — 12–25 ms a fotogramma anche dopo l'alleggerimento: a 4K non tengono i 60 Hz · **M**
-- [ ] **A1 Auto VJ che guida camera master e Intensità** — oggi restano manuali anche con l'Auto VJ acceso; `Scene` non ha campi per nessuno dei due. Non è un difetto: **decisione tua** prima di toccare lo schema delle scene · **M**
 - [x] **S12 Grafica di passo esportabile** — `exportSequences` esporta le immagini per percorso: una scaletta portata su un altro computer perde la grafica · **S/M** — **fatto in v0.85.0-beta: export v2 con immagini e GIF dentro (8 MB a file, 96 in tutto)**
-- [ ] **Q4b Altre varianti HAP e ProRes** — HapY, HapM, HapA, Hap7, HapH: oggi rifiutate con un messaggio · **M/L**
 
-## 3. CODICE — non si vede, ma costa
-
+**Codice**
 - [x] **C25 Clock moltiplicato per un parametro** — la regola del progetto lo vieta (muovere il cursore fa saltare l'immagine di una quantità che cresce col tempo), ma l'audit ne ha contati una quarantina: aegis, agate, armillary, aurora, barcode, beamfield, cage, chainfence, chevrons, escher, fluxlines, glitch, gyroid, halftone, hypercube, inkflow, isocontour, lasers, matrix, medusae, moire, mycelium, ringworld, roll, singularity, spaceghost, static, telemetry, tribal, truchet, tunnel, vortex, waves, android, downpour, datacenter, più `titanhand.frag:535`, `robokaiju.frag:521`, `kaijustomp.frag:512`. Alcuni sono quantizzati di proposito (glitch): vanno guardati uno per uno · **M** — **fatto in v0.85.0-beta: meccanismo `clock` in `EffectParams.ts`, 35 parametri convertiti. Lasciati di proposito perché quantizzati: glitch `fps`, truchet `flip`, robokaiju `pace`**
-- [ ] **C22 Allineamento della lingua, la parte che resta** — `lang="it"` e accenti fatti in v0.85.0-beta. Restano in inglese "Learn", "TAP", "Custom" e gli id dei blend mode: **decisione tua**, tutto italiano oppure termini tecnici tenuti di proposito e scritti in un elenco · **S**
 - [x] **C27 Registro diagnostico** (`plans/03-track-b-logging.md`, 2 caselle su 16) — righe in JSON, newline tolti anche dal messaggio (un renderer può forgiare una riga), redazione di nome utente e percorsi, pacchetto zip da mandare. L'invio remoto facoltativo (B3) viene dopo e solo se serve · **M**, B3 **L** — **fatto in v0.85.0-beta: rotazione, righe non falsificabili, redazione, pacchetto zip (8 caselle su 16 nel piano). Scelta: testo rigido al posto del JSON Lines. **Aperto:** invio remoto (B3), che manda dati fuori dalla macchina: decisione tua**
 - [x] **C34 Il log non racconta la serata** — mancano BPM e modo BPM, fase e stato dell'Auto VJ, nome dell'ingresso audio in uso, scaletta in corso: R4 si è potuto ricavare solo per metà. Una riga ogni 30–60 s basta. Insieme: rotazione oltre i 5 MB, oggi il log si ferma e passano solo i `fatal` (5 ore e mezza hanno fatto 0,8 MB, quindi non urgente) · **S** — **fatto in v0.85.0-beta: riga `[show]` ogni 30 s**
-- [ ] **C29 Buchi nelle suite** — nessuna suite offline copre la pipeline di rendering, `applyRemoteState` o l'IPC; `check:colorsync` è una regex sul sorgente; `check:palette-use` misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`) Nel frattempo sono nate `check:hotkeys`, `check:log`, `check:rateclock`; in v0.87.0-beta `check:enginestate` e `check:effectparams` coprono `applyRemoteState` e le porte dello stato, `check:media` e `check:net` una parte dell'IPC e della rete; il buco sulla pipeline di rendering resta · **M**
 - [x] **C26 Controllo "dirty" in `renderFrame()`** — rimandato dal redesign (`plans/02-track-a-redesign.md:322`); il divieto sul motore non vale più · **M** — **chiuso come superato: in un motore dove tempo e audio si muovono a ogni fotogramma un controllo "niente è cambiato" non scatta mai; blackout, freeze, post asciutti e camera neutra saltano già il loro lavoro**
 - [x] **C33 Pulsar e Lissajous troppo pesanti a 1080p** — in serata Pulsar è rimasto 34 minuti al 65–70% di scala, Lissajous è sceso al 52%. Pulsar: fino a 96 fette × 3 rumori per pixel (`pulsar.frag:117`); Lissajous: 3 × 160 segmenti (`lissajous.frag:45`). Portarli a scala piena senza cambiare l'immagine · **S/M** — **fatto in v0.85.0-beta: Pulsar da 11,7 a 5,8 ms, Lissajous da 12,5 a 6,2 ms a 1080p. Da confermare in serata che restano al 100% di scala**
 - [x] **C32 Costi a 4K non misurati** — il 4K non è mai stato provato dal vivo (la serata era a 1080p); Jackpot mai misurato; Titan Hand e Kaiju Stomp non rimisurati dopo l'anti-sfarfallio; conferma dal log dell'app che la scala di rendering risale (corretta in v0.83.0, mai vista) · **S** — **misurato il 2026-12-03 (default): Jackpot 2,7 ms a 1080p e 4,6 a 4K; Titan Hand 3,7 e 7,9; Kaiju Stomp 2,7 e 7,2. Vedi N6 per il 4K**
@@ -97,7 +121,6 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [x] **C24 `pow` a base forse negativa** — non verificati: `imgbeat.frag:136,185`, `kickworks.frag:248`, `static.frag:108`, `lissajous.frag:107` · **S** — **verificato il 2026-12-03: in nessuno dei quattro la base può scendere sotto zero, niente da correggere**
 - [x] **N4 "Annulla" sulla rimozione di una palette non la rimette nel ciclo colori** · **S** — **fatto in v0.85.0-beta: Annulla rimette la palette al suo posto e nel ciclo**
 - [x] **N10 Il log distingue male chi scrive** — un renderer può ancora scrivere sotto `output/health` passando da `log:renderer`; la sorgente andrebbe decisa da `event.sender`. Redazione: marche non Apple ("Bose di …") e nomi sotto le 4 lettere non mascherati · **S**
-- [ ] **N11 Import di una scaletta: 84 ms di blocco** per leggere un file da 128 MB (`JSON.parse`); toglierlo vuole un lettore a flusso · **M**, bassa
 - [x] **N12 Il pannello audio salva l'ingresso di ripiego** — dopo una caduta il menu si sposta sul ripiego e ne salva l'id: al prossimo avvio si parte da lì (`AudioPanel.tsx`) · **S**
 - [x] **N5 Idle sul silenzio fermo dopo aver spento l'Auto VJ** — `lastFx` non si aggiorna con l'Auto VJ acceso: appena spento, il primo fotogramma vede un effetto cambiato e blocca l'idle finché non passano 8 s di musica (`App.tsx`) · **S**
 - [x] **N7 Immagini degli shader custom fuori dall'export delle scalette** (`Preset.customImageInputs`) · **S**
@@ -105,30 +128,11 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [x] **C28 `idleBefore` non azzerato al cambio dell'Auto VJ** — `App.tsx`, variabile chiusa in un effetto; innocuo per costruzione, solo pulizia · **S** — **fatto in v0.85.0-beta; nessun ripristino sbagliato era possibile**
 - [x] **C31 Pulizia dell'interfaccia** — 287 stili inline (lo stile dell'etichetta con casella è ricopiato in 8 punti), regole CSS sovrascritte o morte, uniform dichiarati e mai usati in quasi tutti gli shader. Nessun effetto per chi usa l'app · **M**, bassa — **fatto in v0.85.0-beta per la parte utile: classe `.check-row` al posto di 8 stili inline, CSS morto rimosso. Gli altri stili inline e gli uniform inutilizzati restano, senza effetto per chi usa l'app**
 
-## 4. PROVE — vogliono una persona o un apparecchio, zero codice
-
-- [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`)
-- [ ] **Quota di localStorage piena**: salvare un preset deve dare errore e non farlo comparire in elenco (`plans/02-track-a-redesign.md:248`)
-- [ ] **I2 Uscita dentro OBS** — fatta in v0.54.0, mai provata in OBS
-- [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
-- [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
-- [ ] **dmg in Finder** — sfondo e icone verificati solo sul volume montato
-- [ ] **CI su Linux** — le 31 suite aggiunte al job `verify` girano per la prima volta al prossimo tag
-
-## 5. DA COSTRUIRE, SENZA FRETTA
-
-- [ ] **I3b StagelinQ (Denon) e titolo del brano** — nessun codice StagelinQ in `src/`; il titolo vuole la sessione dbserver TCP che `prodjlink.ts` non apre · **L**
+**Da costruire**
 - [x] **Grafica dell'installer Windows** — `build.nsis` senza header né sidebar · **S** — **fatto in v0.85.0-beta (`build/make-nsis-art.py`), **mai visto su Windows**. Nello stesso giro: `build/icon.png` era lo screenshot di una pagina di errore, rigenerato dal logo**
 
-## PARCHEGGIO — addon nativi, restano parcheggiati
-
-- [ ] **Ableton Link** — verificato il 2026-10-01: non esiste un'implementazione JS pura; i due pacchetti sono addon nativi da ricompilare a ogni aggiornamento di Electron. La resa equivalente c'è già con il MIDI Clock. Se mai: processo ponte separato (binario Link → OSC/UDP)
-- [ ] **Syphon/Spout** — condivisione di texture GPU
-- [ ] **NDI** — video via rete (SDK nativo); l'uscita OBS copre lo stesso uso
-- Pixel sorting come post: rimandato, costoso e di nicchia.
-
-
-## ARCHIVIO — fatto
+**Prove**
+- [x] **CI su Linux** — le suite offline del job `verify` girano verdi a ogni tag da v0.85.0. Una build Linux di v0.87.0 è caduta su `Unexpected end of JSON input` di electron-builder; v0.89.0 è passata: errore transitorio, da guardare solo se torna
 
 ### Audit backend 2026-12-10 (v0.87.0-beta) — fatto
 
