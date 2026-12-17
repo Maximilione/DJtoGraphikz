@@ -37,7 +37,6 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 
 ## 5. DA COSTRUIRE, SENZA FRETTA
 
-- [ ] **Icone disegnate per i 118 effetti** — da UI25 le tessere mostrano miniatura e nome, senza glifo. Un set disegnato a mano, con lo stesso tratto di `Icons.tsx`, solo se decidi che serve · **L**
 - [ ] **I3b StagelinQ (Denon) e titolo del brano** — nessun codice StagelinQ in `src/`; il titolo vuole la sessione dbserver TCP che `prodjlink.ts` non apre · **L**
 
 ## PARCHEGGIO — addon nativi, restano parcheggiati
@@ -64,6 +63,7 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 - [x] **N6 Pulsar e Lissajous a 4K** — fatto in v0.93.0-beta (025b85a, 0994319): a 4K Pulsar da 14,8–16,7 a 5,4–7,9 ms, Lissajous da 14,4–15,9 a 6,8–7,1 (`scripts/shader-bench.py`, M1 Max); immagine identica, diff media < 0,1/255
 - [x] **Q4b Altre varianti HAP** — fatto in v0.93.0-beta (5fe683a, 1f33de2): HapY, HapA, HapM, Hap7, HapH; prove offline, decoder di ffmpeg come riscontro, lettura dei pixel su GPU (ANGLE Metal). ProRes resta fuori (Chromium non lo decodifica); Hap7/HapH senza BPTC danno errore chiaro; mai provato su Windows/Linux
 - [x] **N11 Import di una scaletta** — fatto in v0.93.0-beta (d965d3f): lettura e `JSON.parse` in un worker; fermo massimo della finestra da ~75 a 17–25 ms su 126 MB
+- [x] **Icone disegnate per i 118 effetti** — chiusa il 2026-12-17 senza codice, per tua decisione: le tessere hanno già miniatura animata e nome, un glifo per effetto sarebbe un doppione (lo stesso motivo per cui UI25 li aveva tolti)
 
 ### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
 
