@@ -4,6 +4,27 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.90.0-beta] — 2026-12-17
+
+Dall'audit dell'interfaccia del 2026-12-17 (`/impeccable audit`, 14/20; report in `.impeccable/audit/`), lavorato con adapt, harden, optimize, colorize e polish.
+
+### Added
+- **Riordino da tastiera**: Alt+frecce sposta un look nella Look Bank (il fuoco lo segue); frecce su/giù sui passi delle scalette. Prima si poteva solo trascinare; segue le colonne vere della griglia e salta gli slot nascosti (cd047b0, 0fbc810).
+
+### Changed
+- **Top bar nella finestra stretta**: sotto i 1360px foto, registrazione e telefono passano in Strumenti; sotto i 1100px i fader scendono su una seconda riga, interi. A 900px finivano sotto FREEZE e PANIC (b2e1be5, 192354e).
+- **Colonne Pro dentro la finestra**: colonna sinistra e pannello di destra limitati al 30% della larghezza, anche con misure salvate su uno schermo più grande; sotto i 1100px la colonna sinistra si stringe invece di allargarsi (b2e1be5).
+- **Colori dai token**: spettro audio e mappatura seguono il verde dell'interfaccia invece del neon del tema vecchio; bordi dei pannelli più visibili sul total black, campi con bordo da 3:1, segnaposto e tasti B/F/P sopra 4.5:1, pallini della palette disegnati e più grandi (39859e1, 192354e).
+- **Menu Aiuto** con lo stesso aspetto di Strumenti (cd047b0).
+- Via le righe colorate di lato su barra di destra, passo corrente e pannello attivo: tinta, contorno o pallino (192354e).
+
+### Fixed
+- **Lettori di schermo**: il campo numerico di ogni cursore ha nome e valore (spinbutton); otto menu e campi senza etichetta ora l'hanno (cd047b0).
+- **Tasti rapidi col menu Aiuto aperto**: scattavano lo stesso; ora il menu è modale (cd047b0).
+- **Look Bank**: un drag annullato lasciava un indice vecchio e il drop successivo scambiava i look sbagliati; rinomina ed elimina visibili anche senza mouse (touch, penna); in Pro numero e nome del pad si sovrapponevano (cd047b0, 192354e).
+- **Scatti durante il trascinamento dei bordi**: una scrittura di stile per frame invece di una per evento, senza leggere il layout a ogni movimento; un trascinamento interrotto dal cambio di modalità non lascia più il cursore bloccato (b2e1be5, 0fbc810).
+- **Cattura GIF e Ripristina master** non ridisegnano più tutta la finestra a ogni frame (cc3fc05).
+
 ## [0.89.0-beta] — 2026-12-15
 
 ### Added
