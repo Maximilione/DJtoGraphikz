@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.91.4-beta] — 2026-12-17
+
+### Fixed
+- **Titoli per lo screen reader (UI28)**: la finestra di controllo non aveva nessun titolo, solo bottoni. Ora il nome dell'app è il titolo principale (sotto i 1500px resta nascosto solo alla vista) e ogni pannello ha il suo titolo di secondo livello attorno al bottone che lo apre: con lo screen reader si salta da un pannello all'altro. L'aspetto non cambia (204bda2).
+
 ## [0.91.3-beta] — 2026-12-17
 
 ### Fixed
