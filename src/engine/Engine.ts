@@ -16,6 +16,8 @@ import { imageMime } from '../shared/mediaFormats'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
 import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, playbackRate, barWrapped, onBar, clipTime, loopDrift, clampClip } from './videoDeck'
 import { HapPlayer } from './hapContainer'
+import type { HapFormat } from './hap'
+import hapBlitFrag from './shaders/hapblit.frag?raw'
 
 import tunnelFrag from './shaders/tunnel.frag?raw'
 import kaleidoscopeFrag from './shaders/kaleidoscope.frag?raw'
@@ -184,6 +186,14 @@ void main() {
   gl_Position = vec4(position, 1.0);
 }
 `
+
+/** What each decoded HAP format uploads as; 'ycocg' and 'alpha' are DXT5 the blit shader reinterprets. */
+const HAP_THREE_FORMAT: Record<HapFormat, THREE.CompressedPixelFormat> = {
+  dxt1: THREE.RGB_S3TC_DXT1_Format, dxt5: THREE.RGBA_S3TC_DXT5_Format, ycocg: THREE.RGBA_S3TC_DXT5_Format, alpha: THREE.RGBA_S3TC_DXT5_Format,
+  bc7: THREE.RGBA_BPTC_Format, bc6u: THREE.RGB_BPTC_UNSIGNED_Format, bc6s: THREE.RGB_BPTC_SIGNED_Format,
+}
+/** hapblit.frag's uMode per format (3, YCoCg + alpha plane, is HapM: set when the frame carries one). */
+const HAP_BLIT_MODE: Record<HapFormat, number> = { dxt1: 0, dxt5: 0, bc7: 0, bc6u: 0, bc6s: 0, ycocg: 1, alpha: 2 }
 
 const PASSTHROUGH_FRAG = `
 precision highp float;
@@ -746,8 +756,10 @@ export class Engine {
   // shortcut: the output window never clears this (its clip list arrives as a new object every sync), so a file re-exported as HAP under the same path plays there after a restart; key on mtime if that ever matters.
   private deckNotHap = new Set<string>()
   private deckHapTex: THREE.CompressedTexture | null = null
+  private deckHapAlphaTex: THREE.CompressedTexture | null = null   // HapM's BC4 alpha plane (as DXT5)
+  private hapBlitMaterial: THREE.ShaderMaterial | null = null      // created on the first HAP frame
   private deckHapTexTime = -1      // clip time already uploaded to deckHapTex (dedupe re-uploads)
-  private hapExtOk: boolean | undefined   // WEBGL_compressed_texture_s3tc present? checked once, lazily
+  private hapExtOk = new Map<string, boolean>()   // GL extension -> present? checked once each, lazily
   private prevBarPhase = 0
 
   // Master stage (always on)
@@ -2555,10 +2567,9 @@ export class Engine {
     }
     const v = this.deckVideo
     // Same streaming protocol as the video overlays (see addVideoOverlay).
-    // HAP (Hap1/Hap5) takes the compressed-texture path above instead, before
-    // this is ever reached — see hap.ts/hapContainer.ts. ProRes has no
-    // GPU-friendly browser path and still fails here; same for HapY/HapM/
-    // HapA/Hap7/HapH, which hap.ts refuses with a clear error of its own.
+    // HAP (every variant) takes the compressed-texture path above instead,
+    // before this is ever reached — see hap.ts/hapContainer.ts. ProRes has no
+    // GPU-friendly browser path and still fails here.
     v.onerror = () => this.reportDeckClipError(path, 'mp4 H.264 / webm')
     v.src = `djg-media://f/?p=${encodeURIComponent(path)}`
     this.deckVideoSeek = true
@@ -2569,41 +2580,55 @@ export class Engine {
   private teardownDeckHap() {
     if (this.deckHap) { this.deckHap.dispose(); this.deckHap = null; this.deckHapKey = '' }
     this.deckHapTex?.dispose(); this.deckHapTex = null; this.deckHapTexTime = -1
+    this.deckHapAlphaTex?.dispose(); this.deckHapAlphaTex = null
   }
 
-  /** Checked once per Engine instance: a clear error beats a silently black HAP clip. */
-  private hapTextureSupported(): boolean {
-    let ok = this.hapExtOk
-    if (ok === undefined) {
-      ok = !!this.renderer.extensions.get('WEBGL_compressed_texture_s3tc')
-      this.hapExtOk = ok
-      if (!ok) console.error('[Engine] HAP: la GPU/ANGLE non espone WEBGL_compressed_texture_s3tc — i clip HAP non sono riproducibili su questa macchina')
+  /** A clear error beats a silently black HAP clip: Hap7/HapH need BPTC, every other variant S3TC. Each extension is queried once. */
+  private hapTextureSupported(hap: HapPlayer): boolean {
+    const ext = hap.fourcc === 'Hap7' || hap.fourcc === 'HapH' ? 'EXT_texture_compression_bptc' : 'WEBGL_compressed_texture_s3tc'
+    let ok = this.hapExtOk.get(ext)
+    if (ok === undefined) { ok = !!this.renderer.extensions.get(ext); this.hapExtOk.set(ext, ok) }
+    if (!ok) {
+      hap.status = 'error'   // reported once: tickDeckVideo stops here for this clip
+      this.reportDeckClipError(hap.path, `HAP ${hap.fourcc}: la GPU/ANGLE non espone ${ext} — questa variante non è riproducibile su questa macchina, converti la clip in Hap1/Hap5 o in H.264`)
     }
     return ok
   }
 
   /** mipmaps[0].data swap + needsUpdate re-uploads via compressedTexSubImage2D — no per-frame texture realloc. */
-  private uploadHapTexture(hap: HapPlayer) {
-    if (!hap.buffer || !hap.format || hap.bufferTime === this.deckHapTexTime) return
-    const glFormat = hap.format === 'dxt1' ? THREE.RGB_S3TC_DXT1_Format : THREE.RGBA_S3TC_DXT5_Format
-    let tex = this.deckHapTex
-    if (!tex || tex.image.width !== hap.width || tex.image.height !== hap.height) {
+  private hapTexture(tex: THREE.CompressedTexture | null, data: Uint8Array, format: THREE.CompressedPixelFormat, w: number, h: number): THREE.CompressedTexture {
+    if (!tex || tex.image.width !== w || tex.image.height !== h || tex.format !== format) {
       tex?.dispose()
-      tex = new THREE.CompressedTexture([{ data: hap.buffer, width: hap.width, height: hap.height }], hap.width, hap.height, glFormat)
+      tex = new THREE.CompressedTexture([{ data, width: w, height: h }], w, h, format)
       tex.minFilter = THREE.LinearFilter
       tex.magFilter = THREE.LinearFilter
-      this.deckHapTex = tex
     } else {
-      tex.mipmaps![0].data = hap.buffer
+      tex.mipmaps![0].data = data
     }
     tex.needsUpdate = true
+    return tex
+  }
+
+  private uploadHapTexture(hap: HapPlayer) {
+    const f = hap.frame
+    if (!f || hap.bufferTime === this.deckHapTexTime) return
+    this.deckHapTex = this.hapTexture(this.deckHapTex, f.data, HAP_THREE_FORMAT[f.format], hap.width, hap.height)
+    if (f.alpha) this.deckHapAlphaTex = this.hapTexture(this.deckHapAlphaTex, f.alpha, THREE.RGBA_S3TC_DXT5_Format, hap.width, hap.height)
+    const m = this.hapBlitMaterial ??= new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: hapBlitFrag,
+      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 } },
+    })
+    m.uniforms.tDiffuse.value = this.deckHapTex
+    m.uniforms.tAlpha.value = f.alpha ? this.deckHapAlphaTex : this.deckHapTex   // never an unbound sampler
+    m.uniforms.uMode.value = f.alpha ? 3 : HAP_BLIT_MODE[f.format]
     this.deckHapTexTime = hap.bufferTime
   }
 
   /** HAP clip on deck B: no <video>, no drift correction needed — every tick picks the sample nearest the beat-grid time directly. */
   private tickDeckHapFrame(hap: HapPlayer, bpm: number, clip: VideoClip): THREE.Texture | null {
     void bpm // HAP has no native playback clock to rate-lock; clipTime() alone places it on the beat grid
-    if (!(hap.durationSec > 0) || !this.hapTextureSupported()) return null
+    if (!(hap.durationSec > 0) || !this.hapTextureSupported(hap)) return null
     const want = clipTime(this.beatClock, this.videoDeck.clipStartBeat, clip.bpm, hap.durationSec)
     hap.show(want)
     this.uploadHapTexture(hap)
@@ -2617,7 +2642,7 @@ export class Engine {
    * land on a keyframe, so a drift of a few frames between control and
    * projector is expected — anything past a quarter second gets re-seeked.
    *
-   * HAP clips (Hap1/Hap5 — see hap.ts) bypass the <video> element entirely:
+   * HAP clips (every variant — see hap.ts) bypass the <video> element entirely:
    * sniffing the fourcc takes an async probe (hapContainer.ts), so the first
    * tick(s) on a new clip path show nothing while that's in flight, exactly
    * like a freshly-added image sequence does while its first frame decodes.
@@ -3438,8 +3463,8 @@ export class Engine {
   }
 
   /**
-   * A deck clip that will not play (moved file, ProRes, a HAP variant hap.ts
-   * refuses) used to say so only in the console: the wall went blank mid-set
+   * A deck clip that will not play (moved file, ProRes, a HAP variant the GPU
+   * has no extension for) used to say so only in the console: the wall went blank mid-set
    * with no word in the UI. App sets this; the output window leaves it null.
    * One report per path until the clip list changes.
    */
@@ -3851,7 +3876,9 @@ export class Engine {
     // output gets squashed — add a cover-fit UV in passthrough if it matters.
     const deckVideoTex = (this.crossfade > 0.001 || videoMode) ? this.tickDeckVideo(bpm) : null
     if (!bOnly && this.crossfade > 0.001 && (this.deckBMaterial || videoMode)) {
-      if (deckVideoTex) this.blit(deckVideoTex, this.rtDeckB)
+      // HAP goes through hapblit.frag: YCoCg/alpha-only frames aren't RGB as stored
+      if (deckVideoTex && deckVideoTex === this.deckHapTex && this.hapBlitMaterial) this.renderPass(this.hapBlitMaterial, this.rtDeckB)
+      else if (deckVideoTex) this.blit(deckVideoTex, this.rtDeckB)
       else if (!videoMode) {
         this.applyEffectUniforms(this.deckBMaterial!, time)
         this.renderEffect(this.deckBMaterial!, this.rtDeckB)
@@ -4395,6 +4422,7 @@ export class Engine {
     this.deckVideoTex?.dispose(); this.deckVideoTex = null
     this.deckSeq?.dispose(); this.deckSeq = null
     this.teardownDeckHap()
+    this.hapBlitMaterial?.dispose()
     this.masterMaterial.dispose()
     this.pixelRT?.dispose()
     this.motionBlurMaterial.dispose()

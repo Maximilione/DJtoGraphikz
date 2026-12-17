@@ -10,14 +10,12 @@
  *
  * Honest limit: Chromium decodes H.264 mp4, webm (VP8/VP9/AV1) and mov only
  * when it carries H.264 — not ProRes, which has no GPU-friendly path in a
- * browser at all. HAP (Hap1/Hap5 — the DXT1/DXT5 variants, by far the most
- * common ones VJ packs export) bypasses <video> entirely: Engine decodes the
- * compressed blocks itself and uploads them straight to the GPU, zero CPU
- * decode. The other real HAP variants — HapY, HapM, HapA, Hap7, HapH — are
- * not decoded; hap.ts refuses them with a clear error instead of a black or
- * corrupt frame. All of these need a conversion upstream only when they
- * aren't mp4/webm/H.264 or Hap1/Hap5 (ffmpeg -c:v libx264, or re-export as
- * Hap1/Hap5 instead of another HAP variant).
+ * browser at all. HAP (every variant: Hap1, Hap5, HapY, HapA, HapM, Hap7,
+ * HapH) bypasses <video> entirely: Engine decodes the compressed blocks itself
+ * and uploads them straight to the GPU, zero CPU decode. Hap7/HapH need the
+ * GPU's BPTC extension; without it the clip gets a clear error instead of a
+ * black frame. Anything else needs a conversion upstream (ffmpeg -c:v libx264,
+ * or re-export as HAP).
  *
  * Which path a .mov file takes is NOT decided by its extension — acceptsVideo
  * below only gates the file picker. Engine sniffs the actual fourcc off the
