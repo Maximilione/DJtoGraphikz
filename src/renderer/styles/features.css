@@ -187,7 +187,10 @@
 }
 
 /* Collapsible preview: compact = fixed strip, panels get the space */
-.preview-container.compact { flex: 0 0 auto; height: clamp(220px, 34vh, 420px); }
+/* UI26 — it gives way, down to 120px, before the deck does: on a short
+   window (900x520, drawer open) its fixed 220px pushed the whole deck row
+   (crossfader, mix, BLUR) out of the bottom. The Look Bank scrolls on its own. */
+.preview-container.compact { flex: 0 1 auto; height: clamp(220px, 34vh, 420px); min-height: 120px; }
 .preview-container.compact .preview-canvas { height: 100%; width: auto; }
 .preview-toggle {
   position: absolute;

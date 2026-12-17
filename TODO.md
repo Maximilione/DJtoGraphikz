@@ -15,7 +15,7 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. A1–A24 e A29 fatti in v0.90.0-beta (in ARCHIVIO); restano le voci uscite lavorando. Rifare `/impeccable audit` per il punteggio nuovo.
 
 - [x] **UI25 Icone come glifi Unicode/emoji** — fatto in v0.91.1-beta (02df776): set SVG in `Icons.tsx` per tutte le azioni; glifi per effetto tolti (miniatura + nome). Restano glifi di stato non elencati: ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck
-- [ ] **UI26 Pro a 900px con cassetto aperto** — il centro resta di 330px: la riga deck (mix, BLUR) viene tagliata in fondo. Il cassetto potrebbe sovrapporsi al centro invece di spingerlo sotto i 1100px · **S** (P2)
+- [x] **UI26 Pro a 900px con cassetto aperto** — fatto in v0.91.2-beta (45228c1). La causa era l'altezza, non la larghezza: l'anteprima compatta aveva 220px fissi e spingeva il deck fuori dal fondo. Ora cede fino a 120px. Il cassetto sopra il centro l'ho provato e scartato: copriva Look Bank e anteprima, e il deck finiva tagliato peggio
 - [ ] **UI27 reduced-motion** — `global.css:222` azzera ogni transizione a 0.01ms: spariscono anche i feedback utili (lampo del richiamo look, cambio stato). Serve un'alternativa per stato (dissolvenza breve) invece del taglio globale · **S** (P3)
 - [ ] **UI28 Nessun titolo nella UI principale** — i titoli dei pannelli sono bottoni, niente h1/h2 per navigare con lo screen reader · **S** (P3)
 - [ ] **UI30 CTA "Grafiche in automatico" in Simple** — fissa in fondo alla colonna, copre per metà la riga "2 Stile" quando la colonna scorre · **S** (P3)

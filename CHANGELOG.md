@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.91.2-beta] — 2026-12-17
+
+### Fixed
+- **Deck tagliato su finestre basse (UI26)**: sotto i 1100px l'anteprima teneva 220px fissi e, su una finestra bassa (900×520, cassetto aperto o chiuso), la riga del deck con crossfader, mix e BLUR spariva dal fondo. Ora l'anteprima si stringe fino a 120px prima del deck (45228c1).
+
 ## [0.91.1-beta] — 2026-12-17
 
 ### Fixed
