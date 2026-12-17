@@ -1,6 +1,6 @@
 # DJtoGraphikz — TODO
 
-Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.90.0-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
+Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.91.3-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
 le voci aperte di questo file, di `plans/`, dell'audit del codice del 2026-11-30 e
 dell'audit dell'interfaccia del 2026-12-01. In cima quello che è rischio o lavoro
 lasciato a metà, poi quello che si vede in serata, poi il codice, poi le prove che
@@ -8,23 +8,20 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 
 ## 1. SUBITO — rischio, o lavoro a metà
 
-- [ ] **R7 Rilasciare la v0.90.0-beta** — su main da 2026-12-17, senza tag (l'ultimo è `v0.89.0-beta`). Prima guardare nell'app quello che è verificato solo con typecheck e build: Alt+frecce nella Look Bank in Simple (colonne vere, slot nascosti saltati), pallini della palette disegnati, valori ARIA dello Splitter e cambio di modalità durante un trascinamento, riempimento della mappatura. Poi `DJG_GATE_PREVIEW=1 yarn check:output` e tag annotato `v0.90.0-beta — comprende 0.90` · zero codice
+- [ ] **R7 Rilasciare la v0.91.3-beta** — su main dal 2026-12-17, senza tag (l'ultimo è `v0.89.0-beta`): comprende 0.90…0.91.3. Prima guardare nell'app quello che è verificato solo con typecheck, build e render headless: Alt+frecce nella Look Bank in Simple, pallini della palette, ARIA dello Splitter, riempimento della mappatura (0.90); kaleido di trance e psytrance e displace morbido in pausa con l'Auto VJ (0.91.0); icone nuove in Media, scalette e banner del proiettore nero (0.91.1); deck intero su finestra bassa (0.91.2). Poi `DJG_GATE_PREVIEW=1 yarn check:output` e tag annotato `v0.91.3-beta — comprende 0.90…0.91.3` · zero codice
 
 ## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
 
-Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. A1–A24 e A29 fatti in v0.90.0-beta (in ARCHIVIO); restano le voci uscite lavorando. Rifare `/impeccable audit` per il punteggio nuovo.
+Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. A1–A24 e A29 fatti in v0.90.0-beta, UI25–UI27 in v0.91.1–0.91.3 (tutti in ARCHIVIO); restano le voci uscite lavorando. Rifare `/impeccable audit` per il punteggio nuovo.
 
-- [x] **UI25 Icone come glifi Unicode/emoji** — fatto in v0.91.1-beta (02df776): set SVG in `Icons.tsx` per tutte le azioni; glifi per effetto tolti (miniatura + nome). Restano glifi di stato non elencati: ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck
-- [x] **UI26 Pro a 900px con cassetto aperto** — fatto in v0.91.2-beta (45228c1). La causa era l'altezza, non la larghezza: l'anteprima compatta aveva 220px fissi e spingeva il deck fuori dal fondo. Ora cede fino a 120px. Il cassetto sopra il centro l'ho provato e scartato: copriva Look Bank e anteprima, e il deck finiva tagliato peggio
-- [ ] **UI27 reduced-motion** — `global.css:222` azzera ogni transizione a 0.01ms: spariscono anche i feedback utili (lampo del richiamo look, cambio stato). Serve un'alternativa per stato (dissolvenza breve) invece del taglio globale · **S** (P3)
 - [ ] **UI28 Nessun titolo nella UI principale** — i titoli dei pannelli sono bottoni, niente h1/h2 per navigare con lo screen reader · **S** (P3)
 - [ ] **UI30 CTA "Grafiche in automatico" in Simple** — fissa in fondo alla colonna, copre per metà la riga "2 Stile" quando la colonna scorre · **S** (P3)
+- [ ] **UI31 Glifi di stato rimasti** — ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck sono ancora Unicode accanto alle icone SVG di UI25. Le icone per effetto sono state tolte (restano miniatura e nome): un set disegnato di 118 icone solo se lo decidi · **S** (P3)
 
 ## 2. SERATA — quello che si vede mentre si suona
 
 - [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop · **S**, serve la registrazione
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), generate sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp (la strada scorre più lenta del passo), la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
-- [x] **N1 Intensità dei post per scena** — fatto in v0.91.0-beta (a5212d6): `Scene.amounts` fino a `setActivePosts`; mirror kaleido in trance/psy, displace 0,3 in pausa · check:autovj
 - [ ] **N2 Isocontour: cursore `pace` debole** — dopo il passaggio al clock governa solo la piccola parte di moto non spinta dai bassi (0,15 contro 1,0). Rimetterlo forte vuol dire cambiare l'aspetto di default: da decidere dopo averlo visto · **S**
 - [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
 - [ ] **N6 Pulsar e Lissajous a 4K** — 12–25 ms a fotogramma anche dopo l'alleggerimento: a 4K non tengono i 60 Hz · **M**
@@ -60,6 +57,13 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - Pixel sorting come post: rimandato, costoso e di nicchia.
 
 ## ARCHIVIO — fatto
+
+### Chiuse il 2026-12-17 (v0.91.0 → v0.91.3)
+
+- [x] **N1 Intensità dei post per scena** — fatto in v0.91.0-beta (a5212d6): `Scene.amounts` fino a `setActivePosts`; mirror kaleido in trance/psy, displace 0,3 in pausa · check:autovj
+- [x] **UI25 Icone come glifi Unicode/emoji** — fatto in v0.91.1-beta (02df776): set SVG in `Icons.tsx` per tutte le azioni; glifi per effetto tolti (miniatura + nome). Restano glifi di stato non elencati: ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck
+- [x] **UI26 Pro a 900px con cassetto aperto** — fatto in v0.91.2-beta (45228c1). La causa era l'altezza, non la larghezza: l'anteprima compatta aveva 220px fissi e spingeva il deck fuori dal fondo. Ora cede fino a 120px. Il cassetto sopra il centro l'ho provato e scartato: copriva Look Bank e anteprima, e il deck finiva tagliato peggio
+- [x] **UI27 reduced-motion** — fatto in v0.91.3-beta (6a872ae): restano le dissolvenze di colore, bordo e opacità, scattano solo transform e lo scivolamento del toast. Verificato con Chrome headless e `--force-prefers-reduced-motion` sul CSS buildato
 
 ### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
 
