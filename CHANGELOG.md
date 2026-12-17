@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.92.1-beta] — 2026-12-17
+
+### Fixed
+- **Bottone «Grafiche in automatico» in Simple (UI30)**: restava fisso in fondo alla colonna e, quando la colonna scorreva, copriva metà delle tessere di «2 Stile». Ora i passi 1 e 2 scorrono da soli e il bottone sta sotto di loro: sempre a portata, senza coprire niente (1d31eef).
+
 ## [0.92.0-beta] — 2026-12-17
 
 ### Added
