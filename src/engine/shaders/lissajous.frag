@@ -178,6 +178,8 @@ void main() {
     // Glow around the curve
     float glow = 0.004 * (1.0 + uLineBoost) / (minDist + 0.002);
     glow = pow(glow, 1.4);
+    // the walk stops at `reach`: fade the tail to 0 before it, no faint box edge under beat flash + dwell
+    glow *= 1.0 - smoothstep(0.5 * reach, reach, minDist);
     glow = min(glow, 3.0);
 
     // Line

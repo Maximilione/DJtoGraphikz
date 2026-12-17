@@ -1475,7 +1475,7 @@ export class Engine {
       // params first: applyEffectUniforms integrates the rate clocks from them.
       // A pass's rate clocks are not synced to the output and stall under freeze/blackout while deck A's advance: no stock sim pass reads one today.
       if (mat === this.mainMaterial) this.applyParams(pm)   // params are keyed on deck A: deck B and the outgoing effect keep their own
-      else for (const k in pm.uniforms) if (k in mat.uniforms && typeof mat.uniforms[k].value === 'number') pm.uniforms[k].value = mat.uniforms[k].value   // ...which their passes must see too (the per-frame ones are rewritten just below)
+      else for (const k in pm.uniforms) if (k in mat.uniforms && !k.endsWith('Clock') && typeof mat.uniforms[k].value === 'number') pm.uniforms[k].value = mat.uniforms[k].value   // ...which their passes must see too (the per-frame ones are rewritten just below)
       this.applyEffectUniforms(pm, 0)
       pm.uniforms.uResolution.value = chain.sizes[i]   // the buffer's size, not the screen's
       pm.uniforms.uFrame.value = chain.frames
