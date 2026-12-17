@@ -22,7 +22,7 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 
 ## 3. CODICE — non si vede, ma costa
 
-- [ ] **C29 Buchi nelle suite** — nessuna suite offline copre la pipeline di rendering, `applyRemoteState` o l'IPC; `check:colorsync` è una regex sul sorgente; `check:palette-use` misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`) Nel frattempo sono nate `check:hotkeys`, `check:log`, `check:rateclock`; in v0.87.0-beta `check:enginestate` e `check:effectparams` coprono `applyRemoteState` e le porte dello stato, `check:media` e `check:net` una parte dell'IPC e della rete; il buco sulla pipeline di rendering resta · **M**
+- [x] **C29 Buchi nelle suite** — fatto in v0.94.3-beta: `check:render` guarda i pixel finali della pipeline su due Engine veri (controllo + output `remote`, collegati come l'IPC): immagine, blackout, master, catena post, grade, palette che arriva all'output anche con transizione lenta (il caso di `check:colorsync`, ora provato dal vero e non solo con la regex). Verificata rompendo 5 punti della catena. Resta: `check:palette-use` misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`, loader `.png` vuoto)
 
 ## 4. PROVE — vogliono una persona o un apparecchio, zero codice
 
