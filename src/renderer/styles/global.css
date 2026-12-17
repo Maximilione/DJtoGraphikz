@@ -227,11 +227,20 @@ button, select, input, a,
     transform var(--t-fast);
 }
 
+/* UI27 — reduced motion takes away the movement, not the feedback: colour,
+   border and opacity still fade (a recalled look, a state that changes),
+   while anything that slides or scales snaps. The old rule cut every
+   transition to 0.01ms, feedback included. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+    transition-property: background-color, background, border-color, color, box-shadow, opacity !important;
   }
+  .btn:active:not(:disabled),
+  .pill:active:not(:disabled),
+  .fx-btn:active:not(:disabled),
+  .tab:active:not(:disabled),
+  .row-item:active:not(:disabled),
+  .mode-switch button:active:not(:disabled) { transform: none; }
 }
 
 /* ---- Focus visibility (a11y): ring on everything focusable ---- */
