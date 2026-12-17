@@ -1,6 +1,6 @@
 # DJtoGraphikz — TODO
 
-Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.92.0-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
+Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.92.1-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
 le voci aperte di questo file, di `plans/`, dell'audit del codice del 2026-11-30 e
 dell'audit dell'interfaccia del 2026-12-01. In cima quello che è rischio o lavoro
 lasciato a metà, poi quello che si vede in serata, poi il codice, poi le prove che
@@ -12,9 +12,9 @@ Niente di aperto.
 
 ## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
 
-Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. A1–A24 e A29 fatti in v0.90.0-beta, UI25–UI28 e UI31 in v0.91.1–0.91.5 (tutti in ARCHIVIO); restano le voci uscite lavorando. Rifare `/impeccable audit` per il punteggio nuovo.
+Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. A1–A24 e A29 fatti in v0.90.0-beta, UI25–UI28, UI30 e UI31 in v0.91.1–0.92.1 (tutti in ARCHIVIO); restano le voci uscite lavorando. Rifare `/impeccable audit` per il punteggio nuovo.
 
-- [ ] **UI30 CTA "Grafiche in automatico" in Simple** — fissa in fondo alla colonna, copre per metà la riga "2 Stile" quando la colonna scorre · **S** (P3)
+Niente di aperto: rifare `/impeccable audit` per il punteggio nuovo.
 
 ## 2. SERATA — quello che si vede mentre si suona
 
@@ -54,7 +54,7 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 
 ## ARCHIVIO — fatto
 
-### Chiuse il 2026-12-17 (v0.91.0 → v0.92.0)
+### Chiuse il 2026-12-17 (v0.91.0 → v0.92.1)
 
 - [x] **N1 Intensità dei post per scena** — fatto in v0.91.0-beta (a5212d6): `Scene.amounts` fino a `setActivePosts`; mirror kaleido in trance/psy, displace 0,3 in pausa · check:autovj
 - [x] **UI25 Icone come glifi Unicode/emoji** — fatto in v0.91.1-beta (02df776): set SVG in `Icons.tsx` per tutte le azioni; glifi per effetto tolti (miniatura + nome). Restano glifi di stato non elencati: ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck
@@ -64,6 +64,7 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [x] **UI31 Glifi di stato rimasti** — fatto in v0.91.5-beta (73d56cd): 9 icone in più in `Icons.tsx` (play, pausa, passo prima/dopo, chevron giù/su/destra, avviso, spunta), e i marcatori CSS fatti con la stessa forma come mask. Restano solo ● ○ disegnati sul canvas dello spettro audio
 - [x] **A1 Auto VJ che guida camera master e Intensità** — fatto in v0.92.0-beta (c0b248b), deciso «per fase»: `PHASE_DRIVE` in `AutoVJ.ts` con override per genere (`drive`), niente campi nelle scene. Vince la mano fino alla fase dopo, «Ferma qui» lo sospende, spegnendo tornano i valori di prima · check:autovj
 - [x] **Quota di localStorage piena** — verificato il 2026-12-17 su v0.92.0-beta, senza modifiche al codice: interfaccia buildata in Chrome headless via CDP, localStorage riempito (5,2 M caratteri), poi «Salva» su un preset: compare il toast rosso «Spazio di salvataggio esaurito», il preset non entra né in elenco né in storage. Controprova a spazio libero: salvato, in elenco, toast verde
+- [x] **UI30 CTA "Grafiche in automatico" in Simple** — fatto in v0.92.1-beta (1d31eef): passi 1–2 in un'area che scorre (`.sf-steps`), passo 3 sotto come piede invece che sticky. Via CDP a 1280×600, colonna a metà scorrimento: tessere coperte da 6 a 0
 
 ### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
 

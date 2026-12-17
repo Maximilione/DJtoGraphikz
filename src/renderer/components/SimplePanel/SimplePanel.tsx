@@ -47,6 +47,9 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
 
   return (
     <div className="panel simple-panel">
+      {/* UI30: steps 1-2 scroll on their own; step 3 sits under them as a footer,
+          it used to be sticky over the scrolling column and covered "2 Stile" */}
+      <div className="sf-steps">
       {/* 1 — Musica */}
       <section className={cls(1)}>
         <header className="sf-head">
@@ -110,6 +113,7 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
           </div>
         )}
       </section>
+      </div>
 
       {/* 3 — Via: one big button, then the card that says what the machine is doing */}
       <section className={`${cls(3)} sf-go-wrap`}>
