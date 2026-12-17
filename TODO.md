@@ -20,6 +20,42 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 - [x] **R5 Scheda audio persa tre volte in serata** — dopo ogni caduta l'app ripiega sull'ingresso di default, e il log non dice quale: se era il microfono del portatile, dalle 23:28 alle 04:02 i visual hanno seguito la sala e non il mixer. Da capire: perché la scheda cade (cavo, hub, risparmio energetico), se al suo ritorno l'app la riprende da sola (`AudioAnalyzer.ts`, `shared/audioInput.ts`), e far comparire un avviso fisso quando l'ingresso non è più quello scelto · **S/M**, la prima parte è tua — **fatto in v0.85.0-beta per la parte di codice: l'app ricorda l'ingresso scelto, lo riprende al ritorno (anche con id nuovo), avviso fisso in ogni modalità, il log scrive l'ingresso in uso. **Resta tuo:** capire perché la scheda cade (cavo, hub, risparmio energetico) e provare staccandola davvero**
 - [x] **R6 MIDI negato all'avvio** — non era il controller scollegato: il processo principale rifiutava il permesso `midiSysex`, quindi il MIDI non partiva mai. Corretto in v0.84.1-beta, verificato in una finestra Electron 33 nuda (rifiutato senza il permesso, `OK` con). **Da provare con un controller vero**: learn, clock, pad
 
+## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
+
+Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish.
+
+**adapt (responsive)**
+- [ ] **A1 Top bar a 900px** — camera/registra/telefono finiscono sotto FREEZE e PANIC; "0%" del master sotto il cursore (P1)
+- [ ] **A2 PANIC tocca la camera a 1280 in Simple** (P1)
+- [ ] **A3 Pro a 900 con cassetto aperto** — 300+320+80px di colonne, il palco viene tagliato (P2)
+- [ ] **A4 Splitter con massimi fissi (560/680)** — ignorano la finestra, le misure salvate stringono uno schermo piccolo (P2)
+- [ ] **A5 Breakpoint invertito** — sidebar più larga sotto 1100px (300) che sopra (272) (P3)
+
+**harden (accessibilità)**
+- [ ] **A6 NumberInput senza nome/ruolo/valore** — `NumberInput.tsx:100`, in ogni SliderRow (P1)
+- [ ] **A7 8 controlli senza etichetta** — OutputsPanel 125/142/146/160, MappingPanel 114, DmxPanel 121, Onboarding 76, LookBank 202 (P1)
+- [ ] **A8 HelpMenu senza role/aria-modal** — i tasti rapidi globali scattano col menu aperto (P1)
+- [ ] **A9 Riordino look e passi solo con drag** — nessuna alternativa da tastiera (LookBank 185, PresetPanel 610) (P2)
+- [ ] **A10 Rinomina/elimina sui pad visibili solo in hover** (`global.css:1184`) (P2)
+- [ ] **A11 LookBank senza onDragEnd** — drag annullato lascia `dragFrom` vecchio, un drop dopo scambia i look sbagliati (P2)
+- [ ] **A12 Splitter senza aria-valuenow/min/max** (P3)
+- [ ] **A13 `.media-toggle` 28×14px** — sotto i 24px (P3)
+
+**optimize (prestazioni)**
+- [ ] **A14 Splitter: scrittura su :root + lettura clientWidth a ogni pointermove** — niente rAF (P2)
+- [ ] **A15 Cattura GIF: setState sul percorso di render** (`App.tsx:884`) (P2)
+- [ ] **A16 Rampa luminosità "Ripristina": setState in rAF per 400 ms** (`App.tsx:1928`) (P3)
+- [ ] **A17 `.toggle::after` anima `left`** invece di transform (P3)
+
+**colorize (temi e colori)**
+- [ ] **A18 Livelli collassati dal total black** — `--bg0`=`--bg1`, `--text-muted`=`--text-secondary` (P2)
+- [ ] **A19 `--line` 1.8:1 sul nero** — bordi sotto il 3:1 dei componenti non testuali (P2)
+- [ ] **A20 Verde neon `#00ff88` residuo** — spettro AudioPanel 414/431/446, MappingPanel 135 (P2)
+- [ ] **A21 Tasto B/F/P nei bottoni d'emergenza a 3.6:1** (P2)
+- [ ] **A22 Due rossi** — `--danger` #FF8078 cablato accanto a `--danger-high-em` (P3)
+- [ ] **A23 Selettori definiti tre volte** — `.look-slot .look-num` (global 1125/1156, features 374), `.sidebar-right` morto (P3)
+- [ ] **A24 Segnaposto "Cerca effetti…" 3.7:1; pallini palette 7px** (P3)
+
 ## 2. SERATA — quello che si vede mentre si suona
 
 - [x] **S10 Post F1–F6 nelle scene Auto VJ** — `feedback` è in 25 scene su 545; `frame-glitch`, `outline`, `displace`, `rgb-delay` e `mirror` in una ciascuno. Distribuirli per fase (warp nel groove ipnotico, glitch e outline al picco). Aspettava una serata a mano: c'è stata · **M** — **fatto in v0.85.0-beta: 276 scene su 545 portano uno dei sei post, con regola per fase e genere. Da giudicare con musica: displace a piena intensità nelle pause, outline che scurisce il picco al 35%**
