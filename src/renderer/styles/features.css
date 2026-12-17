@@ -669,7 +669,8 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
    SIMPLE: un percorso — 1 Musica, 2 Stile, 3 Via
    ============================================================ */
 .mode-simple .sidebar { position: relative; }
-.simple-panel { gap: 0; padding: 0; min-height: 100%; }
+.simple-panel { gap: 0; padding: 0; height: 100%; min-height: 0; }
+.sf-steps { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .sf-step { padding: var(--s5); border-bottom: 1px solid var(--line); }
 .sf-step.current { background: var(--bg2); outline: 1px solid var(--sel-line); outline-offset: -1px; }
 .sf-step.next { opacity: 0.7; }
@@ -699,7 +700,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .genre-tile .genre-swatches span { width: 10px; height: 10px; border-radius: var(--r-xs); display: block; }
 .genre-tile.active { background: var(--sel-bg); border-color: var(--sel-line); }
 /* step 3 stays in view: the footer of the column */
-.sf-go-wrap { margin-top: auto; position: sticky; bottom: 0; background: var(--bg0); border-bottom: 0; border-top: 1px solid var(--line); }
+.sf-go-wrap { flex: 0 0 auto; background: var(--bg0); border-bottom: 0; border-top: 1px solid var(--line); }
 .sf-go-wrap.current { background: var(--bg2); }
 .sf-go { width: 100%; flex-direction: column; gap: var(--s1); min-height: 64px; padding: var(--s4); }
 .sf-go-title { display: inline-flex; align-items: center; gap: var(--s3); font-size: var(--fs-lg); font-weight: 700; }
