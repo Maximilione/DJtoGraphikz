@@ -4,6 +4,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.94.0-beta] — 2026-12-17
+
+### Changed
+- **Nuovo logo**: la G ottagonale con la freccia, su un nastro da cantiere nero e giallo attaccato di sbieco. Sostituisce l'occhio con le cuffie nell'icona dell'app (macOS, Windows, Linux), nella grafica dell'installer Windows, nella barra in alto e nell'icona della pagina telefono. Sotto i 64 px l'icona usa un taglio semplificato con G più spessa e strisce più larghe (de2f26a, fff62de).
+
+### Fixed
+- **Icona su Windows e Linux**: `build/icon.png`, da cui electron-builder ricava le icone per Windows e Linux, era la schermata di un errore del browser invece del logo. Ora è generata insieme a `icon.icns` da `scripts/make-icon.py` (fff62de).
+
 ## [0.93.0-beta] — 2026-12-17
 
 ### Added

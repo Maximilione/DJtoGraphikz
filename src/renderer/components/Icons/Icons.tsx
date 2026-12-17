@@ -58,11 +58,11 @@ export const IconHelp = icon(
   </>
 )
 
-// Mini versione dell'occhio del logo: mandorla + iride
-export const IconEye = icon(
+// Mini versione del logo: G ottagonale con la freccia (design/logo-2026, G-freccia). Spigoli vivi come nel marchio.
+export const IconLogo = icon(
   <>
-    <path d="M1.5 8C3.4 4.9 5.6 3.3 8 3.3s4.6 1.6 6.5 4.7c-1.9 3.1-4.1 4.7-6.5 4.7S3.4 11.1 1.5 8Z" />
-    <circle cx="8" cy="8" r="1.7" fill="currentColor" stroke="none" />
+    <path d="M12.92 3.94 10.78 1.8H5.22L1.8 5.22v5.56l3.42 3.42h5.56l3.42-3.42V8H9.67" strokeWidth={2.1} strokeLinejoin="miter" strokeLinecap="butt" />
+    <path d="M6.46 8 9.88 5.22v5.56Z" fill="currentColor" stroke="none" />
   </>
 )
 
