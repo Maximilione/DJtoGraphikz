@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.91.3-beta] — 2026-12-17
+
+### Fixed
+- **Movimento ridotto (UI27)**: con «riduci movimento» del sistema ogni transizione veniva tagliata a 0,01ms, comprese le dissolvenze che dicono che qualcosa è cambiato (look richiamato, stato acceso). Ora colore, bordo e opacità sfumano ancora; scattano subito solo pressione dei tasti e cursori dei toggle, e i toast entrano in dissolvenza invece di scivolare (6a872ae).
+
 ## [0.91.2-beta] — 2026-12-17
 
 ### Fixed
