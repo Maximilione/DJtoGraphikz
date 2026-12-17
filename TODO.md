@@ -10,15 +10,13 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 
 Niente di aperto.
 
-## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
+## 1b. AUDIT INTERFACCIA 2026-12-17 — chiuso
 
-Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. A1–A24 e A29 fatti in v0.90.0-beta, UI25–UI28, UI30 e UI31 in v0.91.1–0.92.1 (tutti in ARCHIVIO); restano le voci uscite lavorando. Rifare `/impeccable audit` per il punteggio nuovo.
-
-Niente di aperto: rifare `/impeccable audit` per il punteggio nuovo.
+Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impeccable/audit/2026-12-17T10-29-32Z__project.md`) sono chiuse: A1–A24 e A29 in v0.90.0-beta, UI25–UI28, UI30 e UI31 in v0.91.1–0.92.1 (in ARCHIVIO). Prossimo passo, quando serve: rifare `/impeccable audit` per il punteggio nuovo.
 
 ## 2. SERATA — quello che si vede mentre si suona
 
-- [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop · **S**, serve la registrazione
+- [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` (intensità e spinta della camera per fase, da v0.92.0) e gli override `drive` dei generi, oggi una prima stima · **S**, serve la registrazione
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), generate sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp (la strada scorre più lenta del passo), la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
 - [ ] **N2 Isocontour: cursore `pace` debole** — dopo il passaggio al clock governa solo la piccola parte di moto non spinta dai bassi (0,15 contro 1,0). Rimetterlo forte vuol dire cambiare l'aspetto di default: da decidere dopo averlo visto · **S**
 - [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
