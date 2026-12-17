@@ -22,7 +22,6 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 
 ## 3. CODICE — non si vede, ma costa
 
-- [ ] **C22 Allineamento della lingua, la parte che resta** — `lang="it"` e accenti fatti in v0.85.0-beta. Restano in inglese "Learn", "TAP", "Custom" e gli id dei blend mode: **decisione tua**, tutto italiano oppure termini tecnici tenuti di proposito e scritti in un elenco · **S**
 - [ ] **C29 Buchi nelle suite** — nessuna suite offline copre la pipeline di rendering, `applyRemoteState` o l'IPC; `check:colorsync` è una regex sul sorgente; `check:palette-use` misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`) Nel frattempo sono nate `check:hotkeys`, `check:log`, `check:rateclock`; in v0.87.0-beta `check:enginestate` e `check:effectparams` coprono `applyRemoteState` e le porte dello stato, `check:media` e `check:net` una parte dell'IPC e della rete; il buco sulla pipeline di rendering resta · **M**
 
 ## 4. PROVE — vogliono una persona o un apparecchio, zero codice
@@ -64,6 +63,7 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 - [x] **Q4b Altre varianti HAP** — fatto in v0.93.0-beta (5fe683a, 1f33de2): HapY, HapA, HapM, Hap7, HapH; prove offline, decoder di ffmpeg come riscontro, lettura dei pixel su GPU (ANGLE Metal). ProRes resta fuori (Chromium non lo decodifica); Hap7/HapH senza BPTC danno errore chiaro; mai provato su Windows/Linux
 - [x] **N11 Import di una scaletta** — fatto in v0.93.0-beta (d965d3f): lettura e `JSON.parse` in un worker; fermo massimo della finestra da ~75 a 17–25 ms su 126 MB
 - [x] **Icone disegnate per i 118 effetti** — chiusa il 2026-12-17 senza codice, per tua decisione: le tessere hanno già miniatura animata e nome, un glifo per effetto sarebbe un doppione (lo stesso motivo per cui UI25 li aveva tolti)
+- [x] **C22 Allineamento della lingua** — chiusa il 2026-12-17 per tua decisione: termini tecnici tenuti di proposito (Learn, TAP, mix/add/screen/multiply/diff), elencati in CLAUDE.md › Convenzioni; "Custom" non compare più nell'interfaccia
 
 ### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
 

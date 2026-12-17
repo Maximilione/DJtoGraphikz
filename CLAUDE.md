@@ -27,6 +27,8 @@ Ad ogni batch di modifiche committato:
 
 ## Convenzioni
 
+- **Lingua dell'interfaccia: italiano.** Restano in inglese di proposito, come su mixer, controller e software VJ, e non vanno tradotti ne' segnalati come difetto: `Learn` (MIDI/gamepad), `TAP` (BPM a mano), i blend mode `mix`, `add`, `screen`, `multiply`, `diff`, e sigle come BPM, FX, MIDI, OSC, HAP, LED. Ogni altro testo visibile va in italiano.
+
 - Commit: Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`).
 - La finestra di output riusa `Engine` in modalità `remote` — mai duplicare pipeline tra le due finestre.
 - Stato condiviso finestre: sempre attraverso `stateSnapshot()` / `applyRemoteState()`, mai campi ad-hoc.
