@@ -55,6 +55,7 @@ import ripplesFrag from './shaders/ripples.frag?raw'
 import ps2towersFrag from './shaders/ps2towers.frag?raw'
 import snowrideFrag from './shaders/snowride.frag?raw'
 import pulsarFrag from './shaders/pulsar.frag?raw'
+import pulsarSimFrag from './shaders/pulsar.sim.frag?raw'
 import reactionFrag from './shaders/reaction.frag?raw'
 import reactionSimFrag from './shaders/reaction.sim.frag?raw'
 import swarmSimFrag from './shaders/swarm.sim.frag?raw'
@@ -441,7 +442,8 @@ export interface EffectPass {
   scale?: number
   rows?: number
   /** with `rows`, pins the buffer to an exact grid — a particle buffer must
-   *  keep its texel count, not follow the projector's aspect */
+   *  keep its texel count, not follow the projector's aspect. -1: one texel
+   *  per column of the render, for a pass that tabulates per screen column */
   cols?: number
   /**
    * Point-sample the buffer. Mandatory when its texels are DATA (one particle
@@ -543,7 +545,13 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   ripples: ripplesFrag,
   ps2towers: ps2towersFrag,
   snowride: snowrideFrag,
-  pulsar: pulsarFrag,
+  // the terrain is a table, one texel per screen column and slice: a ridge's
+  // height does not depend on the pixel's row, so the noise is paid once per
+  // column instead of once per pixel (12-25 ms a frame at 4K)
+  pulsar: {
+    passes: [{ frag: pulsarSimFrag, buffer: 'H', rows: 96, cols: -1, nearest: true }],
+    main: pulsarFrag,
+  },
   // The simulation pass is listed 8 times: Gray-Scott at one step per frame
   // crawls. ITERS in reaction.sim.frag must match this count.
   reaction: {
@@ -1306,6 +1314,8 @@ export class Engine {
         uColor2: { value: this.colors[1] },
         uColor3: { value: this.colors[2] },
       uResolution: { value: size },
+      // the frame being drawn, also in a pass whose uResolution is its buffer's
+      uFrameSize: { value: this.resolution },
       uFrame: { value: 0 },
       ...paramUniforms,
       ...(id === 'imgbeat' ? this.imgbeatUniforms() : {}),
@@ -1447,6 +1457,7 @@ export class Engine {
    */
   private simSize(scale: number, rows: number, cols: number): [number, number] {
     if (rows > 0 && cols > 0) return [Math.max(2, cols), Math.max(2, rows)]
+    if (rows > 0 && cols < 0) return [Math.max(2, this.resolution.x), Math.max(2, rows)]
     if (rows > 0) {
       const aspect = this.resolution.x / Math.max(1, this.resolution.y)
       return [Math.max(2, Math.round(rows * aspect)), Math.max(2, Math.round(rows))]
@@ -1464,6 +1475,7 @@ export class Engine {
       // params first: applyEffectUniforms integrates the rate clocks from them.
       // A pass's rate clocks are not synced to the output and stall under freeze/blackout while deck A's advance: no stock sim pass reads one today.
       if (mat === this.mainMaterial) this.applyParams(pm)   // params are keyed on deck A: deck B and the outgoing effect keep their own
+      else for (const k in pm.uniforms) if (k in mat.uniforms && typeof mat.uniforms[k].value === 'number') pm.uniforms[k].value = mat.uniforms[k].value   // ...which their passes must see too (the per-frame ones are rewritten just below)
       this.applyEffectUniforms(pm, 0)
       pm.uniforms.uResolution.value = chain.sizes[i]   // the buffer's size, not the screen's
       pm.uniforms.uFrame.value = chain.frames
@@ -4106,6 +4118,7 @@ export class Engine {
     if (u.uHighTime) u.uHighTime.value = this.highTime
     this.stepRateClocks(u)
     if (u.uResolution) u.uResolution.value = this.resolution
+    if (u.uFrameSize) u.uFrameSize.value = this.resolution
     if (u.uFrame) u.uFrame.value = this.frameCounter
     if (u.uPipes) {
       // pipes: rebuild the pipework when the clock moved (every material of
