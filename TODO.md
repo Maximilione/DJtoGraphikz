@@ -1,6 +1,6 @@
 # DJtoGraphikz — TODO
 
-Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.92.1-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
+Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.92.2-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
 le voci aperte di questo file, di `plans/`, dell'audit del codice del 2026-11-30 e
 dell'audit dell'interfaccia del 2026-12-01. In cima quello che è rischio o lavoro
 lasciato a metà, poi quello che si vede in serata, poi il codice, poi le prove che
@@ -18,7 +18,6 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 
 - [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` (intensità e spinta della camera per fase, da v0.92.0) e gli override `drive` dei generi, oggi una prima stima · **S**, serve la registrazione
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), generate sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp (la strada scorre più lenta del passo), la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
-- [ ] **N2 Isocontour: cursore `pace` debole** — dopo il passaggio al clock governa solo la piccola parte di moto non spinta dai bassi (0,15 contro 1,0). Rimetterlo forte vuol dire cambiare l'aspetto di default: da decidere dopo averlo visto · **S**
 - [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
 - [ ] **N6 Pulsar e Lissajous a 4K** — 12–25 ms a fotogramma anche dopo l'alleggerimento: a 4K non tengono i 60 Hz · **M**
 - [ ] **Q4b Altre varianti HAP e ProRes** — HapY, HapM, HapA, Hap7, HapH: oggi rifiutate con un messaggio · **M/L**
@@ -52,7 +51,7 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 
 ## ARCHIVIO — fatto
 
-### Chiuse il 2026-12-17 (v0.91.0 → v0.92.1)
+### Chiuse il 2026-12-17 (v0.91.0 → v0.92.2)
 
 - [x] **N1 Intensità dei post per scena** — fatto in v0.91.0-beta (a5212d6): `Scene.amounts` fino a `setActivePosts`; mirror kaleido in trance/psy, displace 0,3 in pausa · check:autovj
 - [x] **UI25 Icone come glifi Unicode/emoji** — fatto in v0.91.1-beta (02df776): set SVG in `Icons.tsx` per tutte le azioni; glifi per effetto tolti (miniatura + nome). Restano glifi di stato non elencati: ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck
@@ -63,6 +62,7 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 - [x] **A1 Auto VJ che guida camera master e Intensità** — fatto in v0.92.0-beta (c0b248b), deciso «per fase»: `PHASE_DRIVE` in `AutoVJ.ts` con override per genere (`drive`), niente campi nelle scene. Vince la mano fino alla fase dopo, «Ferma qui» lo sospende, spegnendo tornano i valori di prima · check:autovj
 - [x] **Quota di localStorage piena** — verificato il 2026-12-17 su v0.92.0-beta, senza modifiche al codice: interfaccia buildata in Chrome headless via CDP, localStorage riempito (5,2 M caratteri), poi «Salva» su un preset: compare il toast rosso «Spazio di salvataggio esaurito», il preset non entra né in elenco né in storage. Controprova a spazio libero: salvato, in elenco, toast verde
 - [x] **UI30 CTA "Grafiche in automatico" in Simple** — fatto in v0.92.1-beta (1d31eef): passi 1–2 in un'area che scorre (`.sf-steps`), passo 3 sotto come piede invece che sticky. Via CDP a 1280×600, colonna a metà scorrimento: tessere coperte da 6 a 0
+- [x] **N2 Isocontour: cursore `pace` debole** — fatto in v0.92.2-beta (506f639) senza cambiare l'aspetto di default: clock per parametro di tipo `bass` (integrale su `uBassTime`), `pace` passa a quello. A 1 immagine identica al pixel (`shader-preview`, diff 0,0); velocità del moto spinto dai bassi 0,15–1,35 invece di 0,6–0,9 tra pace 0 e 2 · check:rateclock, check:glsl
 
 ### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
 

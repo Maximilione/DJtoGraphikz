@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.92.2-beta] — 2026-12-17
+
+### Fixed
+- **Isocontour, cursore Andatura (N2)**: dopo il passaggio ai clock per parametro, Andatura muoveva solo la piccola deriva libera, non il moto spinto dai bassi. Ora governa anche quello: a valore 1 l'effetto è identico a prima, sotto rallenta e sopra accelera, senza salti mentre lo muovi. Sotto c'è un tipo di clock nuovo, «bass», che avanza solo quando suonano i bassi (506f639).
+
 ## [0.92.1-beta] — 2026-12-17
 
 ### Fixed

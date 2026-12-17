@@ -37,6 +37,17 @@ check('valore fermo: il clock e` clock * valore', () => {
   near(b, 600 * DB * 0.7, 'beat')
 })
 
+// N2: a 'bass' clock moves only with the bass, at the param's slope
+check('clock dei bassi: fermo senza bassi, pendenza = valore', () => {
+  const bass = { key: 'pace', label: '', min: 0, max: 2, default: 1, clock: 'bass' }
+  let a = 0
+  for (let i = 0; i < 300; i++) a = stepRateClock(a, bass, 1.5, DT, DB, 0)
+  near(a, 0, 'senza bassi')
+  for (let i = 0; i < 300; i++) a = stepRateClock(a, bass, 1.5, DT, DB, DT * 0.8)
+  near(a, 300 * DT * 0.8 * 1.5, 'con i bassi')
+  near(stepRateClock(5, bass, 2, DT, DB, -DT), 5 - 2 * DT, 'indietro (riallineamento della finestra di uscita)')
+})
+
 check('il valore cambia: cambia la pendenza, nessun salto', () => {
   // an hour on air, then the slider goes from 0.5 to 3: uTime * rotspeed would jump by 9000
   let a = 0
@@ -78,7 +89,7 @@ check('dichiarazioni e shader coincidono', () => {
     const declared = new Set([...src.matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?float\s+(\w+)Clock\s*;/g)].map(m => m[1]).filter(k => k !== 'uBeat'))
     for (const d of defs) {
       if (!d.clock) continue
-      assert.ok(['time', 'beat'].includes(d.clock), `${id}.${d.key}: clock '${d.clock}'`)
+      assert.ok(['time', 'beat', 'bass'].includes(d.clock), `${id}.${d.key}: clock '${d.clock}'`)
       // an own speed may carry `clock: 'time'` only to receive the plain value (its clock would be uTime);
       // on 'beat' its clock is the reason it is there, like any other key
       if (d.key === 'speed' && d.clock === 'time') continue

@@ -913,9 +913,10 @@ export class Engine {
   // is not drawn (deck B faded out, anything but deck A under blackout or
   // freeze) does not advance; deck A always does, like uTime.
   private rateClocks = new WeakMap<Record<string, THREE.IUniform>, RateClock[]>()
-  private clockMark = { time: 0, beat: 0 }   // effectTime / beatClock at the last frame
+  private clockMark = { time: 0, beat: 0, bass: 0 }   // effectTime / beatClock / bassTime at the last frame
   private dTime = 0   // their advance this frame: negative when a beat roll rewinds,
   private dBeat = 0   // and in the output window it includes the control's corrections
+  private dBass = 0   // bassTime's advance: 'bass' rate clocks (N2)
 
   // State change callback (for syncing to output window)
   public onStateChange: ((state: EngineState) => void) | null = null
@@ -1331,7 +1332,7 @@ export class Engine {
   private stepRateClocks(uniforms: Record<string, THREE.IUniform>) {
     const list = this.rateClocks.get(uniforms)
     if (!list) return
-    for (const c of list) c.acc.value = stepRateClock(c.acc.value, c.def, c.rate.value, this.dTime, this.dBeat)
+    for (const c of list) c.acc.value = stepRateClock(c.acc.value, c.def, c.rate.value, this.dTime, this.dBeat, this.dBass)
   }
 
   /** A clock's advance since `prev`. A leap is not motion (the output window's first sync, a restored clock): it must not land in a rate clock. */
@@ -2812,7 +2813,8 @@ export class Engine {
     if (!rc || !list || list.length !== rc.v.length) return
     const dT = this.clockDelta(this.effectTime, this.clockMark.time)
     const dB = this.clockDelta(this.beatClock, this.clockMark.beat)
-    for (let i = 0; i < list.length; i++) list[i].acc.value = stepRateClock(rc.v[i], list[i].def, list[i].rate.value, -dT, -dB)
+    const dS = this.clockDelta(this.bassTime, this.clockMark.bass)
+    for (let i = 0; i < list.length; i++) list[i].acc.value = stepRateClock(rc.v[i], list[i].def, list[i].rate.value, -dT, -dB, -dS)
   }
 
   /** Apply engine state received over IPC (output window) */
@@ -3764,8 +3766,10 @@ export class Engine {
     // Rate clocks follow what the two clocks did this frame, roll included
     this.dTime = this.clockDelta(this.effectTime, this.clockMark.time)
     this.dBeat = this.clockDelta(this.beatClock, this.clockMark.beat)
+    this.dBass = this.clockDelta(this.bassTime, this.clockMark.bass)
     this.clockMark.time = this.effectTime
     this.clockMark.beat = this.beatClock
+    this.clockMark.bass = this.bassTime
 
     // Update main effect uniforms
     this.applyEffectUniforms(this.mainMaterial, time)
