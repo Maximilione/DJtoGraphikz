@@ -539,7 +539,7 @@ export function App() {
       // the drop is the hard cut into peak — the reel (I4) may want it
       if (phase === 'peak' && cut.seconds === 0) reelRef.current?.drop()
     }
-    vj.onPostChange = (posts) => eng.setActivePosts(posts)
+    vj.onPostChange = (posts, amounts) => eng.setActivePosts(posts, amounts)
     vj.onPhaseChange = (phase) => setVjStatus(prev => ({ ...prev, phase }))
     vj.onPaletteChange = (colors) => eng.setColors(colors[0], colors[1], colors[2])
     // Idle on silence (S5): with the Auto VJ off, N seconds of nothing fade

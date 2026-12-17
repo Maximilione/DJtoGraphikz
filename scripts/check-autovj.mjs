@@ -62,6 +62,33 @@ check('ogni scena nomina effetto, parametri e post-FX veri', () => {
   }
 })
 
+// N1: posts carry their own amount. Mirror's amount is its mode (<= 0.4 is
+// kaleido) and displace's is its kind (low = soft waves): at 1 trance and
+// psytrance never got a kaleido and every pause had full-noise displace
+check('intensita\' dei post per scena: kaleido in trance e psy, displace morbido in pausa', () => {
+  for (const [genre, cfg] of Object.entries(GENRE_CONFIGS)) for (const sc of cfg.scenes) {
+    const at = `${genre}/${sc.phase}/${sc.effect}`
+    for (const [post, amt] of Object.entries(sc.amounts ?? {})) {
+      assert.ok(sc.posts.includes(post), `${at}: intensita' per '${post}' che non e' nella catena`)
+      assert.ok(amt >= 0 && amt <= 1, `${at}: ${post}=${amt}`)
+    }
+    const amt = (p) => sc.amounts?.[p] ?? 1
+    if ((genre === 'trance' || genre === 'psytrance') && sc.posts.includes('mirror')) assert.ok(amt('mirror') <= 0.4, `${at}: mirror ${amt('mirror')} non e' kaleido`)
+    if (sc.phase === 'break' && sc.posts.includes('displace')) assert.ok(amt('displace') <= 0.4, `${at}: displace ${amt('displace')} in pausa`)
+  }
+  const vj = new AutoVJ()
+  const got = []
+  vj.onPostChange = (posts, amounts) => got.push({ posts, amounts })
+  vj.setGenre('psytrance')
+  vj.setEnabled(true)
+  const sc = GENRE_CONFIGS.psytrance.scenes.find(s => s.posts.includes('mirror'))
+  // whatever scene it picks, its amounts must reach the callback the app wires to the engine
+  for (let i = 0; i < 40 && !got.some(g => g.posts.includes('mirror')); i++) vj['switchTo'](GENRE_CONFIGS.psytrance, sc.phase, { type: 'cut', seconds: 0 })
+  const hit = got.find(g => g.posts.includes('mirror'))
+  assert.ok(hit, 'nessuna scena con mirror in 40 cambi')
+  assert.ok(hit.amounts?.mirror <= 0.2, `onPostChange senza intensita': ${JSON.stringify(hit.amounts)}`)
+})
+
 check('ogni genere ha scene per pausa, groove e picco, e piu\' di una famiglia per fase', () => {
   for (const [genre, cfg] of Object.entries(GENRE_CONFIGS)) {
     for (const phase of ['break', 'build', 'groove', 'peak']) {

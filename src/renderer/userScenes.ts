@@ -73,6 +73,7 @@ export function sceneFromLook(engine: Engine, genre: Genre, phase: Phase, name?:
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     genre, phase, effect, params,
     posts: engine.getActivePosts(),
+    amounts: Object.fromEntries(engine.getPostChain().map(p => [p.id, p.amount])),
     name: name?.trim() || effect,
     savedAt: new Date().toISOString(),
   }
@@ -81,6 +82,6 @@ export function sceneFromLook(engine: Engine, genre: Genre, phase: Phase, name?:
 /** Grouped the way the Auto VJ wants them */
 export function userScenesByGenre(list: UserScene[]): Partial<Record<Genre, Scene[]>> {
   const out: Partial<Record<Genre, Scene[]>> = {}
-  for (const s of list) (out[s.genre] ??= []).push({ effect: s.effect, phase: s.phase, posts: s.posts, params: s.params })
+  for (const s of list) (out[s.genre] ??= []).push({ effect: s.effect, phase: s.phase, posts: s.posts, amounts: s.amounts, params: s.params })
   return out
 }

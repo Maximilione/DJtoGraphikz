@@ -59,6 +59,8 @@ export interface Scene {
   phase: Phase
   /** post-FX that fit THIS scene; empty means none */
   posts: PostId[]
+  /** wet/dry per post (0..1); a post left out runs at 1. Mirror picks its mode by it, displace its kind */
+  amounts?: Partial<Record<PostId, number>>
   params?: Record<string, SceneParam>
 }
 
@@ -154,8 +156,15 @@ export const FAMILY: Record<EffectId, Family> = {
 const v = (value: number): SceneParam => ({ value })
 const a = (value: number, source: AudioSource, depth: number, lfoRate?: number): SceneParam =>
   ({ value, source, depth, lfoRate })
-const s = (phase: Phase, effect: EffectId, posts: PostId[], params?: Record<string, SceneParam>): Scene =>
-  ({ effect, phase, posts, params })
+// A pause gets displace at 0.3, soft waves instead of full noise; a scene's own amounts win
+const s = (phase: Phase, effect: EffectId, posts: PostId[], params?: Record<string, SceneParam>,
+  amounts?: Partial<Record<PostId, number>>): Scene => {
+  const soft = phase === 'break' && posts.includes('displace') ? { displace: 0.3 } : undefined
+  return { effect, phase, posts, params, amounts: soft || amounts ? { ...soft, ...amounts } : undefined }
+}
+// mirror's mode is its amount (mirror.frag): (0.2, 0.4] kaleido 6, [0, 0.2] kaleido 8
+const KALEIDO6 = { mirror: 0.3 }
+const KALEIDO8 = { mirror: 0.15 }
 
 // palettes, named once
 const MONO: [string, string, string] = ['#ffffff', '#888888', '#ffffff']
@@ -505,7 +514,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('break', 'waves', ['bloom', 'feedback'], { count: v(7), amp: a(0.1, 'bass', 0.4), freq: v(3) }),
       s('break', 'lissajous', ['bloom', 'feedback'], { freqa: v(3), freqb: a(5, 'lfo-sine', 0.25, 32), size: v(0.45) }),
       s('break', 'ripples', ['bloom', 'displace'], { spreadv: v(1.6), heightk: a(1.1, 'bass', 0.4), sheen: v(1.4) }),
-      s('break', 'plasma', ['bloom', 'mirror'], { speed: v(0.9), zoom: v(1.1), ringfreq: a(14, 'lfo-sine', 0.3, 16) }),
+      s('break', 'plasma', ['bloom', 'mirror'], { speed: v(0.9), zoom: v(1.1), ringfreq: a(14, 'lfo-sine', 0.3, 16) }, KALEIDO6),
       s('break', 'eclipse', ['bloom', 'feedback'], { radius: v(0.26), corona: v(1.4), wobble: v(0.3) }),
       s('build', 'starfield', ['bloom', 'rgb-delay'], { speed: a(0.6, 'energy', 0.9), tile: v(6), density: v(0.5) }),
       s('build', 'eclipse', ['bloom'], { radius: v(0.24), corona: a(1.4, 'energy', 0.7), wobble: v(0.4) }),
@@ -515,21 +524,21 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('groove', 'kaleidoscope', ['bloom', 'chromatic'], { segments: v(12), zoom: a(1.1, 'lfo-sine', 0.35, 16), detail: v(2.4) }),
       s('groove', 'mandala', ['bloom'], { symmetry: v(12), ringfreq: a(6, 'bass', 0.35) }),
       s('groove', 'sacred', ['bloom', 'rgb-delay'], { zoom: a(1.1, 'lfo-sine', 0.3, 32), radius: v(0.32), ringfreq: v(5) }),
-      s('groove', 'terrain', ['bloom', 'scanlines', 'mirror'], { ridges: v(12), horizon: v(0.5), glowamt: a(1.2, 'energy', 0.4) }),
+      s('groove', 'terrain', ['bloom', 'scanlines', 'mirror'], { ridges: v(12), horizon: v(0.5), glowamt: a(1.2, 'energy', 0.4) }, KALEIDO6),
       s('groove', 'neonpoly', ['bloom', 'feedback'], { sides: v(6), layers: v(7), thickness: a(0.9, 'lfo-sine', 0.4, 8) }),
       s('groove', 'ps2towers', ['bloom', 'filmgrain'], { towers: v(32), foglevel: v(0.9), orbit: a(0.8, 'energy', 0.3) }),
       s('groove', 'snowride', ['bloom', 'rgb-delay'], { pistewidth: v(1.2), curviness: a(0.8, 'lfo-sine', 0.4, 32), gates: v(5) }),
       s('groove', 'starfield', ['bloom', 'feedback'], { speed: v(1), tile: v(8), density: a(0.6, 'energy', 0.4) }),
       s('groove', 'spiral', ['bloom', 'rgb-delay'], { arms: v(4), twist: v(6), pulse: v(0.3) }),
-      s('groove', 'gyroid', ['bloom', 'mirror'], { cells: v(2), shell: v(0.4), travel: v(0.9) }),
+      s('groove', 'gyroid', ['bloom', 'mirror'], { cells: v(2), shell: v(0.4), travel: v(0.9) }, KALEIDO6),
       s('peak', 'starfield', ['bloom', 'anamorphic'], { speed: v(1.8), tile: v(10), density: v(0.6) }),
       s('peak', 'tunnel', ['bloom', 'rgb-delay'], { speed: v(1.3), sides: v(8), twist: a(0.4, 'lfo-sine', 0.4, 8), ringdensity: v(9) }),
       s('peak', 'lasers', ['bloom'], { beams: v(7), spread: v(1), sweep: a(1.2, 'energy', 0.4) }),
       s('peak', 'impact', ['bloom'], { rings: v(3), width: v(2), fade: v(0.8) }),
       s('peak', 'rings', ['bloom'], { speed: v(1.3), ringcount: v(10), spacing: a(0.08, 'bass', 0.4), gapfreq: v(6) }),
       s('peak', 'vortex', ['bloom'], { arms: v(4), twist: v(1.8), pull: a(1, 'bass', 0.5) }),
-      s('peak', 'fractal', ['bloom', 'chromatic', 'mirror'], { iterations: v(28), zoom: a(1.3, 'bass', 0.4), morph: a(0.2, 'lfo-sine', 0.4, 8) }),
-      s('peak', 'galaxy', ['bloom', 'mirror'], { arms: v(2), twist: v(2.4), burst: a(1, 'bass', 0.5) }),
+      s('peak', 'fractal', ['bloom', 'chromatic', 'mirror'], { iterations: v(28), zoom: a(1.3, 'bass', 0.4), morph: a(0.2, 'lfo-sine', 0.4, 8) }, KALEIDO6),
+      s('peak', 'galaxy', ['bloom', 'mirror'], { arms: v(2), twist: v(2.4), burst: a(1, 'bass', 0.5) }, KALEIDO6),
       s('peak', 'crystals', ['bloom', 'chromatic', 'outline'], { facets: v(8), dispersion: a(1.2, 'energy', 0.4), size: a(1, 'bass', 0.4) }),
       s('peak', 'shatter', ['bloom', 'chromatic'], { shards: v(14), burst: a(1.2, 'bass', 0.4), edgeglow: v(1) }),
       s('peak', 'flash', ['bloom'], { decay: v(2), scan: v(0.3), tint: v(1) }),
@@ -550,7 +559,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('break', 'agate', ['bloom', 'displace'], { bands: v(10), warp: v(1.2), gloss: v(1.2), flow: v(0.6) }),
       s('build', 'mycelium', ['bloom', 'chromatic'], { density: v(4), pulse: a(1.5, 'energy', 0.3), glow: v(1), grow: v(1.4) }),
       s('groove', 'ringworld', ['bloom', 'rgb-delay'], { pace: v(1.2), density: v(0.6), sun: a(1.4, 'bass', 0.3), radius: v(1.2) }),
-      s('break', 'fluxlines', ['bloom', 'mirror'], { poles: v(2), density: v(16), flow: v(0.5), glow: v(1.2) }),
+      s('break', 'fluxlines', ['bloom', 'mirror'], { poles: v(2), density: v(16), flow: v(0.5), glow: v(1.2) }, KALEIDO6),
       s('build', 'kickworks', ['bloom', 'feedback'], { density: v(56), gravity: v(0.6), burst: v(2), trail: v(1) }),
       s('peak', 'kickworks', ['bloom'], { density: v(48), gravity: v(0.6), burst: v(0), trail: a(0.7, 'bass', 0.4) }),
       s('break', 'aurora', ['bloom'], { curtains: v(0.9), height: v(1.3), flow: v(0.8), shimmer: v(1) }),
@@ -763,21 +772,21 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('break', 'reaction', ['bloom', 'displace'], { feed: a(0.052, 'lfo-sine', 0.2, 64), kill: v(0.061), inject: v(1.2) }),
       s('break', 'quasicrystal', ['bloom', 'chromatic'], { speed: v(0.7), waves: v(7), qfreq: a(45, 'lfo-sine', 0.3, 64), contrast: v(0.4) }),
       s('break', 'caustics', ['bloom', 'displace'], { causticscale: v(1.6), sharpness: v(0.8), depthk: v(1.2) }),
-      s('break', 'inkflow', ['filmgrain', 'mirror'], { inkscale: v(2.4), flowspd: a(0.6, 'bass', 0.3), inkcontrast: v(1.4) }),
+      s('break', 'inkflow', ['filmgrain', 'mirror'], { inkscale: v(2.4), flowspd: a(0.6, 'bass', 0.3), inkcontrast: v(1.4) }, KALEIDO8),
       s('break', 'smoke', ['filmgrain', 'displace'], { rise: v(1), swirl: v(2), dissipate: v(0.25) }),
       s('break', 'eclipse', ['bloom', 'feedback'], { radius: v(0.24), corona: a(1.4, 'bass', 0.5), wobble: v(1) }),
       s('build', 'spiral', ['bloom', 'displace'], { speed: a(0.4, 'energy', 0.9), arms: v(7), twist: v(14), pulse: v(0.2) }),
       s('build', 'eclipse', ['bloom'], { radius: v(0.22), corona: a(1.8, 'energy', 0.6), wobble: v(1) }),
-      s('build', 'gyroid', ['bloom', 'mirror'], { cells: v(2.4), shell: v(0.3), travel: a(0.3, 'energy', 0.9) }),
-      s('groove', 'spaceghost', ['bloom', 'mirror'], { folds: v(4), glow: a(34, 'bass', 0.3), drift: v(1) }),
-      s('groove', 'gyroid', ['bloom', 'mirror'], { cells: v(2.4), shell: a(0.45, 'bass', 0.4), travel: v(1) }),
+      s('build', 'gyroid', ['bloom', 'mirror'], { cells: v(2.4), shell: v(0.3), travel: a(0.3, 'energy', 0.9) }, KALEIDO8),
+      s('groove', 'spaceghost', ['bloom', 'mirror'], { folds: v(4), glow: a(34, 'bass', 0.3), drift: v(1) }, KALEIDO8),
+      s('groove', 'gyroid', ['bloom', 'mirror'], { cells: v(2.4), shell: a(0.45, 'bass', 0.4), travel: v(1) }, KALEIDO8),
       s('groove', 'swarm', ['bloom', 'feedback'], { turbulence: a(1.4, 'lfo-sine', 0.35, 32), drag: v(0.3), burst: v(1.2), dotsize: v(2.6) }),
       s('groove', 'fractal', ['bloom', 'chromatic'], { iterations: v(36), zoom: a(1.3, 'bass', 0.5), morph: a(0.25, 'lfo-sine', 0.5, 8) }),
       s('groove', 'kaleidoscope', ['bloom', 'chromatic', 'displace'], { segments: v(16), zoom: a(1.3, 'bass', 0.45), detail: v(2.8) }),
       s('groove', 'sacred', ['bloom'], { zoom: a(1.2, 'lfo-sine', 0.4, 16), radius: v(0.32), ringfreq: v(8) }),
       s('groove', 'mandala', ['bloom'], { symmetry: v(14), ringfreq: a(7, 'bass', 0.4) }),
       s('groove', 'vortex', ['bloom'], { arms: v(6), twist: a(2.2, 'lfo-sine', 0.4, 8), pull: a(1, 'bass', 0.5) }),
-      s('groove', 'moire', ['chromatic', 'mirror'], { density: v(65), moireoff: a(0.15, 'lfo-sine', 0.45, 8), rotspeed: v(0.8) }),
+      s('groove', 'moire', ['chromatic', 'mirror'], { density: v(65), moireoff: a(0.15, 'lfo-sine', 0.45, 8), rotspeed: v(0.8) }, KALEIDO8),
       s('groove', 'plasma', ['bloom', 'displace'], { speed: v(1.2), zoom: a(1.4, 'bass', 0.45), ringfreq: v(20) }),
       s('groove', 'warp', ['bloom', 'chromatic'], { zoom: v(1.3), warpamt: a(1.5, 'mid', 0.5), linefreq: v(8) }),
       s('groove', 'neonpoly', ['bloom', 'rgb-delay'], { sides: v(7), layers: v(8), thickness: a(1.1, 'lfo-sine', 0.5, 4) }),
@@ -794,16 +803,16 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('peak', 'tunnel', ['bloom', 'rgb-delay'], { speed: v(1.3), sides: v(3), twist: a(0.7, 'lfo-sine', 0.5, 8), ringdensity: v(10) }),
       s('peak', 'flash', ['bloom'], { decay: v(3), scan: v(0.4), tint: v(1) }),
       s('build', 'mandelbulb', ['bloom', 'chromatic'], { power: a(8, 'lfo-sine', 0.25, 32), zoom: a(1, 'energy', 0.5), glow: v(1.1) }),
-      s('peak', 'mandelbulb', ['bloom', 'chromatic', 'mirror'], { power: v(9), zoom: v(1.3), glow: a(1.2, 'bass', 0.5) }),
+      s('peak', 'mandelbulb', ['bloom', 'chromatic', 'mirror'], { power: v(9), zoom: v(1.3), glow: a(1.2, 'bass', 0.5) }, KALEIDO8),
       s('groove', 'ribbons', ['bloom', 'chromatic'], { count: v(11), curl: a(1.2, 'bass', 0.4), twist: v(1.4) }),
       s('peak', 'beamfield', ['bloom', 'chromatic'], { beams: v(12), scan: a(1.3, 'energy', 0.4), haze: v(1.2) }),
       s('groove', 'reactor', ['bloom', 'chromatic'], { speed: v(1.3), rings: v(7), glow: a(1.3, 'bass', 0.5) }),
-      s('groove', 'mycelium', ['bloom', 'mirror'], { density: v(3.5), pulse: a(1.2, 'bass', 0.4), glow: v(1), grow: v(1.2) }),
+      s('groove', 'mycelium', ['bloom', 'mirror'], { density: v(3.5), pulse: a(1.2, 'bass', 0.4), glow: v(1), grow: v(1.2) }, KALEIDO8),
       s('build', 'mycelium', ['bloom', 'chromatic'], { density: v(4.5), pulse: a(1.6, 'energy', 0.3), glow: v(0.9), grow: v(1.5) }),
       s('break', 'medusae', ['bloom'], { count: v(0.55), tentacles: v(1.3), drift: v(0.8), glow: v(1.2) }),
       s('peak', 'ringworld', ['bloom', 'chromatic', 'frame-glitch'], { pace: a(2.5, 'bass', 0.2), density: v(1), sun: v(1), radius: v(0.6) }),
       s('build', 'plasmaglobe', ['bloom', 'chromatic'], { filaments: v(12), chaos: a(1, 'high', 0.4), globe: v(0.38), discharge: v(0.6) }),
-      s('peak', 'fluxlines', ['bloom', 'chromatic', 'mirror'], { poles: v(5), density: a(28, 'bass', 0.3), flow: v(1.5), glow: v(0.8) }),
+      s('peak', 'fluxlines', ['bloom', 'chromatic', 'mirror'], { poles: v(5), density: a(28, 'bass', 0.3), flow: v(1.5), glow: v(0.8) }, KALEIDO8),
       s('peak', 'singularity', ['bloom', 'chromatic'], { mass: v(1.3), disk: a(1.5, 'bass', 0.3), tilt: v(0.3), swirl: v(2.2) }),
       s('break', 'aurora', ['bloom', 'displace'], { curtains: v(1.3), height: v(1.4), flow: v(1.2), shimmer: v(1.4) }),
       s('peak', 'aegis', ['bloom', 'frame-glitch'], { cells: v(13), impacts: v(1.6), beam: a(1.4, 'bass', 0.3), orbit: v(1) }),
@@ -1049,7 +1058,7 @@ export class AutoVJ {
   private held = false
 
   public onSceneChange: ((scene: Scene, cut: SceneCut, phase: Phase) => void) | null = null
-  public onPostChange: ((posts: PostId[]) => void) | null = null
+  public onPostChange: ((posts: PostId[], amounts?: Partial<Record<PostId, number>>) => void) | null = null
   public onPaletteChange: ((colors: [string, string, string]) => void) | null = null
   /** the phase lamps and the reel (I4) listen here; fires on every change, scene or not */
   public onPhaseChange: ((phase: Phase) => void) | null = null
@@ -1260,7 +1269,7 @@ export class AutoVJ {
     this.recent = [scene.effect, ...this.recent].slice(0, 3)
     this.recentFamilies = [FAMILY[scene.effect], ...this.recentFamilies].slice(0, 3)
     this.safe(() => this.onSceneChange?.(scene, cut, phase))
-    this.safe(() => this.onPostChange?.(scene.posts))
+    this.safe(() => this.onPostChange?.(scene.posts, scene.amounts))
     // the palette block counts groove and peak scenes; a break keeps its colour
     if (phase !== 'break' && phase !== 'build') {
       this.switchesOnPalette += 1
