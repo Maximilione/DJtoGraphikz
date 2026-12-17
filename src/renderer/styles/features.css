@@ -316,6 +316,20 @@
    decide la barra, non il nome) */
 .top-bar .output-chip { flex: 0 1 180px; min-width: var(--h-ctl); container-type: inline-size; justify-content: center; }
 @container (max-width: 110px) { .output-chip-name { display: none; } }
+/* foto / registra / telefono: in barra quando c'e' posto, in Strumenti sotto
+   i 1360px (a 900 e 1280 finivano sotto FREEZE e PANIC: il gruppo di destra
+   non si stringe, trabocca a sinistra). In Live stanno sempre nel menu. */
+.tb-quick { display: contents; }
+.tb-menu-quick { display: none; }
+.tb-menu-quick.always { display: contents; }
+.tb-menu-quick .btn { justify-content: flex-start; }
+@media (max-width: 1359px) {
+  .tb-quick { display: none; }
+  .tb-menu-quick { display: contents; }
+}
+/* il gruppo di destra non trabocca mai sopra le emergenze: si stringono i fader */
+.top-bar .tb-right { flex-shrink: 0; }
+.top-bar .tb-safety { flex-shrink: 0; }
 /* bottone solo icona: tondo, quadrato quanto e' alto */
 .btn-icon { width: var(--h-ctl); min-width: var(--h-ctl); padding: 0; border-radius: var(--r-full); }
 .top-bar .spacer { flex: 0 0 0; }
@@ -463,8 +477,14 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   .deck-bar input[type="range"].deck-xfade { flex: 1 1 200px; max-width: 480px; }
 }
 @container (max-width: 759px) { .deck-bar .num-input { display: none; } }
-.mode-pro .sidebar { width: var(--w-left, 300px); min-width: var(--w-left, 300px); }
-@media (min-width: 1100px) { .mode-pro .sidebar { width: var(--w-left, 272px); min-width: var(--w-left, 272px); } }
+/* Le misure trascinate restano dentro la finestra: una colonna salvata su uno
+   schermo largo non schiaccia il centro su uno stretto (clamp sul vw). Sotto i
+   1100px tutto si stringe: prima la colonna era piu' larga qui (300) che sopra. */
+.mode-pro .sidebar { --w-left-eff: clamp(220px, var(--w-left, 272px), 30vw); width: var(--w-left-eff); min-width: var(--w-left-eff); }
+@media (max-width: 1099px) {
+  .mode-pro .sidebar { --w-left-eff: clamp(200px, var(--w-left, 240px), 26vw); }
+  .center-fx-on .live-lookbank { min-width: 160px; }
+}
 
 /* ---- Right rail: ten tabs always in view, one drawer ---- */
 .sidebar-right {
@@ -475,8 +495,9 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   min-width: 80px;
   overflow: hidden;
 }
+.sidebar-right { --w-drawer-eff: clamp(240px, var(--w-drawer, 320px), 30vw); }
 .sidebar-right:has(.panel-header[aria-expanded="true"]),
-.sidebar-right:has(.panel-error) { grid-template-columns: var(--w-drawer, 320px) 80px; width: calc(var(--w-drawer, 320px) + 80px); min-width: calc(var(--w-drawer, 320px) + 80px); }
+.sidebar-right:has(.panel-error) { grid-template-columns: var(--w-drawer-eff) 80px; width: calc(var(--w-drawer-eff) + 80px); min-width: calc(var(--w-drawer-eff) + 80px); }
 .sidebar-right > .panel { display: contents; }
 .sidebar-right .rail-label {
   /* titolo di gruppo: piccolo, grigio, con una riga sopra; le voci sotto
@@ -540,6 +561,9 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .fader-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--text-primary); min-width: 4ch; text-align: right; }
 .tb-master { width: 120px; min-width: 56px; flex-shrink: 1; }
 .tb-faders .fader { flex-shrink: 1; min-width: 0; }
+/* il cursore si stringe, il valore no: a 900 il "0%" finiva sotto il cursore accanto */
+.tb-faders .fader .tb-master { flex: 1 1 120px; width: auto; min-width: 40px; }
+.tb-faders .fader .fader-value { flex-shrink: 0; }
 /* the logo text is the first thing to go when the row is tight */
 @media (max-width: 1499px) { .top-bar .title { display: none; } }
 @media (max-width: 1299px) {

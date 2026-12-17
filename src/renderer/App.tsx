@@ -1730,17 +1730,20 @@ export function App() {
         <div className="spacer" />
 
         <div className="tb-group tb-right">
+          {/* foto / registra / telefono: in barra solo se c'e' posto, altrimenti
+              dentro Strumenti (CSS .tb-quick / .tb-menu-quick) — mai sopra PANIC */}
           {mode !== 'live' && (
-            <button className="btn btn-sm btn-icon" onClick={screenshot} title="Screenshot PNG" aria-label="Screenshot PNG">
-              <IconCamera />
-            </button>
+            <span className="tb-quick">
+              <button className="btn btn-sm btn-icon" onClick={screenshot} title="Screenshot PNG" aria-label="Screenshot PNG">
+                <IconCamera />
+              </button>
+              {!recording && recButton}
+              <button className="btn btn-sm btn-icon" onClick={() => setShowRemote(true)} title="Remote dal telefono (QR + codice)" aria-label="Remote dal telefono (QR + codice)">
+                <IconPhone />
+              </button>
+            </span>
           )}
-          {(recording || mode !== 'live') && recButton}
-          {mode !== 'live' && (
-            <button className="btn btn-sm btn-icon" onClick={() => setShowRemote(true)} title="Remote dal telefono (QR + codice)" aria-label="Remote dal telefono (QR + codice)">
-              <IconPhone />
-            </button>
-          )}
+          {recording && recButton}
           {outputInfo && (outputInfo.open ? (
             <span className="chip output-chip" title="Stato della finestra di output">
               <IconMonitor size={14} />
@@ -1777,13 +1780,13 @@ export function App() {
             </button>
             {toolsOpen && (
               <div className="tb-menu">
-                {mode === 'live' && (
-                  <>
-                    <button className="btn btn-sm" onClick={screenshot} title="Screenshot PNG"><IconCamera /> Foto</button>
-                    {!recording && recButton}
-                    <button className="btn btn-sm" onClick={() => { setShowRemote(true); setToolsOpen(false) }} title="Remote dal telefono (QR + codice)"><IconPhone /> Telefono</button>
-                  </>
-                )}
+                <span className={`tb-menu-quick${mode === 'live' ? ' always' : ''}`}>
+                  <button className="btn btn-sm" onClick={screenshot} title="Screenshot PNG"><IconCamera /> Foto</button>
+                  {!recording && (
+                    <button className="btn btn-sm" onClick={toggleRecording} title="Registra la preview in WebM"><IconRecord /> Registra</button>
+                  )}
+                  <button className="btn btn-sm" onClick={() => { setShowRemote(true); setToolsOpen(false) }} title="Remote dal telefono (QR + codice)"><IconPhone /> Telefono</button>
+                </span>
                 <button className="btn btn-sm" disabled={!!gifBusy}
                   onClick={() => setGifMenu(m => !m)}
                   title="Esporta una GIF in loop dalla preview"
@@ -1991,7 +1994,8 @@ export function App() {
         </div>
         )}
         {mode === 'pro' && (
-          <Splitter name="--w-left" target=".mode-pro .sidebar" axis="x" min={220} max={560} label="Larghezza della colonna sinistra" />
+          <Splitter name="--w-left" target=".mode-pro .sidebar" axis="x" min={220}
+            max={() => Math.min(560, window.innerWidth * 0.3)} label="Larghezza della colonna sinistra" />
         )}
 
         {/* Center — Preview (+ deck crossfader in pro, Look Bank in live) */}
@@ -2119,7 +2123,8 @@ export function App() {
           // open panel's body is the drawer on their left. Order follows the show:
           // what goes on the wall, how it reacts, where it comes out.
           <>
-          <Splitter name="--w-drawer" target=".sidebar-right .panel-body" axis="x" dir={-1} min={260} max={680}
+          <Splitter name="--w-drawer" target=".sidebar-right .panel-body" axis="x" dir={-1} min={240}
+            max={() => Math.min(680, window.innerWidth * 0.3)}
             label="Larghezza del pannello di destra" className="splitter-drawer" />
           <div className="sidebar-right">
             <div className="rail-label">Scena</div>
