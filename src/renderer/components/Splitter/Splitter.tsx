@@ -38,11 +38,29 @@ interface Props {
 }
 
 export function Splitter({ name, target, axis, dir = 1, min, max, label, className = '' }: Props) {
-  const set = (v: number) => {
-    const hi = typeof max === 'function' ? max() : max
+  const ref = React.useRef<HTMLDivElement>(null)
+  // a handle unmounted mid-drag (mode switch) gets no pointerup: end it here,
+  // or is-resizing-x stays on <body> with its global cursor
+  const endDrag = React.useRef<(() => void) | null>(null)
+  React.useEffect(() => () => endDrag.current?.(), [])
+  React.useEffect(() => {
+    const t = requestAnimationFrame(() => { const c = current(); if (c !== null) announce(Math.round(c)) })
+    return () => cancelAnimationFrame(t)
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+  const maxNow = () => Math.max(min, typeof max === 'function' ? max() : max)
+  // aria-valuenow/min/max: a focusable separator must say how big it is
+  const announce = (px: number, hi = maxNow()) => {
+    const el = ref.current
+    if (!el) return
+    el.setAttribute('aria-valuemin', String(min))
+    el.setAttribute('aria-valuemax', String(Math.round(hi)))
+    el.setAttribute('aria-valuenow', String(px))
+  }
+  const set = (v: number, hi = maxNow()) => {
     const px = Math.round(Math.max(min, Math.min(hi, v)))
     root.style.setProperty(name, `${px}px`)
     sizes[name] = px
+    announce(px, hi)
   }
   const current = () => {
     const el = document.querySelector<HTMLElement>(target)
@@ -65,17 +83,31 @@ export function Splitter({ name, target, axis, dir = 1, min, max, label, classNa
     const p0 = axis === 'x' ? e.clientX : e.clientY
     handle.setPointerCapture(e.pointerId)
     document.body.classList.add(`is-resizing-${axis}`)
-    const move = (ev: PointerEvent) => set(start + dir * ((axis === 'x' ? ev.clientX : ev.clientY) - p0))
+    // max read once per drag, and one style write per frame: writing a :root
+    // property restyles the whole document, and max() reads layout — per
+    // pointermove that was a forced layout on every event, next to the preview
+    const hi = maxNow()
+    let pos = p0
+    endDrag.current = () => up()
+    let raf = 0
+    const move = (ev: PointerEvent) => {
+      pos = axis === 'x' ? ev.clientX : ev.clientY
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; set(start + dir * (pos - p0), hi) })
+    }
     const up = () => {
+      endDrag.current = null
+      if (raf) { cancelAnimationFrame(raf); raf = 0; set(start + dir * (pos - p0), hi) }
       handle.removeEventListener('pointermove', move)
       handle.removeEventListener('pointerup', up)
       handle.removeEventListener('pointercancel', up)
+      handle.removeEventListener('lostpointercapture', up)
       document.body.classList.remove(`is-resizing-${axis}`)
       commit()
     }
     handle.addEventListener('pointermove', move)
     handle.addEventListener('pointerup', up)
     handle.addEventListener('pointercancel', up)
+    handle.addEventListener('lostpointercapture', up, { once: true })
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -91,6 +123,8 @@ export function Splitter({ name, target, axis, dir = 1, min, max, label, classNa
 
   return (
     <div
+      ref={ref}
+      onFocus={() => { const c = current(); if (c !== null) announce(Math.round(c)) }}
       className={`splitter splitter-${axis} ${className}`}
       role="separator"
       aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
@@ -99,7 +133,10 @@ export function Splitter({ name, target, axis, dir = 1, min, max, label, classNa
       tabIndex={0}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
-      onDoubleClick={() => { resetSize(name); window.dispatchEvent(new Event('resize')) }}
+      onDoubleClick={() => {
+        resetSize(name); window.dispatchEvent(new Event('resize'))
+        const c = current(); if (c !== null) announce(Math.round(c))
+      }}
     />
   )
 }

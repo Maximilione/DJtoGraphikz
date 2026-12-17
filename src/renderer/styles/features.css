@@ -316,6 +316,32 @@
    decide la barra, non il nome) */
 .top-bar .output-chip { flex: 0 1 180px; min-width: var(--h-ctl); container-type: inline-size; justify-content: center; }
 @container (max-width: 110px) { .output-chip-name { display: none; } }
+/* foto / registra / telefono: in barra quando c'e' posto, in Strumenti sotto
+   i 1360px (a 900 e 1280 finivano sotto FREEZE e PANIC: il gruppo di destra
+   non si stringe, trabocca a sinistra). In Live stanno sempre nel menu. */
+.tb-quick { display: contents; }
+.tb-menu-quick { display: none; }
+.tb-menu-quick.always { display: contents; }
+.tb-menu-quick .btn { justify-content: flex-start; }
+@media (max-width: 1359px) {
+  .tb-quick { display: none; }
+  .tb-menu-quick { display: contents; }
+}
+/* finestra stretta (<1100): non ci stanno fader, trio e strumenti su una riga
+   (a 900 i fader finivano larghi 4px, sotto BLACK). La barra si compatta e i
+   fader scendono su una seconda riga, interi, con nome e valore. */
+@media (max-width: 1099px) {
+  .top-bar { gap: var(--s4); padding-inline: var(--s4); }
+  .top-bar .tb-eye { display: none; }
+  .top-bar .mode-switch button { padding-inline: var(--s4); }
+  .top-bar { flex-wrap: wrap; }
+  .top-bar .tb-faders { order: 10; flex: 1 1 100%; justify-content: flex-start; }
+  .tb-faders .fader .tb-master { flex-basis: 160px; }
+  .top-bar .tb-faders .deck-label { display: inline; }
+}
+/* il gruppo di destra non trabocca mai sopra le emergenze: si stringono i fader */
+.top-bar .tb-right { flex-shrink: 0; }
+.top-bar .tb-safety { flex-shrink: 0; }
 /* bottone solo icona: tondo, quadrato quanto e' alto */
 .btn-icon { width: var(--h-ctl); min-width: var(--h-ctl); padding: 0; border-radius: var(--r-full); }
 .top-bar .spacer { flex: 0 0 0; }
@@ -370,23 +396,15 @@
 /* Barra di stato: le scorciatoie si accorciano con i puntini, mai a capo */
 .bottom-bar .bb-keys { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
 
-/* Look Bank: il numero hotkey si legge sempre, anche sugli slot vuoti */
-.look-slot .look-num {
-  top: 2px; left: 2px;
-  padding: 0 var(--s2);
-  border-radius: var(--r-sm);
-  background: rgba(0, 0, 0, 0.7);
-  color: var(--text-primary);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  line-height: 1.3;
-}
 .look-slot.empty { position: relative; border-style: dashed; }
 
 /* SIMPLE: niente rumore — restano modalita', intensita', master e le tre emergenze */
 .mode-simple .tb-extra { display: none; }
 
 .mode-live .look-slot .look-name { font-size: var(--fs-sm); padding: 2px var(--s3); }
+/* Pro: i pad sono bassi (~22px) e numero e nome finivano uno sopra l'altro
+   ("Ł1ook 1"): il nome va a destra e lascia libero l'angolo del numero */
+.mode-pro .look-slot .look-name { text-align: right; padding-left: 30px; }
 /* in Live niente modifica/elimina: un tocco sbagliato davanti al pubblico costa un look */
 .mode-live .look-slot .look-edit, .mode-live .look-slot .look-del { display: none; }
 .mode-live .bottom-bar { font-size: var(--fs-sm); min-height: 28px; }
@@ -463,8 +481,14 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   .deck-bar input[type="range"].deck-xfade { flex: 1 1 200px; max-width: 480px; }
 }
 @container (max-width: 759px) { .deck-bar .num-input { display: none; } }
-.mode-pro .sidebar { width: var(--w-left, 300px); min-width: var(--w-left, 300px); }
-@media (min-width: 1100px) { .mode-pro .sidebar { width: var(--w-left, 272px); min-width: var(--w-left, 272px); } }
+/* Le misure trascinate restano dentro la finestra: una colonna salvata su uno
+   schermo largo non schiaccia il centro su uno stretto (clamp sul vw). Sotto i
+   1100px tutto si stringe: prima la colonna era piu' larga qui (300) che sopra. */
+.mode-pro .sidebar { --w-left-eff: clamp(220px, var(--w-left, 272px), 30vw); width: var(--w-left-eff); min-width: var(--w-left-eff); }
+@media (max-width: 1099px) {
+  .mode-pro .sidebar { --w-left-eff: clamp(200px, var(--w-left, 240px), 26vw); }
+  .center-fx-on .live-lookbank { min-width: 160px; }
+}
 
 /* ---- Right rail: ten tabs always in view, one drawer ---- */
 .sidebar-right {
@@ -475,8 +499,9 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   min-width: 80px;
   overflow: hidden;
 }
+.sidebar-right { --w-drawer-eff: clamp(240px, var(--w-drawer, 320px), 30vw); }
 .sidebar-right:has(.panel-header[aria-expanded="true"]),
-.sidebar-right:has(.panel-error) { grid-template-columns: var(--w-drawer, 320px) 80px; width: calc(var(--w-drawer, 320px) + 80px); min-width: calc(var(--w-drawer, 320px) + 80px); }
+.sidebar-right:has(.panel-error) { grid-template-columns: var(--w-drawer-eff) 80px; width: calc(var(--w-drawer-eff) + 80px); min-width: calc(var(--w-drawer-eff) + 80px); }
 .sidebar-right > .panel { display: contents; }
 .sidebar-right .rail-label {
   /* titolo di gruppo: piccolo, grigio, con una riga sopra; le voci sotto
@@ -501,7 +526,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 }
 .sidebar-right .panel-header > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .sidebar-right .panel-header:hover { background: var(--bg1); color: var(--text-primary); }
-.sidebar-right .panel-header[aria-expanded="true"] { background: var(--bg2); color: var(--text-primary); font-weight: 600; box-shadow: inset 2px 0 0 var(--sel-line); }
+.sidebar-right .panel-header[aria-expanded="true"] { background: var(--sel-bg); color: var(--text-primary); font-weight: 600; }
 .sidebar-right .panel-chev { display: none; }
 .sidebar-right .panel-dot { margin-left: var(--s1); }
 .sidebar-right .panel-body { display: block; grid-column: 1; grid-row: 1 / -1; min-width: 0; overflow-y: auto; padding: var(--s4); background: var(--bg1); border-right: 1px solid var(--line); }
@@ -540,6 +565,9 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .fader-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--text-primary); min-width: 4ch; text-align: right; }
 .tb-master { width: 120px; min-width: 56px; flex-shrink: 1; }
 .tb-faders .fader { flex-shrink: 1; min-width: 0; }
+/* il cursore si stringe, il valore no: a 900 il "0%" finiva sotto il cursore accanto */
+.tb-faders .fader .tb-master { flex: 1 1 120px; width: auto; min-width: 40px; }
+.tb-faders .fader .fader-value { flex-shrink: 0; }
 /* the logo text is the first thing to go when the row is tight */
 @media (max-width: 1499px) { .top-bar .title { display: none; } }
 @media (max-width: 1299px) {
@@ -564,6 +592,11 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   box-shadow: 0 2px 6px rgba(0,0,0,.3), 0 24px 60px -12px rgba(0,0,0,.6);
 }
 .tb-menu > .btn { justify-content: flex-start; }
+/* Aiuto: stesso menu di Strumenti (prima stili inline con token vecchi e hover in JS) */
+.help-scrim { position: fixed; inset: 0; z-index: 900; }
+.help-menu { top: 52px; right: var(--s5); position: fixed; }
+.help-menu .btn { justify-content: flex-start; white-space: nowrap; }
+.help-key { margin-left: auto; font: 600 var(--fs-2xs) var(--font-mono); color: var(--text-secondary); }
 .tb-menu label { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); color: var(--text-secondary); min-height: var(--h-ctl); }
 .tb-menu label select { max-width: 150px; }
 .tb-menu-sub { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); background: var(--bg1); border-radius: var(--r-sm); }
@@ -628,7 +661,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .mode-simple .sidebar { position: relative; }
 .simple-panel { gap: 0; padding: 0; min-height: 100%; }
 .sf-step { padding: var(--s5); border-bottom: 1px solid var(--line); }
-.sf-step.current { background: var(--bg2); box-shadow: inset 3px 0 0 var(--sel-line); }
+.sf-step.current { background: var(--bg2); outline: 1px solid var(--sel-line); outline-offset: -1px; }
 .sf-step.next { opacity: 0.7; }
 .sf-head { display: flex; align-items: center; gap: var(--s3); min-height: 32px; }
 .sf-num {

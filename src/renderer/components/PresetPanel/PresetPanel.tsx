@@ -646,6 +646,11 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
                         style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}
                       />
                       <button className={`btn btn-ghost btn-sm${trialStep === i ? ' active' : ''}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? '■' : 'Prova'}</button>
+                      {/* riordino senza mouse: il drag era l'unico modo */}
+                      <button className="btn btn-ghost btn-sm" title="Sposta su" aria-label="Sposta il passo su" disabled={i === 0}
+                        onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i - 1) }))}>↑</button>
+                      <button className="btn btn-ghost btn-sm" title="Sposta giù" aria-label="Sposta il passo giù" disabled={i === draft.steps.length - 1}
+                        onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i + 1) }))}>↓</button>
                       <button className="btn btn-ghost btn-sm" title="Duplica il passo" onClick={() => duplicateStep(i)} aria-label="Duplica il passo">⧉</button>
                       <button className="btn btn-ghost btn-sm danger" title="Togli il passo" onClick={() => removeStep(i)} aria-label="Togli il passo">×</button>
                     </div>

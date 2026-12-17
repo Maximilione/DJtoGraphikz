@@ -122,7 +122,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
             <div className="u-col" style={{ gap: 8 }}>
               <div className="slider-row">
                 <span className="label">Schermo</span>
-                <select value={o.displayId ?? ''} style={{ flex: 1 }}
+                <select aria-label="Schermo dell'uscita" value={o.displayId ?? ''} style={{ flex: 1 }}
                   onChange={e => {
                     const id = parseInt(e.target.value)
                     set(open, { displayId: isNaN(id) ? null : id })
@@ -139,11 +139,11 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
                   320 and send every intermediate size to the output window. */}
               <div className="slider-row">
                 <span className="label">Risoluzione</span>
-                <input type="number" min={320} max={7680} step={2} key={`w${open}-${o.width}`} defaultValue={o.width}
+                <input aria-label="Larghezza in pixel" type="number" min={320} max={7680} step={2} key={`w${open}-${o.width}`} defaultValue={o.width}
                   onBlur={e => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n) && n !== o.width) set(open, { width: n }); e.target.value = String(o.width) }}
                   onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} style={{ width: 72 }} />
                 <span className="label">×</span>
-                <input type="number" min={240} max={4320} step={2} key={`h${open}-${o.height}`} defaultValue={o.height}
+                <input aria-label="Altezza in pixel" type="number" min={240} max={4320} step={2} key={`h${open}-${o.height}`} defaultValue={o.height}
                   onBlur={e => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n) && n !== o.height) set(open, { height: n }); e.target.value = String(o.height) }}
                   onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} style={{ width: 72 }} />
               </div>
@@ -157,7 +157,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
 
               <div className="slider-row">
                 <span className="label">Mostra</span>
-                <select style={{ flex: 1 }}
+                <select aria-label="Parte dell'immagine da mostrare" style={{ flex: 1 }}
                   value={CROPS.findIndex(([, c]) => sameCrop(c, o.src))}
                   onChange={e => {
                     const c = CROPS[+e.target.value]

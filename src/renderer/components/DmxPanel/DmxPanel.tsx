@@ -118,7 +118,7 @@ export function DmxPanel({ engine }: DmxPanelProps) {
         )}
         <div className="slider-row">
           <span className="label">Dimmer da</span>
-          <select value={cfg.dimmerSource} onChange={e => set({ dimmerSource: e.target.value as DmxConfig['dimmerSource'] })}>
+          <select aria-label="Sorgente del dimmer" value={cfg.dimmerSource} onChange={e => set({ dimmerSource: e.target.value as DmxConfig['dimmerSource'] })}>
             <option value="energy">Energia</option>
             <option value="bass">Bass</option>
             <option value="beat">Beat</option>

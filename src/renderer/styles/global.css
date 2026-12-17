@@ -55,8 +55,15 @@
   --bg-card: var(--bg1);
 
   /* -- Borders -- */
-  --line: var(--border-low-em);
+  /* total black: i bordi sono l'unica separazione fra i pannelli, quindi un
+     passo sopra il #38383A CDS (1.8:1 sul nero, quasi invisibile in sala).
+     I campi (select, input) hanno il bordo da 3:1 dei componenti. */
+  --line: var(--surface-special-l3-d4);
+  --line-ctl: #5A5A5E;
   --line-strong: var(--border-med-em);
+  /* veli sopra le miniature, per testo che deve leggersi su qualsiasi immagine */
+  --scrim: rgba(0, 0, 0, 0.55);
+  --scrim-strong: rgba(0, 0, 0, 0.7);
   --border: var(--line);
 
   /* -- Text: gerarchia con peso e dimensione, due livelli leggibili.
@@ -64,12 +71,13 @@
   --text-primary: var(--text-high-em);
   --text-secondary: var(--text-med-em);
   --text-muted: var(--text-med-em);
+  /* segnaposto: il #757575 di Chromium era 3.7:1 sul campo */
+  --text-placeholder: #8E8E93;
 
   /* -- Live/on air = success (verde, come il toggle attivo CDS).
      Il blu accent e' solo azione primaria e selezione. -- */
   --accent: var(--success-high-em);
   --accent-dim: var(--success-med-em);
-  --accent-glow: rgba(48, 209, 88, 0.12);
   --accent-bg: var(--success-low-em);
   --focus-ring: var(--border-focus);
   /* danger/med_em CDS (#FF6E66) arriva a 4.15:1 sull'hover --bg3: un passo
@@ -291,7 +299,7 @@ input[type="range"]:active::-webkit-slider-thumb {
 }
 .panel:not(.is-closed) { background: var(--bg1); }
 .panel.is-closed { padding-bottom: 0; }
-.panel.is-on { box-shadow: inset 2px 0 0 var(--state-on); }
+/* pannello attivo: lo dice il pallino verde nel titolo (.panel-dot), non una riga di lato */
 .panel-body { display: contents; }
 
 .panel-header {
@@ -456,7 +464,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   top: 2px;
   right: 12px;
   font: 600 var(--fs-2xs) var(--font-mono);
-  opacity: 0.7;
+  /* piena tinta: al 70% il P di PANIC era 3.6:1 sul fondo rosso scuro */
 }
 .btn-black { background: #000; border-color: var(--text-secondary); color: var(--text-primary); }
 .btn-black:hover:not(:disabled) { background: #000; border-color: var(--text-primary); }
@@ -537,8 +545,10 @@ input[type="range"]:active::-webkit-slider-thumb {
 .fx-btn.active .fx-ico { opacity: 1; }
 .fx-btn .fx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* palette badge: the effect shows only 1 or 2 of the three colours (EFFECT_PALETTE_USE) */
-.fx-btn .fx-pal { margin-left: auto; flex-shrink: 0; font-size: 7px; letter-spacing: 1px; line-height: 1; opacity: 0.55; }
-.fx-btn.active .fx-pal { opacity: 0.9; }
+/* colori della palette usati: pallini disegnati, non glifi "●" a 7px */
+.fx-btn .fx-pal { margin-left: auto; flex-shrink: 0; display: inline-flex; gap: 3px; opacity: 0.8; }
+.fx-btn .fx-pal i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.fx-btn.active .fx-pal { opacity: 1; }
 .fx-btn .fx-fav { margin-left: auto; flex-shrink: 0; font-size: 9px; line-height: 1; color: var(--warning); }
 .fx-btn .fx-fav + .fx-pal { margin-left: 4px; }
 .fx-quick { margin-bottom: var(--s3); }
@@ -567,11 +577,12 @@ input[type="range"]:active::-webkit-slider-thumb {
   background: var(--text-primary);
   top: 2px;
   left: 2px;
-  transition: left var(--t-fast);
+  /* transform, non left: niente layout a ogni frame della corsa */
+  transition: transform var(--t-fast);
 }
 .toggle.active::after {
-  left: 16px;
-  background: #fff;
+  transform: translateX(14px);
+  background: var(--text-primary);
 }
 
 /* ---- Slider row ---- */
@@ -676,15 +687,10 @@ input[type="range"]:active::-webkit-slider-thumb {
   flex-shrink: 0;
 }
 
+/* larghezza e griglia: features.css (binario + cassetto) */
 .sidebar-right {
-  width: 300px;
-  min-width: 300px;
   height: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
   padding: 0;
-  overflow-y: auto;
   background: var(--bg0);
   border-left: 1px solid var(--line);
 }
@@ -1028,7 +1034,7 @@ select {
   min-height: var(--h-ctl);
   padding: var(--s2) var(--s7) var(--s2) var(--s4);
   border-radius: var(--r-md);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-ctl);
   background-color: var(--bg2);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23AEAEB2' stroke-width='1.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
@@ -1052,7 +1058,7 @@ input[type="text"], input[type="number"] {
   min-height: var(--h-ctl);
   padding: var(--s2) var(--s4);
   border-radius: var(--r-md);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-ctl);
   background: var(--bg2);
   color: var(--text-primary);
   font-size: var(--fs-ctl);
@@ -1064,6 +1070,7 @@ input[type="text"]:hover, input[type="number"]:hover {
   border-color: var(--line-strong);
 }
 input[type="text"]:focus, input[type="number"]:focus { border-color: var(--border-focus); }
+input::placeholder, textarea::placeholder { color: var(--text-placeholder); opacity: 1; }
 
 /* ---- Color input ---- */
 input[type="color"] {
@@ -1153,15 +1160,22 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   object-fit: cover;
 }
 
+/* il numero hotkey si legge sempre, anche sugli slot vuoti (una definizione
+   sola: prima tre regole in due file con valori diversi) */
 .look-slot .look-num {
   position: absolute;
-  top: 1px;
-  left: 3px;
+  top: 2px;
+  left: 2px;
+  padding: 0 var(--s2);
+  border-radius: var(--r-sm);
+  background: var(--scrim-strong);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--fs-xs);
-  color: var(--text-secondary);
-  text-shadow: 0 0 3px #000;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-primary);
+  z-index: 1;   /* sopra il velo del nome: nei pad bassi il nome lo copriva */
 }
 
 .look-slot .look-name {
@@ -1172,7 +1186,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   padding: 1px 3px;
   font-size: var(--fs-xs);
   color: var(--text-secondary);
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--scrim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1209,6 +1223,10 @@ input[type="color"]:focus { border-color: var(--line-strong); }
 .look-slot:focus-within .look-del,
 .look-slot:focus-within .look-edit {
   opacity: 1;
+}
+/* touch e penna non hanno hover: le azioni restano sempre visibili */
+@media (hover: none) {
+  .look-slot .look-del, .look-slot .look-edit { opacity: 1; }
 }
 
 /* U3.3 — Look Bank: empty-slot save hint, rename input, drag feedback */
@@ -1332,6 +1350,8 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   flex-shrink: 0;
 }
 
+/* presa da 24px senza cambiare il disegno da 28x14 (WCAG 2.5.8) */
+.media-toggle::before { content: ''; position: absolute; inset: -5px 0; }
 .media-toggle::after {
   content: '';
   position: absolute;
@@ -1537,6 +1557,7 @@ input[type="color"]:focus { border-color: var(--line-strong); }
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 /* the name must read over any snapshot: a dark plate behind it */
+.fx-thumb .fx-ico { opacity: 0.9; text-shadow: 0 1px 2px #000; }
 .fx-thumb .fx-name { background: rgba(0, 0, 0, 0.8); padding: 1px var(--s2); border-radius: var(--r-xs); }
 .fx-thumb.active,
 .fx-thumb:hover {

@@ -875,6 +875,13 @@ export function App() {
     const ctx = cv.getContext('2d', { willReadFrequently: true })!
     const frames: { data: Uint8ClampedArray }[] = []
     setGifBusy('GIF 0%')
+    // progress in 10% steps: a setState per captured frame re-rendered the
+    // whole App up to ~75 times, on the engine's render path
+    let shown = 0
+    const progress = (pct: number) => {
+      const q = Math.floor(pct / 10) * 10
+      if (q !== shown) { shown = q; setGifBusy(`GIF ${q}%`) }
+    }
     const startedAt = performance.now()
     try {
       await new Promise<void>((resolve, reject) => {
@@ -886,13 +893,13 @@ export function App() {
           if (frames.length > (performance.now() - startedAt) / (seconds * 1000) * total) return
           ctx.drawImage(canvas, 0, 0, w, h)
           frames.push({ data: ctx.getImageData(0, 0, w, h).data })
-          setGifBusy(`GIF ${Math.round(frames.length / total * 50)}%`)
+          progress(frames.length / total * 50)
           if (frames.length >= total) { clearTimeout(timeout); off(); resolve() }
         })
       })
       const bytes = await encodeGif(frames, {
         width: w, height: h, delayCs, dither: true,
-        onProgress: (d, t) => setGifBusy(`GIF ${50 + Math.round(d / t * 50)}%`),
+        onProgress: (d, t) => progress(50 + d / t * 50),
       })
       saveBlob(new Blob([bytes as BlobPart], { type: 'image/gif' }), stampedName('gif'))
       pushToast(`GIF salvata · ${seconds.toFixed(1)} s${useBars ? ` (${bars} ${bars === 1 ? 'battuta' : 'battute'} a ${Math.round(bpmNow)} BPM)` : ''} · ${w}×${h} · ${(bytes.length / 1048576).toFixed(1)} MB`, 'gif')
@@ -1730,17 +1737,20 @@ export function App() {
         <div className="spacer" />
 
         <div className="tb-group tb-right">
+          {/* foto / registra / telefono: in barra solo se c'e' posto, altrimenti
+              dentro Strumenti (CSS .tb-quick / .tb-menu-quick) — mai sopra PANIC */}
           {mode !== 'live' && (
-            <button className="btn btn-sm btn-icon" onClick={screenshot} title="Screenshot PNG" aria-label="Screenshot PNG">
-              <IconCamera />
-            </button>
+            <span className="tb-quick">
+              <button className="btn btn-sm btn-icon" onClick={screenshot} title="Screenshot PNG" aria-label="Screenshot PNG">
+                <IconCamera />
+              </button>
+              {!recording && recButton}
+              <button className="btn btn-sm btn-icon" onClick={() => setShowRemote(true)} title="Remote dal telefono (QR + codice)" aria-label="Remote dal telefono (QR + codice)">
+                <IconPhone />
+              </button>
+            </span>
           )}
-          {(recording || mode !== 'live') && recButton}
-          {mode !== 'live' && (
-            <button className="btn btn-sm btn-icon" onClick={() => setShowRemote(true)} title="Remote dal telefono (QR + codice)" aria-label="Remote dal telefono (QR + codice)">
-              <IconPhone />
-            </button>
-          )}
+          {recording && recButton}
           {outputInfo && (outputInfo.open ? (
             <span className="chip output-chip" title="Stato della finestra di output">
               <IconMonitor size={14} />
@@ -1777,13 +1787,13 @@ export function App() {
             </button>
             {toolsOpen && (
               <div className="tb-menu">
-                {mode === 'live' && (
-                  <>
-                    <button className="btn btn-sm" onClick={screenshot} title="Screenshot PNG"><IconCamera /> Foto</button>
-                    {!recording && recButton}
-                    <button className="btn btn-sm" onClick={() => { setShowRemote(true); setToolsOpen(false) }} title="Remote dal telefono (QR + codice)"><IconPhone /> Telefono</button>
-                  </>
-                )}
+                <span className={`tb-menu-quick${mode === 'live' ? ' always' : ''}`}>
+                  <button className="btn btn-sm" onClick={screenshot} title="Screenshot PNG"><IconCamera /> Foto</button>
+                  {!recording && (
+                    <button className="btn btn-sm" onClick={toggleRecording} title="Registra la preview in WebM"><IconRecord /> Registra</button>
+                  )}
+                  <button className="btn btn-sm" onClick={() => { setShowRemote(true); setToolsOpen(false) }} title="Remote dal telefono (QR + codice)"><IconPhone /> Telefono</button>
+                </span>
                 <button className="btn btn-sm" disabled={!!gifBusy}
                   onClick={() => setGifMenu(m => !m)}
                   title="Esporta una GIF in loop dalla preview"
@@ -1929,8 +1939,10 @@ export function App() {
                 const from = brightness, to = lastMasterRef.current, t0 = performance.now()
                 const step = (now: number) => {
                   const k = Math.min(1, (now - t0) / 400), v = from + (to - from) * k
-                  setBrightness(v); engine?.setBrightness(v)
+                  // the engine ramps per frame; React hears only the end (was ~24 App renders)
+                  engine?.setBrightness(v)
                   if (k < 1) requestAnimationFrame(step)
+                  else setBrightness(to)
                 }
                 requestAnimationFrame(step)
               }
@@ -1991,7 +2003,8 @@ export function App() {
         </div>
         )}
         {mode === 'pro' && (
-          <Splitter name="--w-left" target=".mode-pro .sidebar" axis="x" min={220} max={560} label="Larghezza della colonna sinistra" />
+          <Splitter name="--w-left" target=".mode-pro .sidebar" axis="x" min={220}
+            max={() => Math.min(560, window.innerWidth * 0.3)} label="Larghezza della colonna sinistra" />
         )}
 
         {/* Center — Preview (+ deck crossfader in pro, Look Bank in live) */}
@@ -2119,7 +2132,8 @@ export function App() {
           // open panel's body is the drawer on their left. Order follows the show:
           // what goes on the wall, how it reacts, where it comes out.
           <>
-          <Splitter name="--w-drawer" target=".sidebar-right .panel-body" axis="x" dir={-1} min={260} max={680}
+          <Splitter name="--w-drawer" target=".sidebar-right .panel-body" axis="x" dir={-1} min={240}
+            max={() => Math.min(680, window.innerWidth * 0.3)}
             label="Larghezza del pannello di destra" className="splitter-drawer" />
           <div className="sidebar-right">
             <div className="rail-label">Scena</div>

@@ -20,6 +20,50 @@ vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L =
 - [x] **R5 Scheda audio persa tre volte in serata** — dopo ogni caduta l'app ripiega sull'ingresso di default, e il log non dice quale: se era il microfono del portatile, dalle 23:28 alle 04:02 i visual hanno seguito la sala e non il mixer. Da capire: perché la scheda cade (cavo, hub, risparmio energetico), se al suo ritorno l'app la riprende da sola (`AudioAnalyzer.ts`, `shared/audioInput.ts`), e far comparire un avviso fisso quando l'ingresso non è più quello scelto · **S/M**, la prima parte è tua — **fatto in v0.85.0-beta per la parte di codice: l'app ricorda l'ingresso scelto, lo riprende al ritorno (anche con id nuovo), avviso fisso in ogni modalità, il log scrive l'ingresso in uso. **Resta tuo:** capire perché la scheda cade (cavo, hub, risparmio energetico) e provare staccandola davvero**
 - [x] **R6 MIDI negato all'avvio** — non era il controller scollegato: il processo principale rifiutava il permesso `midiSysex`, quindi il MIDI non partiva mai. Corretto in v0.84.1-beta, verificato in una finestra Electron 33 nuda (rifiutato senza il permesso, `OK` con). **Da provare con un controller vero**: learn, clock, pad
 
+## 1b. AUDIT INTERFACCIA 2026-12-17 (impeccable, v0.89.0-beta, 14/20)
+
+Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di lavoro: adapt → harden → optimize → colorize → polish. Tutto fatto in v0.90.0-beta (rifare `/impeccable audit` per il punteggio nuovo); sotto, quello che è uscito lavorando.
+
+**adapt (responsive)**
+- [x] **A1 Top bar a 900px** — camera/registra/telefono finiscono sotto FREEZE e PANIC; "0%" del master sotto il cursore (P1) — **fatto in v0.90.0-beta**
+- [x] **A2 PANIC tocca la camera a 1280 in Simple** (P1) — **fatto in v0.90.0-beta**
+- [x] **A3 Pro a 900 con cassetto aperto** — 300+320+80px di colonne, il palco viene tagliato (P2) — **fatto in v0.90.0-beta**
+- [x] **A4 Splitter con massimi fissi (560/680)** — ignorano la finestra, le misure salvate stringono uno schermo piccolo (P2) — **fatto in v0.90.0-beta**
+- [x] **A5 Breakpoint invertito** — sidebar più larga sotto 1100px (300) che sopra (272) (P3) — **fatto in v0.90.0-beta**
+
+**harden (accessibilità)**
+- [x] **A6 NumberInput senza nome/ruolo/valore** — `NumberInput.tsx:100`, in ogni SliderRow (P1) — **fatto in v0.90.0-beta**
+- [x] **A7 8 controlli senza etichetta** — OutputsPanel 125/142/146/160, MappingPanel 114, DmxPanel 121, Onboarding 76, LookBank 202 (P1) — **fatto in v0.90.0-beta**
+- [x] **A8 HelpMenu senza role/aria-modal** — i tasti rapidi globali scattano col menu aperto (P1) — **fatto in v0.90.0-beta**
+- [x] **A9 Riordino look e passi solo con drag** — nessuna alternativa da tastiera (LookBank 185, PresetPanel 610) (P2) — **fatto in v0.90.0-beta**
+- [x] **A10 Rinomina/elimina sui pad visibili solo in hover** (`global.css:1184`) (P2) — **fatto in v0.90.0-beta**
+- [x] **A11 LookBank senza onDragEnd** — drag annullato lascia `dragFrom` vecchio, un drop dopo scambia i look sbagliati (P2) — **fatto in v0.90.0-beta**
+- [x] **A12 Splitter senza aria-valuenow/min/max** (P3) — **fatto in v0.90.0-beta**
+- [x] **A13 `.media-toggle` 28×14px** — sotto i 24px (P3) — **fatto in v0.90.0-beta**
+
+**optimize (prestazioni)**
+- [x] **A14 Splitter: scrittura su :root + lettura clientWidth a ogni pointermove** — niente rAF (P2) — **fatto in v0.90.0-beta**
+- [x] **A15 Cattura GIF: setState sul percorso di render** (`App.tsx:884`) (P2) — **fatto in v0.90.0-beta**
+- [x] **A16 Rampa luminosità "Ripristina": setState in rAF per 400 ms** (`App.tsx:1928`) (P3) — **fatto in v0.90.0-beta**
+- [x] **A17 `.toggle::after` anima `left`** invece di transform (P3) — **fatto in v0.90.0-beta**
+
+**colorize (temi e colori)**
+- [x] **A18 Livelli collassati dal total black** — `--bg0`=`--bg1`, `--text-muted`=`--text-secondary` (P2) — **per scelta, non cambiato: il total black di v0.89 è voluto e il testo ha due livelli di proposito; la separazione passa ai bordi (A19)**
+- [x] **A19 `--line` 1.8:1 sul nero** — bordi sotto il 3:1 dei componenti non testuali (P2) — **fatto in v0.90.0-beta**
+- [x] **A20 Verde neon `#00ff88` residuo** — spettro AudioPanel 414/431/446, MappingPanel 135 (P2) — **fatto in v0.90.0-beta**
+- [x] **A21 Tasto B/F/P nei bottoni d'emergenza a 3.6:1** (P2) — **fatto in v0.90.0-beta**
+- [x] **A22 Due rossi** — `--danger` #FF8078 cablato accanto a `--danger-high-em` (P3) — **fatto in v0.90.0-beta**
+- [x] **A23 Selettori definiti tre volte** — `.look-slot .look-num` (global 1125/1156, features 374), `.sidebar-right` morto (P3) — **fatto in v0.90.0-beta**
+- [x] **A24 Segnaposto "Cerca effetti…" 3.7:1; pallini palette 7px** (P3) — **fatto in v0.90.0-beta**
+
+**uscito da adapt/harden/polish (aperto)**
+- [ ] **A25 Icone come glifi Unicode/emoji** — icone degli effetti (Ψ, ★…), ✎ ✕ ⧉ ↑ ↓ sui pad e sui passi, 🎬 🖼️ 📼 nel pannello Media, ✨ Magic Mapping, ⬛ nel banner: serve un set disegnato, un tratto e un peso (c'è già `Icons.tsx` con poche icone SVG) · **M**
+- [ ] **A26 Pro a 900px con cassetto aperto** — il centro resta di 330px: la riga deck (mix, BLUR) viene tagliata in fondo. Il cassetto potrebbe sovrapporsi al centro invece di spingerlo sotto i 1100px · **S** (P2)
+- [ ] **A27 reduced-motion** — `global.css:222` azzera ogni transizione a 0.01ms: spariscono anche i feedback utili (lampo del richiamo look, cambio stato). Serve un'alternativa per stato (dissolvenza breve) invece del taglio globale · **S** (P3)
+- [ ] **A28 Nessun titolo nella UI principale** — i titoli dei pannelli sono bottoni, niente h1/h2 per navigare con lo screen reader · **S** (P3)
+- [x] **A29 Alt+frecce su/giù nella Look Bank** — salta di 4 slot; in Simple a 900px la griglia ha 2 colonne, su/giù non segue la riga che si vede · **S** (P3) — **fatto in v0.90.0-beta: legge le colonne vere della griglia e salta gli slot nascosti**
+- [ ] **A30 CTA "Grafiche in automatico" in Simple** — fissa in fondo alla colonna, copre per metà la riga "2 Stile" quando la colonna scorre · **S** (P3)
+
 ## 2. SERATA — quello che si vede mentre si suona
 
 - [x] **S10 Post F1–F6 nelle scene Auto VJ** — `feedback` è in 25 scene su 545; `frame-glitch`, `outline`, `displace`, `rgb-delay` e `mirror` in una ciascuno. Distribuirli per fase (warp nel groove ipnotico, glitch e outline al picco). Aspettava una serata a mano: c'è stata · **M** — **fatto in v0.85.0-beta: 276 scene su 545 portano uno dei sei post, con regola per fase e genere. Da giudicare con musica: displace a piena intensità nelle pause, outline che scurisce il picco al 35%**

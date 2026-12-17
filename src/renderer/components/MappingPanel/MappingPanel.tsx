@@ -111,7 +111,7 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
         {outputs.length > 1 && (
           <div className="slider-row">
             <span className="label">Uscita</span>
-            <select value={sel} style={{ flex: 1 }} onChange={e => onSelect(+e.target.value)}>
+            <select aria-label="Uscita da correggere" value={sel} style={{ flex: 1 }} onChange={e => onSelect(+e.target.value)}>
               {outputs.map((o, i) => (
                 <option key={i} value={i}>
                   {i === 0 ? 'Proiettore' : `Uscita ${i + 1}`}{keystoneActive(o.keystone) ? ' •' : ''}
@@ -132,7 +132,7 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
           {/* warped quad */}
           <polygon
             points={pts.map(p => p.join(',')).join(' ')}
-            fill="rgba(0,255,136,0.08)"
+            style={{ fill: 'var(--accent-bg)', fillOpacity: 0.6 }}
             stroke="var(--accent)"
             strokeWidth="1.5"
           />

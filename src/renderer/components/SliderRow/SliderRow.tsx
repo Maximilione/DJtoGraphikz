@@ -55,7 +55,7 @@ export function SliderRow({
       />
       {percent
         ? <span className="u-value">{Math.round(value * 100)}%</span>
-        : <NumberInput value={value} min={min} max={max} step={step} onChange={onChange} suffix={suffix} />}
+        : <NumberInput value={value} min={min} max={max} step={step} onChange={onChange} suffix={suffix} label={label} />}
       {children}
     </div>
   )
