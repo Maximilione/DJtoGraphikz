@@ -2138,7 +2138,7 @@ export class Engine {
   setActivePosts(ids: PostId[], amounts?: Partial<Record<PostId, number>>) {
     this.postChain = ids
       .filter(id => this.postMaterials.has(id))
-      .map(id => ({ id, amount: amounts?.[id] ?? 1 }))
+      .map(id => { const a = amounts?.[id]; return { id, amount: Number.isFinite(a) ? Math.max(0, Math.min(1, a!)) : 1 } })
     this.emitState()
   }
 
