@@ -1682,7 +1682,7 @@ export function App() {
       <div className="top-bar">
         <div className="tb-group">
           <span className="tb-eye"><IconEye /></span>
-          <span className="title">DJtoGraphikz</span>
+          <h1 className="title">DJtoGraphikz</h1>
           {mode !== 'live' && tempo}
         </div>
 

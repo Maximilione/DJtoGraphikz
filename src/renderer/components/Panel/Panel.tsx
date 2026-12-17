@@ -35,14 +35,16 @@ export function Panel({ id, title, children, defaultCollapsed = false, group, ac
 
   return (
     <div className={`panel${collapsed ? ' is-closed' : ''}${active ? ' is-on' : ''}`}>
-      <button type="button"
+      {/* UI28: the heading around the toggle, as in the ARIA accordion: a screen
+          reader jumps panel to panel by heading. display: contents, no layout */}
+      <h2 className="panel-heading"><button type="button"
         aria-expanded={!collapsed} className="panel-header"
         onClick={toggleCollapsed}
         title={collapsed ? `Espandi ${title}` : `Comprimi ${title}`}
       >
         <span>{title}{active && <i className="panel-dot" title="Attivo" aria-label="Attivo" />}</span>
         <span className="panel-chev" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
-      </button>
+      </button></h2>
       {!collapsed && <div className="panel-body">{children}</div>}
     </div>
   )

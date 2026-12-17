@@ -576,7 +576,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .tb-faders .fader .tb-master { flex: 1 1 120px; width: auto; min-width: 40px; }
 .tb-faders .fader .fader-value { flex-shrink: 0; }
 /* the logo text is the first thing to go when the row is tight */
-@media (max-width: 1499px) { .top-bar .title { display: none; } }
+@media (max-width: 1499px) { .top-bar .title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 @media (max-width: 1299px) {
   .tb-faders .deck-label { display: none; }
 }
