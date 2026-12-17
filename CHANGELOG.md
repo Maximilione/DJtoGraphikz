@@ -4,6 +4,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.94.2-beta] — 2026-12-17
+
+Esce al posto della 0.94.1, la cui release si è fermata nei test prima di produrre gli installer: contiene il logo corretto della 0.94.1.
+
+### Fixed
+- **Release bloccata da `check:hap`**: sul server di compilazione Linux, senza scheda grafica, Chrome headless a volte non apriva WebGL2 e il test dei video HAP falliva prima degli installer. Ora su Linux chiede esplicitamente la grafica software (SwiftShader); su Mac il test usa sempre la GPU vera (31956e0).
+
 ## [0.94.1-beta] — 2026-12-17
 
 ### Fixed
