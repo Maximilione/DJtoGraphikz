@@ -31,7 +31,7 @@ import { Soundcheck } from './components/Soundcheck/Soundcheck'
 import { HelpMenu } from './components/Help/HelpMenu'
 import { CheatSheet } from './components/Help/CheatSheet'
 import { QuickGuide } from './components/Help/QuickGuide'
-import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconEye, IconMonitor, IconMonitorOff, IconChevronDown, IconChevronUp, IconNext, IconPrev, IconWarning } from './components/Icons/Icons'
+import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconLogo, IconMonitor, IconMonitorOff, IconChevronDown, IconChevronUp, IconNext, IconPrev, IconWarning } from './components/Icons/Icons'
 import { Engine, BLEND_MODES, type EffectId, type PostId, type EngineState, type TransitionType, type Preset } from '@engine/Engine'
 import { AutoVJ, GENRE_CONFIGS, type Genre, type Phase } from '@engine/AutoVJ'
 import { PHASE_LABEL } from './components/AutoVJ/AutoVJControl'
@@ -1693,7 +1693,7 @@ export function App() {
           tools fold into the Strumenti menu, so nothing moves during a set. */}
       <div className="top-bar">
         <div className="tb-group">
-          <span className="tb-eye"><IconEye /></span>
+          <span className="tb-eye"><IconLogo /></span>
           <h1 className="title">DJtoGraphikz</h1>
           {mode !== 'live' && tempo}
         </div>
