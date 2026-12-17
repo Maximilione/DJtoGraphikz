@@ -37,7 +37,6 @@ Report completo: `.impeccable/audit/2026-12-17T10-29-32Z__project.md`. Ordine di
 - [ ] **I2 Uscita dentro OBS** — fatta in v0.54.0, mai provata in OBS
 - [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
 - [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
-- [ ] **R1 Giro di prova delle funzioni della v0.85** — la v0.85 è uscita (e poi 0.87, 0.89) con `check:output` verde, ma le funzioni del 2026-12-03 non le ha mai guardate una persona. Da guardare con `yarn dev`: eroi di Titan Hand e Kaiju Stomp; finestre modali e tasti `S` / `Canc` / `Shift+Invio`; avviso dell'ingresso audio (staccare la scheda); MIDI con un controller; cursori dei 37 effetti convertiti al clock (nessun salto muovendoli, soprattutto Pistons, Kaiju Stomp `pace`, Static, Isocontour); scene Auto VJ con i post nuovi; export e import di una scaletta con immagini; menu Aiuto > Salva pacchetto diagnostico; anteprima e proiettore in fase fra loro; abbinamento del telefono (5 codici errati bloccano, il codice cambia dopo 20); OSC acceso dalla finestra Remote con un controller; scheda audio staccata e riattaccata (nessun silenzio al ritorno); import di una scaletta esportata; Lissajous a 3:3 in silenzio; Kaiju Stomp con Andatura in movimento; Pistons ai cinque ritmi. · zero codice
 - [ ] **Installer Windows** — header e sidebar NSIS fatti in v0.85.0 (`build/make-nsis-art.py`), mai visti su Windows
 - [ ] **dmg in Finder** — sfondo e icone verificati solo sul volume montato
 
