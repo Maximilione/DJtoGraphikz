@@ -286,6 +286,7 @@
   padding: 5px var(--s5);
 }
 .black-banner strong { letter-spacing: 0.5px; }
+.black-banner > span { display: inline-flex; align-items: center; gap: var(--s2); }
 
 /* Soundcheck (P3): la lista verde/rossa prima di partire */
 .onboarding-card.soundcheck { width: 460px; }

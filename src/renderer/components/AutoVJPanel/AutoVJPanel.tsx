@@ -6,6 +6,7 @@ import { Panel } from '../Panel/Panel'
 import { effectLabel, postLabel } from '../../catalog'
 import { pushToast } from '../Toasts/Toasts'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT, type UserScene } from '../../userScenes'
+import { IconClose } from '../Icons/Icons'
 
 // The AutoVJ instance lives in App (shared with Simple mode); this panel is just its Pro-view controls.
 interface AutoVJPanelProps {
@@ -93,7 +94,7 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
                 {mineHere.map(m => (
                   <li key={m.id} className="u-row" style={{ minHeight: 28 }}>
                     <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{effectLabel(m.effect)} · {PHASE_LABEL[m.phase]}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
-                    <button type="button" className="btn btn-sm" onClick={() => remove(m.id)} aria-label={`Rimuovi la scena ${m.name}`} title="Rimuovi">×</button>
+                    <button type="button" className="btn btn-sm" onClick={() => remove(m.id)} aria-label={`Rimuovi la scena ${m.name}`} title="Rimuovi"><IconClose size={14} /></button>
                   </li>
                 ))}
               </ul>

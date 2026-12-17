@@ -27,12 +27,12 @@ const KEYBOARD: [string, string][] = [
 
 const MOUSE: [string, string][] = [
   ['Shift+click slot', 'sovrascrivi look'],
-  ['✎ sullo slot', 'rinomina il look'],
+  ['Matita sullo slot', 'rinomina il look'],
   ['Rotella su un valore', 'regola (dopo click)'],
 ]
 
 const PHONE: [string, string][] = [
-  ['📱 in alto', 'QR + codice per il telefono'],
+  ['Telefono in alto', 'QR + codice per il telefono'],
   ['Dito tenuto', 'momentaneo su look e post-FX'],
 ]
 

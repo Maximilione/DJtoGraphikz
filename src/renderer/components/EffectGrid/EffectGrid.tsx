@@ -4,6 +4,7 @@ import { ALL_EFFECTS, EFFECT_CATEGORIES, EFFECT_PALETTE_USE } from '../../catalo
 import { getThumb, onThumbs, thumbBackground } from '../../fxThumbs'
 import { PHASE_LABEL } from '../AutoVJ/AutoVJControl'
 import { getFavs, getPhase, getRecent, isFav, onPicks, suggestedNow, toggleFav } from '../../fxPicks'
+import { IconStar } from '../Icons/Icons'
 
 interface EffectGridProps {
   activeId: EffectId | null
@@ -35,7 +36,7 @@ const matches = (fx: { label: string; id: string }, q: string) => fx.label.toLow
 
 const BY_ID = new Map(ALL_EFFECTS.map(fx => [fx.id, fx]))
 const SUGGESTED_MAX = 6
-const FAV_ROW = '★ Preferiti'
+const FAV_ROW = 'Preferiti'
 
 export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 'sm', search = '' }: EffectGridProps) {
   const [, force] = useState(0)
@@ -77,9 +78,8 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
         title={`Effetto ${fx.label}${pal ? ` — usa ${pal === 1 ? 'un solo colore' : 'due colori'} della palette` : ''} · tasto destro o S: ${fav ? 'togli dai' : 'aggiungi ai'} preferiti`}
         style={thumb ? { background: thumbBackground(thumb, isActive) } : undefined}
       >
-        <span className="fx-ico" aria-hidden="true">{fx.icon}</span>
         <span className="fx-name">{fx.label}</span>
-        {fav && <span className="fx-fav" aria-label="preferito">★</span>}
+        {fav && <span className="fx-fav" role="img" aria-label="preferito"><IconStar size={10} /></span>}
         {pal && <span className="fx-pal" role="img" aria-label={`${pal} ${pal === 1 ? 'colore' : 'colori'}`}>{Array.from({ length: pal }, (_, k) => <i key={k} />)}</span>}
       </button>
     )

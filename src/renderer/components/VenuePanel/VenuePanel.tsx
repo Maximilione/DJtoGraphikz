@@ -3,6 +3,7 @@ import { Panel } from '../Panel/Panel'
 import { pushToast } from '../Toasts/Toasts'
 import { readJson, writeJson, writeString } from '../../storage'
 import { VENUES_KEY, sanitizeVenues, upsertVenue, type Venue } from '../../venues'
+import { IconClose } from '../Icons/Icons'
 
 interface VenuePanelProps {
   /** null when the engine is not up yet — nothing to snapshot. */
@@ -72,7 +73,7 @@ export function VenuePanel({ capture, apply }: VenuePanelProps) {
                 const prev = venues
                 if (store(venues.filter(x => x.name !== v.name))) pushToast(`Posto "${v.name}" eliminato`, `venue-del-${v.name}`, { label: 'Annulla', fn: () => store(prev) })
               }}
-              title={`Elimina ${v.name}`} aria-label={`Elimina ${v.name}`}>×</button>
+              title={`Elimina ${v.name}`} aria-label={`Elimina ${v.name}`}><IconClose size={14} /></button>
           </div>
         ))}
         <div className="slider-row">

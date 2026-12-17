@@ -4,6 +4,7 @@ import { AUDIO_SOURCES, type AudioSource } from '@engine/EffectParams'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { autoMappingEnabled, setAutoMappingEnabled, magicMap } from '../../autoMapping'
 import { pushToast } from '../Toasts/Toasts'
+import { IconSparkle } from '../Icons/Icons'
 
 interface ParamControlsProps {
   engine: Engine | null
@@ -84,7 +85,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
               pushToast(`Magic Mapping: ${r.count} parametri${r.curated ? ' dal preset dedicato' : ''}`, 'magicmap', { label: 'Annulla', fn: () => { r.undo(); force() } })
             }}
           >
-            ✨ Magic Mapping
+            <IconSparkle size={14} /> Magic Mapping
           </button>
         </div>
       </div>

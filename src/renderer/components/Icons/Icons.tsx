@@ -72,3 +72,88 @@ export const IconMonitor = icon(
     <path d="M5.5 14h5M8 11.3V14" />
   </>
 )
+
+// UI25 — the action glyphs (✎ ✕ ⧉ ↑ ↓ 🖼 🎬 🎞 📷 🧊 ✨ ★ ⬛) drawn on the same grid and stroke
+
+export const IconEdit = icon(
+  <>
+    <path d="M10.6 2.6l2.8 2.8-7.6 7.6-3.5.7.7-3.5 7.6-7.6Z" />
+    <path d="M9.2 4l2.8 2.8" />
+  </>
+)
+
+export const IconClose = icon(
+  <path d="M4 4l8 8M12 4l-8 8" />
+)
+
+export const IconDuplicate = icon(
+  <>
+    <rect x="5.2" y="5.2" width="8.6" height="8.6" rx="1.3" />
+    <path d="M10.8 5.2V3.5c0-.7-.6-1.3-1.3-1.3h-6c-.7 0-1.3.6-1.3 1.3v6c0 .7.6 1.3 1.3 1.3h1.7" />
+  </>
+)
+
+export const IconArrowUp = icon(
+  <path d="M8 13.2V2.8M3.8 7 8 2.8 12.2 7" />
+)
+
+export const IconArrowDown = icon(
+  <path d="M8 2.8v10.4M3.8 9 8 13.2 12.2 9" />
+)
+
+export const IconImage = icon(
+  <>
+    <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.3" />
+    <circle cx="5.6" cy="6.3" r="1.2" />
+    <path d="M1.8 11.4l3.6-3.2 2.8 2.4 2.2-1.8 3.8 3.2" />
+  </>
+)
+
+export const IconVideo = icon(
+  <>
+    <rect x="1.8" y="3.6" width="8.8" height="8.8" rx="1.3" />
+    <path d="M10.6 6.8l3.6-2.2v6.8l-3.6-2.2" />
+  </>
+)
+
+// sequence of frames: a film strip
+export const IconFrames = icon(
+  <>
+    <rect x="2.6" y="1.8" width="10.8" height="12.4" rx="1.3" />
+    <path d="M5.2 1.8v12.4M10.8 1.8v12.4M2.6 6h2.6M2.6 10h2.6M10.8 6h2.6M10.8 10h2.6" />
+  </>
+)
+
+export const IconWebcam = icon(
+  <>
+    <circle cx="8" cy="6.6" r="4.8" />
+    <circle cx="8" cy="6.6" r="1.7" />
+    <path d="M5.2 14.2h5.6M8 11.4v2.8" />
+  </>
+)
+
+export const IconCube = icon(
+  <>
+    <path d="M8 1.8l5.6 3.1v6.2L8 14.2l-5.6-3.1V4.9L8 1.8Z" />
+    <path d="M2.4 4.9 8 8l5.6-3.1M8 8v6.2" />
+  </>
+)
+
+export const IconSparkle = icon(
+  <>
+    <path d="M6.5 2.5c.4 2.6 1.4 3.6 4 4-2.6.4-3.6 1.4-4 4-.4-2.6-1.4-3.6-4-4 2.6-.4 3.6-1.4 4-4Z" />
+    <path d="M12.2 9.6c.2 1.3.7 1.8 2 2-1.3.2-1.8.7-2 2-.2-1.3-.7-1.8-2-2 1.3-.2 1.8-.7 2-2Z" />
+  </>
+)
+
+export const IconStar = icon(
+  <path d="M8 1.9l1.85 3.85 4.2.55-3.07 2.92.77 4.18L8 11.35 4.25 13.4l.77-4.18L1.95 6.3l4.2-.55L8 1.9Z" fill="currentColor" />
+)
+
+// projector dark: the monitor with a slash through it
+export const IconMonitorOff = icon(
+  <>
+    <rect x="1.6" y="2.5" width="12.8" height="8.8" rx="1" />
+    <path d="M5.5 14h5M8 11.3V14M2.4 1.4l11.2 11.2" />
+  </>
+)

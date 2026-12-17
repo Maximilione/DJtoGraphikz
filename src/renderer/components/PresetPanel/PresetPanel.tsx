@@ -18,6 +18,7 @@ import { Panel } from '../Panel/Panel'
 import { effectLabel } from '../../catalog'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { saveBlob } from '../../download'
+import { IconArrowDown, IconArrowUp, IconClose, IconDuplicate, IconEdit } from '../Icons/Icons'
 
 interface PresetPanelProps {
   engine: Engine | null
@@ -585,8 +586,8 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
                     {seq.steps.length} passi · {usesHold(seq.mode) ? `${totalHold(seq)}${HOLD_LIMITS[seq.mode].unit}` : MODE_LABELS[seq.mode].toLowerCase()}
                   </span>
                   <button className="btn btn-secondary btn-sm" onClick={() => startSequence(seq)} disabled={playing && playingSeq === seq} title="Avvia la scaletta" aria-label="Avvia la scaletta">▶</button>
-                  <button className="btn btn-secondary btn-sm" onClick={() => editSequence(i)} title="Apri nell'editor" aria-label="Apri nell'editor">✎</button>
-                  <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)' }} onClick={() => deleteSequence(i)} title="Elimina la scaletta" aria-label="Elimina la scaletta">×</button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => editSequence(i)} title="Apri nell'editor" aria-label="Apri nell'editor"><IconEdit size={14} /></button>
+                  <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)' }} onClick={() => deleteSequence(i)} title="Elimina la scaletta" aria-label="Elimina la scaletta"><IconClose size={14} /></button>
                 </div>
               ))}
               {sequences.length === 0 && (
@@ -648,11 +649,11 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
                       <button className={`btn btn-ghost btn-sm${trialStep === i ? ' active' : ''}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? '■' : 'Prova'}</button>
                       {/* riordino senza mouse: il drag era l'unico modo */}
                       <button className="btn btn-ghost btn-sm" title="Sposta su" aria-label="Sposta il passo su" disabled={i === 0}
-                        onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i - 1) }))}>↑</button>
+                        onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i - 1) }))}><IconArrowUp size={14} /></button>
                       <button className="btn btn-ghost btn-sm" title="Sposta giù" aria-label="Sposta il passo giù" disabled={i === draft.steps.length - 1}
-                        onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i + 1) }))}>↓</button>
-                      <button className="btn btn-ghost btn-sm" title="Duplica il passo" onClick={() => duplicateStep(i)} aria-label="Duplica il passo">⧉</button>
-                      <button className="btn btn-ghost btn-sm danger" title="Togli il passo" onClick={() => removeStep(i)} aria-label="Togli il passo">×</button>
+                        onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i + 1) }))}><IconArrowDown size={14} /></button>
+                      <button className="btn btn-ghost btn-sm" title="Duplica il passo" onClick={() => duplicateStep(i)} aria-label="Duplica il passo"><IconDuplicate size={14} /></button>
+                      <button className="btn btn-ghost btn-sm danger" title="Togli il passo" onClick={() => removeStep(i)} aria-label="Togli il passo"><IconClose size={14} /></button>
                     </div>
                     <div className="u-row" style={{ gap: '5px' }}>
                       <span className="u-hint" style={{ width: '14px', flexShrink: 0 }} />
@@ -698,7 +699,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
                         {(st.overlays ?? []).map((ov, k) => (
                           <span key={k} className="chip seq-chip" title={ov.kind === 'text' ? `Testo: ${ov.text}` : ov.path ?? ov.name}>
                             <span>{ov.kind === 'text' ? '"' + ov.name + '"' : ov.name}</span>
-                            <button className="btn btn-ghost btn-sm danger" title="Togli questa grafica dal passo" aria-label="Togli questa grafica dal passo" onClick={() => removeStepOverlay(i, k)}>✕</button>
+                            <button className="btn btn-ghost btn-sm danger" title="Togli questa grafica dal passo" aria-label="Togli questa grafica dal passo" onClick={() => removeStepOverlay(i, k)}><IconClose size={14} /></button>
                           </span>
                         ))}
                         {!st.overlays?.length && <span className="u-hint">nessuna</span>}
