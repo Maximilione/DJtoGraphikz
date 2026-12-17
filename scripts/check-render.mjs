@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+/**
+ * The rendering pipeline, by its pixels (C29). Two real Engines in one hidden
+ * Electron window — the control one and a `remote` one wired as the output
+ * window is: state through onStateChange → applyRemoteState (structured clone,
+ * as IPC does), audio through window.api.sendAudioData → setAudioData. Each
+ * case reads the final frame (after the master pass) of BOTH and checks what
+ * the projector would show: an image at all, blackout black, the master fader,
+ * the post chain, the grade. The other suites check state and shaders one by
+ * one; this is the one that looks at the whole chain end to end. ~15 s.
+ *
+ *     yarn check:render
+ */
+import { build } from 'esbuild'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
+const T = mkdtempSync(join(tmpdir(), 'djg-render-'))
+
+writeFileSync(join(T, 'harness.ts'), `
+import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+
+const mk = () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 320; canvas.height = 180
+  canvas.style.width = '320px'; canvas.style.height = '180px'
+  document.body.appendChild(canvas)
+  return canvas
+}
+// the output window: created first, so the control engine's IPC stand-ins have somewhere to go
+const out: any = new Engine(mk(), { remote: true })
+;(window as any).api = { sendAudioData: (d: any) => out.setAudioData(structuredClone(d)) }
+const eng: any = new Engine(mk())
+eng.onStateChange = (s: any) => out.applyRemoteState(structuredClone(s))
+
+// steady synthetic music: a kick on every beat at 128 BPM
+const t0 = performance.now(), beatMs = 60000 / 128
+let lastBeat = -1
+const d = eng.audioAnalyzer.update()
+eng.audioAnalyzer.update = () => {
+  const t = performance.now() - t0, b = Math.floor(t / beatMs), ph = (t % beatMs) / beatMs, kick = Math.exp(-ph * 6)
+  Object.assign(d, { sub: 0.5 * kick, bass: 0.3 + 0.6 * kick, mid: 0.5, high: 0.45, presence: 0.4, energy: 0.55 + 0.3 * kick,
+    bassRaw: 0.5, energyRaw: 0.5, bassHit: kick, midHit: 0.3 * kick, highHit: 0.2, bpm: 128,
+    beatDetected: b !== lastBeat, beatPhase: ph, barPhase: ((b % 4) + ph) / 4 })
+  lastBeat = b
+  return d
+}
+eng.setTransitionDuration(0)
+eng.setColorTransitionSpeed(0)
+eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0 })
+eng.setColors('#ff3010', '#10ff60', '#2040ff')
+eng.setActivePosts([])
+eng.setEffect('plasma', { immediate: true })
+eng.start(); out.start()
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+/** Final frame of one engine: mean luminance, spread, brightest channel, mean |r-g|+|g-b| (colour). */
+async function grab(e: any) {
+  const blob = await e.screenshot()
+  if (!blob) return null
+  const bmp = await createImageBitmap(blob)
+  const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d')!
+  x.drawImage(bmp, 0, 0)
+  const px = x.getImageData(0, 0, bmp.width, bmp.height).data
+  let s = 0, s2 = 0, max = 0, chroma = 0
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i], g = px[i + 1], b = px[i + 2], l = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    s += l; s2 += l * l; max = Math.max(max, r, g, b); chroma += Math.abs(r - g) + Math.abs(g - b)
+  }
+  const n = px.length / 4, mean = s / n
+  return { mean, std: Math.sqrt(Math.max(0, s2 / n - mean * mean)), max, chroma: chroma / n }
+}
+/** Mean over a few frames: the effect moves, one frame alone is noise. */
+async function avg(e: any, k = 4) {
+  const r = { mean: 0, std: 0, max: 0, chroma: 0 }
+  for (let i = 0; i < k; i++) {
+    const g = await grab(e)
+    if (!g) return null
+    r.mean += g.mean / k; r.std += g.std / k; r.chroma += g.chroma / k; r.max = Math.max(r.max, g.max)
+    await sleep(120)
+  }
+  return r
+}
+const both = async () => ({ C: await avg(eng), R: await avg(out) })
+const f1 = (v: number) => Math.round(v * 10) / 10
+const fails: string[] = []
+let n = 0
+const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
+
+;(async () => {
+  try {
+    await sleep(1500)
+    ok(out.remoteStateCount > 0, 'la finestra di output non ha mai ricevuto lo stato')
+    ok(out.getCurrentEffect() === 'plasma', 'output: effetto ' + out.getCurrentEffect())
+
+    // 1. an image at all, on both windows
+    const base = await both()
+    for (const [w, r] of Object.entries(base) as [string, any][]) {
+      ok(r, w + ': screenshot nullo')
+      if (!r) continue
+      ok(r.mean > 12 && r.std > 6, w + ': immagine nera o uniforme ' + JSON.stringify({ mean: f1(r.mean), std: f1(r.std) }))
+      ok(r.chroma > 20, w + ': palette non arrivata (chroma ' + f1(r.chroma) + ')')
+    }
+
+    // 2. blackout: black on both, and the image comes back after
+    eng.setBlackout(true); await sleep(300)
+    const bo = await both()
+    ok(bo.C && bo.C.max <= 2, 'controllo: blackout non nero, max ' + bo.C?.max)
+    ok(bo.R && bo.R.max <= 2, 'output: blackout non nero, max ' + bo.R?.max)
+    eng.setBlackout(false); await sleep(300)
+    const back = await both()
+    ok(back.C && back.C.mean > 12 && back.R && back.R.mean > 12, 'dopo il blackout l\\'immagine non torna')
+
+    // 3. master fader on a frozen frame: linear (gamma 1), so half brightness is half the light
+    eng.setFreeze(true); await sleep(400)
+    const full = await both()
+    eng.setBrightness(0.5); await sleep(300)
+    const half = await both()
+    for (const w of ['C', 'R']) {
+      const a = (full as any)[w], b = (half as any)[w]
+      const ratio = a && b ? b.mean / a.mean : 0
+      ok(ratio > 0.42 && ratio < 0.58, w + ': master 0.5 non dimezza (rapporto ' + f1(ratio * 100) / 100 + ')')
+    }
+    eng.setBrightness(1); eng.setFreeze(false); await sleep(300)
+
+    // 4. post chain: invert flips the light (the frame moves, so compare means, not pixels)
+    const plain = await both()
+    eng.setActivePosts(['invert']); await sleep(400)
+    ok(JSON.stringify(out.getActivePosts()) === '["invert"]', 'output: catena post ' + JSON.stringify(out.getActivePosts()))
+    const inv = await both()
+    for (const w of ['C', 'R']) {
+      const a = (plain as any)[w], b = (inv as any)[w]
+      ok(a && b && Math.abs(b.mean - (255 - a.mean)) < 40, w + ': invert non ribalta (prima ' + f1(a?.mean) + ', dopo ' + f1(b?.mean) + ')')
+    }
+    eng.setActivePosts([]); await sleep(300)
+
+    // 5. grade: saturation 0 leaves greys only
+    eng.setGrade({ saturation: 0 }); await sleep(400)
+    const grey = await both()
+    ok(grey.C && grey.C.chroma < 4, 'controllo: saturazione 0 lascia colore (chroma ' + f1(grey.C?.chroma) + ')')
+    ok(grey.R && grey.R.chroma < 4, 'output: saturazione 0 lascia colore (chroma ' + f1(grey.R?.chroma) + ')')
+    ok(grey.C && grey.C.mean > 12, 'controllo: saturazione 0 ha spento l\\'immagine')
+    eng.setGrade({ saturation: 1 })
+
+    // 6. palette change with a slow colour transition: the output must head for the NEW palette.
+    // The snapshot is emitted before the control window's lerp runs; mid-lerp colours in it
+    // would leave the projector on the old palette (what check:colorsync guards on the source).
+    eng.setColorTransitionSpeed(0.9)
+    eng.setColors('#00e0ff', '#ff00c8', '#ffd000')
+    ok(Math.abs(out.getColorTransitionSpeed() - 0.9) < 0.01, 'output: velocita\\' colori ' + out.getColorTransitionSpeed())
+    await sleep(2500)
+    const hex = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
+    const far = (a: string[], b: string[]) => Math.max(...a.flatMap((h, i) => hex(h).map((v, k) => Math.abs(v - hex(b[i])[k]))))
+    const want = ['#00e0ff', '#ff00c8', '#ffd000']
+    ok(far(eng.getCurrentColors(), want) <= 4, 'controllo: palette non arrivata ' + eng.getCurrentColors())
+    ok(far(out.getCurrentColors(), want) <= 4, 'output: palette non arrivata ' + out.getCurrentColors())
+    eng.setColorTransitionSpeed(0)
+
+    ;(window as any).__done = { n, fails, base: { C: base.C && f1(base.C.mean), R: base.R && f1(base.R.mean) } }
+  } catch (e: any) {
+    ;(window as any).__done = { n, fails: [...fails, 'eccezione: ' + (e?.stack || e)] }
+  }
+  console.log('PROBE_DONE')
+})()
+`)
+writeFileSync(join(T, 'index.html'), '<!doctype html><html><body style="margin:0;background:#000"><script src="bundle.js"></script></body></html>')
+writeFileSync(join(T, 'main.cjs'), `
+const { app, BrowserWindow } = require('electron')
+const fs = require('fs'), path = require('path')
+app.dock?.hide()
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ width: 680, height: 220, show: false, paintWhenInitiallyHidden: true,
+    webPreferences: { backgroundThrottling: false } })
+  win.webContents.on('console-message', (_e, _l, msg) => {
+    if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
+      fs.writeFileSync(process.env.OUT, j); app.quit() })
+  })
+  setTimeout(() => app.quit(), 60000)
+  await win.loadFile(path.join(__dirname, 'index.html'))
+})
+`)
+
+await build({
+  entryPoints: [join(T, 'harness.ts')], bundle: true, format: 'iife', outfile: join(T, 'bundle.js'),
+  loader: { '.frag': 'text', '.vert': 'text', '.png': 'empty' }, logLevel: 'warning',
+})
+
+const out = join(T, 'r.json')
+let res
+try {
+  await new Promise(resolve => {
+    // NODE_OPTIONS from the shell (e.g. --openssl-legacy-provider) makes Electron refuse to start
+    const p = spawn(join(REPO, 'node_modules/.bin/electron'), [join(T, 'main.cjs'), `--user-data-dir=${join(T, 'profile')}`],
+      { env: { ...process.env, NODE_OPTIONS: '', OUT: out }, stdio: process.env.DEBUG ? 'inherit' : 'ignore' })
+    p.on('exit', resolve)
+  })
+  res = JSON.parse(readFileSync(out, 'utf8'))
+} catch {
+  console.error('check:render — la finestra non ha dato un risultato (DEBUG=1 per i log)')
+  process.exit(1)
+} finally {
+  rmSync(T, { recursive: true, force: true })
+}
+if (res.fails.length) {
+  for (const f of res.fails) console.error('  FAIL', f)
+  process.exit(1)
+}
+console.log(`check:render OK — ${res.n} controlli (luminanza media controllo ${res.base.C}, output ${res.base.R})`)
