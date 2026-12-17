@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.94.1-beta] — 2026-12-17
+
+### Fixed
+- **Logo**: la 0.94.0 usava il marchio sbagliato (la G-freccia del primo giro di proposte). Ora è quello scelto: il DJG a stencil giallo su nero con la freccia nella G, e sotto la fascia di nastro nero e giallo che chiude il fondo. Sotto i 32 px il nastro non c'è e il taglio dello stencil è più largo. Cambiano l'icona dell'app (macOS, Windows, Linux), la grafica dell'installer Windows, il logo nella barra in alto e l'icona della pagina telefono (19d0a7d, ff8a42b).
+
 ## [0.94.0-beta] — 2026-12-17
 
 ### Changed
