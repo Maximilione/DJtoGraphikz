@@ -103,6 +103,11 @@ def effect_params(effect: str) -> str:
     return out
 
 
+def sim_rows(effect: str) -> int:
+    m = re.search(effect + r": \{\s*passes: \[\{[^}]*rows: (\d+), cols: -1", (REPO / "src/engine/Engine.ts").read_text())
+    return int(m.group(1)) if m else 0
+
+
 def build_page(effect: str, t: float, audio: list[float]) -> pathlib.Path:
     vert_path = REPO / f"src/engine/shaders/{effect}.vert"
     points = vert_path.exists()
@@ -126,7 +131,10 @@ def build_page(effect: str, t: float, audio: list[float]) -> pathlib.Path:
         "side": int(os.environ.get("DJG_SIDE", 256)),
         "w": int(os.environ.get("DJG_W", 960)), "h": int(os.environ.get("DJG_H", 540)),
         # the sim's buffer letter, so the preview binds the same uniform names
-        "buf": (re.search(r"uniform sampler2D tBuffer(\w+)", sim).group(1) if sim else "A"),
+        # (a pass that only writes its table names it in the visible pass)
+        "buf": (re.search(r"uniform sampler2D tBuffer(\w+)", sim + frag_src).group(1) if sim else "A"),
+        # a table with one texel per screen column (EffectPass cols: -1): its rows from Engine.ts
+        "simRows": sim_rows(effect),
         "pipes": pipes_texture(t) if "uniform sampler2D uPipes" in frag_src else None,
         # sprite sheets (uniform sampler2D uAtlasXxx): the PNGs the Engine loads, as data URLs
         "atlas": {m: "data:image/png;base64," + base64.b64encode((REPO / "src/engine/assets" / atlas_file(m)).read_bytes()).decode()
@@ -180,7 +188,7 @@ const TONE_GLSL = `vec4 djgTone(vec3 c, float a) {
   c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
   return vec4(clamp(c, 0.0, 1.0), a);
 }`;
-let SIMTEX = null, SIMW = 0, SIMH = 0;
+let SIMTEX = null, SIMW = 0, SIMH = 0, SIMSTEP = null;
 function program(fsSrc, vsSrc) {
   const p = gl.createProgram();
   gl.attachShader(p, sh(gl.VERTEX_SHADER, vsSrc || vs));
@@ -205,6 +213,7 @@ function setCommon(p, time) {
   u1(p, 'uSub', 0.5); u1(p, 'uPresence', 0.4);
   u1(p, 'uBeatPhase', time % 1.0); u1(p, 'uBarPhase', (time / 4.0) % 1.0);
   u1(p, 'uBeatClock', time * 128.0 / 60.0);
+  u2(p, 'uFrameSize', W, H);
   u1(p, 'uBassTime', time * 0.6); u1(p, 'uHighTime', time * 0.4);
   // galaxy camera (cos yaw, sin yaw, cos tilt, sin tilt): the same formulas Engine.applyEffectUniforms uses
   { const bc = time * 128.0 / 60.0, tl = 0.95 + 0.22 * Math.sin(bc * 0.05), yw = (bc + time) * 0.02;
@@ -269,8 +278,8 @@ const mainProg = CFG.vert ? null : program(CFG.main);
 
 // ---- simulation passes, ping-ponged into half-float buffers ----
 if (CFG.sim) {
-  const SW = CFG.vert ? CFG.side : Math.max(2, Math.round(W * CFG.scale));
-  const SH = CFG.vert ? CFG.side : Math.max(2, Math.round(H * CFG.scale));
+  const SW = CFG.vert ? CFG.side : CFG.simRows ? W : Math.max(2, Math.round(W * CFG.scale));
+  const SH = CFG.vert ? CFG.side : CFG.simRows || Math.max(2, Math.round(H * CFG.scale));
   const simProg = program(CFG.sim);
   const make = () => {
     const tex = gl.createTexture();
@@ -291,23 +300,31 @@ if (CFG.sim) {
   };
   let read = make(), write = make();
   const frames = Math.max(2, Math.round(T * 60));
+  // the last frame's passes run at T, the time the visible pass is drawn at, as in the Engine
+  const step = (time, f) => {
+    setCommon(simProg, time);
+    u2(simProg, 'uResolution', SW, SH);
+    u2(simProg, 'uBuffer' + CFG.buf + 'Size', SW, SH);
+    u1(simProg, 'uFrame', f);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, read.tex);
+    ui(simProg, 'tBuffer' + CFG.buf, 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, write.fb);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const t = read; read = write; write = t;
+  };
   gl.viewport(0, 0, SW, SH);
   attrib(simProg);
-  for (let f = 0; f < frames; f++) {
-    for (let i = 0; i < CFG.iters; i++) {
-      setCommon(simProg, f / 60.0);
-      u2(simProg, 'uResolution', SW, SH);
-      u2(simProg, 'uBuffer' + CFG.buf + 'Size', SW, SH);
-      u1(simProg, 'uFrame', f);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, read.tex);
-      ui(simProg, 'tBuffer' + CFG.buf, 1);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, write.fb);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      const t = read; read = write; write = t;
-    }
-  }
+  for (let f = 0; f < frames; f++) for (let i = 0; i < CFG.iters; i++) step((f + 1) / 60.0, f);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  // one more frame of passes at `time` (shader-bench.py), read back on unit 1
+  SIMSTEP = (time) => {
+    gl.viewport(0, 0, SW, SH); attrib(simProg);
+    for (let i = 0; i < CFG.iters; i++) step(time, frames);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, read.tex);
+    gl.viewport(0, 0, W, H);
+  };
   SIMTEX = read.tex; SIMW = SW; SIMH = SH;
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, read.tex);

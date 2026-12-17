@@ -1,6 +1,6 @@
 # DJtoGraphikz — TODO
 
-Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.92.2-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
+Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.93.0-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
 le voci aperte di questo file, di `plans/`, dell'audit del codice del 2026-11-30 e
 dell'audit dell'interfaccia del 2026-12-01. In cima quello che è rischio o lavoro
 lasciato a metà, poi quello che si vede in serata, poi il codice, poi le prove che
@@ -19,14 +19,11 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 - [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` (intensità e spinta della camera per fase, da v0.92.0) e gli override `drive` dei generi, oggi una prima stima · **S**, serve la registrazione
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), generate sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp (la strada scorre più lenta del passo), la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
 - [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
-- [ ] **N6 Pulsar e Lissajous a 4K** — 12–25 ms a fotogramma anche dopo l'alleggerimento: a 4K non tengono i 60 Hz · **M**
-- [ ] **Q4b Altre varianti HAP e ProRes** — HapY, HapM, HapA, Hap7, HapH: oggi rifiutate con un messaggio · **M/L**
 
 ## 3. CODICE — non si vede, ma costa
 
 - [ ] **C22 Allineamento della lingua, la parte che resta** — `lang="it"` e accenti fatti in v0.85.0-beta. Restano in inglese "Learn", "TAP", "Custom" e gli id dei blend mode: **decisione tua**, tutto italiano oppure termini tecnici tenuti di proposito e scritti in un elenco · **S**
 - [ ] **C29 Buchi nelle suite** — nessuna suite offline copre la pipeline di rendering, `applyRemoteState` o l'IPC; `check:colorsync` è una regex sul sorgente; `check:palette-use` misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`) Nel frattempo sono nate `check:hotkeys`, `check:log`, `check:rateclock`; in v0.87.0-beta `check:enginestate` e `check:effectparams` coprono `applyRemoteState` e le porte dello stato, `check:media` e `check:net` una parte dell'IPC e della rete; il buco sulla pipeline di rendering resta · **M**
-- [ ] **N11 Import di una scaletta: 84 ms di blocco** per leggere un file da 128 MB (`JSON.parse`); toglierlo vuole un lettore a flusso · **M**, bassa
 
 ## 4. PROVE — vogliono una persona o un apparecchio, zero codice
 
@@ -35,6 +32,7 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 - [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
 - [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
 - [ ] **Installer Windows** — header e sidebar NSIS fatti in v0.85.0 (`build/make-nsis-art.py`), mai visti su Windows
+- [ ] **Clip HAP vere sul deck video** — le varianti nuove di v0.93.0 (HapY, HapA, HapM, Hap7, HapH) provate solo su frame sintetici: aprire clip di un pacchetto VJ, anche su Windows
 - [ ] **dmg in Finder** — sfondo e icone verificati solo sul volume montato
 
 ## 5. DA COSTRUIRE, SENZA FRETTA
@@ -51,7 +49,7 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 
 ## ARCHIVIO — fatto
 
-### Chiuse il 2026-12-17 (v0.91.0 → v0.92.2)
+### Chiuse il 2026-12-17 (v0.91.0 → v0.93.0)
 
 - [x] **N1 Intensità dei post per scena** — fatto in v0.91.0-beta (a5212d6): `Scene.amounts` fino a `setActivePosts`; mirror kaleido in trance/psy, displace 0,3 in pausa · check:autovj
 - [x] **UI25 Icone come glifi Unicode/emoji** — fatto in v0.91.1-beta (02df776): set SVG in `Icons.tsx` per tutte le azioni; glifi per effetto tolti (miniatura + nome). Restano glifi di stato non elencati: ▶ ◀ ⏸ ■ ▾ ⚠ e ✓/!/✕ del Soundcheck
@@ -63,6 +61,9 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 - [x] **Quota di localStorage piena** — verificato il 2026-12-17 su v0.92.0-beta, senza modifiche al codice: interfaccia buildata in Chrome headless via CDP, localStorage riempito (5,2 M caratteri), poi «Salva» su un preset: compare il toast rosso «Spazio di salvataggio esaurito», il preset non entra né in elenco né in storage. Controprova a spazio libero: salvato, in elenco, toast verde
 - [x] **UI30 CTA "Grafiche in automatico" in Simple** — fatto in v0.92.1-beta (1d31eef): passi 1–2 in un'area che scorre (`.sf-steps`), passo 3 sotto come piede invece che sticky. Via CDP a 1280×600, colonna a metà scorrimento: tessere coperte da 6 a 0
 - [x] **N2 Isocontour: cursore `pace` debole** — fatto in v0.92.2-beta (506f639) senza cambiare l'aspetto di default: clock per parametro di tipo `bass` (integrale su `uBassTime`), `pace` passa a quello. A 1 immagine identica al pixel (`shader-preview`, diff 0,0); velocità del moto spinto dai bassi 0,15–1,35 invece di 0,6–0,9 tra pace 0 e 2 · check:rateclock, check:glsl
+- [x] **N6 Pulsar e Lissajous a 4K** — fatto in v0.93.0-beta (025b85a, 0994319): a 4K Pulsar da 14,8–16,7 a 5,4–7,9 ms, Lissajous da 14,4–15,9 a 6,8–7,1 (`scripts/shader-bench.py`, M1 Max); immagine identica, diff media < 0,1/255
+- [x] **Q4b Altre varianti HAP** — fatto in v0.93.0-beta (5fe683a, 1f33de2): HapY, HapA, HapM, Hap7, HapH; prove offline, decoder di ffmpeg come riscontro, lettura dei pixel su GPU (ANGLE Metal). ProRes resta fuori (Chromium non lo decodifica); Hap7/HapH senza BPTC danno errore chiaro; mai provato su Windows/Linux
+- [x] **N11 Import di una scaletta** — fatto in v0.93.0-beta (d965d3f): lettura e `JSON.parse` in un worker; fermo massimo della finestra da ~75 a 17–25 ms su 126 MB
 
 ### Chiuse fra il 2026-12-03 e il 2026-12-17 (v0.85 → v0.90)
 
