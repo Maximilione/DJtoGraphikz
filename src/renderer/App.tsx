@@ -875,6 +875,13 @@ export function App() {
     const ctx = cv.getContext('2d', { willReadFrequently: true })!
     const frames: { data: Uint8ClampedArray }[] = []
     setGifBusy('GIF 0%')
+    // progress in 10% steps: a setState per captured frame re-rendered the
+    // whole App up to ~75 times, on the engine's render path
+    let shown = 0
+    const progress = (pct: number) => {
+      const q = Math.floor(pct / 10) * 10
+      if (q !== shown) { shown = q; setGifBusy(`GIF ${q}%`) }
+    }
     const startedAt = performance.now()
     try {
       await new Promise<void>((resolve, reject) => {
@@ -886,13 +893,13 @@ export function App() {
           if (frames.length > (performance.now() - startedAt) / (seconds * 1000) * total) return
           ctx.drawImage(canvas, 0, 0, w, h)
           frames.push({ data: ctx.getImageData(0, 0, w, h).data })
-          setGifBusy(`GIF ${Math.round(frames.length / total * 50)}%`)
+          progress(frames.length / total * 50)
           if (frames.length >= total) { clearTimeout(timeout); off(); resolve() }
         })
       })
       const bytes = await encodeGif(frames, {
         width: w, height: h, delayCs, dither: true,
-        onProgress: (d, t) => setGifBusy(`GIF ${50 + Math.round(d / t * 50)}%`),
+        onProgress: (d, t) => progress(50 + d / t * 50),
       })
       saveBlob(new Blob([bytes as BlobPart], { type: 'image/gif' }), stampedName('gif'))
       pushToast(`GIF salvata · ${seconds.toFixed(1)} s${useBars ? ` (${bars} ${bars === 1 ? 'battuta' : 'battute'} a ${Math.round(bpmNow)} BPM)` : ''} · ${w}×${h} · ${(bytes.length / 1048576).toFixed(1)} MB`, 'gif')
@@ -1932,8 +1939,10 @@ export function App() {
                 const from = brightness, to = lastMasterRef.current, t0 = performance.now()
                 const step = (now: number) => {
                   const k = Math.min(1, (now - t0) / 400), v = from + (to - from) * k
-                  setBrightness(v); engine?.setBrightness(v)
+                  // the engine ramps per frame; React hears only the end (was ~24 App renders)
+                  engine?.setBrightness(v)
                   if (k < 1) requestAnimationFrame(step)
+                  else setBrightness(to)
                 }
                 requestAnimationFrame(step)
               }
