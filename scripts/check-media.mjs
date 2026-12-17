@@ -47,7 +47,7 @@ async function load(file) {
 
 const { planRange, mediaResponse, mediaMime } = await load('src/main/mediaRange.ts')
 const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
-const { probeHapTrack, HapPlayer, HapClipError, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
+const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
 const { unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
@@ -133,7 +133,7 @@ await check('hap: size a 32 bit col bit alto (0xFFFFFFF8) lancia, non gira in et
 
 await check('hap: larghezza/altezza fuori misura rifiutate prima di allocare', () => {
   const frame = Uint8Array.from([8, 0, 0, 0xab, 0, 0xf8, 0, 0, 0, 0, 0, 0])
-  assert.equal(decodeHapFrame(frame, 'Hap1', 4, 4).length, 8)
+  assert.equal(decodeHapFrame(frame, 'Hap1', 4, 4).data.length, 8)
   for (const [w, h] of [[65535, 65535], [HAP_MAX_DIMENSION + 1, 4], [0, 4], [4, -1], [NaN, 4]]) {
     assert.throws(() => decodeHapFrame(frame, 'Hap1', w, h), /fuori dai limiti/, `${w}x${h}`)
   }
@@ -203,11 +203,11 @@ for (const moovFirst of [true, false]) {
     const stats = serve(file)
     const track = await probeHapTrack('/x/clip.mov')
     assert.ok(track, 'riconosciuta come HAP')
-    assert.deepEqual([track.fourcc, track.format, track.width, track.height, track.durationSec], ['Hap1', 'dxt1', 4, 4, 3])
+    assert.deepEqual([track.fourcc, track.width, track.height, track.durationSec], ['Hap1', 4, 4, 3])
     assert.ok(stats.requests <= 4, `${stats.requests} richieste per il probe`)
     for (const [t, i] of [[0, 0], [1.5, 1], [2.9, 2], [99, 2]]) {
       assert.equal(track.indexAt(t), i)
-      assert.deepEqual([...await track.frameAt(t)], [...hapFrame(i).subarray(4)], `frame a ${t}s`)
+      assert.deepEqual([...(await track.frameAt(t)).data], [...hapFrame(i).subarray(4)], `frame a ${t}s`)
     }
   })
 }
@@ -260,11 +260,16 @@ await check('hap: probe fallito su un file non HAP → not-hap (si prova <video>
   assert.equal(p.status, 'not-hap')
 })
 
-await check('hap: una variante HAP non decodificata resta un errore, con il nome del codec', async () => {
-  serve(mov({ fourcc: 'HapY' }))
-  const p = new HapPlayer('/x/y.mov')
-  await assert.rejects(p.ready(), e => e instanceof HapClipError && /HapY/.test(e.message))
-  assert.equal(p.status, 'error')
+await check('hap: ogni variante HAP passa dal probe; un frame di un\'altra variante è un errore, non un frame sbagliato', async () => {
+  for (const fourcc of ['Hap5', 'HapY', 'HapA', 'HapM', 'Hap7', 'HapH']) {
+    serve(mov({ fourcc }))
+    const p = new HapPlayer('/x/v.mov')
+    await p.ready()
+    assert.deepEqual([p.status, p.fourcc], ['hap', fourcc])
+  }
+  serve(mov({ fourcc: 'HapY' }))   // the fixture's frames are Hap1 sections
+  const track = await probeHapTrack('/x/y.mov')
+  await assert.rejects(track.frameAt(0), /non combacia/)
   serve(mov({ width: 20000 }))
   await assert.rejects(new HapPlayer('/x/enorme.mov').ready(), /massimo/)
 })
@@ -277,7 +282,7 @@ await check('hap: frame illeggibili → errore segnalato una volta dopo N tentat
   assert.equal(p.status, 'hap')
   p.show(0)
   await new Promise(r => setTimeout(r, 10))
-  assert.deepEqual([...p.buffer], [...hapFrame(0).subarray(4)])
+  assert.deepEqual([...p.frame.data], [...hapFrame(0).subarray(4)])
   const stats = serve(file, 'gone')   // the stick was unplugged
   let reported = 0
   p.onError = () => reported++

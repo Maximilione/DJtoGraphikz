@@ -14,14 +14,14 @@
  * themselves are fetched on demand, one Range request per frame, never all
  * held in memory at once — a multi-GB clip stays cheap.
  *
- * ponytail: width/height for an unrecognized fourcc (which Hap1/Hap5 are, as
+ * ponytail: width/height for an unrecognized fourcc (which every HAP one is, as
  * far as mp4box is concerned — it falls back to a generic SampleEntry with
  * no VisualSampleEntry fields parsed) are read by hand from the sample
  * entry's fixed byte layout, the same for every codec — see the comment at
  * the fetch below.
  */
 import { createFile } from 'mp4box'
-import { decodeHapFrame, HAP_FOURCC_FORMAT, HAP_MAX_DIMENSION, HAP_UNSUPPORTED_FOURCCS, type HapFormat } from './hap'
+import { decodeHapFrame, HAP_FOURCCS, HAP_MAX_DIMENSION, type HapFourcc, type HapFrame } from './hap'
 
 /** First box of a QuickTime/MP4 file. Anything else (webm, mkv, ogg) is never hunted for a moov. */
 const CONTAINER_MAGIC = new Set(['ftyp', 'moov', 'mdat', 'wide', 'free'])
@@ -106,15 +106,14 @@ async function readMoov(path: string): Promise<Uint8Array | null> {
 interface HapSample { offset: number; size: number; cts: number }
 
 export interface HapTrack {
-  fourcc: 'Hap1' | 'Hap5'
-  format: HapFormat
+  fourcc: HapFourcc
   width: number
   height: number
   durationSec: number
   /** Index of the sample nearest-below `timeSec` — what frameAt would fetch, without fetching it. */
   indexAt(timeSec: number): number
-  /** Decoded DXT1/DXT5 block buffer for the sample nearest-below `timeSec`. */
-  frameAt(timeSec: number): Promise<Uint8Array>
+  /** Decoded block buffers for the sample nearest-below `timeSec`. */
+  frameAt(timeSec: number): Promise<HapFrame>
 }
 
 /** Rightmost sample whose cts is <= target — frames are all-intra, so any one is a valid seek target. */
@@ -132,9 +131,9 @@ function sampleIndexAt(samples: HapSample[], cts: number): number {
  * - Not HAP at all (or no usable moov: not a QuickTime file, moov missing or
  *   oversized, an absurd sample count) → null: caller falls back to the
  *   plain <video> path.
- * - A real HAP fourcc this batch doesn't decode (HapY/HapM/HapA/Hap7/HapH) →
- *   throws HapClipError, with the exact codec name: a <video> fallback would
- *   also fail, just silently, which is the whole bug this batch fixes.
+ * - A HAP clip whose size can't be read or is too big, or that has no
+ *   samples → throws HapClipError: a <video> fallback would also fail, just
+ *   silently.
  * - Anything else that throws (unreadable file, a moov mp4box chokes on) is
  *   not known to be HAP: HapPlayer sends it to <video> as well.
  */
@@ -155,16 +154,10 @@ export async function probeHapTrack(path: string): Promise<HapTrack | null> {
   const entry = trak.mdia.minf.stbl.stsd.entries[0]
   const fourcc: string = entry.type
 
-  if (!(fourcc in HAP_FOURCC_FORMAT)) {
-    if (fourcc in HAP_UNSUPPORTED_FOURCCS) {
-      throw new HapClipError(`HAP: ${HAP_UNSUPPORTED_FOURCCS[fourcc]} non è decodificato in questo batch — converti la clip in Hap1/Hap5 o in H.264.`)
-    }
-    return null // some other codec entirely — plain <video> path
-  }
-  const format = HAP_FOURCC_FORMAT[fourcc]
+  if (!(HAP_FOURCCS as readonly string[]).includes(fourcc)) return null // some other codec entirely — plain <video> path
 
   // mp4box only parses width/height for codecs it recognizes as a
-  // VisualSampleEntry subclass; Hap1/Hap5 fall back to a generic SampleEntry
+  // VisualSampleEntry subclass; HAP fourccs fall back to a generic SampleEntry
   // with none of that. The fixed layout is the same for every codec though:
   // 8 bytes of SampleEntry header (reserved + data_reference_index), then
   // VisualSampleEntry's pre_defined/reserved/pre_defined (16 bytes), then
@@ -187,14 +180,14 @@ export async function probeHapTrack(path: string): Promise<HapTrack | null> {
   const durationSec = trak.mdia.mdhd.duration / timescale
 
   return {
-    fourcc: fourcc as 'Hap1' | 'Hap5',
-    format, width, height, durationSec,
+    fourcc: fourcc as HapFourcc,
+    width, height, durationSec,
     indexAt(timeSec: number) { return sampleIndexAt(samples, Math.max(0, timeSec) * timescale) },
     async frameAt(timeSec: number) {
       const cts = Math.max(0, timeSec) * timescale
       const s = samples[sampleIndexAt(samples, cts)]
       const raw = await fetchRange(path, s.offset, s.offset + s.size - 1)
-      return decodeHapFrame(raw, fourcc as 'Hap1' | 'Hap5', width, height)
+      return decodeHapFrame(raw, fourcc as HapFourcc, width, height)
     },
   }
 }
@@ -213,10 +206,10 @@ const MAX_FRAME_FAILURES = 30
 export class HapPlayer {
   width = 0
   height = 0
-  format: HapFormat | null = null
   durationSec = 0
-  /** Latest decoded DXT buffer, and the clip time it was decoded for. */
-  buffer: Uint8Array | null = null
+  fourcc: HapFourcc | null = null
+  /** Latest decoded frame, and the clip time it was decoded for. */
+  frame: HapFrame | null = null
   bufferTime = -1
   /** 'pending' while the probe is in flight; the caller shows nothing meanwhile, same as a sequence's first frame. */
   status: 'pending' | 'hap' | 'not-hap' | 'error' = 'pending'
@@ -233,7 +226,7 @@ export class HapPlayer {
   async ready(): Promise<void> {
     try {
       this.track = await probeHapTrack(this.path)
-      if (this.track) { this.width = this.track.width; this.height = this.track.height; this.format = this.track.format; this.durationSec = this.track.durationSec }
+      if (this.track) { this.width = this.track.width; this.height = this.track.height; this.fourcc = this.track.fourcc; this.durationSec = this.track.durationSec }
       if (!this.dead) this.status = this.track ? 'hap' : 'not-hap'
     } catch (err) {
       if (err instanceof HapClipError) {
@@ -260,7 +253,7 @@ export class HapPlayer {
     this.track.frameAt(timeSec).then(buf => {
       this.pending = false
       this.failures = 0
-      if (!this.dead) { this.buffer = buf; this.bufferTime = timeSec }
+      if (!this.dead) { this.frame = buf; this.bufferTime = timeSec }
     }).catch(err => {
       this.pending = false
       this.lastRequested = -1   // retry on the next tick: a still or a paused clip would stay blank

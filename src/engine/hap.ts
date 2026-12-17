@@ -1,19 +1,23 @@
 /**
  * HAP frame decoder — the pure part (no I/O, no mp4box, no network, no GPU).
  *
- * HAP (github.com/Vidvox/hap) stores DXT1/DXT5 blocks — already in the shape
- * the GPU wants — inside a QuickTime .mov, with Snappy as an optional second
- * compression pass. This file turns one already-read frame payload (the raw
- * bytes `hapContainer.ts` pulled from disk for one sample) into a raw DXT
- * block buffer ready for `compressedTexImage2D`. Nothing here touches the
- * container: `hapContainer.ts` is the only thing that knows about files,
+ * HAP (github.com/Vidvox/hap) stores GPU block-compressed textures — already
+ * in the shape the GPU wants — inside a QuickTime .mov, with Snappy as an
+ * optional second compression pass. This file turns one already-read frame
+ * payload (the raw bytes `hapContainer.ts` pulled from disk for one sample)
+ * into block buffers ready for `compressedTexImage2D`. Nothing here touches
+ * the container: `hapContainer.ts` is the only thing that knows about files,
  * mp4box or fetch.
  *
- * Supported: Hap1 (DXT1/BC1, no alpha) and Hap5 (DXT5/BC3, with alpha).
- *
- * Out of scope for this batch (see HAP_UNSUPPORTED_FOURCCS): HapY (scaled
- * YCoCg), HapM (dual chroma+alpha image), HapA (alpha only), Hap7 (BC7),
- * HapH (BC6 float). These get a clear error, never a black or corrupt frame.
+ * Every HAP video fourcc is decoded:
+ * - Hap1 DXT1/BC1, Hap5 DXT5/BC3, HapY scaled YCoCg in DXT5 (the blit shader
+ *   turns it back into RGB) — need WEBGL_compressed_texture_s3tc;
+ * - HapA alpha only (BC4) and HapM (YCoCg DXT5 + BC4 alpha, two images in one
+ *   frame) — the BC4 blocks are repacked as the alpha half of DXT5 blocks
+ *   (the two block layouts are identical), so they too need only S3TC and
+ *   not EXT_texture_compression_rgtc (which three r170 maps wrongly anyway);
+ * - Hap7 BC7 and HapH BC6H (unsigned or signed float) — need
+ *   EXT_texture_compression_bptc, checked at runtime by the Engine.
  * ProRes is a separate codec entirely and has no GPU-friendly browser path —
  * not handled here at all.
  *
@@ -22,38 +26,34 @@
  */
 import { uncompress as snappyUncompress } from 'snappyjs'
 
-export type HapFormat = 'dxt1' | 'dxt5'
+/**
+ * What the GPU gets: 'alpha' is a BC4 plane repacked as DXT5 (alpha in .a),
+ * 'ycocg' is a DXT5 texture whose channels hold scaled CoCg/Y, not RGB.
+ */
+export type HapFormat = 'dxt1' | 'dxt5' | 'ycocg' | 'alpha' | 'bc7' | 'bc6u' | 'bc6s'
 
-/** Only the two fourccs this batch actually decodes. */
-export const HAP_FOURCC_FORMAT: Record<string, HapFormat> = { Hap1: 'dxt1', Hap5: 'dxt5' }
+/** One decoded frame. `alpha` (HapM only) is the BC4 alpha plane, repacked as DXT5. */
+export interface HapFrame { format: HapFormat; data: Uint8Array; alpha?: Uint8Array }
 
-/** Real HAP fourccs this batch does not decode — a clear error, not a guess. */
-export const HAP_UNSUPPORTED_FOURCCS: Record<string, string> = {
-  HapY: 'HapY (YCoCg scalato)',
-  HapM: 'HapM (doppia immagine chroma+alpha)',
-  HapA: 'HapA (solo alpha)',
-  Hap7: 'Hap7 (BC7)',
-  HapH: 'HapH (BC6 float)',
+export const HAP_FOURCCS = ['Hap1', 'Hap5', 'HapY', 'HapA', 'HapM', 'Hap7', 'HapH'] as const
+export type HapFourcc = typeof HAP_FOURCCS[number]
+
+// Section "type" byte (byte 3 of the section header): high nibble = second-
+// stage compressor, low nibble = texture format; 0x0D = multiple images.
+const COMP_NONE = 0xa, COMP_SNAPPY = 0xb, COMP_COMPLEX = 0xc
+type Tex = 'dxt1' | 'dxt5' | 'ycocg' | 'rgtc1' | 'bc7' | 'bc6u' | 'bc6s'
+const TEX_FORMAT: Record<number, Tex> = { 0xb: 'dxt1', 0xe: 'dxt5', 0xf: 'ycocg', 0x1: 'rgtc1', 0xc: 'bc7', 0x2: 'bc6u', 0x3: 'bc6s' }
+/** Texture formats each fourcc may carry (HapH: unsigned or signed BC6H; HapM: both its images). */
+const FOURCC_TEX: Record<HapFourcc, Tex[]> = {
+  Hap1: ['dxt1'], Hap5: ['dxt5'], HapY: ['ycocg'], HapA: ['rgtc1'], HapM: ['ycocg', 'rgtc1'], Hap7: ['bc7'], HapH: ['bc6u', 'bc6s'],
 }
-
-// Top-level section "type" byte (byte 3 of the section header).
-const TYPE_DXT1_RAW = 0xab
-const TYPE_DXT1_SNAPPY = 0xbb
-const TYPE_DXT1_DECODE_INSTRUCTIONS = 0xcb
-const TYPE_DXT5_RAW = 0xae
-const TYPE_DXT5_SNAPPY = 0xbe
-const TYPE_DXT5_DECODE_INSTRUCTIONS = 0xce
+const TYPE_MULTIPLE_IMAGES = 0x0d
 const TYPE_DECODE_INSTRUCTIONS_CONTAINER = 0x01
 const SUBTYPE_COMPRESSOR_TABLE = 0x02
 const SUBTYPE_CHUNK_SIZE_TABLE = 0x03
 const SUBTYPE_CHUNK_OFFSET_TABLE = 0x04
 const COMPRESSOR_NONE = 0x0a
 const COMPRESSOR_SNAPPY = 0x0b
-
-// Other type bytes from the HAP spec table: real HAP variants this batch
-// doesn't decode (HapY/HapM/HapA/Hap7/HapH and their second-stage-compression
-// siblings). Listed explicitly so hitting one is a clear error, not a guess.
-const OUT_OF_SCOPE_TYPES = new Set([0xaf, 0xbf, 0xcf, 0xac, 0xbc, 0xcc, 0xa1, 0xb1, 0xc1, 0x0d])
 
 /**
  * Longest side a clip may declare. The container gives 16 bits each way:
@@ -64,10 +64,25 @@ export const HAP_MAX_DIMENSION = 16384
 
 function hex(n: number): string { return n.toString(16).padStart(2, '0') }
 
-/** A frame WxH compresses into ceil(W/4)*ceil(H/4) blocks, 8 (DXT1) or 16 (DXT5) byte each. */
-export function dxtBufferSize(format: HapFormat, width: number, height: number): number {
+/** A frame WxH compresses into ceil(W/4)*ceil(H/4) blocks, 8 (DXT1, BC4) or 16 (everything else) byte each. */
+export function dxtBufferSize(format: HapFormat | Tex, width: number, height: number): number {
   const blocks = Math.ceil(width / 4) * Math.ceil(height / 4)
-  return blocks * (format === 'dxt1' ? 8 : 16)
+  return blocks * (format === 'dxt1' || format === 'rgtc1' ? 8 : 16)
+}
+
+/**
+ * BC4 block = DXT5's alpha block, byte for byte (two 8-bit endpoints + 16
+ * 3-bit indices, same interpolation rules): each one becomes a DXT5 block
+ * with an opaque white colour half. One copy per frame, no decoding.
+ */
+export function bc4ToDxt5(bc4: Uint8Array): Uint8Array {
+  const n = bc4.length >> 3
+  const out = new Uint8Array(n * 16)
+  for (let i = 0; i < n; i++) {
+    out.set(bc4.subarray(i * 8, i * 8 + 8), i * 16)
+    out[i * 16 + 8] = 0xff; out[i * 16 + 9] = 0xff; out[i * 16 + 10] = 0xff; out[i * 16 + 11] = 0xff   // color0 = color1 = white, indices 0
+  }
+  return out
 }
 
 function uncompressSnappy(data: Uint8Array, maxLength: number): Uint8Array {
@@ -116,7 +131,7 @@ function readUint32ArrayLE(buf: Uint8Array): number[] {
  * Table) as sub-sections, followed by the chunks themselves back to back in
  * the Size Table's (compressed) sizes.
  */
-function decodeInstructions(outerPayload: Uint8Array, format: HapFormat, expectedSize: number): Uint8Array {
+function decodeInstructions(outerPayload: Uint8Array, expectedSize: number): Uint8Array {
   const container = readSection(outerPayload, 0)
   if (container.type !== TYPE_DECODE_INSTRUCTIONS_CONTAINER) {
     throw new Error(`HAP: Decode Instructions container atteso (0x01), trovato 0x${hex(container.type)}`)
@@ -158,55 +173,50 @@ function decodeInstructions(outerPayload: Uint8Array, format: HapFormat, expecte
   return out
 }
 
+/** One texture section (any compressor, any texture format) → its raw block buffer, size-checked. */
+function decodeTexture(sec: Section, width: number, height: number): { tex: Tex; data: Uint8Array } {
+  const comp = sec.type >> 4
+  const tex = TEX_FORMAT[sec.type & 0xf]
+  if (!tex || comp < COMP_NONE || comp > COMP_COMPLEX) throw new Error(`HAP: section type byte 0x${hex(sec.type)} sconosciuto o frame corrotto`)
+  const expectedSize = dxtBufferSize(tex, width, height)
+  const data = comp === COMP_NONE ? sec.payload
+    : comp === COMP_SNAPPY ? uncompressSnappy(sec.payload, expectedSize)
+    : decodeInstructions(sec.payload, expectedSize)
+  if (data.length !== expectedSize) {
+    throw new Error(`HAP: buffer decodificato di ${data.length} byte, attesi ${expectedSize} per ${width}x${height} ${tex}`)
+  }
+  return { tex, data }
+}
+
 /**
- * Decodes one HAP frame (the bytes of a single sample) into a raw DXT1/DXT5
- * block buffer. `fourcc` must be 'Hap1' or 'Hap5' (resolve it from the
- * container first — see hapContainer.ts); width/height size the output.
+ * Decodes one HAP frame (the bytes of a single sample) into GPU-ready block
+ * buffers. `fourcc` comes from the container (see hapContainer.ts); the
+ * frame's own type bytes must agree with it. width/height size the output.
  */
-export function decodeHapFrame(frame: Uint8Array, fourcc: 'Hap1' | 'Hap5', width: number, height: number): Uint8Array {
-  const format = HAP_FOURCC_FORMAT[fourcc]
+export function decodeHapFrame(frame: Uint8Array, fourcc: HapFourcc, width: number, height: number): HapFrame {
   if (!(width >= 1 && width <= HAP_MAX_DIMENSION && height >= 1 && height <= HAP_MAX_DIMENSION)) {
     throw new Error(`HAP: dimensioni ${width}x${height} fuori dai limiti (massimo ${HAP_MAX_DIMENSION} per lato)`)
   }
-  const expectedSize = dxtBufferSize(format, width, height)
   const top = readSection(frame, 0)
-  const wantDxt1 = format === 'dxt1'
-  const mismatch = () => new Error(`HAP: il type byte 0x${hex(top.type)} non combacia col fourcc dichiarato (${fourcc})`)
+  const mismatch = (type: number) => new Error(`HAP: il type byte 0x${hex(type)} non combacia col fourcc dichiarato (${fourcc})`)
 
-  let out: Uint8Array
-  switch (top.type) {
-    case TYPE_DXT1_RAW:
-      if (!wantDxt1) throw mismatch()
-      out = top.payload
-      break
-    case TYPE_DXT5_RAW:
-      if (wantDxt1) throw mismatch()
-      out = top.payload
-      break
-    case TYPE_DXT1_SNAPPY:
-      if (!wantDxt1) throw mismatch()
-      out = uncompressSnappy(top.payload, expectedSize)
-      break
-    case TYPE_DXT5_SNAPPY:
-      if (wantDxt1) throw mismatch()
-      out = uncompressSnappy(top.payload, expectedSize)
-      break
-    case TYPE_DXT1_DECODE_INSTRUCTIONS:
-      if (!wantDxt1) throw mismatch()
-      out = decodeInstructions(top.payload, format, expectedSize)
-      break
-    case TYPE_DXT5_DECODE_INSTRUCTIONS:
-      if (wantDxt1) throw mismatch()
-      out = decodeInstructions(top.payload, format, expectedSize)
-      break
-    default:
-      if (OUT_OF_SCOPE_TYPES.has(top.type)) {
-        throw new Error(`HAP: variante fuori scope (section type 0x${hex(top.type)}) — HapY/HapM/HapA/Hap7/HapH non sono decodificati in questo batch`)
-      }
-      throw new Error(`HAP: section type byte 0x${hex(top.type)} sconosciuto o frame corrotto`)
+  if (fourcc === 'HapM') {
+    if (top.type !== TYPE_MULTIPLE_IMAGES) throw mismatch(top.type)
+    let color: Uint8Array | undefined, alpha: Uint8Array | undefined
+    for (let off = 0; off < top.payload.length;) {
+      const sec = readSection(top.payload, off)
+      const img = decodeTexture(sec, width, height)
+      if (img.tex === 'ycocg' && !color) color = img.data
+      else if (img.tex === 'rgtc1' && !alpha) alpha = img.data
+      else throw mismatch(sec.type)
+      off = sec.end
+    }
+    if (!color || !alpha) throw new Error('HAP: frame HapM senza immagine colore (YCoCg) o senza alpha (BC4)')
+    return { format: 'ycocg', data: color, alpha: bc4ToDxt5(alpha) }
   }
-  if (out.length !== expectedSize) {
-    throw new Error(`HAP: buffer decodificato di ${out.length} byte, attesi ${expectedSize} per ${width}x${height} ${format}`)
-  }
-  return out
+
+  if (top.type === TYPE_MULTIPLE_IMAGES) throw mismatch(top.type)
+  const { tex, data } = decodeTexture(top, width, height)
+  if (!FOURCC_TEX[fourcc]?.includes(tex)) throw mismatch(top.type)
+  return tex === 'rgtc1' ? { format: 'alpha', data: bc4ToDxt5(data) } : { format: tex, data }
 }
