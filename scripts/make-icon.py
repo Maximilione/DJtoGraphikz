@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Genera l'icona dell'app dal logo scelto (G-freccia + nastro di sbieco, design/logo-2026/16b-…).
+"""Genera l'icona dell'app dal logo scelto (29: DJG freccia + nastro, design/logo-2026/29-…).
 Scrive build/icon.svg (sorgente), build/icon.png (1024, usata da electron-builder per Windows e Linux)
 e build/icon.icns (macOS). Forma macOS: riquadro 824 a 100 px dal bordo, raggio 185, ombra leggera.
-Sotto i 64 px usa il taglio semplificato (icon-small.svg: G più spessa, strisce più larghe).
+Sotto i 64 px usa il taglio piccolo (icon-small.svg: taglio stencil più largo, senza nastro, come nel concept 27).
 Uso, dalla radice del repo, solo su Mac (Chrome headless + iconutil): python3 scripts/make-icon.py"""
 import os, re, shutil, subprocess, tempfile
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "design/logo-2026/16b-g-freccia-nastro-sbieco")
+SRC = os.path.join(ROOT, "design/logo-2026/29-djg-freccia-nastro")
 BUILD = os.path.join(ROOT, "build")
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
@@ -19,13 +19,13 @@ def inner(path):
     return re.sub(r"^.*?<svg[^>]*>|</svg>\s*$", "", s, flags=re.S)
 
 
-def mac_icon(art):
+def mac_icon(art, bg):
     # il disegno a tutta pagina 1024 va dentro il riquadro 824: scala 824/1024 e ritaglio arrotondato
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
             '<defs><clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>'
             '<filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-opacity="0.28"/></filter></defs>'
-            '<rect x="100" y="100" width="824" height="824" rx="185" fill="#ECE9E2" filter="url(#sh)"/>'
-            '<g clip-path="url(#sq)"><g transform="translate(100,100) scale(0.8046875)">ART</g></g></svg>\n').replace("ART", art)
+            '<rect x="100" y="100" width="824" height="824" rx="185" fill="BG" filter="url(#sh)"/>'
+            '<g clip-path="url(#sq)"><g transform="translate(100,100) scale(0.8046875)">ART</g></g></svg>\n').replace("ART", art).replace("BG", bg)
 
 
 def raster(svg_path, size, out_png, tmp):
@@ -43,8 +43,10 @@ def raster(svg_path, size, out_png, tmp):
 
 
 def main():
-    big = mac_icon(inner(os.path.join(SRC, "icon.svg")))
-    small = mac_icon(inner(os.path.join(SRC, "icon-small.svg")))
+    src = open(os.path.join(SRC, "icon.svg")).read()
+    bg = re.search(r'<rect width="1024" height="1024" fill="(#[0-9A-Fa-f]{6})"', src).group(1)  # fondo del marchio
+    big = mac_icon(inner(os.path.join(SRC, "icon.svg")), bg)
+    small = mac_icon(inner(os.path.join(SRC, "icon-small.svg")), bg)
     open(os.path.join(BUILD, "icon.svg"), "w").write(big)
     with tempfile.TemporaryDirectory() as tmp:
         sb, ss = os.path.join(tmp, "big.svg"), os.path.join(tmp, "small.svg")

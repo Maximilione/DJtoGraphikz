@@ -58,12 +58,9 @@ export const IconHelp = icon(
   </>
 )
 
-// Mini versione del logo: G ottagonale con la freccia (design/logo-2026, G-freccia). Spigoli vivi come nel marchio.
+// Mini versione del logo: la G stencil con la freccia (design/logo-2026, concept 25/29), piena.
 export const IconLogo = icon(
-  <>
-    <path d="M12.92 3.94 10.78 1.8H5.22L1.8 5.22v5.56l3.42 3.42h5.56l3.42-3.42V8H9.67" strokeWidth={2.1} strokeLinejoin="miter" strokeLinecap="butt" />
-    <path d="M6.46 8 9.88 5.22v5.56Z" fill="currentColor" stroke="none" />
-  </>
+  <path transform="translate(4.5 1) scale(0.02692)" d="M260,170 H188 V100 A28,28 0 0 0 160,72 H100 A28,28 0 0 0 72,100 V420 A28,28 0 0 0 100,448 H160 A28,28 0 0 0 188,420 V332 H164 V372 L92,296 L164,220 V260 H260 V420 A100,100 0 0 1 160,520 H100 A100,100 0 0 1 0,420 V100 A100,100 0 0 1 100,0 H160 A100,100 0 0 1 260,100 Z" fill="currentColor" stroke="none" />
 )
 
 export const IconMonitor = icon(

@@ -92,7 +92,7 @@
 }
 /* gruppi separati dallo spazio, non da righe */
 
-/* D6 — logo (G-freccia) prima del titolo */
+/* D6 — logo (G stencil con freccia) prima del titolo */
 .tb-eye {
   display: inline-flex;
   color: var(--text-secondary);
