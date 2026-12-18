@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+/**
+ * Phone live stream (GET /live, T6) and the catalog revisions (T7), end to
+ * end on the real HTTP server with Electron stubbed: auth, push on change,
+ * throttle, beat count, defsRev, /looks, cut-off on reset. Binds a port from
+ * 9666 up (walks forward if the app is running).
+ *
+ *   node scripts/check-phonelive.mjs
+ */
+import { build } from 'esbuild'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join, dirname } from 'path'
+import { fileURLToPath } from 'url'
+import { createRequire } from 'module'
+import http from 'http'
+import assert from 'assert'
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
+const out = mkdtempSync(join(tmpdir(), 'djg-live-'))
+const bundle = join(out, 'remote-server.cjs')
+const on = {}, handle = {}
+globalThis.__electron = {
+  app: { getVersion: () => '0.0.0-test', getPath: () => out },  // sessions file lands in the temp dir
+  ipcMain: { on: (ch, fn) => { on[ch] = fn }, handle: (ch, fn) => { handle[ch] = fn } },
+}
+await build({
+  entryPoints: [join(REPO, 'src/main/remote-server.ts')], bundle: true, format: 'cjs', platform: 'node',
+  outfile: bundle, logLevel: 'silent',
+  plugins: [{ name: 'electron-stub', setup(b) {
+    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = globalThis.__electron' }))
+  } }],
+})
+const { setupRemoteServer } = createRequire(import.meta.url)(bundle)
+const origLog = console.log
+console.log = () => {}
+setupRemoteServer({ webContents: { send() {} } })
+await new Promise(r => setTimeout(r, 300))
+console.log = origLog
+const base = handle['remote:info']().url.replace(/\/$/, '').replace(/\/\/[^:]+:/, '//127.0.0.1:')
+const emit = (ch, arg) => on[ch]({}, arg)
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+/** Open an SSE stream; collects { event, data } frames */
+function stream(path) {
+  return new Promise((resolve, reject) => {
+    const frames = []
+    const req = http.get(base + path, res => {
+      let buf = ''
+      const s = { status: res.statusCode, frames, closed: false, req }
+      res.setEncoding('utf8')
+      res.on('data', d => {
+        buf += d
+        let i
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, i); buf = buf.slice(i + 2)
+          const ev = /^event: (.*)$/m.exec(block)?.[1], data = /^data: (.*)$/m.exec(block)?.[1]
+          if (ev) frames.push({ event: ev, data: JSON.parse(data) })
+        }
+      })
+      res.on('close', () => { s.closed = true })
+      resolve(s)
+    })
+    req.on('error', reject)
+  })
+}
+const getJson = async (path, token) => {
+  const r = await fetch(base + path, { headers: token ? { Authorization: 'Bearer ' + token } : {} })
+  return { status: r.status, body: await r.json() }
+}
+
+let failed = 0
+const check = async (name, fn) => {
+  try { await fn(); console.log(`  ok   ${name}`) } catch (e) { failed++; console.log(`  FAIL ${name}: ${e.message}`) }
+}
+
+let token = ''
+await check('senza token o con token sbagliato: 401, nessuno stream', async () => {
+  const a = await stream('/live'); assert.equal(a.status, 401); a.req.destroy()
+  const b = await stream('/live?token=deadbeef'); assert.equal(b.status, 401); b.req.destroy()
+})
+
+await check('abbinato: lo stream parte con lo stato e l\'audio', async () => {
+  const r = await fetch(base + '/pair', { method: 'POST', body: JSON.stringify({ code: handle['remote:info']().code }) })
+  token = (await r.json()).token
+  assert.ok(token)
+})
+
+const s = await stream('/live?token=' + token)
+await check('primo frame: state con le revisioni, poi audio', async () => {
+  assert.equal(s.status, 200)
+  await sleep(50)
+  assert.equal(s.frames[0]?.event, 'state')
+  for (const k of ['looksRev', 'thumbsRev', 'defsRev']) assert.equal(typeof s.frames[0].data[k], 'number', k)
+  assert.equal(s.frames[1]?.event, 'audio')
+})
+
+await check('un cambio di stato arriva da solo, limitato a 10 al secondo', async () => {
+  const n0 = s.frames.filter(f => f.event === 'state').length
+  const t = setInterval(() => emit('engine:state-update', { activeEffect: 'plasma', customImages: { a: 'x' } }), 5)
+  await sleep(500)
+  clearInterval(t)
+  await sleep(150)
+  const st = s.frames.filter(f => f.event === 'state')
+  const got = st.length - n0
+  assert.ok(got >= 3 && got <= 7, `frame di stato in 0,5 s: ${got}`)
+  assert.equal(st.at(-1).data.engine.activeEffect, 'plasma')
+  assert.ok(!('customImages' in st.at(-1).data.engine), 'lo stato del telefono resta filtrato')
+})
+
+await check('nessun cambio: nessuno stato, ma l\'audio almeno ogni secondo (keepalive)', async () => {
+  const n0 = s.frames.length
+  await sleep(1300)
+  const fresh = s.frames.slice(n0)
+  assert.ok(!fresh.some(f => f.event === 'state'), 'stato mandato senza cambi')
+  assert.ok(fresh.some(f => f.event === 'audio'))
+})
+
+await check('beat contati alla fonte, energia passata', async () => {
+  emit('audio:data', { bpm: 128, energy: 0.7, beatPulse: 1, beatDetected: true })
+  emit('audio:data', { bpm: 128, energy: 0.6, beatPulse: 0.9, beatDetected: false })
+  emit('audio:data', { bpm: 128, energy: 0.6, beatPulse: 1, beatDetected: true })
+  await sleep(250)
+  const a = s.frames.filter(f => f.event === 'audio').at(-1).data
+  assert.equal(a.beats, 2)
+  assert.equal(a.energy, 0.6)
+  assert.equal(a.bpm, 128)
+})
+
+await check('catalogo nuovo: defsRev sale su stream, /state e /defs', async () => {
+  emit('remote:defs', { palettes: [{ label: 'Mia', colors: ['#000000', '#111111', '#222222'] }] })
+  await sleep(250)
+  const st = s.frames.filter(f => f.event === 'state').at(-1).data
+  assert.equal(st.defsRev, 1)
+  assert.equal((await getJson('/state', token)).body.defsRev, 1)
+  const d = (await getJson('/defs', token)).body
+  assert.equal(d.defsRev, 1)
+  assert.equal(d.palettes[0].label, 'Mia')
+})
+
+await check('/looks: solo il banco, senza cataloghi; 401 senza token', async () => {
+  emit('remote:looks', [{ index: 0, name: 'A' }])
+  const r = await getJson('/looks', token)
+  assert.equal(r.status, 200)
+  assert.deepEqual(Object.keys(r.body).sort(), ['looks', 'looksRev'])
+  assert.equal(r.body.looks[0].name, 'A')
+  assert.equal((await getJson('/looks')).status, 401)
+  await sleep(200)
+  assert.equal(s.frames.filter(f => f.event === 'state').at(-1).data.looksRev, r.body.looksRev)
+})
+
+await check('telefono scollegato dal computer: lo stream si chiude entro un secondo', async () => {
+  handle['remote:reset']()
+  await sleep(1300)
+  assert.ok(s.closed, 'stream ancora aperto dopo il reset')
+  const r = await stream('/live?token=' + token)
+  assert.equal(r.status, 401); r.req.destroy()
+})
+
+rmSync(out, { recursive: true, force: true })
+if (failed) { console.log(`\n${failed} fallite`); process.exit(1) }
+console.log('\ncheck-phonelive: tutto ok')
+process.exit(0)

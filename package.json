@@ -49,6 +49,7 @@
     "check:sequences": "node scripts/check-sequences.mjs",
     "check:phone": "node scripts/check-phone.mjs",
     "check:phoneseq": "node scripts/check-phoneseq.mjs",
+    "check:phonelive": "node scripts/check-phonelive.mjs",
     "check:loaders": "node scripts/check-loaders.mjs",
     "check:storage": "node scripts/check-storage.mjs",
     "check:venues": "node scripts/check-venues.mjs",
