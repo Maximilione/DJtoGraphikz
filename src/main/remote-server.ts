@@ -204,6 +204,8 @@ let lastVj: { enabled: boolean; genre: string } | null = null
 let lastSeq: unknown = null
 let lastExt: unknown = null
 let remoteDefs: Record<string, unknown> | null = null
+// Bumped on every catalog push (user palettes, plugins): the phone rebuilds its grids
+let defsRev = 0
 let remoteLooks: unknown[] = []
 // Bumped on every looks push; the page re-fetches thumbs only when it changes
 let looksRev = 0
@@ -260,6 +262,55 @@ export function publishOutput(channel: string, ...args: unknown[]) {
   const droppable = channel === 'audio:data' ||
     (channel === 'engine:state-update' && !(st && typeof st === 'object' && 'customImages' in st))
   for (const res of feedClients.keys()) feedWrite(res, frame, droppable)
+}
+
+// ---- phone live state (T6) ----
+// `GET /live?token=…` streams the phone what /state answers, as SSE, when it
+// changes. EventSource cannot send an Authorization header, so the token rides
+// the query string. No weaker than the header: both cross the same plain-HTTP
+// wifi, and the token is worth something only from the address that paired it
+// (Sessions.has, re-checked on every frame: a frame leaves at least every
+// second, so a replaced or reset phone is cut off within one). A cookie set at
+// /pair would ride every request, /cmd included, from any page the phone
+// opens: CSRF for free.
+const liveClients = new Map<ServerResponse, { token: string; ip: string }>()
+const LIVE_MAX = MAX_SESSIONS * 2
+// "Latest wins" like the OBS feed: a phone this far behind is cut, and falls back to polling
+const LIVE_LAG_MAX = 64 * 1024
+// ponytail: one 100 ms tick is the throttle (<= 10 frames/s per kind)
+const LIVE_TICK_MS = 100
+// The audio frame doubles as keepalive: the phone calls the stream dead after 3 s of silence
+const LIVE_AUDIO_IDLE_MS = 1000
+let liveDirty = true
+let audioDirty = false
+let audioSentAt = 0
+// Beats counted at the source: a 10 Hz sample of the decaying beatPulse misses short ones
+let beats = 0
+
+function stateBody() {
+  return { engine: engineState(), looksRev, thumbsRev, defsRev, audio: lastAudio, vj: lastVj, seq: lastSeq, ext: lastExt }
+}
+const audioFrame = () => `event: audio\ndata: ${JSON.stringify({ ...(lastAudio ?? { bpm: 0, energy: 0, beatPulse: 0 }), beats })}\n\n`
+
+/** The one way a frame reaches a phone stream; false when the phone was cut instead */
+function liveWrite(res: ServerResponse, frame: string): boolean {
+  const c = liveClients.get(res)
+  if (!c) return false
+  if (!sessions.has(c.token, c.ip) || res.writableLength > LIVE_LAG_MAX) {
+    liveClients.delete(res)
+    res.destroy()
+    return false
+  }
+  res.write(frame)
+  return true
+}
+
+function liveTick(now: number) {
+  if (liveClients.size === 0) return
+  let frame = ''
+  if (liveDirty) { liveDirty = false; frame += `event: state\ndata: ${JSON.stringify(stateBody())}\n\n` }
+  if (audioDirty || now - audioSentAt >= LIVE_AUDIO_IDLE_MS) { audioDirty = false; audioSentAt = now; frame += audioFrame() }
+  if (frame) for (const res of [...liveClients.keys()]) liveWrite(res, frame)
 }
 
 /** Renderer bundle served to OBS: hashed names, read once, then immutable */
@@ -418,6 +469,21 @@ export function setupRemoteServer(
       return
     }
 
+    // Phone live state (see liveClients for why the token is in the query)
+    if (req.method === 'GET' && path === '/live') {
+      const token = tokenFromRequest(url)
+      const ip = req.socket.remoteAddress ?? ''
+      if (!sessions.has(token, ip)) { json(res, 401, { error: 'unauthorized', reason: sessions.why(token) }); return }
+      // A phone reconnecting after a wifi drop may leave its old stream half-open: oldest out
+      if (liveClients.size >= LIVE_MAX) { const old = liveClients.keys().next().value!; liveClients.delete(old); old.destroy() }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' })
+      liveClients.set(res, { token, ip })
+      liveWrite(res, `event: state\ndata: ${JSON.stringify(stateBody())}\n\n` + audioFrame())
+      res.on('close', () => liveClients.delete(res))
+      res.on('error', () => liveClients.delete(res))
+      return
+    }
+
     if (req.method === 'GET' && url === '/nosleep.mp4') {
       res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'max-age=86400' })
       res.end(NOSLEEP_MP4)
@@ -455,11 +521,11 @@ export function setupRemoteServer(
     if (req.method === 'GET' && url === '/state') {
       if (!authorized(req)) { deny(req, res); return }
       res.setHeader('Cache-Control', 'no-store')
-      json(res, 200, { engine: engineState(), looksRev, thumbsRev, audio: lastAudio, vj: lastVj, seq: lastSeq, ext: lastExt })
+      json(res, 200, stateBody())
       return
     }
 
-    // Catalogs + looks: fetched once at boot, re-fetched only when looksRev bumps
+    // Catalogs + looks: fetched at boot, re-fetched only when defsRev bumps
     if (req.method === 'GET' && url === '/defs') {
       if (!authorized(req)) { deny(req, res); return }
       res.setHeader('Cache-Control', 'no-store')
@@ -470,7 +536,16 @@ export function setupRemoteServer(
         paramSources: AUDIO_SOURCES,
         looks: remoteLooks,
         looksRev,
+        defsRev,
       })
+      return
+    }
+
+    // The look bank alone: a Look Bank change must not re-send every catalog
+    if (req.method === 'GET' && url === '/looks') {
+      if (!authorized(req)) { deny(req, res); return }
+      res.setHeader('Cache-Control', 'no-store')
+      json(res, 200, { looks: remoteLooks, looksRev })
       return
     }
 
@@ -521,12 +596,14 @@ export function setupRemoteServer(
   // the dead ones close instead of staying in the set for the whole night.
   const heartbeat = setInterval(() => { for (const res of feedClients.keys()) feedWrite(res, ': ping\n\n') }, 15_000)
   heartbeat.unref()
+  setInterval(() => liveTick(Date.now()), LIVE_TICK_MS).unref()
 
   // Engine state already flows through the main process for the output
   // window — keep the latest snapshot; the phone's copy is made on demand
   ipcMain.on('engine:state-update', (_e, state) => {
     rawEngineState = state
     strippedEngineState = null
+    liveDirty = true
   })
 
   // Audio flows ~30Hz through main for the output window — cache the live
@@ -534,6 +611,8 @@ export function setupRemoteServer(
   ipcMain.on('audio:data', (_e, d) => {
     if (d && typeof d === 'object') {
       lastAudio = { bpm: d.bpm ?? 0, energy: d.energy ?? 0, beatPulse: d.beatPulse ?? 0 }
+      if (d.beatDetected) beats++
+      audioDirty = true
     }
   })
 
@@ -541,22 +620,24 @@ export function setupRemoteServer(
   ipcMain.on('remote:vj', (_e, vj) => {
     if (vj && typeof vj.enabled === 'boolean') {
       lastVj = { enabled: vj.enabled, genre: typeof vj.genre === 'string' ? vj.genre : '' }
+      liveDirty = true
     }
   })
 
   // Sequence status pushed by PresetPanel on every change
-  ipcMain.on('remote:seq', (_e, seq) => { lastSeq = seq && typeof seq === 'object' ? seq : null })
+  ipcMain.on('remote:seq', (_e, seq) => { lastSeq = seq && typeof seq === 'object' ? seq : null; liveDirty = true })
 
   // BPM mode, scenes, overlays: what the phone shows beyond the engine snapshot
-  ipcMain.on('remote:ext', (_e, ext) => { lastExt = ext && typeof ext === 'object' ? ext : null })
+  ipcMain.on('remote:ext', (_e, ext) => { lastExt = ext && typeof ext === 'object' ? ext : null; liveDirty = true })
 
-  // Catalogs pushed once by the renderer at engine init
-  ipcMain.on('remote:defs', (_e, defs) => { remoteDefs = defs })
+  // Catalogs pushed by the renderer at engine init and whenever palettes/plugins change
+  ipcMain.on('remote:defs', (_e, defs) => { remoteDefs = defs; defsRev++; liveDirty = true })
 
   // Look bank pushed by LookBank on mount and on every change
   ipcMain.on('remote:looks', (_e, looks) => {
     remoteLooks = Array.isArray(looks) ? looks : []
     looksRev++
+    liveDirty = true
   })
 
   // Effect thumbnails pushed by App on boot and after each capture. Only jpeg
@@ -570,6 +651,7 @@ export function setupRemoteServer(
     }
     remoteThumbs = next
     thumbsRev++
+    liveDirty = true
   })
 
   ipcMain.handle('remote:info', () => ({
@@ -846,6 +928,12 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   #wall .srow2 { margin:0; gap:var(--s3); }
   #wall .srow2 input { height:40px; }
   #wall .pval { width:40px; }
+  /* the room's pulse, from the app's own beat detector and energy (live stream only) */
+  #beat { flex:none; width:12px; height:12px; border-radius:50%; background:var(--line); transition:background .3s, transform .3s; }
+  #beat.hit { background:var(--acc); transform:scale(1.4); transition:none; }
+  #nrg { height:3px; margin:4px 0 2px; background:var(--line); border-radius:2px; overflow:hidden; }
+  #nrg i { display:block; height:100%; background:var(--acc); transform-origin:left; transform:scaleX(0); transition:transform .1s linear; }
+  #wall[data-s] #nrg i, #wall.lost #nrg i, #wall[data-s] #beat.hit, #wall.lost #beat.hit { background:#000; }
   /* the only full-surface colours on the page: nobody misses them with the phone at hip height */
   #wall[data-s=black] { background:var(--danger); color:#000; }
   #wall[data-s=freeze] { background:var(--frozen); color:#000; }
@@ -990,6 +1078,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
 <div id="app" hidden>
   <header id="wall">
     <div class="wrow">
+      <i id="beat" aria-hidden="true"></i>
       <div id="wtitle"><span id="wkick" class="micro"></span><span id="wname">&mdash;</span></div>
       <span id="ver" class="micro"></span>
       <button id="tb_setup" aria-label="Info e connessione"><i id="conn2" class="dot"></i>INFO</button>
@@ -999,6 +1088,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
       <input type="range" id="master" min="0" max="1" step="0.01" value="1">
       <span id="master_v" class="pval"></span>
     </div>
+    <div id="nrg" aria-hidden="true"><i></i></div>
     <div id="lost" hidden><i class="dot"></i><div class="big">COLLEGAMENTO PERSO</div><div class="sub">riprovo in automatico</div></div>
   </header>
 
@@ -1136,8 +1226,8 @@ const REMOTE_PAGE = `<!DOCTYPE html>
 'use strict'
 let token = localStorage.getItem('djg-token') || ''
 let defs = null            // catalogs from /defs
-let looksRev = -1
-let thumbsRev = -1, thumbs = {}
+let looksRev = -1, defsRev = -1
+let thumbsRev = -1, thumbs = {}, srvThumbsRev = -1
 const prev = {}            // dirty-check cache for structural updates
 const dragging = {}        // range keys currently touched — poll must not move them
 const dragPtr = {}         // pointerId -> range key
@@ -1355,13 +1445,20 @@ async function boot(){
   buildStatic()
   renderLooks(defs.looks || [])
   looksRev = defs.looksRev || 0
+  defsRev = defs.defsRev || 0
   setText($('sver'), 'v' + (defs.version || '?'))
   poll()
+  live()
   setInterval(poll, 1500)
 }
 
 // ---- one-time DOM build from /defs (never rebuilt during polling) ----
+// Runs again when defsRev changes (a palette or plugin added on the computer):
+// containers are emptied first, listeners are properties so they are not doubled
 function buildStatic(){
+  ;['fxgroups', 'fxcats', 'deckb', 'blend', 'trtype', 'genre', 'palgrid'].forEach(function(id){ $(id).textContent = '' })
+  for (const k in fxBtns) delete fxBtns[k]
+  for (const k in blendBtns) delete blendBtns[k]
   // effects grouped by category
   const wrap = $('fxgroups')
   const cats = [], byCat = {}
@@ -1395,11 +1492,9 @@ function buildStatic(){
     box.appendChild(g)
   })
 
-  arm($('postclear'), 'TOCCA ANCORA PER RIMUOVERE', function(){ cmd({ type: 'postClear' }) })
-
   const db = $('deckb')
   ;(defs.effects || []).forEach(function(e){ db.appendChild(new Option(e.label, e.id)) })
-  db.addEventListener('change', function(){ cmd({ type: 'deckB', value: db.value }) })
+  db.onchange = function(){ cmd({ type: 'deckB', value: db.value }) }
 
   const seg = $('blend')
   const bl = defs.blendLabels || {}
@@ -1412,11 +1507,11 @@ function buildStatic(){
 
   const tt = $('trtype')
   ;(defs.transitionTypes || []).forEach(function(t){ tt.appendChild(typeof t === 'string' ? new Option(t, t) : new Option(t.label, t.id)) })
-  tt.addEventListener('change', function(){ cmd({ type: 'transitionType', value: tt.value }) })
+  tt.onchange = function(){ cmd({ type: 'transitionType', value: tt.value }) }
 
   const gs = $('genre')
   ;(defs.genres || []).forEach(function(g){ gs.appendChild(new Option(g.label, g.id)) })
-  gs.addEventListener('change', function(){ cmd({ type: 'genre', value: gs.value }) })
+  gs.onchange = function(){ cmd({ type: 'genre', value: gs.value }) }
 
   const pg = $('palgrid')
   ;(defs.palettes || []).forEach(function(p){
@@ -1475,7 +1570,7 @@ async function refreshLooks(rev){
   if (looksFetching) return
   looksFetching = true
   try {
-    const r = await tfetch('/defs', { headers: auth() }, 4000)
+    const r = await tfetch('/looks', { headers: auth() }, 4000)
     if (r.status === 401) return logout(r)
     const d = await r.json()
     if (holding) return   // rebuilding the grid would orphan the node under the finger; the poll retries
@@ -1483,6 +1578,27 @@ async function refreshLooks(rev){
     looksRev = rev
   } catch (_) {}
   finally { looksFetching = false }
+}
+
+// Catalogs changed on the computer (a palette made from a picture, a plugin
+// switched on): rebuild the grids. Same rule as the looks: rev taken on success.
+let defsFetching = false
+async function refreshDefs(rev){
+  if (defsFetching) return
+  defsFetching = true
+  try {
+    const r = await tfetch('/defs', { headers: auth() }, 8000)
+    if (r.status === 401) return logout(r)
+    const d = await r.json()
+    if (holding) return
+    defs = d
+    buildStatic()
+    // the highlights live on the buttons just replaced: the next state paints them again
+    delete prev.fx; delete prev.blend; delete prev.pal; delete prev.favs
+    paintThumbs()
+    defsRev = rev
+  } catch (_) {}
+  finally { defsFetching = false }
 }
 
 // ---- effect thumbnails behind the effect buttons (like the desktop grid) ----
@@ -1767,10 +1883,61 @@ function renderOverlays(list){
 let polling = false
 async function poll(){
   if (polling || document.hidden) return
+  if (liveOk()) return
+  if (es && Date.now() - esAt >= 3000) { dropLive(); live() }   // silent: the wifi took it without a word
   polling = true
   try { await pollOnce() } finally { polling = false; if (wantPoll) { wantPoll = false; poll() } }
 }
-document.addEventListener('visibilitychange', function(){ if (!document.hidden) poll() })
+document.addEventListener('visibilitychange', function(){
+  if (document.hidden) { dropLive(); return }
+  live()
+  poll()
+})
+
+// ---- live stream: the app pushes the state on change (at most 10 a second) ----
+// The poll above is the fallback and runs only while this is down. It is also
+// what reads a 401: EventSource cannot, so on error the poll asks, and logs out
+// with the reason. The app sends an audio frame at least every second.
+let es = null, esAt = 0, esRetry = 0
+function liveOk(){ return !!es && es.readyState === 1 && Date.now() - esAt < 3000 }
+function dropLive(){ if (es) { es.close(); es = null } }
+function live(){
+  if (es || document.hidden || !token || !window.EventSource) return
+  clearTimeout(esRetry)
+  esAt = Date.now()
+  es = new EventSource('/live?token=' + encodeURIComponent(token))
+  es.addEventListener('state', function(ev){
+    esAt = Date.now()
+    let j
+    try { j = JSON.parse(ev.data) } catch (_) { return }
+    conn(true)
+    applyState(j)
+  })
+  es.addEventListener('audio', function(ev){
+    esAt = Date.now()
+    try { renderAudio(JSON.parse(ev.data)) } catch (_) {}
+  })
+  es.onerror = function(){
+    dropLive()
+    poll()
+    esRetry = setTimeout(live, 3000)
+  }
+}
+
+let beatsSeen = -1, beatTimer = 0
+function renderAudio(a){
+  if (!a) return
+  const en = Math.min(1, Math.max(0, num(a.energy, 0)))
+  $('nrg').firstChild.style.transform = 'scaleX(' + en + ')'
+  if (typeof a.beats === 'number') {
+    if (beatsSeen >= 0 && a.beats !== beatsSeen) {
+      $('beat').classList.add('hit')
+      clearTimeout(beatTimer)
+      beatTimer = setTimeout(function(){ $('beat').classList.remove('hit') }, 90)
+    }
+    beatsSeen = a.beats
+  }
+}
 
 async function pollOnce(){
   let j
@@ -1780,10 +1947,16 @@ async function pollOnce(){
     j = await r.json()
   } catch (_) { conn(false); return }
   conn(true)
+  applyState(j)
+}
 
+function applyState(j){
+  if (typeof j.defsRev === 'number' && j.defsRev !== defsRev && !holding) refreshDefs(j.defsRev)
+  try { renderAudio(j.audio) } catch (_) {}
   // not under a held look: the rebuild would destroy the node carrying the release listeners
   if (typeof j.looksRev === 'number' && j.looksRev !== looksRev && !holding) refreshLooks(j.looksRev)
   // thumbs serve the FX tab only: every capture made each phone fetch the whole map, on the network BLACK uses
+  if (typeof j.thumbsRev === 'number') srvThumbsRev = j.thumbsRev
   if (typeof j.thumbsRev === 'number' && j.thumbsRev !== thumbsRev && !$('tab-fx').hidden) refreshThumbs(j.thumbsRev)
 
   const e = j.engine
@@ -2010,6 +2183,7 @@ function wireStatic(){
   })
 
   arm($('unpair'), 'TOCCA ANCORA PER SCOLLEGARE', logout)
+  arm($('postclear'), 'TOCCA ANCORA PER RIMUOVERE', function(){ cmd({ type: 'postClear' }) })
 
   wireRange($('master'), 'master', function(v){ return { type: 'brightness', value: v } })
   $('master').addEventListener('input', function(){ $('master_v').textContent = Math.round(this.value * 100) + '%' })
@@ -2043,7 +2217,9 @@ function wireStatic(){
       })
       cur = t
       window.scrollTo(0, scrolls[t] || 0)
-      pollSoon()   // the FX tab fetches its thumbnails on the first poll with it visible
+      // the FX tab fetches its thumbnails once visible; on the live stream no poll may come
+      if (t === 'fx' && srvThumbsRev !== thumbsRev) refreshThumbs(srvThumbsRev)
+      pollSoon()
     })
   })
 }

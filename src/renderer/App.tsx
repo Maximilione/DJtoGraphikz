@@ -620,8 +620,9 @@ export function App() {
       }
     })
 
-    // Push catalogs to the phone remote (served at GET /defs, version added server-side)
-    try {
+    // Push catalogs to the phone remote (served at GET /defs, version added server-side),
+    // again whenever the palettes change (a user palette, a plugin switched on or off)
+    const pushDefs = () => { try {
       window.api?.sendRemoteDefs({
         effects: ALL_EFFECTS.map(fx => ({ id: fx.id, label: fx.label, category: fx.category })),
         posts: REMOTE_POSTS,
@@ -633,7 +634,9 @@ export function App() {
         transitionTypes: TRANSITIONS.map(t => ({ id: t.id, label: t.label })),
         paramSourceLabels: Object.fromEntries(AUDIO_SOURCES.map(s => [s, s === 'none' ? 'Audio: no' : SOURCE_META[s].label])),
       })
-    } catch (_) {}
+    } catch (_) {} }
+    pushDefs()
+    const unDefs = onPalettes(pushDefs)
 
     setEngine(eng)
     return () => {
@@ -648,6 +651,7 @@ export function App() {
       clearInterval(dryRunTimer)
       unsubscribe()
       unIdle()
+      unDefs()
       vj.onSceneChange = null
       vj.onPostChange = null
       vj.onPaletteChange = null
