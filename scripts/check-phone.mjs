@@ -6,7 +6,7 @@
  *   node scripts/check-phone.mjs
  */
 import { execFileSync } from 'child_process'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -18,7 +18,7 @@ const out = mkdtempSync(join(tmpdir(), 'djg-phone-'))
 const bundle = join(out, 'phoneCmd.cjs')
 execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/phoneCmd.ts'),
   '--bundle', '--format=cjs', '--platform=node', `--outfile=${bundle}`], { cwd: REPO, stdio: 'pipe' })
-const { sanitizeCmd, stepPalette } = createRequire(import.meta.url)(bundle)
+const { sanitizeCmd, stepPalette, remoteHoldKey } = createRequire(import.meta.url)(bundle)
 
 const K = {
   effects: new Set(['plasma', 'tunnel']), posts: new Set(['bloom', 'feedback']),
@@ -152,6 +152,17 @@ check('source e hold conservati solo se sensati', () => {
   const d = S('post', 'bloom', { source: 5, hold: 'x'.repeat(500) })
   assert.equal(d.source, undefined); assert.equal(d.hold, undefined)
 })
+check('shader: nome di file non vuoto e corto, il resto scartato (la libreria la controlla App)', () => {
+  assert.equal(val('shader', 'CandyWarp'), 'CandyWarp')
+  for (const bad of ['', 'x'.repeat(129), 5, null, {}, ['a']]) assert.equal(S('shader', bad), null, JSON.stringify(bad))
+})
+check('session: conservata se corta, chiave di hold separata per telefono', () => {
+  assert.equal(S('look', 1, { session: 's3' }).session, 's3')
+  assert.equal(S('look', 1, { session: 'x'.repeat(17) }).session, undefined)
+  assert.equal(S('look', 1, { session: 7 }).session, undefined)
+  assert.notEqual(remoteHoldKey('look:1', 's1'), remoteHoldKey('look:1', 's2'))
+  assert.equal(remoteHoldKey('look:1'), 'remote:look:1', 'OSC/MIDI senza sessione: chiave di prima')
+})
 
 // ---- what the phone is allowed to read of the engine snapshot ----
 const { build } = await import('esbuild')
@@ -189,12 +200,36 @@ check('stato per il telefono: nessun percorso locale, nessun sorgente shader, ni
   assert.equal(st.brightness, 0.8)
   assert.equal(JSON.stringify(raw), frozen, 'lo snapshot del motore non viene toccato: e\' quello che va alle uscite')
 })
+check('stato per il telefono: solo i parametri dell\'effetto in onda e dello shader custom', () => {
+  const ep = { plasma: { a: { value: 1 } }, tunnel: { b: { value: 2 } }, __custom__: { c: { value: 3 } } }
+  const st = phoneState({ activeEffect: 'plasma', effectParams: ep })
+  assert.deepEqual(Object.keys(st.effectParams).sort(), ['__custom__', 'plasma'])
+  assert.equal(Object.keys(ep).length, 3, 'lo snapshot del motore non viene toccato')
+  assert.deepEqual(phoneState({ activeEffect: 'constructor', effectParams: {} }).effectParams, {})
+})
 check('stato per il telefono: senza shader resta false, deck sporco o assente non rompe', () => {
   assert.strictEqual(phoneState({ customShader: null }).customShader, false)
   assert.ok(!('customShader' in phoneState({ activeEffect: 'x' })))
   assert.deepEqual(phoneState({ videoDeck: { enabled: false, clips: 'no' } }).videoDeck, { enabled: false, clips: [] })
   assert.deepEqual(phoneState({ videoDeck: { clips: [null, { path: '/a' }] } }).videoDeck.clips, [{ name: '' }, { name: '' }])
   assert.equal(phoneState(null), null)
+})
+
+// ---- the page itself: a syntax error in the template is a blank phone at the gig ----
+// The page is a TS template literal with no interpolation (see the NOTE above
+// REMOTE_PAGE), so its source text is the string the phone gets.
+check('pagina del telefono: lo <script> passa node --check', () => {
+  const src = readFileSync(join(REPO, 'src/main/remote-server.ts'), 'utf8')
+  const m = src.match(/const REMOTE_PAGE = `([^`]*)`/)
+  assert.ok(m, 'REMOTE_PAGE non trovata o contiene un backtick')
+  const page = m[1]
+  assert.ok(!page.includes('${'), 'la pagina non deve interpolare')
+  const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x => x[1])
+  assert.equal(scripts.length, 1)
+  const f = join(out, 'page.js')
+  writeFileSync(f, scripts[0])
+  try { execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' }) }
+  catch (e) { throw new Error(String(e.stderr || e.message).split('\n').slice(0, 5).join(' | ')) }
 })
 
 rmSync(out, { recursive: true, force: true })

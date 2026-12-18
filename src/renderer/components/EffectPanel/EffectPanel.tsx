@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import { Splitter } from '../Splitter/Splitter'
 import { addUserPalette, allPalettes, onPalettes, paletteIndexOf, paletteMover, selectionFollower, userPalettes } from '../../palettes'
 import { DEFAULT_GRADE, type Engine, type EffectId, type PostId, type TransitionType, type Grade } from '@engine/Engine'
-import type { EffectParam } from '@engine/EffectParams'
 import { loadISF } from '@engine/IsfLoader'
+import { isfLibrary, onIsfLibrary, refreshIsfLibrary, type IsfFx } from '../../isfLibrary'
 import { ParamControls } from '../ParamControls/ParamControls'
 import { pickEffect } from '../../autoMapping'
 import { useFxThumbs } from '../../fxThumbs'
@@ -35,10 +35,6 @@ function sameGrade(a: Grade, b: Grade): boolean {
   return (Object.keys(b) as (keyof Grade)[]).every(k => a[k] === b[k])
 }
 
-// Parsed ISF, keyed on file name and source: refreshIsf used to re-parse the
-// whole ~/.djtographikz/isf synchronously at mount and after every import,
-// hundreds of files with a library pulled from the online index.
-const isfCache = new Map<string, { source: string; res: ReturnType<typeof loadISF> }>()
 
 
 
@@ -66,8 +62,8 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
   const [transitionBeatSync, setTransitionBeatSync] = useState(false)
 
   // ISF library (~/.djtographikz/isf)
-  const [isfEffects, setIsfEffects] = useState<{ name: string; frag: string; params: EffectParam[]; imageInputs: string[] }[]>([])
-  const [isfFailed, setIsfFailed] = useState<string[]>([])
+  const [isfEffects, setIsfEffects] = useState<IsfFx[]>(() => isfLibrary().ok)
+  const [isfFailed, setIsfFailed] = useState<string[]>(() => isfLibrary().failed)
   // The shader on the wall, from the snapshot: setCustomShader leaves
   // currentEffect alone, so the banner and the grid said "Tunnel" while an ISF,
   // the editor's code or a look's shader was on the projector. The ISF name is
@@ -179,39 +175,12 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
   // Thumbnails: capture from the live engine ~1.5s after each effect change
   useFxThumbs(engine, activeEffect)
 
-  // ISF library: read ~/.djtographikz/isf, parse each file (once per source,
-  // see isfCache). Two refreshes in flight used to land in either order.
-  const isfReq = useRef(0)
-  const refreshIsf = useCallback(() => {
-    const my = ++isfReq.current
-    window.api?.listIsf?.()
-      .then(files => {
-        if (my !== isfReq.current) return
-        const ok: { name: string; frag: string; params: EffectParam[]; imageInputs: string[] }[] = []
-        const failed: string[] = []
-        for (const f of files) {
-          try {
-            let c = isfCache.get(f.name)
-            if (!c || c.source !== f.source) {
-              c = { source: f.source, res: loadISF(f.source, f.name) }
-              isfCache.set(f.name, c)
-            }
-            const res = c.res
-            if ('error' in res) failed.push(f.name)
-            else ok.push({ name: f.name, frag: res.fragment, params: res.params, imageInputs: res.imageInputs })
-          } catch {
-            failed.push(f.name)
-          }
-        }
-        setIsfEffects(ok)
-        setIsfFailed(failed)
-      })
-      .catch(() => { /* IPC unavailable (old preload) — section stays hidden */ })
-  }, [])
+  // ISF library: read ~/.djtographikz/isf (parsed once per source, see isfLibrary)
   React.useEffect(() => {
-    refreshIsf()
-    return () => { isfReq.current++ }   // a response for an unmounted panel is dropped
-  }, [refreshIsf])
+    const off = onIsfLibrary(lib => { setIsfEffects(lib.ok); setIsfFailed(lib.failed) })
+    refreshIsfLibrary()
+    return off   // a response for an unmounted panel is dropped
+  }, [])
 
   // Import result (from file picker or online browser): refresh the list,
   // report parse errors right away instead of a silent "ignorato" at next boot
@@ -223,8 +192,8 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     } else {
       pushToast(`Shader "${name}" importato`, `isf-ok-${name}`, undefined, 'ok')
     }
-    refreshIsf()
-  }, [refreshIsf])
+    refreshIsfLibrary()
+  }, [])
 
   const importIsfFiles = useCallback(async () => {
     try {
@@ -267,7 +236,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     setActiveEffect(id)
   }, [engine, onManual])
 
-  const selectIsf = useCallback((fx: { name: string; frag: string; params: EffectParam[]; imageInputs: string[] }) => {
+  const selectIsf = useCallback((fx: IsfFx) => {
     if (!engine) return
     onManual?.()
     if (engine.setCustomShader(fx.frag, fx.params, fx.imageInputs)) {

@@ -27,7 +27,7 @@ await build({
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
   } }],
 })
-const { PairGuard, Sessions, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
+const { PairGuard, Sessions, pairOriginOk, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -198,6 +198,26 @@ check('oltre il massimo esce il telefono piu\' vecchio; clear li toglie tutti', 
   assert.ok(!s.has(tokens[MAX_SESSIONS], ip(MAX_SESSIONS)))
   assert.equal(s.why(tokens[MAX_SESSIONS]), 'reset')
   assert.equal(s.count, 0)
+})
+
+check('ogni telefono ha il suo id di sessione, solo dal suo indirizzo', () => {
+  const s = new Sessions()
+  const a = s.add('10.0.0.2'), b = s.add('10.0.0.3')
+  const ia = s.sid(a, '10.0.0.2'), ib = s.sid(b, '10.0.0.3')
+  assert.ok(ia && ib && ia !== ib, `${ia} ${ib}`)
+  assert.equal(s.sid(a, '10.0.0.9'), '', 'token sniffato da un altro host: nessuna sessione')
+  assert.equal(s.sid('', '10.0.0.2'), '')
+  assert.ok(ia.length <= 16, 'phoneCmd scarta session oltre 16 caratteri')
+})
+
+check('/pair: Origin estraneo rifiutato, assente o stesso host ammesso', () => {
+  assert.equal(pairOriginOk(undefined, '192.168.1.5:9666'), true)
+  assert.equal(pairOriginOk('', '192.168.1.5:9666'), true)
+  assert.equal(pairOriginOk('http://192.168.1.5:9666', '192.168.1.5:9666'), true)
+  assert.equal(pairOriginOk('http://evil.example', '192.168.1.5:9666'), false)
+  assert.equal(pairOriginOk('http://192.168.1.5:9667', '192.168.1.5:9666'), false)
+  assert.equal(pairOriginOk('null', '192.168.1.5:9666'), false, 'iframe sandbox / file://')
+  assert.equal(pairOriginOk('http://192.168.1.5:9666', undefined), false)
 })
 
 rmSync(out, { recursive: true, force: true })
