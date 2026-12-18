@@ -20,6 +20,22 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), generate sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp (la strada scorre più lenta del passo), la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
 - [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
 
+## 2b. TELEFONO E TABLET — audit 2026-12-18, in ordine di priorità
+
+Fonte: audit Fable (sola lettura del codice, mai provato su un telefono). `rs` = `src/main/remote-server.ts`. Restano sul computer per scelta (CHANGELOG 0.63): caricamento file, editor, MIDI learn, DMX, uscite, dispositivo audio.
+
+- [ ] **T1 Sicurezza dal vivo, ritocchi** · S — (a) `release` di un hold ritentato 3 volte (è idempotente; blackout/freeze no) + scadenza lato app delle pressioni `remote:*` (`rs:1133-1151`, `momentary.ts`); (b) TAP fuori dalla fila BLACK/FREEZE (`rs:830`, `rs:1882`); (c) PANIC con ANNULLA per 5 s, comando `panicUndo` (`App.tsx:1161-1174`); (d) telefono espulso dal 5° abbinamento: messaggio sulla schermata del codice + elenco telefoni nella finestra Remote (`rs:100-118`); (e) schermo che non si spegne: video muto in loop al primo tocco, Wake Lock non va su http (`rs:1072`); (f) guardia su `e.colors.join` (`rs:1842`)
+- [ ] **T2 Abbinamenti che sopravvivono al riavvio** · S — sessioni solo in RAM: dopo un crash ogni telefono torna al codice. Token (hash + IP) su disco fino a "Nuovo codice" (`rs:108-139`)
+- [ ] **T3 Fader a trascinamento relativo per master e crossfader** · M — un tocco sul binario porta lì il valore (master al 10%, taglio secco). Il tocco non deve spostare (`rs:960`, `rs:1048`, `rs:1233-1243`); da confermare su iOS/Android
+- [ ] **T4 Parità rapida col desktop** · S — comandi e controlli che riusano `holdBtn`/`wireRange`: beat-roll 1/4·1/8·1/16 (`App.tsx:1258`); Auto VJ "tieni scena" (`App.tsx:1053`); blackout e freeze anche momentanei; Intensità nel `.pin` di LIVE con hold; velocità LFO (`phoneCmd.ts:94-96`); Magic Mapping; transizione a tempo e velocità cambio colore; camera pan X/Y (il validatore li accetta già, `phoneCmd.ts:35`) e Impatto; sensibilità audio
+- [ ] **T5 Salvare un look dal telefono** · M — pressione lunga su slot vuoto (`rs:1389`, `LookBank.tsx:62-67`)
+- [ ] **T6 Stato in diretta (SSE) e segnale d'audio** · M — oggi poll ogni 1,5 s; SSE come per OBS (token via cookie), poll di riserva (`rs:375-389`); poi puntino del beat e barra energia nella testata (`rs:498-502`)
+- [ ] **T7 Cataloghi aggiornati** · M — `remote:defs` parte una volta sola: palette/plugin aggiunti dopo non compaiono → `defsRev` (`App.tsx:620-630`); endpoint `/looks` separato, così un cambio nel Look Bank non riscarica tutto `/defs` (`rs:427-438`)
+- [ ] **T8 Shader custom/ISF sceglibili** · M — elenco degli shader caricati in `ext`, come gli overlay (`rs:1566`)
+- [ ] **T9 Rifiniture** · S — ±1 BPM aggiorna `local.bpm` subito (`rs:1891`); ✕ del post staccato da ↑↓ o a due tocchi (`rs:724`); bersagli ≥44px e testo ≥12px (`rs:700-702`, `rs:844`, `rs:869`); meta `apple-mobile-web-app-capable` + manifest; lampo di 150 ms sul tasto (iOS non vibra); hold dello stesso look da due telefoni con chiave per sessione (`App.tsx:1401-1414`); `/pair` rifiuta `Origin` estraneo; misurare il peso di `/state` (ETag se serve); `check:phone` passa lo `<script>` della pagina a `node --check`
+- [ ] **T10 Pagina fuori dal template, CSS in un solo strato** · M — prerequisito del tablet: `remote-page.html` importato `?raw` (`rs:557-559`) e fusione del vecchio layout con il REDESIGN (`rs:570-770` vs `772-938`)
+- [ ] **T11 Pannello da tablet** · L — dopo T10 (e meglio dopo T3, T6). Griglia `min-width:768px` con Look Bank + deck A/B e crossfader + catena post insieme, testata e fila di sicurezza sempre a vista; le tab diventano colonne. Stesso `/defs`/`/state`/`/cmd`, nessun endpoint nuovo. Da decidere: accanto al telefono (serve T1d e la chiave per sessione di T9) o al posto del portatile
+
 ## 3. CODICE — non si vede, ma costa
 
 - [x] **C29 Buchi nelle suite** — fatto in v0.94.3-beta: `check:render` guarda i pixel finali della pipeline su due Engine veri (controllo + output `remote`, collegati come l'IPC): immagine, blackout, master, catena post, grade, palette che arriva all'output anche con transizione lenta (il caso di `check:colorsync`, ora provato dal vero e non solo con la regex). Verificata rompendo 5 punti della catena. Resta: `check:palette-use` misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`, loader `.png` vuoto)
@@ -36,8 +52,6 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 
 ## 5. DA COSTRUIRE, SENZA FRETTA
 
-- [ ] **Pannello da telefono: completarlo** — portare a termine la pagina remota (`src/main/remote-server.ts`): controlli che mancano rispetto all'app, da censire prima di scrivere codice
-- [ ] **Pannello da tablet** — layout dedicato, non il telefono stirato: più controlli a vista (deck, Look Bank, mixer) sulla stessa pagina remota
 - [ ] **I3b StagelinQ (Denon) e titolo del brano** — nessun codice StagelinQ in `src/`; il titolo vuole la sessione dbserver TCP che `prodjlink.ts` non apre · **L**
 
 ## PARCHEGGIO — addon nativi, restano parcheggiati
