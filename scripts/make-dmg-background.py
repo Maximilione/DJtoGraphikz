@@ -30,6 +30,12 @@ def render(s):
     lw = 3 * s
     dr.line([x0, cy, x1 - 10 * s, cy], fill=ACC, width=lw)
     dr.polygon([(x1, cy), (x1 - 18 * s, cy - 11 * s), (x1 - 18 * s, cy + 11 * s)], fill=ACC)
+    # Finder scrive le etichette delle icone SEMPRE in nero sopra uno sfondo
+    # immagine (anche in modalita' scura, e il colore non si imposta): su questo
+    # fondo erano illeggibili. Una piastra chiara sotto ciascuna, centrata sotto
+    # l'icona (96 px, centro y=200) dove Finder mette il nome.
+    for ix in (165, 495):
+        dr.rounded_rectangle([(ix - 58) * s, 256 * s, (ix + 58) * s, 276 * s], radius=10 * s, fill=(222, 222, 228))
     t2 = "DRAG TO APPLICATIONS"
     f2 = ImageFont.truetype(FONT, 11 * s)
     sp = 2 * s

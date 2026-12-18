@@ -4,6 +4,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.94.4-beta] — 2026-12-18
+
+### Fixed
+- **dmg: nomi delle icone leggibili.** Aperto in Finder, il dmg mostrava "DJtoGraphikz" e "Applications" in nero sul fondo quasi nero: Finder scrive le etichette sempre in nero sopra uno sfondo immagine, anche in modalità scura, e il colore non si imposta. Ora ciascun nome ha sotto una piastra chiara. Verificato in Finder sul dmg della 0.94.2 con il solo sfondo sostituito (cbbab3c).
+
+### Changed
+- TODO: aggiunte due voci, completare il pannello da telefono e fare un pannello da tablet.
+
 ## [0.94.3-beta] — 2026-12-17
 
 ### Added

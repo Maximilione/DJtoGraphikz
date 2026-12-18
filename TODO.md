@@ -32,10 +32,12 @@ Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impecc
 - [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
 - [ ] **Installer Windows** — header e sidebar NSIS fatti in v0.85.0 (`build/make-nsis-art.py`), mai visti su Windows
 - [ ] **Clip HAP vere sul deck video** — le varianti nuove di v0.93.0 (HapY, HapA, HapM, Hap7, HapH) provate solo su frame sintetici: aprire clip di un pacchetto VJ, anche su Windows
-- [ ] **dmg in Finder** — sfondo e icone verificati solo sul volume montato
+- [x] **dmg in Finder** — fatto in v0.94.4-beta: aperto in Finder il dmg della release 0.94.2. Finestra, posizioni, icona volume e sfondo giusti, ma le etichette delle icone erano nere su nero (Finder le scrive sempre in nero sopra uno sfondo immagine). Piastra chiara sotto ciascuna in `scripts/make-dmg-background.py`, riprovata in Finder sullo stesso dmg
 
 ## 5. DA COSTRUIRE, SENZA FRETTA
 
+- [ ] **Pannello da telefono: completarlo** — portare a termine la pagina remota (`src/main/remote-server.ts`): controlli che mancano rispetto all'app, da censire prima di scrivere codice
+- [ ] **Pannello da tablet** — layout dedicato, non il telefono stirato: più controlli a vista (deck, Look Bank, mixer) sulla stessa pagina remota
 - [ ] **I3b StagelinQ (Denon) e titolo del brano** — nessun codice StagelinQ in `src/`; il titolo vuole la sessione dbserver TCP che `prodjlink.ts` non apre · **L**
 
 ## PARCHEGGIO — addon nativi, restano parcheggiati
