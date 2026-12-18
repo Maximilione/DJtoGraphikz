@@ -1,8 +1,9 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { createServer, type IncomingMessage, type ServerResponse } from 'http'
-import { randomBytes, randomInt, timingSafeEqual } from 'crypto'
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import { networkInterfaces } from 'os'
 import { readFile } from 'fs/promises'
+import { readFileSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { AUDIO_SOURCES } from '../engine/EffectParams'
 import { encodeEvent, feedStalled, tokenFromRequest, type FeedMark } from '../shared/obsWire'
@@ -109,46 +110,70 @@ const NOSLEEP_MP4 = Buffer.from('AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAM
  * Paired phones. A token is worth something only from the address that paired
  * it: it travels in clear over HTTP on the venue wifi, and a sniffed one used
  * to drive the wall from any other host. (A phone whose DHCP lease changes
- * pairs again.) Pure: scripts/check-pairing.mjs drives it.
+ * pairs again.) Only a hash of each token is kept, so the list can sit on
+ * disk and survive a restart (a crash mid-set used to send every phone back
+ * to the code screen) without the file being a key. Pure: check-pairing.mjs.
  */
+export type SavedSession = { hash: string; ip: string }
+const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex')
+const HASH_RE = /^[0-9a-f]{64}$/
+
 export class Sessions {
-  private list: { token: string; ip: string }[] = []
+  private list: SavedSession[] = []
   // Why a token stopped working, so the phone can say it instead of dropping
   // to the code screen in silence mid-set. Bounded: a few pairings a night.
   private gone = new Map<string, 'replaced' | 'reset'>()
 
-  /** @param onPair the code that let this phone in is spent: the owner changes it */
-  constructor(private onPair: () => void = () => {}) {}
+  /**
+   * @param onPair the code that let this phone in is spent: the owner changes it
+   * @param onChange the list changed: the owner saves `saved()`
+   */
+  constructor(private onPair: () => void = () => {}, private onChange: () => void = () => {}) {}
 
   /** A new token for `ip`; past MAX_SESSIONS the oldest phone is dropped */
   add(ip: string): string {
     const token = randomBytes(24).toString('hex')
-    this.list.push({ token, ip })
-    if (this.list.length > MAX_SESSIONS) this.forget(this.list.shift()!.token, 'replaced')
+    this.list.push({ hash: tokenHash(token), ip })
+    if (this.list.length > MAX_SESSIONS) this.forget(this.list.shift()!.hash, 'replaced')
     this.onPair()
+    this.onChange()
     return token
   }
 
   has(token: string, ip: string): boolean {
     if (token === '') return false
+    const h = tokenHash(token)
     // ponytail: linear scan is fine at 4 tokens; each compare stays timing-safe
     let ok = false
-    for (const s of this.list) if (safeEqual(token, s.token) && s.ip === ip) ok = true
+    for (const s of this.list) if (safeEqual(h, s.hash) && s.ip === ip) ok = true
     return ok
   }
 
   /** Why `token` is no longer valid, if it once was */
   why(token: string): 'replaced' | 'reset' | undefined {
-    for (const [t, r] of this.gone) if (safeEqual(token, t)) return r
+    const h = tokenHash(token)
+    for (const [t, r] of this.gone) if (safeEqual(h, t)) return r
     return undefined
   }
 
   get count(): number { return this.list.length }
 
-  clear(): void { for (const s of this.list) this.forget(s.token, 'reset'); this.list = [] }
+  clear(): void { for (const s of this.list) this.forget(s.hash, 'reset'); this.list = []; this.onChange() }
 
-  private forget(token: string, why: 'replaced' | 'reset'): void {
-    this.gone.set(token, why)
+  /** What goes on disk: hashes and addresses, never a token */
+  saved(): SavedSession[] { return this.list.map(s => ({ ...s })) }
+
+  /** Back from disk; anything malformed is dropped, the newest MAX_SESSIONS kept */
+  restore(raw: unknown): void {
+    if (!Array.isArray(raw)) return
+    this.list = raw
+      .filter((s): s is SavedSession => !!s && typeof s.hash === 'string' && HASH_RE.test(s.hash) && typeof s.ip === 'string' && s.ip.length > 0 && s.ip.length < 64)
+      .map(s => ({ hash: s.hash, ip: s.ip }))
+      .slice(-MAX_SESSIONS)
+  }
+
+  private forget(hash: string, why: 'replaced' | 'reset'): void {
+    this.gone.set(hash, why)
     if (this.gone.size > 32) this.gone.delete(this.gone.keys().next().value!)
   }
 }
@@ -158,7 +183,14 @@ const newPairingCode = () => String(randomInt(0, 1000000)).padStart(6, '0')
 // One code, one phone: whoever read the code off the screen (or over a
 // shoulder) could pair again and again, each time pushing the oldest phone
 // out. The Remote window re-reads the code while open.
-const sessions = new Sessions(() => { pairingCode = newPairingCode() })
+// On disk under userData, so the phones stay paired across a restart; set in
+// setupRemoteServer (app paths are not ready at import).
+let sessionsFile = ''
+const sessions = new Sessions(() => { pairingCode = newPairingCode() }, () => {
+  if (!sessionsFile) return
+  try { writeFileSync(sessionsFile, JSON.stringify(sessions.saved()), { mode: 0o600 }) }
+  catch (e) { console.warn('[Remote] sessioni non salvate:', (e as Error).message) }
+})
 // The code changes at every global lock: a guesser never gets to cross codes
 // off a list. The Remote window re-reads it while open.
 const pairGuard = new PairGuard(() => {
@@ -336,6 +368,8 @@ export function setupRemoteServer(
   replayOutput: (send: (channel: string, ...args: unknown[]) => void) => void = () => {},
 ) {
   pairingCode = newPairingCode()
+  sessionsFile = join(app.getPath('userData'), 'remote-sessions.json')
+  try { sessions.restore(JSON.parse(readFileSync(sessionsFile, 'utf8'))) } catch { /* first run or unreadable: no phones */ }
 
   // The handler is async: a throw in it was an unhandledRejection in main and
   // a client (OBS) left hanging. One catch here closes the request instead.
@@ -645,8 +679,9 @@ const REMOTE_PAGE = `<!DOCTYPE html>
     /* pan-y: a swipe that starts on a slider still scrolls the page (MIX is all sliders) */
     touch-action:pan-y;
   }
-  /* the two performance faders keep the old rule: a slightly diagonal drag must not turn into a scroll */
-  #xfade, #master { touch-action:pan-x; }
+  /* the two performance faders move by drag only (relFader): their row takes the finger, never the page */
+  #xfade, #master { pointer-events:none; }
+  .xrow, #wall .srow2 { touch-action:none; }
   .row { display:flex; gap:var(--s2); align-items:center; }
   .row > * { flex:1; }
 
@@ -717,8 +752,10 @@ const REMOTE_PAGE = `<!DOCTYPE html>
     font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums; text-shadow:0 0 4px #000; }
   .look .nm { position:absolute; bottom:0; left:0; right:0; font-size:11px; padding:2px 4px;
     background:rgba(0,0,0,.6); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .look.empty { opacity:.25; pointer-events:none; display:flex; align-items:center;
+  /* empty pads take a long press (save the wall there), so they keep the pointer */
+  .look.empty { opacity:.4; border-style:dashed; display:flex; align-items:center;
     justify-content:center; color:var(--mute); font-size:12px; font-family:ui-monospace,monospace; }
+  .look.empty.saving { opacity:1; border-color:var(--acc); color:var(--acc); }
   .look.flash { border-color:var(--acc); box-shadow:0 0 14px rgba(0,255,136,.45); }
 
   /* ---- FX ---- */
@@ -737,6 +774,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   .maprow select { flex:none; width:96px; min-height:40px; padding:6px 8px; font-size:12px;
     border-radius:8px; }
   .maprow input { flex:1; height:38px; accent-color:var(--mute); }
+  .maprow select.lforate { width:64px; }
 
   /* ---- MIX ---- */
   .xrow { display:flex; align-items:center; gap:var(--s3); }
@@ -908,7 +946,13 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   .lookgrid[data-d="4"] .look .nm { font-size:11px; padding:2px 4px; }
   .look.flash { border-color:var(--acc); box-shadow:inset 0 0 0 2px var(--acc); }
   .empty-note { border:1px dashed var(--line); border-radius:var(--r); padding:20px var(--s4); color:var(--mute); font-size:14px; line-height:1.5; }
+  .empty-note { grid-column:1 / -1; }
   .empty-note b { display:block; color:var(--ink); margin-bottom:2px; }
+  #rolls button, #vjhold, #inthit { font-family:ui-monospace,monospace; }
+  #vjhold { flex:1; min-height:60px; font-size:12px; }
+  #inthit { flex:none; min-width:72px; min-height:48px; font-size:12px; }
+  #livepin .prow { margin-top:4px; }
+  #livepin #seqnow { margin-bottom:var(--s2); }
   #autovj { flex:1.4; min-height:60px; font-size:15px; letter-spacing:1px; }
   details.fold { border:1px solid var(--line); border-radius:var(--r); margin-top:var(--s3); padding:0 var(--s3); background:var(--panel); }
   details.fold > summary { min-height:52px; display:flex; align-items:center; justify-content:space-between; cursor:pointer; list-style:none;
@@ -1006,11 +1050,15 @@ const REMOTE_PAGE = `<!DOCTYPE html>
     <section id="tab-live">
       <div class="sect">Look</div>
       <div class="lookgrid" id="looks"></div>
+      <div class="hint">Tieni premuto un riquadro vuoto per salvarci quello che c'&egrave; sul muro.</div>
+      <div class="sect">Beat-roll</div>
+      <div class="row bigrow" id="rolls"><button data-r="4">1/4</button><button data-r="8">1/8</button><button data-r="16">1/16</button></div>
       <div class="sect">Auto VJ</div>
       <div class="row">
         <button id="autovj">AUTO VJ</button>
-        <select id="genre" aria-label="Genere"></select>
+        <button id="vjhold">TIENI SCENA</button>
       </div>
+      <select id="genre" class="gap" aria-label="Genere"></select>
       <div class="hint" id="vjinfo"></div>
       <div class="sect" id="seqsect">Scalette</div>
       <div id="seqlist"></div>
@@ -1019,23 +1067,28 @@ const REMOTE_PAGE = `<!DOCTYPE html>
         <div class="seg" id="bpmmode"><button data-m="auto">AUTO</button><button data-m="tap">TAP</button><button data-m="manual">MANUALE</button></div>
         <div class="hint" id="bpmext" hidden></div>
         <div class="row bigrow gap"><button id="bpmhalf">&frac12;</button><button id="bpmminus">&minus;1</button><button id="bpmplus">+1</button><button id="bpmdouble">&times;2</button></div>
+        <div class="prow gap"><span class="plbl">Sensibilit&agrave;</span><input type="range" id="sens" min="0" max="1" step="0.05" value="0.5"><span class="pval" id="sens_v">0.5</span></div>
       </details>
       <details class="fold"><summary>Scene Auto VJ</summary>
         <div class="row"><button id="scenesave">SALVA SCENA</button><button id="onlymine">SOLO MIE SCENE</button></div>
       </details>
-      <div id="seqnow" class="pin" hidden>
-        <div class="micro" id="seqname"></div>
-        <div class="seqstep mono" id="seqstep"></div>
-        <div class="seqnav">
-          <button id="seqstop">STOP</button>
-          <button id="seqprev">&laquo;</button>
-          <button id="seqnext">AVANTI &raquo;</button>
+      <div id="livepin" class="pin">
+        <div id="seqnow" hidden>
+          <div class="micro" id="seqname"></div>
+          <div class="seqstep mono" id="seqstep"></div>
+          <div class="seqnav">
+            <button id="seqstop">STOP</button>
+            <button id="seqprev">&laquo;</button>
+            <button id="seqnext">AVANTI &raquo;</button>
+          </div>
         </div>
+        <!-- the I key: tap latches full/off, hold is momentary -->
+        <div class="prow"><span class="plbl">Intensit&agrave;</span><input type="range" id="intens" min="0" max="1" step="0.01" value="0"><span class="pval" id="intens_v">0</span><button id="inthit">MAX</button></div>
       </div>
     </section>
 
     <section id="tab-fx" hidden>
-      <details id="pwrap" class="fold"><summary id="pname">Parametri</summary><div id="params"></div></details>
+      <details id="pwrap" class="fold"><summary id="pname">Parametri</summary><button id="magic" style="width:100%;margin-bottom:8px">MAGIC MAPPING</button><div id="params"></div></details>
       <div id="favwrap" hidden><div class="sect">&#9733; Preferiti</div><div class="grid3" id="favs"></div></div>
       <div id="fxgroups"></div>
       <div id="fxcats" class="pin"></div>
@@ -1047,8 +1100,6 @@ const REMOTE_PAGE = `<!DOCTYPE html>
       <div class="sect">Blend / maschera</div>
       <div class="seg" id="blend"></div>
       <div class="prow" id="msoftrow" hidden><span class="plbl">Bordo</span><input type="range" id="msoft" min="0" max="1" step="0.01" value="0.25"><span class="pval" id="msoft_v">0.25</span></div>
-      <div class="sect">Intensità</div>
-      <div class="prow"><input type="range" id="intens" min="0" max="1" step="0.01" value="0"><span class="pval" id="intens_v">0</span></div>
       <div id="vdeck" hidden>
         <div class="sect">Deck B video</div>
         <div class="seg" id="vdmode"><button data-e="0">EFFETTO</button><button data-e="1">VIDEO</button></div>
@@ -1076,11 +1127,18 @@ const REMOTE_PAGE = `<!DOCTYPE html>
       <div class="prow"><span class="plbl">Rotaz.</span><input type="range" id="camrot" min="-180" max="180" step="1" value="0"><span class="pval" id="camrot_v">0</span></div>
       <div class="prow"><span class="plbl">Mosaico</span><input type="range" id="camtile" min="1" max="8" step="1" value="1"><span class="pval" id="camtile_v">1</span></div>
       <div class="prow"><span class="plbl">Spinta</span><input type="range" id="campush" min="0" max="1" step="0.05" value="0"><span class="pval" id="campush_v">0</span></div>
+      <div class="prow"><span class="plbl">Pan X</span><input type="range" id="campanx" min="-1" max="1" step="0.02" value="0"><span class="pval" id="campanx_v">0</span></div>
+      <div class="prow"><span class="plbl">Pan Y</span><input type="range" id="campany" min="-1" max="1" step="0.02" value="0"><span class="pval" id="campany_v">0</span></div>
       <button class="gap" id="camreset" style="width:100%">Azzera inquadratura</button>
+      </details>
+      <details class="fold"><summary>Impatto</summary>
+      <button id="impon" style="width:100%">ATTIVO</button>
+      <div class="prow gap"><span class="plbl">Quanto</span><input type="range" id="impint" min="0" max="1" step="0.05" value="0.5"><span class="pval" id="impint_v">0.5</span></div>
       </details>
       <details class="fold"><summary>Transizione</summary>
       <select id="trtype"></select>
       <div class="prow" style="margin-top:8px"><span class="plbl">Durata</span><input type="range" id="trdur" min="0" max="3" step="0.1" value="0.8"><span class="pval" id="trdur_v">0.8</span></div>
+      <button class="gap" id="trbeat" style="width:100%">ATTENDI IL BEAT</button>
       </details>
       <div class="pin">
         <div class="xnames"><span><b>A</b><span id="xa"></span></span><span><b>B</b><span id="xb"></span></span></div>
@@ -1094,6 +1152,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
       <div class="sect">Cicla palette</div>
       <div class="row bigrow"><button id="cycon">CICLA</button><button id="cycbeat">A TEMPO</button></div>
       <div class="prow gap"><span class="plbl" id="cyclbl">Ogni (s)</span><input type="range" id="cycval" min="1" max="60" step="1" value="10"><span class="pval" id="cycval_v">10</span></div>
+      <div class="prow gap"><span class="plbl">Vel. cambio</span><input type="range" id="colspeed" min="0" max="1" step="0.05" value="0.5"><span class="pval" id="colspeed_v">0.5</span></div>
       <div class="sect">Regolazione colore</div>
       <div class="prow"><span class="plbl">Esposizione</span><input type="range" id="g_exposure" min="0.2" max="2" step="0.05" value="1.1"><span class="pval" id="gv_exposure"></span></div>
       <div class="prow"><span class="plbl">Contrasto</span><input type="range" id="g_contrast" min="0.5" max="2" step="0.05" value="1.05"><span class="pval" id="gv_contrast"></span></div>
@@ -1146,6 +1205,7 @@ const fxBtns = {}, blendBtns = {}
 let favBtns = {}
 let paramEls = {}, chainEls = {}
 const GRADE_KEYS = ['exposure', 'contrast', 'saturation', 'lift', 'vignette']
+const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]   // phoneCmd.ts LFO_RATES
 const local = { autovj: false }
 
 function $(id){ return document.getElementById(id) }
@@ -1233,7 +1293,8 @@ const HOLD_ARM_MS = 120
 const HOLD_MS = 250        // momentary.ts: a release under this leaves the press latched
 let holding = 0
 const activeHolds = new Set()
-function holdBtn(node, makePress, relValue, onFire){
+// onFail: the press did not get through (an optimistic look on the button goes back)
+function holdBtn(node, makePress, relValue, onFire, onFail){
   let timer = 0, down = 0, armed = false, pressed = null
   const done = function(){ if (down) { down = 0; holding--; activeHolds.delete(cancel) } clearTimeout(timer); timer = 0 }
   // POSTs race on slow wifi: a release landing first finds nothing to undo
@@ -1255,6 +1316,7 @@ function holdBtn(node, makePress, relValue, onFire){
       timer = 0; armed = true
       if (onFire) onFire()
       pressed = cmd(makePress(true))
+      pressed.then(function(ok){ if (ok === false && onFail) onFail() })
     }, HOLD_ARM_MS)
   })
   node.addEventListener('pointerup', function(){
@@ -1262,7 +1324,7 @@ function holdBtn(node, makePress, relValue, onFire){
     if (armed) { const ms = Math.round(performance.now() - down); done(); release(ms); return }
     done()
     if (onFire) onFire()
-    cmd(makePress(false))
+    cmd(makePress(false)).then(function(ok){ if (ok === false && onFail) onFail() })
   })
   const cancel = function(){
     if (!down) return
@@ -1296,6 +1358,38 @@ function wireRange(inp, key, make, valEl){
   }, { passive: true })
   inp.addEventListener('change', function(){ flush(key, make(parseFloat(inp.value))) })
   fill(inp)
+}
+// Master and crossfader follow how far the finger moves, never where it
+// lands: a touch on the track jumped the master to 10% or cut the crossfade
+// dead. The input takes no pointer (CSS); its row does, and feeds the input
+// the same input/change events wireRange already listens to.
+function relFader(inp){
+  const row = inp.parentNode
+  let id = null, x0 = 0, v0 = 0, w = 1, moved = false
+  row.addEventListener('pointerdown', function(ev){
+    if (id !== null) return
+    id = ev.pointerId; x0 = ev.clientX; v0 = parseFloat(inp.value); moved = false
+    w = inp.getBoundingClientRect().width || 1
+    dragging[inp.dataset.dk] = true; dragPtr[id] = inp.dataset.dk
+    try { row.setPointerCapture(id) } catch (_) {}
+  })
+  row.addEventListener('pointermove', function(ev){
+    if (ev.pointerId !== id) return
+    const lo = parseFloat(inp.min), hi = parseFloat(inp.max)
+    const v = Math.max(lo, Math.min(hi, v0 + (ev.clientX - x0) / w * (hi - lo)))
+    const before = inp.value
+    inp.value = v
+    if (inp.value === before) return
+    moved = true
+    inp.dispatchEvent(new Event('input'))
+  })
+  const end = function(ev){
+    if (ev.pointerId !== id) return
+    id = null
+    if (moved) inp.dispatchEvent(new Event('change'))
+  }
+  row.addEventListener('pointerup', end)
+  row.addEventListener('pointercancel', end)
 }
 // Poll-side updates: never touch a slider the user is dragging
 function setRange(inp, v){
@@ -1439,19 +1533,18 @@ function renderLooks(looks){
   ;(looks || []).forEach(function(l){ byIdx[l.index] = l })
   // only the slots after the last saved one are dropped: a hole in the bank
   // stays a hole, so look 9 is always the ninth pad
-  const n = (looks || []).reduce(function(m, l){ return Math.max(m, l.index + 1) }, 0)
+  const last = (looks || []).reduce(function(m, l){ return Math.max(m, l.index + 1) }, 0)
+  // one empty pad after the last look: somewhere to save the next one
+  const n = Math.min(LOOK_SLOTS, last + 1)
   grid.dataset.d = n <= 6 ? 2 : n <= 12 ? 3 : 4
-  if (!n) {
-    const note = el('div', 'empty-note', 'Si salvano dal computer, nel pannello Look Bank.')
+  if (!last) {
+    const note = el('div', 'empty-note', 'Tieni premuto il riquadro qui sotto per salvare quello che c’è sul muro, o salvali dal computer nel pannello Look Bank.')
     note.prepend(el('b', '', 'Nessun look salvato'))
-    grid.style.display = 'block'
     grid.appendChild(note)
-    return
   }
-  grid.style.display = ''
   for (let i = 0; i < n; i++){
     const l = byIdx[i]
-    if (!l) { grid.appendChild(el('div', 'look empty', String(i + 1))); continue }
+    if (!l) { grid.appendChild(emptyLook(i)); continue }
     const d = el('div', 'look')
     if (l.thumb) { const img = el('img'); img.src = l.thumb; img.alt = ''; d.appendChild(img) }
     d.appendChild(el('span', 'n', String(i + 1)))
@@ -1466,6 +1559,35 @@ function renderLooks(looks){
     })
     grid.appendChild(d)
   }
+}
+
+// An empty pad: a long press saves the wall into it (the computer makes the
+// thumbnail and never overwrites a look from here). Long, not a hold: a thumb
+// resting on the grid while scrolling must not fill the bank.
+const LOOK_SLOTS = 16
+const SAVE_HOLD_MS = 700
+function emptyLook(i){
+  const label = '+ ' + (i + 1)
+  const d = el('div', 'look empty', label)
+  let t = 0
+  const stop = function(){ if (t) { clearTimeout(t); t = 0; d.classList.remove('saving') } }
+  d.addEventListener('pointerdown', function(ev){
+    ev.preventDefault()
+    stop()
+    d.classList.add('saving')
+    t = setTimeout(function(){
+      t = 0
+      buzz(40)
+      d.textContent = 'SALVO'
+      cmd({ type: 'lookSave', value: i })
+      // the bank comes back with the look in it; if it does not, the pad says so by going back
+      setTimeout(function(){ d.classList.remove('saving'); d.textContent = label }, 3000)
+    }, SAVE_HOLD_MS)
+  })
+  d.addEventListener('pointerup', stop)
+  d.addEventListener('pointercancel', stop)
+  d.addEventListener('pointerleave', stop)
+  return d
 }
 
 // looksRev is taken only once the bank really arrived: a failed fetch used to
@@ -1560,16 +1682,28 @@ function rebuildParams(e){
     dep.type = 'range'; dep.min = -1; dep.max = 1; dep.step = 0.05
     dep.setAttribute('aria-label', 'Profondita di ' + d.label)
     dep.hidden = true   // shown only with a source, as on the desktop
+    // an LFO turns once every N beats: the desktop's choices, shown with an lfo-* source only
+    const rate = document.createElement('select')
+    rate.className = 'lforate'
+    rate.setAttribute('aria-label', 'Giro LFO di ' + d.label + ', in beat')
+    LFO_RATES.forEach(function(x){ rate.appendChild(new Option(x < 1 ? '1/' + (1 / x) : String(x), String(x))) })
+    rate.value = '4'
+    const isLfo = function(){ return sel.value.indexOf('lfo-') === 0 }
+    rate.hidden = true
     const mapCmd = function(){
-      return { type: 'paramMap', value: { key: d.key, source: sel.value, depth: parseFloat(dep.value) } }
+      const v = { key: d.key, source: sel.value, depth: parseFloat(dep.value) }
+      if (isLfo()) v.lfoRate = parseFloat(rate.value)
+      return { type: 'paramMap', value: v }
     }
-    sel.addEventListener('change', function(){ dep.hidden = sel.value === 'none'; cmd(mapCmd()) })
+    sel.addEventListener('change', function(){ dep.hidden = sel.value === 'none'; rate.hidden = !isLfo(); cmd(mapCmd()) })
+    rate.addEventListener('change', function(){ cmd(mapCmd()) })
     wireRange(dep, 'pd_' + d.key, mapCmd)
     map.appendChild(sel)
     map.appendChild(dep)
+    map.appendChild(rate)
     wrap.appendChild(map)
 
-    paramEls[d.key] = { range: r, val: val, src: sel, dep: dep }
+    paramEls[d.key] = { range: r, val: val, src: sel, dep: dep, rate: rate }
   })
 }
 
@@ -1685,6 +1819,10 @@ function renderExt(x, e, bpm){
     document.querySelectorAll('#bpmmode button').forEach(function(b){ setOn(b, b.dataset.m === x.bpmMode) })
     local.bpm = x.bpmMode === 'manual' ? x.manualBpm : bpm
     setOn($('onlymine'), !!x.onlyMine)
+    document.querySelectorAll('#rolls button').forEach(function(b){ setOn(b, Number(b.dataset.r) === x.roll) })
+    setOn($('vjhold'), !!x.vjHeld)
+    $('vjhold').disabled = !local.autovj
+    if (typeof x.sens === 'number' && !dragging['sens']) { setRange($('sens'), x.sens); setText($('sens_v'), fmtV(x.sens)) }
     setText($('vjinfo'), (local.autovj ? 'Fase ' + x.phase + ' · ' : '') + x.scenes + ' scene salvate per questo genere')
     renderOverlays(x.overlays || [])
     renderFavs(x.favs || [])
@@ -1837,6 +1975,9 @@ async function pollOnce(){
     if (document.activeElement !== els.src && els.src.value !== st.source) els.src.value = st.source
     els.dep.hidden = st.source === 'none'
     setRange(els.dep, st.depth)
+    els.rate.hidden = String(st.source).indexOf('lfo-') !== 0
+    const rv = String(st.lfoRate || 4)
+    if (document.activeElement !== els.rate && els.rate.value !== rv) els.rate.value = rv
   })
 
   // MIX
@@ -1865,6 +2006,15 @@ async function pollOnce(){
       if (e.postAmounts[id] != null) setRange(chainEls[id], e.postAmounts[id])
     }
   }
+  setOn($('trbeat'), !!e.transitionBeatSync)
+  const im = e.impact
+  if (im) {
+    setOn($('impon'), !!im.on)
+    setText($('impon'), im.on ? 'ATTIVO' : 'SPENTO')
+    if (!dragging['impint']) { setRange($('impint'), num(im.intensity, 0.5)); setText($('impint_v'), fmtV(num(im.intensity, 0.5))) }
+  }
+  const cs = num(e.colorSpeed, 0.5)
+  if (!dragging['colspeed']) { setRange($('colspeed'), cs); setText($('colspeed_v'), fmtV(cs)) }
   const mb = num(e.motionBlur, 0)
   if (!dragging['mblur']) { setRange($('mblur'), mb); setText($('mblur_v'), fmtV(mb)) }
   const ms = num(e.maskSoft, 0.25)
@@ -1881,6 +2031,8 @@ async function pollOnce(){
     if (!dragging['camrot']) { setRange($('camrot'), cam.rotation); setText($('camrot_v'), String(Math.round(cam.rotation))) }
     if (!dragging['camtile']) { setRange($('camtile'), cam.tile); setText($('camtile_v'), String(cam.tile)) }
     if (!dragging['campush']) { setRange($('campush'), cam.push); setText($('campush_v'), fmtV(cam.push)) }
+    if (!dragging['campanx']) { setRange($('campanx'), num(cam.panX, 0)); setText($('campanx_v'), fmtV(num(cam.panX, 0))) }
+    if (!dragging['campany']) { setRange($('campany'), num(cam.panY, 0)); setText($('campany_v'), fmtV(num(cam.panY, 0))) }
   }
 
   // COLORI
@@ -1938,20 +2090,27 @@ function wireStatic(){
     if (this.value.length === 6) pair()   // auto-submit at 6 digits
   })
 
-  // blackout/freeze: optimistic toggle, next poll confirms
-  // an optimistic ON that did not get through must come back: a retap then
+  // blackout/freeze: optimistic toggle, next poll confirms. Tap latches,
+  // hold is momentary, as the B and F keys (let go and the wall comes back).
+  // An optimistic ON that did not get through must come back: a retap then
   // sends the intent again instead of cancelling it
-  $('blackout').addEventListener('click', function(){
-    buzz(25)
-    const btn = this, on = !btn.classList.contains('on')
-    btn.classList.toggle('on', on)
-    cmd({ type: 'blackout', value: on }).then(function(ok){ if (ok === false) btn.classList.toggle('on', !on) })
+  ;['blackout', 'freeze'].forEach(function(type){
+    const btn = $(type)
+    let on = false
+    holdBtn(btn, function(hold){ return hold ? { type: type, value: on, hold: type } : { type: type, value: on } }, type,
+      function(){ if (type === 'blackout') buzz(25); on = !btn.classList.contains('on'); btn.classList.toggle('on', on) },
+      function(){ btn.classList.toggle('on', !on) })
   })
-  $('freeze').addEventListener('click', function(){
-    const btn = this, on = !btn.classList.contains('on')
-    btn.classList.toggle('on', on)
-    cmd({ type: 'freeze', value: on }).then(function(ok){ if (ok === false) btn.classList.toggle('on', !on) })
+  // beat-roll pads and the intensity kick: the , . / and I keys, same rule
+  document.querySelectorAll('#rolls button').forEach(function(b){
+    const r = Number(b.dataset.r)
+    holdBtn(b, function(hold){ return hold ? { type: 'beatRoll', value: r, hold: 'roll:' + r } : { type: 'beatRoll', value: r } }, 'roll:' + r)
   })
+  holdBtn($('inthit'), function(hold){ return hold ? { type: 'intensityHit', hold: 'int' } : { type: 'intensityHit' } }, 'int')
+  $('vjhold').addEventListener('click', function(){ cmd({ type: 'vjHold', value: !this.classList.contains('on') }) })
+  $('magic').addEventListener('click', function(){ buzz(25); cmd({ type: 'magicMap' }) })
+  $('trbeat').addEventListener('click', function(){ cmd({ type: 'transitionBeatSync', value: !this.classList.contains('on') }) })
+  $('impon').addEventListener('click', function(){ cmd({ type: 'impact', value: { on: !this.classList.contains('on') } }) })
   $('tap').addEventListener('click', function(){ cmd({ type: 'tap' }) })
   // two taps: the phone has no Annulla, and PANIC now sits in the thumb arc
   // PANIC turns into ANNULLA for 5 s, like the desktop toast: whoever pressed
@@ -2014,6 +2173,8 @@ function wireStatic(){
   wireRange($('master'), 'master', function(v){ return { type: 'brightness', value: v } })
   $('master').addEventListener('input', function(){ $('master_v').textContent = Math.round(this.value * 100) + '%' })
   wireRange($('xfade'), 'xfade', function(v){ return { type: 'crossfade', value: v } })
+  relFader($('master'))
+  relFader($('xfade'))
   wireRange($('mblur'), 'mblur', function(v){ return { type: 'motionBlur', value: v } }, $('mblur_v'))
   wireRange($('msoft'), 'msoft', function(v){ return { type: 'maskSoft', value: v } }, $('msoft_v'))
   wireRange($('intens'), 'intens', function(v){ return { type: 'intensity', value: v } }, $('intens_v'))
@@ -2023,7 +2184,12 @@ function wireStatic(){
   wireRange($('camrot'), 'camrot', function(v){ return { type: 'camera', value: { rotation: v } } }, $('camrot_v'))
   wireRange($('camtile'), 'camtile', function(v){ return { type: 'camera', value: { tile: v } } }, $('camtile_v'))
   wireRange($('campush'), 'campush', function(v){ return { type: 'camera', value: { push: v } } }, $('campush_v'))
+  wireRange($('campanx'), 'campanx', function(v){ return { type: 'camera', value: { panX: v } } }, $('campanx_v'))
+  wireRange($('campany'), 'campany', function(v){ return { type: 'camera', value: { panY: v } } }, $('campany_v'))
   $('camreset').addEventListener('click', function(){ cmd({ type: 'cameraReset' }) })
+  wireRange($('impint'), 'impint', function(v){ return { type: 'impact', value: { intensity: v } } }, $('impint_v'))
+  wireRange($('colspeed'), 'colspeed', function(v){ return { type: 'colorSpeed', value: v } }, $('colspeed_v'))
+  wireRange($('sens'), 'sens', function(v){ return { type: 'sensitivity', value: v } }, $('sens_v'))
   wireRange($('trdur'), 'trdur', function(v){ return { type: 'transitionDuration', value: v } }, $('trdur_v'))
   GRADE_KEYS.forEach(function(k){
     wireRange($('g_' + k), 'g_' + k, function(v){ return { type: 'grade', value: { key: k, value: v } } }, $('gv_' + k))

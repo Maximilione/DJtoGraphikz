@@ -26,7 +26,7 @@ const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
 /** [min, max] of the single-number commands */
 const RANGES: Record<string, [number, number]> = {
   crossfade: [0, 1], brightness: [0, 1], intensity: [0, 1], lineBoost: [0, 1], presence: [0, 1], maskSoft: [0, 1],
-  motionBlur: [0, 0.95], transitionDuration: [0, 10], bpmSet: [60, 300],
+  motionBlur: [0, 0.95], transitionDuration: [0, 10], bpmSet: [60, 300], colorSpeed: [0, 1], sensitivity: [0, 1],
 }
 const GRADE: Record<string, [number, number]> = {
   exposure: [0, 2], contrast: [0, 2], saturation: [0, 2], lift: [-0.5, 0.5], vignette: [0, 1.5],
@@ -36,6 +36,9 @@ const CAMERA: Record<string, [number, number]> = {
 }
 export const BARS_CHOICES = [1, 2, 4, 8, 16]
 const BPM_MODES = ['auto', 'tap', 'manual']
+/** Beats per LFO turn, the desktop's choices (ParamControls) */
+export const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+const ROLLS = [4, 8, 16]
 
 /** Booleans arrive as true/false, 1/0 (OSC floats are already thresholded upstream) */
 const bool = (x: unknown): boolean | null => (typeof x === 'boolean' ? x : x === 1 ? true : x === 0 ? false : null)
@@ -57,6 +60,8 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
 
   switch (t) {
     case 'panic': case 'panicUndo': case 'tap': case 'cameraReset': case 'saveScene': case 'postClear': return ok()
+    case 'magicMap': case 'intensityHit': return ok()
+    case 'beatRoll': return typeof v === 'number' && ROLLS.includes(v) ? ok(v) : null
     case 'seqNext': case 'seqPrev': case 'seqStop': return ok()
     case 'seqStart': return ok(v)                           // validSeqIndex in the player
     case 'release': {
@@ -74,7 +79,7 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
       return isObj(v) && str(v.id) && k.posts.has(v.id) && fin(v.delta) ? ok({ id: v.id, delta: v.delta < 0 ? -1 : 1 }) : null
     case 'palette':
       return Array.isArray(v) && v.length === 3 && v.every(c => typeof c === 'string' && HEX.test(c)) ? ok([v[0], v[1], v[2]]) : null
-    case 'blackout': case 'freeze': case 'onlyMine': { const b = bool(v); return b === null ? null : ok(b) }
+    case 'blackout': case 'freeze': case 'onlyMine': case 'vjHold': case 'transitionBeatSync': { const b = bool(v); return b === null ? null : ok(b) }
     case 'autovj': { if (v === '__toggle__') return ok(v); const b = bool(v); return b === null ? null : ok(b) }
     case 'genre': return str(v) && k.genres.has(v) ? ok(v) : null
     case 'blendMode': return str(v) && k.blendModes.has(v) ? ok(v) : null
@@ -88,10 +93,21 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
       return Object.keys(out).length ? ok(out) : null
     }
     case 'param': return isObj(v) && str(v.key) && fin(v.value) ? ok({ key: v.key, value: v.value }) : null  // the engine clamps to the def
-    case 'paramMap':
-      return isObj(v) && str(v.key) && str(v.source) && k.sources.has(v.source) && fin(v.depth)
-        ? ok({ key: v.key, source: v.source, depth: clamp(v.depth, -1, 1) }) : null
-    case 'look': return fin(v) && Number.isInteger(v) && v >= 0 && v < 16 ? ok(v) : null
+    case 'paramMap': {
+      if (!(isObj(v) && str(v.key) && str(v.source) && k.sources.has(v.source) && fin(v.depth))) return null
+      const out: Record<string, unknown> = { key: v.key, source: v.source, depth: clamp(v.depth, -1, 1) }
+      if (typeof v.lfoRate === 'number' && LFO_RATES.includes(v.lfoRate)) out.lfoRate = v.lfoRate
+      return ok(out)
+    }
+    case 'impact': {
+      if (!isObj(v)) return null
+      const out: Record<string, unknown> = {}
+      const on = bool(v.on)
+      if (on !== null) out.on = on
+      if (fin(v.intensity)) out.intensity = clamp(v.intensity, 0, 1)
+      return Object.keys(out).length ? ok(out) : null
+    }
+    case 'look': case 'lookSave': return fin(v) && Number.isInteger(v) && v >= 0 && v < 16 ? ok(v) : null
     case 'bpmMode': return typeof v === 'string' && BPM_MODES.includes(v) ? ok(v) : null
     case 'paletteStep': return v === 1 || v === -1 ? ok(v) : null
     case 'bpmScale': return v === 0.5 || v === 2 ? ok(v) : null

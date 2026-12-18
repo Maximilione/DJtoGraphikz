@@ -3,7 +3,7 @@ import { shouldIgnoreHotkey } from '../../hotkeys'
 import { momentary } from '../../momentary'
 import type { Engine } from '@engine/Engine'
 import { pushToast } from '../Toasts/Toasts'
-import { loadLooks, persistLooks, makeThumb, SLOTS, type SavedLook } from '../../looks'
+import { loadLooks, persistLooks, makeThumb, SLOTS, SAVE_LOOK_EVENT, type SavedLook } from '../../looks'
 import { Panel } from '../Panel/Panel'
 import { IconClose, IconEdit } from '../Icons/Icons'
 
@@ -77,6 +77,17 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
       pushToast(`Look ${i + 1} salvato`, `look-save-${i}`, undefined, 'ok')
     }
   }, [engine, commit])
+
+  // A save asked by the phone (long press on an empty pad): only into an
+  // empty slot, a look on the bank is never overwritten from the room
+  useEffect(() => {
+    const onSave = (e: Event) => {
+      const i = (e as CustomEvent<number>).detail
+      if (Number.isInteger(i) && i >= 0 && i < looksRef.current.length && !looksRef.current[i]) void saveLook(i)
+    }
+    window.addEventListener(SAVE_LOOK_EVENT, onSave)
+    return () => window.removeEventListener(SAVE_LOOK_EVENT, onSave)
+  }, [saveLook])
 
   const deleteLook = useCallback((i: number) => {
     const removed = looksRef.current[i]
