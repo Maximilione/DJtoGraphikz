@@ -153,6 +153,41 @@ check('source e hold conservati solo se sensati', () => {
   assert.equal(d.source, undefined); assert.equal(d.hold, undefined)
 })
 
+check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
+  // beat-roll: only the three divisions of the , . / keys
+  for (const r of [4, 8, 16]) assert.equal(val('beatRoll', r), r)
+  for (const r of [0, 2, 32, '8', null, NaN]) assert.equal(S('beatRoll', r), null, String(r))
+  const h = S('beatRoll', 8, { hold: 'roll:8' }); assert.equal(h.hold, 'roll:8')
+  // no-value commands
+  assert.deepEqual(S('magicMap'), { type: 'magicMap' })
+  assert.deepEqual(S('intensityHit', undefined, { hold: 'int' }), { type: 'intensityHit', hold: 'int' })
+  // booleans
+  for (const t of ['vjHold', 'transitionBeatSync']) {
+    assert.equal(val(t, true), true); assert.equal(val(t, 0), false)
+    assert.equal(S(t, 'si'), null); assert.equal(S(t, 2), null)
+  }
+  // blackout and freeze carry a hold name like a look does
+  assert.equal(S('blackout', true, { hold: 'blackout' }).hold, 'blackout')
+  // ranges
+  assert.equal(val('colorSpeed', 0.3), 0.3); assert.equal(val('colorSpeed', 9), 1); assert.equal(S('colorSpeed', NaN), null)
+  assert.equal(val('sensitivity', -1), 0); assert.equal(val('sensitivity', 0.7), 0.7); assert.equal(S('sensitivity', '0.5'), null)
+  // impact: on and/or intensity, nothing else
+  assert.deepEqual(val('impact', { on: false }), { on: false })
+  assert.deepEqual(val('impact', { intensity: 4, shake: 1 }), { intensity: 1 })
+  assert.equal(S('impact', { shake: 1 }), null)
+  assert.equal(S('impact', [1]), null)
+  assert.equal(S('impact', { on: 'yes', intensity: Infinity }), null)
+  // camera pan was accepted already: the phone sends it now
+  assert.deepEqual(val('camera', { panX: 3, panY: -0.5 }), { panX: 1, panY: -0.5 })
+  // LFO rate rides paramMap, only the desktop's choices
+  assert.deepEqual(val('paramMap', { key: 'speed', source: 'bass', depth: 0.5, lfoRate: 8 }), { key: 'speed', source: 'bass', depth: 0.5, lfoRate: 8 })
+  assert.deepEqual(val('paramMap', { key: 'speed', source: 'bass', depth: 0.5, lfoRate: 0.25 }).lfoRate, 0.25)
+  for (const r of [3, 0, 64, -4, '8', NaN]) assert.ok(!('lfoRate' in val('paramMap', { key: 'speed', source: 'bass', depth: 0.5, lfoRate: r })), String(r))
+  // save a look: a slot index like 'look'
+  assert.equal(val('lookSave', 0), 0); assert.equal(val('lookSave', 15), 15)
+  for (const i of [16, -1, 1.5, '3', null]) assert.equal(S('lookSave', i), null, String(i))
+})
+
 // ---- what the phone is allowed to read of the engine snapshot ----
 const { build } = await import('esbuild')
 const rsBundle = join(out, 'remote-server.cjs')

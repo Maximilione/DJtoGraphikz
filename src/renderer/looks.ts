@@ -16,6 +16,8 @@ export interface SavedLook {
 }
 
 const STORAGE_KEY = 'djtographikz-looks'
+/** detail: slot index. The phone asks, LookBank saves into it if it is empty */
+export const SAVE_LOOK_EVENT = 'djg:save-look'
 export const SLOTS = 16
 
 // The parsed bank, keyed on the raw string it came from. A look trigger from

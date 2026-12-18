@@ -259,6 +259,9 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       if (m !== bpmMode) setBpmMode(m)
       const mb = engine.audioAnalyzer.getManualBpm()
       if (mb !== manualBpm) setManualBpm(mb)
+      // the phone sets it too: the slider and the saved settings follow
+      const sv = Math.round(engine.audioAnalyzer.getSensitivity() * 100) / 100
+      if (Math.abs(sv - sensitivity) > 0.005) setSensitivity(sv)
       const ck = engine.audioAnalyzer.hasMidiClock()
       const seen = engine.audioAnalyzer.sawMidiClock()
       setClock(c => (c.live === ck && c.seen === seen ? c : { live: ck, seen }))

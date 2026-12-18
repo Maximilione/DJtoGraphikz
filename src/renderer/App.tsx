@@ -50,14 +50,14 @@ import { momentary } from './momentary'
 import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
-import { getLook } from './looks'
+import { getLook, SAVE_LOOK_EVENT } from './looks'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
 import { PanelBoundary } from './components/PanelBoundary/PanelBoundary'
 import { saveBlob, stampedName } from './download'
 import { useDmxOutput, notifyDmxConfigChanged } from './useDmxOutput'
-import { pickEffect } from './autoMapping'
+import { magicMap, pickEffect } from './autoMapping'
 import { AUDIO_STORE_KEY, DMX_STORE_KEY, parseRes, type Venue } from './venues'
 import { migrateKeystone, type OutputCfg } from './outputs'
 
@@ -132,6 +132,15 @@ function cmdToastLabel(type: string, v: any): string {
     case 'overlay': return 'Overlay'
     case 'onlyMine': return v ? 'Solo mie scene ON' : 'Solo mie scene OFF'
     case 'saveScene': return 'Scena salvata'
+    case 'beatRoll': return `Beat-roll 1/${v}`
+    case 'intensityHit': return 'Intensità'
+    case 'vjHold': return v ? 'Tieni scena ON' : 'Tieni scena OFF'
+    case 'magicMap': return 'Magic Mapping'
+    case 'transitionBeatSync': return v ? 'Transizione a tempo ON' : 'Transizione a tempo OFF'
+    case 'colorSpeed': return 'Velocità cambio colore'
+    case 'impact': return 'Impatto'
+    case 'sensitivity': return `Sensibilità audio ${Math.round(v * 100)}%`
+    case 'lookSave': return `Look ${Number(v) + 1} salvato`
     default: return type
   }
 }
@@ -150,6 +159,7 @@ function loadSettings(): Partial<EngineState> | null {
 const EXT_STABLE = new Set([
   'param', 'paramMap', 'postAmount', 'postMove', 'grade', 'motionBlur', 'intensity', 'lineBoost',
   'presence', 'camera', 'blendMode', 'maskSoft', 'brightness', 'crossfade', 'palette', 'transitionDuration',
+  'colorSpeed', 'impact', 'transitionBeatSync',
 ])
 
 /**
@@ -1379,6 +1389,9 @@ export function App() {
       scenes: loadUserScenes().filter(sc => sc.genre === genre).length,
       favs: getFavs(),
       audio: engine.audioAnalyzer.getStatus(),
+      vjHeld: vj.isHeld(),
+      roll: engine.getBeatRoll(),
+      sens: Math.round(engine.audioAnalyzer.getSensitivity() * 100) / 100,
       overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).slice(0, 24)
         .map(o => ({ id: o.id, name: o.name.slice(0, 40), visible: o.visible, opacity: Math.round(o.opacity * 100) / 100 })),
     }
@@ -1430,6 +1443,19 @@ export function App() {
         momentary.press(`remote:${cmd.hold}`, () => {
           if (engine.isPostActive(id) !== was) engine.togglePost(id)
         })
+      } else if (cmd.type === 'blackout') {
+        // the same undo as the B key: back to what was on before the press
+        const prev = blackoutRef.current
+        momentary.press(`remote:${cmd.hold}`, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) })
+      } else if (cmd.type === 'freeze') {
+        const prev = frozenRef.current
+        momentary.press(`remote:${cmd.hold}`, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
+      } else if (cmd.type === 'intensityHit') {
+        const prev = engine.getIntensity()
+        momentary.press(`remote:${cmd.hold}`, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+      } else if (cmd.type === 'beatRoll') {
+        const prev = engine.getBeatRoll() as 0 | 4 | 8 | 16
+        momentary.press(`remote:${cmd.hold}`, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
       }
     }
 
@@ -1443,8 +1469,8 @@ export function App() {
         case 'crossfade': engine.setCrossfade(v); break
         case 'deckB': engine.setDeckBEffect(v); break
         case 'brightness': setBrightness(v); engine.setBrightness(v); break
-        case 'blackout': setBlackout(!!v); engine.setBlackout(!!v); break
-        case 'freeze': setFrozen(!!v); engine.setFreeze(!!v); break
+        case 'blackout': blackoutRef.current = !!v; setBlackout(!!v); engine.setBlackout(!!v); break
+        case 'freeze': frozenRef.current = !!v; setFrozen(!!v); engine.setFreeze(!!v); break
         case 'autovj': toggleVJ(v === '__toggle__' ? !vjRef.current.isEnabled() : !!v); break
         case 'genre': changeVJGenre(v); break
         case 'postAmount': engine.setPostAmount(v.id, v.value); break
@@ -1459,7 +1485,7 @@ export function App() {
         case 'blendMode': engine.setBlendMode(v); break
         case 'maskSoft': engine.setMaskSoft(v); break
         case 'param': engine.setParamValue(v.key, v.value); break
-        case 'paramMap': engine.setParamMapping(v.key, v.source, v.depth); break
+        case 'paramMap': engine.setParamMapping(v.key, v.source, v.depth, v.lfoRate); break
         case 'transitionType': engine.setTransitionType(v); break
         case 'transitionDuration': engine.setTransitionDuration(v); break
         case 'look': {
@@ -1520,6 +1546,22 @@ export function App() {
           break
         }
         case 'tap': tapBpm(); break
+        // the I key, from the phone: full if it was off, off if it was on
+        case 'intensityHit': {
+          const next = engine.getIntensity() > 0 ? 0 : 1
+          intensityRef.current = next; engine.setIntensity(next); setIntensity(next)
+          break
+        }
+        // the , . / keys: the same division again taps it off
+        case 'beatRoll': engine.setBeatRoll(engine.getBeatRoll() === v ? 0 : v); setBeatRollUi(engine.getBeatRoll()); break
+        case 'vjHold': if (vjRef.current.isEnabled()) toggleVJHold(!!v); break
+        case 'magicMap': magicMap(engine); break
+        case 'transitionBeatSync': engine.setTransitionBeatSync(!!v); break
+        case 'colorSpeed': engine.setColorTransitionSpeed(v); break
+        case 'impact': engine.setImpact(v); break
+        case 'sensitivity': engine.audioAnalyzer.setSensitivity(v); break
+        // LookBank makes the thumbnail and keeps the bank; an empty slot only, the phone never overwrites
+        case 'lookSave': window.dispatchEvent(new CustomEvent(SAVE_LOOK_EVENT, { detail: v })); break
     }
     // U1.4 — toast for external surfaces (phone/OSC). MIDI cmds arrive without
     // source and stay silent: MIDI is the operator's own hands.
