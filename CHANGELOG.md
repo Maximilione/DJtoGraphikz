@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.96.1-beta] — 2026-12-18
+
+### Changed
+- **Pagina del telefono in un file suo (T10)**: esce dal template literal di `remote-server.ts` e vive in `src/main/remote-page.html`, importata `?raw`; spariscono i divieti su backtick, `${` e backslash. Il CSS passa da due strati sovrapposti a uno (394 → 302 righe, regole morte e `!important` tolti). Resa identica al pixel su 59 schermate su 61 (verticale, orizzontale, tablet, tutte le schede e gli stati); le due diverse sono la colonna orizzontale con l'invio fallito, che prima perdeva sfondo e bordo per un incidente di cascata (c81ebb8).
+
 ## [0.96.0-beta] — 2026-12-18
 
 ### Added
