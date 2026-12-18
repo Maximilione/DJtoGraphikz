@@ -99,6 +99,12 @@ export class PairGuard {
 
 export const MAX_SESSIONS = 4
 
+// Two seconds of 16x16 black H.264, muted. A playing video keeps the phone's
+// screen on; the Wake Lock API would be the clean way but needs HTTPS, and the
+// remote is plain HTTP on the venue LAN. ponytail: NoSleep trick, drop it for
+// navigator.wakeLock the day the remote is served over HTTPS.
+const NOSLEEP_MP4 = Buffer.from('AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMrbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlV0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHNbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABeG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAThzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2Mi4yOC4xMDEgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAK/+EAFmdCwArZHsBEAAADAAQAAAMACDxImSABAAVoy4PLIAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAApAAAAAAAAAABhzdHRzAAAAAAAAAAEAAAACAABAAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAACAAAAAQAAABxzdHN6AAAAAAAAAAAAAAACAAAChgAAAAoAAAAUc3RjbwAAAAAAAAABAAADWwAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjIuMTIuMTAxAAAACGZyZWUAAAKYbWRhdAAAAnAGBf//bNxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjUgcjMyMjIgYjM1NjA1YSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjUgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0wIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDE6MHgxMTEgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAOZYiEBb///w9FAAFPf4AAAAAGQZo4CvqA', 'base64')
+
 /**
  * Paired phones. A token is worth something only from the address that paired
  * it: it travels in clear over HTTP on the venue wifi, and a sniffed one used
@@ -107,6 +113,9 @@ export const MAX_SESSIONS = 4
  */
 export class Sessions {
   private list: { token: string; ip: string }[] = []
+  // Why a token stopped working, so the phone can say it instead of dropping
+  // to the code screen in silence mid-set. Bounded: a few pairings a night.
+  private gone = new Map<string, 'replaced' | 'reset'>()
 
   /** @param onPair the code that let this phone in is spent: the owner changes it */
   constructor(private onPair: () => void = () => {}) {}
@@ -115,7 +124,7 @@ export class Sessions {
   add(ip: string): string {
     const token = randomBytes(24).toString('hex')
     this.list.push({ token, ip })
-    if (this.list.length > MAX_SESSIONS) this.list.shift()
+    if (this.list.length > MAX_SESSIONS) this.forget(this.list.shift()!.token, 'replaced')
     this.onPair()
     return token
   }
@@ -128,7 +137,20 @@ export class Sessions {
     return ok
   }
 
-  clear(): void { this.list = [] }
+  /** Why `token` is no longer valid, if it once was */
+  why(token: string): 'replaced' | 'reset' | undefined {
+    for (const [t, r] of this.gone) if (safeEqual(token, t)) return r
+    return undefined
+  }
+
+  get count(): number { return this.list.length }
+
+  clear(): void { for (const s of this.list) this.forget(s.token, 'reset'); this.list = [] }
+
+  private forget(token: string, why: 'replaced' | 'reset'): void {
+    this.gone.set(token, why)
+    if (this.gone.size > 32) this.gone.delete(this.gone.keys().next().value!)
+  }
 }
 
 let pairingCode = ''
@@ -290,10 +312,18 @@ function json(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body))
 }
 
-function authorized(req: IncomingMessage): boolean {
+function bearer(req: IncomingMessage): string {
   const header = req.headers.authorization || ''
-  const token = header.startsWith('Bearer ') ? header.slice(7) : ''
-  return sessions.has(token, req.socket.remoteAddress ?? '')
+  return header.startsWith('Bearer ') ? header.slice(7) : ''
+}
+
+function authorized(req: IncomingMessage): boolean {
+  return sessions.has(bearer(req), req.socket.remoteAddress ?? '')
+}
+
+/** 401 with the reason the phone shows on its code screen */
+function deny(req: IncomingMessage, res: ServerResponse) {
+  json(res, 401, { error: 'unauthorized', reason: sessions.why(bearer(req)) })
 }
 
 /**
@@ -388,6 +418,12 @@ export function setupRemoteServer(
       return
     }
 
+    if (req.method === 'GET' && url === '/nosleep.mp4') {
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'max-age=86400' })
+      res.end(NOSLEEP_MP4)
+      return
+    }
+
     if (req.method === 'POST' && url === '/pair') {
       const client = req.socket.remoteAddress ?? ''
       const refused = (): boolean => {
@@ -417,7 +453,7 @@ export function setupRemoteServer(
     }
 
     if (req.method === 'GET' && url === '/state') {
-      if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
+      if (!authorized(req)) { deny(req, res); return }
       res.setHeader('Cache-Control', 'no-store')
       json(res, 200, { engine: engineState(), looksRev, thumbsRev, audio: lastAudio, vj: lastVj, seq: lastSeq, ext: lastExt })
       return
@@ -425,7 +461,7 @@ export function setupRemoteServer(
 
     // Catalogs + looks: fetched once at boot, re-fetched only when looksRev bumps
     if (req.method === 'GET' && url === '/defs') {
-      if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
+      if (!authorized(req)) { deny(req, res); return }
       res.setHeader('Cache-Control', 'no-store')
       json(res, 200, {
         effects: [], posts: [], palettes: [], genres: [], blendModes: [], transitionTypes: [],
@@ -440,14 +476,14 @@ export function setupRemoteServer(
 
     // Effect thumbnails: re-fetched only when thumbsRev bumps
     if (req.method === 'GET' && url === '/thumbs') {
-      if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
+      if (!authorized(req)) { deny(req, res); return }
       res.setHeader('Cache-Control', 'no-store')
       json(res, 200, { thumbs: remoteThumbs, thumbsRev })
       return
     }
 
     if (req.method === 'POST' && url === '/cmd') {
-      if (!authorized(req)) { json(res, 401, { error: 'unauthorized' }); return }
+      if (!authorized(req)) { deny(req, res); return }
       try {
         const cmd = JSON.parse(await readBody(req))
         if (typeof cmd?.type !== 'string') { json(res, 400, { error: 'bad cmd' }); return }
@@ -540,6 +576,7 @@ export function setupRemoteServer(
     url: `http://${lanIp()}:${port}/`,
     code: pairingCode,
     obsUrl: `http://${lanIp()}:${port}/output?token=${outputToken}`,
+    phones: sessions.count,
   }))
 
   // Invalidate all sessions and rotate the pairing code and the output token
@@ -828,9 +865,10 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   #dock { position:fixed; left:0; right:0; bottom:0; z-index:30; background:var(--panel);
     border-top:1px solid var(--line); padding:8px var(--s3) env(safe-area-inset-bottom); }
   #strip { position:static; background:none; border:0; padding:0; display:grid;
-    grid-template-columns:1.5fr .9fr 1fr 1fr; gap:var(--s2); }
+    grid-template-columns:1.5fr 1fr 1fr; gap:var(--s2); }
   #panic { margin-left:10px; }
   #panic.armed { font-size:11px; }
+  #panic.undo { color:var(--acc); border-color:var(--acc); }
   #strip.fail { border:0; outline:2px solid var(--danger); outline-offset:3px; background:none; border-radius:var(--r); }
   #strip button { min-height:64px; padding:0 2px; font-family:ui-monospace,monospace; font-size:14px; font-weight:800;
     letter-spacing:.5px; background:var(--panel2); }
@@ -846,6 +884,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   #tabs { position:static; background:none; border:0; padding:14px 0 4px; gap:0; }
   #tabs button { min-height:48px; flex-direction:row; font-size:12px; font-weight:700; border-radius:0; color:var(--mute); }
   #tabs button.on { background:none; color:var(--ink); box-shadow:inset 0 3px 0 var(--ink); }
+  #tabs #tap { flex-direction:column; gap:0; color:var(--ink); border-left:1px solid var(--line); }
 
   main { padding:calc(var(--s3) + 3px) var(--s3) var(--docksafe); }
 
@@ -921,7 +960,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
     #tabs button.on { box-shadow:inset 3px 0 0 var(--ink); }
     #strip { position:fixed; top:0; bottom:0; right:0; z-index:21; width:calc(100px + env(safe-area-inset-right));
       padding:6px calc(6px + env(safe-area-inset-right)) 6px 6px; background:var(--panel);
-      border-left:1px solid var(--line); grid-template-columns:1fr; grid-template-rows:1.4fr 1fr 1fr .9fr; }
+      border-left:1px solid var(--line); grid-template-columns:1fr; grid-template-rows:1.4fr 1fr 1fr; }
     #strip button { min-height:0; }
     #wall { padding-left:calc(84px + env(safe-area-inset-left)); padding-right:calc(112px + env(safe-area-inset-right)); }
     #wall .wrow { min-height:36px; }
@@ -1069,7 +1108,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
       <div class="setuprow"><span class="micro">Versione app</span><span id="sver" class="mono"></span></div>
       <div class="setuprow"><span class="micro">Stato</span><span><i id="conn" class="dot"></i><span id="connt">—</span></span></div>
       <div class="hint">Se in alto compare COLLEGAMENTO PERSO: DJtoGraphikz &egrave; chiusa o il wifi &egrave; caduto. Il telefono riprova da solo; riapri l'app o controlla la rete. Da quel momento BLACK dal telefono non arriva.</div>
-      <div class="hint">Imposta il blocco automatico del telefono su Mai per la durata del set: lo schermo spento ferma il remote.</div>
+      <div class="hint">Lo schermo resta acceso finch&eacute; la pagina &egrave; aperta. Se si spegne lo stesso, imposta il blocco automatico su Mai: lo schermo spento ferma il remote.</div>
       <button id="unpair">SCOLLEGA</button>
     </section>
   </main>
@@ -1077,7 +1116,6 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   <div id="dock">
     <div id="strip">
       <button id="blackout">BLACK</button>
-      <button id="tap"><span id="bpm" class="mono">--</span><span id="bpmlbl" class="micro">TAP</span></button>
       <button id="freeze">FREEZE</button>
       <button id="panic">PANIC</button>
     </div>
@@ -1086,6 +1124,10 @@ const REMOTE_PAGE = `<!DOCTYPE html>
       <button id="tb_fx">EFFETTI</button>
       <button id="tb_mix">MIX</button>
       <button id="tb_color">COLORI</button>
+      <!-- TAP is struck 4-8 times running: in the safety row it sat between
+           BLACK and FREEZE, one slipping thumb from a dark wall. A slip here
+           only switches tab. -->
+      <button id="tap"><span id="bpm" class="mono">--</span><span id="bpmlbl" class="micro">TAP</span></button>
     </nav>
   </div>
 </div>
@@ -1111,7 +1153,12 @@ function $(id){ return document.getElementById(id) }
 // iOS Safari ignores navigator.vibrate silently — fine.
 function buzz(ms){ try { navigator.vibrate && navigator.vibrate(ms) } catch (_) {} }
 function auth(){ return { Authorization: 'Bearer ' + token } }
-function logout(){ localStorage.removeItem('djg-token'); location.reload() }
+// r: the 401 response, whose reason the code screen shows after the reload
+function logout(r){
+  const go = function(){ localStorage.removeItem('djg-token'); location.reload() }
+  if (!r || !r.json) return go()
+  r.json().then(function(j){ if (j && j.reason) sessionStorage.setItem('djg-bye', j.reason) }).catch(function(){}).then(go)
+}
 function num(v, d){ return typeof v === 'number' ? v : d }
 function fmtV(v){ return String(Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 100) / 100) }
 
@@ -1145,7 +1192,7 @@ function fail(net){
 async function send(c){
   try {
     const r = await tfetch('/cmd', { method: 'POST', headers: auth(), body: JSON.stringify(c) }, 4000)
-    if (r.status === 401) { logout(); return false }
+    if (r.status === 401) { logout(r); return false }
     if (!r.ok) { fail(false); return false }
     return true
   } catch (_) { fail(true); return false }
@@ -1190,7 +1237,15 @@ function holdBtn(node, makePress, relValue, onFire){
   let timer = 0, down = 0, armed = false, pressed = null
   const done = function(){ if (down) { down = 0; holding--; activeHolds.delete(cancel) } clearTimeout(timer); timer = 0 }
   // POSTs race on slow wifi: a release landing first finds nothing to undo
-  const release = function(ms){ const p = pressed; pressed = null; Promise.resolve(p).then(function(){ cmd({ type: 'release', value: relValue, heldMs: ms }) }) }
+  // A lost release left the strobe or the look on the wall. A release is
+  // idempotent (a second one finds nothing held), so unlike blackout it can
+  // be retried; the app also lets go by itself after REMOTE_HOLD_MAX_MS.
+  const release = function(ms){
+    const p = pressed; pressed = null
+    const c = { type: 'release', value: relValue, heldMs: ms }
+    const go = function(n){ cmd(c).then(function(ok){ if (ok === false && n > 0) setTimeout(function(){ go(n - 1) }, 300) }) }
+    Promise.resolve(p).then(function(){ go(3) })
+  }
   node.addEventListener('pointerdown', function(ev){
     if (down) return
     ev.preventDefault()
@@ -1225,7 +1280,8 @@ function arm(btn, armedText, fn){
   btn.addEventListener('click', function(){
     if (Date.now() - at < 2500) { at = 0; btn.classList.remove('armed'); btn.textContent = label; fn(); return }
     at = Date.now(); btn.classList.add('armed'); btn.textContent = armedText
-    setTimeout(function(){ if (Date.now() - at >= 2400) { btn.classList.remove('armed'); btn.textContent = label } }, 2600)
+    // at = 0 once fired: the label may be someone else's by now (PANIC's ANNULLA)
+    setTimeout(function(){ if (at && Date.now() - at >= 2400) { btn.classList.remove('armed'); btn.textContent = label } }, 2600)
   })
 }
 
@@ -1292,7 +1348,7 @@ async function boot(){
   try {
     // 8 s: /defs carries the look thumbnails. A hung wifi used to leave an empty page for ever.
     const r = await tfetch('/defs', { headers: auth() }, 8000)
-    if (r.status === 401) return logout()
+    if (r.status === 401) return logout(r)
     defs = await r.json()
   } catch (_) { conn(false); setTimeout(boot, 1200); return }
   conn(true)
@@ -1420,7 +1476,7 @@ async function refreshLooks(rev){
   looksFetching = true
   try {
     const r = await tfetch('/defs', { headers: auth() }, 4000)
-    if (r.status === 401) return logout()
+    if (r.status === 401) return logout(r)
     const d = await r.json()
     if (holding) return   // rebuilding the grid would orphan the node under the finger; the poll retries
     renderLooks(d.looks || [])
@@ -1467,7 +1523,7 @@ async function refreshThumbs(rev){
   thumbsFetching = true
   try {
     const r = await tfetch('/thumbs', { headers: auth() }, 6000)
-    if (r.status === 401) return logout()
+    if (r.status === 401) return logout(r)
     const d = await r.json()
     thumbs = d.thumbs || {}
     paintThumbs()
@@ -1720,7 +1776,7 @@ async function pollOnce(){
   let j
   try {
     const r = await tfetch('/state', { headers: auth() }, 2500)
-    if (r.status === 401) return logout()
+    if (r.status === 401) return logout(r)
     j = await r.json()
   } catch (_) { conn(false); return }
   conn(true)
@@ -1839,7 +1895,7 @@ async function pollOnce(){
   const pal = (e.colors || []).join(',')
   if (prev.pal !== pal) {
     prev.pal = pal
-    $('wall').style.setProperty('--pal', 'linear-gradient(90deg,' + e.colors.join(',') + ')')
+    $('wall').style.setProperty('--pal', 'linear-gradient(90deg,' + pal + ')')
     document.querySelectorAll('.palbtn').forEach(function(b){
       b.classList.toggle('on', b.dataset.c === pal)
     })
@@ -1859,6 +1915,23 @@ function conn(ok){
 
 // ---- static wiring ----
 function wireStatic(){
+  const bye = sessionStorage.getItem('djg-bye')
+  sessionStorage.removeItem('djg-bye')
+  if (bye) $('err').textContent = bye === 'replaced'
+    ? 'Scollegato: si è collegato un altro telefono (al massimo 4). Leggi il nuovo codice nell’app.'
+    : 'Scollegato dal computer: hanno generato un codice nuovo.'
+  // the screen must not sleep mid-set: a playing muted video keeps it on
+  // (see NOSLEEP_MP4); play() needs a gesture, so the first touch starts it
+  const ns = el('video')
+  ns.muted = true; ns.loop = true; ns.playsInline = true
+  ns.setAttribute('playsinline', ''); ns.setAttribute('muted', '')
+  ns.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0'
+  ns.src = '/nosleep.mp4'
+  document.body.appendChild(ns)
+  const wake = function(){ if (ns.paused) ns.play().catch(function(){}) }
+  document.addEventListener('pointerdown', wake, true)
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) wake() })
+
   $('pairbtn').addEventListener('click', pair)
   $('code').addEventListener('input', function(){
     this.value = this.value.replace(/[^0-9]/g, '')
@@ -1881,7 +1954,26 @@ function wireStatic(){
   })
   $('tap').addEventListener('click', function(){ cmd({ type: 'tap' }) })
   // two taps: the phone has no Annulla, and PANIC now sits in the thumb arc
-  arm($('panic'), 'CONFERMA', function(){ buzz(40); cmd({ type: 'panic' }).then(poll) })
+  // PANIC turns into ANNULLA for 5 s, like the desktop toast: whoever pressed
+  // it is away from the computer. The capture listener runs before arm()'s.
+  const pb = $('panic')
+  let undoUntil = 0, undoT = 0
+  const endUndo = function(){ undoUntil = 0; clearTimeout(undoT); pb.classList.remove('undo'); pb.textContent = 'PANIC' }
+  pb.addEventListener('click', function(ev){
+    if (Date.now() >= undoUntil) return
+    ev.stopImmediatePropagation()
+    endUndo(); buzz(25)
+    cmd({ type: 'panicUndo' }).then(poll)
+  }, true)
+  arm(pb, 'CONFERMA', function(){
+    buzz(40)
+    cmd({ type: 'panic' }).then(function(ok){
+      poll()
+      if (ok === false) return
+      undoUntil = Date.now() + 5000; pb.classList.add('undo'); pb.textContent = 'ANNULLA'
+      clearTimeout(undoT); undoT = setTimeout(endUndo, 5000)
+    })
+  })
 
   document.querySelectorAll('#bpmmode button').forEach(function(b){
     b.addEventListener('click', function(){ cmd({ type: 'bpmMode', value: b.dataset.m }).then(poll) })

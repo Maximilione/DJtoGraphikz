@@ -51,6 +51,7 @@ check('comando senza tipo o non oggetto: scartato', () => {
 })
 check('tipo sconosciuto scartato', () => assert.equal(S('rm-rf', 1), null))
 check('postClear: passa senza valore', () => assert.deepEqual(S('postClear', 'x'), { type: 'postClear' }))
+check('panicUndo: passa senza valore (ANNULLA dopo PANIC dal telefono)', () => assert.deepEqual(S('panicUndo', 'x'), { type: 'panicUndo' }))
 check('id sconosciuti (effetto, post, deck B, genere, blend, transizione) scartati', () => {
   assert.equal(S('effect', 'nope'), null)
   assert.equal(S('deckB', '__proto__'), null)
