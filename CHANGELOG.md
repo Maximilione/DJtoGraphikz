@@ -4,6 +4,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.97.0-beta] — 2026-12-18
+
+### Added
+- **Pannello da tablet (T11)**: da 768 px di larghezza e 600 di altezza la pagina del telefono non è più il telefono stirato. LIVE (Look Bank, beat-roll, Auto VJ, scalette, intensità) e MIX (deck B, blend, video, overlay, catena post, crossfader) restano sempre aperti, affiancati; il terzo pannello mostra EFFETTI, COLORI o INFO. In orizzontale tre colonne, in verticale LIVE e MIX sopra e il terzo pannello sotto; ogni colonna scorre da sola, testata e fila BLACK/FREEZE/PANIC sempre a vista, TAP lontano da BLACK. Solo CSS più una decina di righe di JS, nessun endpoint nuovo; telefono identico al pixel (0 differenze su 41 schermate) (427d242).
+
+### Fixed
+- **Pagina del telefono**: BLACK acceso senza alone colorato (resta il rosso pieno col bordo); margine interno di 12 px ai selettori AUTO/TAP/MANUALE ed EFFETTO/VIDEO (79b49cd).
+
 ## [0.96.1-beta] — 2026-12-18
 
 ### Changed
