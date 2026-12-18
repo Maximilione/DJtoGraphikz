@@ -40,7 +40,8 @@ import { SOURCE_META } from './components/ParamControls/ParamControls'
 import { allThumbs, onThumbs } from './fxThumbs'
 import { getFavs, setPickContext } from './fxPicks'
 import { allPalettes, cycleFollower, onPalettes } from './palettes'
-import { sanitizeCmd, stepPalette, type Known } from './phoneCmd'
+import { remoteHoldKey, sanitizeCmd, stepPalette, type Known } from './phoneCmd'
+import { isfLibrary, refreshIsfLibrary } from './isfLibrary'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
@@ -130,6 +131,7 @@ function cmdToastLabel(type: string, v: any): string {
     case 'videoDeck': return 'Video deck'
     case 'cycle': return 'Cicla palette'
     case 'overlay': return 'Overlay'
+    case 'shader': return `Shader ${v}`
     case 'onlyMine': return v ? 'Solo mie scene ON' : 'Solo mie scene OFF'
     case 'saveScene': return 'Scena salvata'
     case 'beatRoll': return `Beat-roll 1/${v}`
@@ -1381,6 +1383,8 @@ export function App() {
     if (!engine) return
     const vj = vjRef.current
     const genre = vj.getGenre()
+    const isf = isfLibrary().ok
+    const src = engine.getCustomShaderSource()
     const ext = {
       bpmMode: engine.audioAnalyzer.getBpmMode(),
       manualBpm: engine.audioAnalyzer.getManualBpm(),
@@ -1394,6 +1398,9 @@ export function App() {
       sens: Math.round(engine.audioAnalyzer.getSensitivity() * 100) / 100,
       overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).slice(0, 24)
         .map(o => ({ id: o.id, name: o.name.slice(0, 40), visible: o.visible, opacity: Math.round(o.opacity * 100) / 100 })),
+      // the ISF library by file name, and the one on the wall if it is one of them
+      shaders: isf.map(f => f.name),
+      shader: src ? isf.find(f => f.frag === src)?.name ?? null : null,
     }
     const sig = JSON.stringify(ext)
     if (sig === phoneExtSig.current) return
@@ -1406,6 +1413,7 @@ export function App() {
     // polls below: the phone remote is meant to keep working while the
     // control window is minimized or backgrounded (that's the point of a
     // remote), so pausing this one on hide would silently break it
+    refreshIsfLibrary()   // the effect panel, mounted only in some layouts, refreshes it after an import
     pushPhoneExt()
     const t = window.setInterval(pushPhoneExt, 1000)
     return () => clearInterval(t)
@@ -1413,7 +1421,7 @@ export function App() {
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
-  const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string }) => {
+  const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }) => {
     if (!engine) return
     // phone, OSC and MIDI can send anything: nothing unvalidated reaches the engine
     const cmd = sanitizeCmd(raw, KNOWN)
@@ -1423,24 +1431,27 @@ export function App() {
     // The phone sends a press and a release, so a look or a post-FX held with
     // a thumb behaves like a held key. `hold` names the press; `release`
     // undoes it if it lasted.
-    if (cmd.type === 'release') { clearTimeout(remoteHolds.get(v)); remoteHolds.delete(v); momentary.release(`remote:${v}`, cmd.heldMs); return }
+    if (cmd.type === 'release') {
+      const key = remoteHoldKey(v, cmd.session)
+      clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); momentary.release(key, cmd.heldMs); return
+    }
     if (cmd.hold) {
       // A phone that dies mid-hold never sends the release, and the strobe
       // stays on the wall. The phone retries it; past this the app lets go.
-      const key = cmd.hold
+      const key = remoteHoldKey(cmd.hold, cmd.session)
       clearTimeout(remoteHolds.get(key))
-      remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(`remote:${key}`) }, REMOTE_HOLD_MAX_MS))
+      remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(key) }, REMOTE_HOLD_MAX_MS))
       if (cmd.type === 'look') {
         const before = engine.createPreset('prima del richiamo')
         const vjWas = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
-        momentary.press(`remote:${cmd.hold}`, () => {
+        momentary.press(key, () => {
           engine.applyPreset(before)
           if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
         })
       } else if (cmd.type === 'post') {
         const id = v as PostId
         const was = engine.isPostActive(id)
-        momentary.press(`remote:${cmd.hold}`, () => {
+        momentary.press(key, () => {
           if (engine.isPostActive(id) !== was) engine.togglePost(id)
         })
       } else if (cmd.type === 'blackout') {
@@ -1463,6 +1474,14 @@ export function App() {
         case 'panic': panic(); break
         case 'panicUndo': panicUndoFn.current(); break
         case 'effect': toggleVJ(false); pickEffect(engine, v); break
+        case 'shader': {
+          // only a shader of the loaded library, as the effect panel offers them
+          const fx = isfLibrary().ok.find(f => f.name === v)
+          if (!fx) break
+          toggleVJ(false)
+          if (!engine.setCustomShader(fx.frag, fx.params, fx.imageInputs)) pushToast(`Shader "${fx.name}": ${engine.getLastShaderError() || 'errore'}`, 'isf-phone', undefined, 'err')
+          break
+        }
         case 'post': engine.togglePost(v); break
         case 'postClear': engine.setActivePosts([]); break
         case 'palette': engine.setColors(v[0], v[1], v[2]); break

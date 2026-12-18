@@ -27,7 +27,7 @@ await build({
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
   } }],
 })
-const { PairGuard, Sessions, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
+const { PairGuard, Sessions, pairOriginOk, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -212,6 +212,7 @@ check('abbinamenti salvati su disco: sopravvivono al riavvio, senza mai scrivere
   b.restore(disk)
   assert.ok(b.has(t1, '192.168.1.20') && b.has(t2, '192.168.1.21'), 'dopo il riavvio il telefono resta abbinato')
   assert.ok(!b.has(t1, '192.168.1.66'), 'e sempre solo dal suo indirizzo')
+  assert.ok(b.sid(t1, '192.168.1.20') && b.sid(t1, '192.168.1.20') !== b.sid(t2, '192.168.1.21'), 'dopo il riavvio ogni telefono ha ancora il suo id di sessione')
   assert.ok(!b.has(disk[0].hash, '192.168.1.20'), 'l\'hash letto dal file non vale come token')
   a.clear()
   assert.equal(saves, 3, 'Nuovo codice svuota anche il file')
@@ -224,6 +225,26 @@ check('abbinamenti salvati su disco: sopravvivono al riavvio, senza mai scrivere
   const many = Array.from({ length: MAX_SESSIONS + 3 }, (_, i) => ({ hash: String(i % 10).repeat(64), ip: ip(i) }))
   c.restore(many)
   assert.equal(c.count, MAX_SESSIONS, 'mai piu\' di MAX_SESSIONS dal file')
+})
+
+check('ogni telefono ha il suo id di sessione, solo dal suo indirizzo', () => {
+  const s = new Sessions()
+  const a = s.add('10.0.0.2'), b = s.add('10.0.0.3')
+  const ia = s.sid(a, '10.0.0.2'), ib = s.sid(b, '10.0.0.3')
+  assert.ok(ia && ib && ia !== ib, `${ia} ${ib}`)
+  assert.equal(s.sid(a, '10.0.0.9'), '', 'token sniffato da un altro host: nessuna sessione')
+  assert.equal(s.sid('', '10.0.0.2'), '')
+  assert.ok(ia.length <= 16, 'phoneCmd scarta session oltre 16 caratteri')
+})
+
+check('/pair: Origin estraneo rifiutato, assente o stesso host ammesso', () => {
+  assert.equal(pairOriginOk(undefined, '192.168.1.5:9666'), true)
+  assert.equal(pairOriginOk('', '192.168.1.5:9666'), true)
+  assert.equal(pairOriginOk('http://192.168.1.5:9666', '192.168.1.5:9666'), true)
+  assert.equal(pairOriginOk('http://evil.example', '192.168.1.5:9666'), false)
+  assert.equal(pairOriginOk('http://192.168.1.5:9667', '192.168.1.5:9666'), false)
+  assert.equal(pairOriginOk('null', '192.168.1.5:9666'), false, 'iframe sandbox / file://')
+  assert.equal(pairOriginOk('http://192.168.1.5:9666', undefined), false)
 })
 
 rmSync(out, { recursive: true, force: true })

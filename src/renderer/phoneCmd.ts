@@ -12,7 +12,15 @@ export interface Known {
   sources: ReadonlySet<string>
 }
 
-export interface RemoteCmd { type: string; value?: unknown; source?: string; hold?: string; heldMs?: number }
+export interface RemoteCmd { type: string; value?: unknown; source?: string; hold?: string; heldMs?: number; session?: string }
+
+/**
+ * Name of a phone hold in the momentary table. Per session: two phones holding
+ * the same look shared one key, and the first to let go released the other's
+ * hold. OSC/MIDI carry no session and keep the plain name.
+ */
+export const remoteHoldKey = (hold: string, session?: string): string =>
+  session ? `remote:${session}:${hold}` : `remote:${hold}`
 
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x))
@@ -53,6 +61,7 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
     if (value !== undefined) out.value = value
     if (typeof cmd.source === 'string') out.source = cmd.source.slice(0, 32)
     if (str(cmd.hold)) out.hold = cmd.hold
+    if (str(cmd.session, 16)) out.session = cmd.session   // set by the server, see remote-server /cmd
     return out
   }
 
@@ -130,6 +139,8 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
       if (fin(v.beatsPerSwitch)) out.beatsPerSwitch = clamp(Math.round(v.beatsPerSwitch), 1, 64)
       return Object.keys(out).length ? ok(out) : null
     }
+    // ISF from ~/.djtographikz/isf, by file name: App checks it is in the loaded library
+    case 'shader': return str(v, 128) ? ok(v) : null
     case 'overlay': {
       if (!isObj(v) || !str(v.id, 128)) return null
       const out: Record<string, unknown> = { id: v.id }

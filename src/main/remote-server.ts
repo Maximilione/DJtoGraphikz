@@ -119,7 +119,8 @@ const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex')
 const HASH_RE = /^[0-9a-f]{64}$/
 
 export class Sessions {
-  private list: SavedSession[] = []
+  private list: (SavedSession & { sid: string })[] = []
+  private seq = 0
   // Why a token stopped working, so the phone can say it instead of dropping
   // to the code screen in silence mid-set. Bounded: a few pairings a night.
   private gone = new Map<string, 'replaced' | 'reset'>()
@@ -133,20 +134,26 @@ export class Sessions {
   /** A new token for `ip`; past MAX_SESSIONS the oldest phone is dropped */
   add(ip: string): string {
     const token = randomBytes(24).toString('hex')
-    this.list.push({ hash: tokenHash(token), ip })
+    this.list.push({ hash: tokenHash(token), ip, sid: 's' + ++this.seq })
     if (this.list.length > MAX_SESSIONS) this.forget(this.list.shift()!.hash, 'replaced')
     this.onPair()
     this.onChange()
     return token
   }
 
-  has(token: string, ip: string): boolean {
-    if (token === '') return false
+  has(token: string, ip: string): boolean { return this.sid(token, ip) !== '' }
+
+  /**
+   * Short id of the phone holding `token` from `ip`, '' if none. App keys the
+   * phone's momentary holds on it: two phones holding the same look were one key.
+   */
+  sid(token: string, ip: string): string {
+    if (token === '') return ''
     const h = tokenHash(token)
     // ponytail: linear scan is fine at 4 tokens; each compare stays timing-safe
-    let ok = false
-    for (const s of this.list) if (safeEqual(h, s.hash) && s.ip === ip) ok = true
-    return ok
+    let sid = ''
+    for (const s of this.list) if (safeEqual(h, s.hash) && s.ip === ip) sid = s.sid
+    return sid
   }
 
   /** Why `token` is no longer valid, if it once was */
@@ -161,15 +168,15 @@ export class Sessions {
   clear(): void { for (const s of this.list) this.forget(s.hash, 'reset'); this.list = []; this.onChange() }
 
   /** What goes on disk: hashes and addresses, never a token */
-  saved(): SavedSession[] { return this.list.map(s => ({ ...s })) }
+  saved(): SavedSession[] { return this.list.map(s => ({ hash: s.hash, ip: s.ip })) }
 
   /** Back from disk; anything malformed is dropped, the newest MAX_SESSIONS kept */
   restore(raw: unknown): void {
     if (!Array.isArray(raw)) return
     this.list = raw
       .filter((s): s is SavedSession => !!s && typeof s.hash === 'string' && HASH_RE.test(s.hash) && typeof s.ip === 'string' && s.ip.length > 0 && s.ip.length < 64)
-      .map(s => ({ hash: s.hash, ip: s.ip }))
       .slice(-MAX_SESSIONS)
+      .map(s => ({ hash: s.hash, ip: s.ip, sid: 's' + ++this.seq }))
   }
 
   private forget(hash: string, why: 'replaced' | 'reset'): void {
@@ -218,6 +225,16 @@ export function phoneState(raw: unknown): unknown {
   const { customImages, customImageInputs, customImagePaths, keystone, meshModel, imgbeatImages, ...rest } = raw as Record<string, unknown>
   void customImages; void customImageInputs; void customImagePaths; void keystone; void meshModel; void imgbeatImages
   if ('customShader' in rest) rest.customShader = !!rest.customShader
+  // The page reads the params of the effect on the wall only. The engine keeps
+  // a bucket for every effect touched, and after a night of Auto VJ that was
+  // ~20 kB of a ~24 kB /state, every 1.5 s, to every phone. (No ETag: beat and
+  // energy change the body at every poll anyway.)
+  const ep = rest.effectParams as Record<string, unknown> | null | undefined
+  if (ep && typeof ep === 'object') {
+    const keep: Record<string, unknown> = {}
+    for (const k of [rest.activeEffect, '__custom__']) if (typeof k === 'string' && Object.prototype.hasOwnProperty.call(ep, k)) keep[k] = ep[k]
+    rest.effectParams = keep
+  }
   const deck = rest.videoDeck as { clips?: unknown } | null | undefined
   if (deck && typeof deck === 'object') {
     rest.videoDeck = {
@@ -319,6 +336,17 @@ function lanIp(): string {
     }
   }
   return linkLocal || '127.0.0.1'
+}
+
+/**
+ * A browser POSTing /pair from another site (a page the DJ opened on the
+ * laptop, or on a phone on the same wifi) carries its own Origin: only this
+ * page may pair. No Origin at all (curl, an old WebView) passes, as before.
+ * Pure: check-pairing.mjs.
+ */
+export function pairOriginOk(origin: string | undefined, host: string | undefined): boolean {
+  if (!origin) return true
+  try { return !!host && new URL(origin).host === host } catch { return false }
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -452,6 +480,13 @@ export function setupRemoteServer(
       return
     }
 
+    // Add to Home Screen: full screen, no browser bar (iOS reads the meta tags)
+    if (req.method === 'GET' && url === '/manifest.webmanifest') {
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'max-age=86400' })
+      res.end(REMOTE_MANIFEST)
+      return
+    }
+
     if (req.method === 'GET' && url === '/nosleep.mp4') {
       res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'max-age=86400' })
       res.end(NOSLEEP_MP4)
@@ -459,6 +494,7 @@ export function setupRemoteServer(
     }
 
     if (req.method === 'POST' && url === '/pair') {
+      if (!pairOriginOk(req.headers.origin, req.headers.host)) { json(res, 403, { error: 'Origine non ammessa' }); return }
       const client = req.socket.remoteAddress ?? ''
       const refused = (): boolean => {
         const wait = pairGuard.blockedFor(client, Date.now())
@@ -521,7 +557,9 @@ export function setupRemoteServer(
       try {
         const cmd = JSON.parse(await readBody(req))
         if (typeof cmd?.type !== 'string') { json(res, 400, { error: 'bad cmd' }); return }
-        controlWindow.webContents.send('remote:cmd', { ...cmd, source: 'telefono' })
+        // session after the spread: a phone cannot speak for another one's holds
+        const session = sessions.sid(bearer(req), req.socket.remoteAddress ?? '')
+        controlWindow.webContents.send('remote:cmd', { ...cmd, source: 'telefono', session })
         json(res, 200, { ok: true })
       } catch {
         json(res, 400, { error: 'bad request' })
@@ -625,6 +663,12 @@ export function setupRemoteServer(
   })
 }
 
+// ponytail: no icons, the home screen draws a letter tile; add a PNG the day it matters
+const REMOTE_MANIFEST = JSON.stringify({
+  name: 'DJtoGraphikz Remote', short_name: 'DJG Remote', start_url: '/', display: 'standalone',
+  orientation: 'any', background_color: '#08080c', theme_color: '#08080c',
+})
+
 // ---- Mobile control page (vanilla, no build step) ----
 // NOTE: this is a TS template literal — the page must not contain backticks,
 // "${" or backslash escapes. All catalogs are built at runtime from /defs.
@@ -636,6 +680,11 @@ const REMOTE_PAGE = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>DJtoGraphikz Remote</title>
 <meta name="theme-color" content="#08080c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DJG Remote">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'><defs><clipPath id='r'><rect width='1024' height='1024' rx='220'/></clipPath></defs><g clip-path='url(%23r)'><rect width='1024' height='1024' fill='%230A0A0A'/><clipPath id='mk'><path clip-rule='evenodd' d='M0,0H1024V1024H0Z M0,431 h1024 v34 h-1024Z'/></clipPath><g clip-path='url(%23mk)'><g transform='translate(152,252)' fill='%23FFE600' fill-rule='evenodd'><path d='M0,0 H100 A100,100 0 0 1 200,100 V420 A100,100 0 0 1 100,520 H0 Z M72,72 V448 H100 A28,28 0 0 0 128,420 V100 A28,28 0 0 0 100,72 Z'/><path transform='translate(230,0)' d='M128,0 H200 V420 A100,100 0 0 1 0,420 V350 H72 V420 A28,28 0 0 0 128,420 Z'/><path transform='translate(460,0)' d='M260,170 H188 V100 A28,28 0 0 0 160,72 H100 A28,28 0 0 0 72,100 V420 A28,28 0 0 0 100,448 H160 A28,28 0 0 0 188,420 V332 H164 V372 L92,296 L164,220 V260 H260 V420 A100,100 0 0 1 160,520 H100 A100,100 0 0 1 0,420 V100 A100,100 0 0 1 100,0 H160 A100,100 0 0 1 260,100 Z'/></g></g></g></svg>">
 <style>
   :root {
@@ -667,6 +716,8 @@ const REMOTE_PAGE = `<!DOCTYPE html>
     touch-action:manipulation; transition:transform .12s;
   }
   button:active { transform:scale(.97); }
+  /* 150 ms on every tap: iOS ignores vibrate, so the finger gets its answer from the glass */
+  button.hit { background:var(--ink) !important; color:#000 !important; border-color:var(--ink) !important; transition:none; }
   button.on { border-color:var(--acc); color:var(--acc);
     background:rgba(0,255,136,.08); box-shadow:0 0 12px rgba(0,255,136,.18); }
   button:disabled { opacity:.35; }
@@ -762,6 +813,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s2); }
   .grid3 button { padding:12px 4px; font-size:12px; }
   .grid3 button.thumb { min-height:56px; color:#fff; text-shadow:0 1px 3px #000; }
+  #shaders button { overflow-wrap:anywhere; }
   .grid3 button.thumb.on { color:var(--acc); }
   .prow { display:flex; align-items:center; gap:var(--s3); }
   .plbl { width:78px; flex:none; font-size:11px; letter-spacing:1.2px; text-transform:uppercase;
@@ -771,9 +823,9 @@ const REMOTE_PAGE = `<!DOCTYPE html>
     font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums; }
   .maprow { display:flex; align-items:center; gap:var(--s3); margin:-6px 0 var(--s2) 0;
     padding-left:90px; }
-  .maprow select { flex:none; width:96px; min-height:40px; padding:6px 8px; font-size:12px;
+  .maprow select { flex:none; width:96px; min-height:44px; padding:6px 8px; font-size:12px;
     border-radius:8px; }
-  .maprow input { flex:1; height:38px; accent-color:var(--mute); }
+  .maprow input { flex:1; height:44px; accent-color:var(--mute); }
   .maprow select.lforate { width:64px; }
 
   /* ---- MIX ---- */
@@ -798,6 +850,8 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   .chainrow input { order:3; flex:1 0 100%; height:40px; }
   .chainrow button { flex:none; min-height:46px; min-width:46px; padding:0;
     background:var(--panel2); font-size:14px; border-radius:8px; }
+  /* remove: a gap from the arrows, and two taps (arm) — next to a reorder it took a post off mid-set */
+  .chainrow button.rm { margin-left:var(--s3); color:var(--danger); padding:0 8px; }
   .addgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s2);
     margin-top:var(--s2); }
   .addgrid button { min-height:44px; font-size:12px; color:var(--mute); border-radius:8px; }
@@ -917,7 +971,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   #panic { color:var(--danger); border:2px solid var(--danger); background:rgba(255,77,94,.10); }
   #panic.armed { border:1px dashed var(--armed); color:var(--armed); background:rgba(255,170,0,.12); }
   #tap { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0; }
-  #tap .micro { font-size:10px; }
+  #tap .micro { font-size:12px; }
   #bpm { font-size:22px; line-height:1.1; }
   #tabs { position:static; background:none; border:0; padding:14px 0 4px; gap:0; }
   #tabs button { min-height:48px; flex-direction:row; font-size:12px; font-weight:700; border-radius:0; color:var(--mute); }
@@ -943,7 +997,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
   .lookgrid[data-d="2"] .look { aspect-ratio:16/9; }
   .look .n { top:5px; left:5px; padding:1px 6px; border-radius:4px; background:rgba(0,0,0,.72); text-shadow:none; font-size:12px; font-weight:700; }
   .look .nm { font-size:13px; padding:4px 7px; background:rgba(0,0,0,.72); }
-  .lookgrid[data-d="4"] .look .nm { font-size:11px; padding:2px 4px; }
+  .lookgrid[data-d="4"] .look .nm { font-size:12px; padding:2px 4px; }
   .look.flash { border-color:var(--acc); box-shadow:inset 0 0 0 2px var(--acc); }
   .empty-note { border:1px dashed var(--line); border-radius:var(--r); padding:20px var(--s4); color:var(--mute); font-size:14px; line-height:1.5; }
   .empty-note { grid-column:1 / -1; }
@@ -1090,6 +1144,7 @@ const REMOTE_PAGE = `<!DOCTYPE html>
     <section id="tab-fx" hidden>
       <details id="pwrap" class="fold"><summary id="pname">Parametri</summary><button id="magic" style="width:100%;margin-bottom:8px">MAGIC MAPPING</button><div id="params"></div></details>
       <div id="favwrap" hidden><div class="sect">&#9733; Preferiti</div><div class="grid3" id="favs"></div></div>
+      <div id="shwrap" hidden><div class="sect">Shader ISF</div><div class="grid3" id="shaders"></div></div>
       <div id="fxgroups"></div>
       <div id="fxcats" class="pin"></div>
     </section>
@@ -1406,6 +1461,13 @@ document.addEventListener('pointerdown', function(e){
   if (t && t.type === 'range' && t.dataset.dk) { dragging[t.dataset.dk] = true; dragPtr[e.pointerId] = t.dataset.dk }
   if (t && t.closest && t.closest('button')) buzz(10)
 }, { passive: true })
+// on click, not pointerdown: a thumb scrolling over the grid must not flash every button it crosses
+document.addEventListener('click', function(e){
+  const b = e.target && e.target.closest && e.target.closest('button')
+  if (!b || b.disabled) return
+  b.classList.add('hit')
+  setTimeout(function(){ b.classList.remove('hit') }, 150)
+}, true)
 // 800 ms later, not at once: a poll in flight carried the old value and the
 // slider jumped back for a moment; and lifting another finger (BLACK during a
 // crossfader drag) must not drop the shield on the fader either
@@ -1639,6 +1701,26 @@ function renderFavs(ids){
   $('favwrap').hidden = !Object.keys(favBtns).length
   paintThumbs()
 }
+// the ISF library of the computer (~/.djtographikz/isf), by file name; rebuilt only when the list changes
+let shBtns = {}
+function renderShaders(names, active){
+  local.shader = active
+  const sig = names.join('|')
+  if (prev.shaders !== sig) {
+    prev.shaders = sig
+    const grid = $('shaders')
+    grid.textContent = ''
+    shBtns = {}
+    names.forEach(function(n){
+      const b = el('button', '', n)
+      b.addEventListener('click', function(){ cmd({ type: 'shader', value: n }) })
+      shBtns[n] = b
+      grid.appendChild(b)
+    })
+    $('shwrap').hidden = !names.length
+  }
+  for (const n in shBtns) shBtns[n].classList.toggle('on', n === active)
+}
 let thumbsFetching = false
 async function refreshThumbs(rev){
   if (thumbsFetching) return
@@ -1727,8 +1809,9 @@ function rebuildPostUI(e){
     const dn = el('button', '', String.fromCharCode(8595))
     dn.disabled = idx === active.length - 1
     dn.addEventListener('click', function(){ cmd({ type: 'postMove', value: { id: id, delta: 1 } }) })
-    const rm = el('button', '', String.fromCharCode(10005))
-    rm.addEventListener('click', function(){ cmd({ type: 'post', value: id }) })
+    const rm = el('button', 'rm', String.fromCharCode(10005))
+    rm.setAttribute('aria-label', 'Rimuovi ' + postLabel(id))
+    arm(rm, 'RIMUOVI', function(){ cmd({ type: 'post', value: id }) })
     row.appendChild(up); row.appendChild(dn); row.appendChild(rm)
     chain.appendChild(row)
     chainEls[id] = r
@@ -1753,7 +1836,7 @@ function postLabel(id){
 }
 function postLabelFx(id){ const f = (defs.effects || []).find(function(x){ return x.id === id }); return f ? f.label : '' }
 function fxLabel(e){
-  if (e.customShader) return 'Shader'
+  if (e.customShader) return local.shader || 'Shader'
   const list = defs.effects || []
   for (let i = 0; i < list.length; i++) if (list[i].id === e.activeEffect) return list[i].label
   return e.activeEffect || '—'
@@ -1826,6 +1909,7 @@ function renderExt(x, e, bpm){
     setText($('vjinfo'), (local.autovj ? 'Fase ' + x.phase + ' · ' : '') + x.scenes + ' scene salvate per questo genere')
     renderOverlays(x.overlays || [])
     renderFavs(x.favs || [])
+    renderShaders(x.shaders || [], x.shader || '')
     // AUTO in the strip: a tap on an effect or a look switches the Auto VJ off with no sign outside LIVE
     setText($('ver'), local.autovj ? 'AUTO' : '')
     // the desktop shows 'Audio perso' only while it retries; 'stopped' is a choice
@@ -1937,7 +2021,6 @@ async function pollOnce(){
   const wall = $('wall')
   if (e.blackout) wall.dataset.s = 'black'; else if (e.frozen) wall.dataset.s = 'freeze'; else delete wall.dataset.s
   setText($('wkick'), e.blackout ? 'BLACK' : e.frozen ? 'FREEZE' : '')
-  setText($('wname'), fxLabel(e))
 
   // AutoVJ: desktop is the source of truth; optimistic tap corrected here
   if (j.vj) {
@@ -1950,12 +2033,15 @@ async function pollOnce(){
   // a partial payload in one section must not stop the rest of the page
   try { renderSeq(j.seq) } catch (_) {}
   try { renderExt(j.ext, e, bpm) } catch (_) {}
+  setText($('wname'), fxLabel(e))   // after renderExt: it names the ISF on the wall
 
   // FX: active effect highlight + params
-  if (prev.fx !== e.activeEffect) {
-    prev.fx = e.activeEffect
-    for (const k in fxBtns) fxBtns[k].classList.toggle('on', k === e.activeEffect)
-    for (const k in favBtns) favBtns[k].classList.toggle('on', k === e.activeEffect)
+  // an ISF on the wall lights its own button: the stock effect under it is not on air
+  const onFx = e.customShader ? '' : e.activeEffect
+  if (prev.fx !== onFx) {
+    prev.fx = onFx
+    for (const k in fxBtns) fxBtns[k].classList.toggle('on', k === onFx)
+    for (const k in favBtns) favBtns[k].classList.toggle('on', k === onFx)
   }
   const psig = (e.paramDefs || []).map(function(d){ return d.key }).join(',') + '|' + e.activeEffect + '|' + (e.customShader ? 's' : '')
   if (prev.psig !== psig) { prev.psig = psig; rebuildParams(e) }
@@ -2139,7 +2225,14 @@ function wireStatic(){
   })
   $('bpmhalf').addEventListener('click', function(){ cmd({ type: 'bpmScale', value: 0.5 }).then(poll) })
   $('bpmdouble').addEventListener('click', function(){ cmd({ type: 'bpmScale', value: 2 }).then(poll) })
-  const nudge = function(d){ if (local.bpm) cmd({ type: 'bpmSet', value: Math.round(local.bpm) + d }).then(poll) }
+  // local.bpm moves at once: three fast taps were three sends of the same +1
+  // (the poll that updates it comes back ~120 ms later)
+  const nudge = function(d){
+    if (!local.bpm) return
+    local.bpm = Math.max(60, Math.min(300, Math.round(local.bpm) + d))
+    setText($('bpm'), String(local.bpm))
+    cmd({ type: 'bpmSet', value: local.bpm }).then(poll)
+  }
   $('bpmminus').addEventListener('click', function(){ nudge(-1) })
   $('bpmplus').addEventListener('click', function(){ nudge(1) })
 
