@@ -87,6 +87,10 @@ const TRANSITION_TYPES: Record<TransitionType, true> = {
 }
 
 // What a remote command may name; anything else is dropped before the engine
+// ponytail: a minute covers a held breakdown; a lost release ends there, not at the end of the set
+const REMOTE_HOLD_MAX_MS = 60_000
+const remoteHolds = new Map<string, ReturnType<typeof setTimeout>>()
+
 const KNOWN: Known = {
   effects: new Set(ALL_EFFECTS.map(fx => fx.id)),
   posts: new Set(REMOTE_POSTS.map(p => p.id)),
@@ -118,6 +122,7 @@ function cmdToastLabel(type: string, v: any): string {
     case 'seqStop': return 'Scaletta stop'
     case 'tap': return 'Tap BPM'
     case 'panic': return 'PANIC'
+    case 'panicUndo': return 'PANIC annullato'
     case 'paletteStep': return 'Palette ' + (v > 0 ? 'avanti' : 'indietro')
     case 'bpmMode': return `BPM ${v}`
     case 'bpmScale': return v < 1 ? 'BPM x1/2' : 'BPM x2'
@@ -1130,6 +1135,7 @@ export function App() {
     brightness: number; blackout: boolean; frozen: boolean
     seq: { list: Sequence; step: number } | null
   } | null>(null)
+  const panicUndoFn = useRef<() => void>(() => {})
   const seqNow = useRef(seqPlayer)
   seqNow.current = seqPlayer
   const panic = useCallback(() => {
@@ -1158,9 +1164,9 @@ export function App() {
     engine.setIntensity(0); setIntensity(0)
     engine.setBeatRoll(0); setBeatRollUi(0)
     seqPlayer.stop()
-    pushToast(`PANIC · post, crossfade, intensità e beat-roll azzerati${u.vj ? ', Auto VJ spento' : ''}${u.seq ? ', scaletta fermata' : ''}`, 'panic-undo', {
-      label: 'Annulla',
-      fn: () => {
+    // the toast's Annulla and the phone's ANNULLA: once, whichever comes first
+    panicUndoFn.current = () => {
+        if (panicUndo.current !== u) return
         engine.applyPreset(u.preset)
         engine.setIntensity(u.intensity); setIntensity(u.intensity)
         engine.setBeatRoll(u.roll as 0 | 4 | 8 | 16); setBeatRollUi(u.roll)
@@ -1170,7 +1176,10 @@ export function App() {
         if (u.vj) { toggleVJ(true); if (u.held) toggleVJHold(true) }
         if (u.seq) seqNow.current.start(u.seq.list, u.seq.step)
         panicUndo.current = null   // spent: a later P must snapshot afresh
-      },
+    }
+    pushToast(`PANIC · post, crossfade, intensità e beat-roll azzerati${u.vj ? ', Auto VJ spento' : ''}${u.seq ? ', scaletta fermata' : ''}`, 'panic-undo', {
+      label: 'Annulla',
+      fn: () => panicUndoFn.current(),
     })
   }, [engine, toggleVJ, toggleVJHold, seqPlayer.stop])
 
@@ -1401,8 +1410,13 @@ export function App() {
     // The phone sends a press and a release, so a look or a post-FX held with
     // a thumb behaves like a held key. `hold` names the press; `release`
     // undoes it if it lasted.
-    if (cmd.type === 'release') { momentary.release(`remote:${v}`, cmd.heldMs); return }
+    if (cmd.type === 'release') { clearTimeout(remoteHolds.get(v)); remoteHolds.delete(v); momentary.release(`remote:${v}`, cmd.heldMs); return }
     if (cmd.hold) {
+      // A phone that dies mid-hold never sends the release, and the strobe
+      // stays on the wall. The phone retries it; past this the app lets go.
+      const key = cmd.hold
+      clearTimeout(remoteHolds.get(key))
+      remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(`remote:${key}`) }, REMOTE_HOLD_MAX_MS))
       if (cmd.type === 'look') {
         const before = engine.createPreset('prima del richiamo')
         const vjWas = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
@@ -1421,6 +1435,7 @@ export function App() {
 
     switch (cmd.type) {
         case 'panic': panic(); break
+        case 'panicUndo': panicUndoFn.current(); break
         case 'effect': toggleVJ(false); pickEffect(engine, v); break
         case 'post': engine.togglePost(v); break
         case 'postClear': engine.setActivePosts([]); break

@@ -9,7 +9,7 @@ interface RemoteModalProps {
 
 /** QR + pairing code for the phone remote. Server runs in the main process. */
 export function RemoteModal({ onClose }: RemoteModalProps) {
-  type Info = { url: string; code: string; obsUrl: string }
+  type Info = { url: string; code: string; obsUrl: string; phones?: number }
   const [info, setInfo] = useState<Info | null>(null)
   const [qr, setQr] = useState('')
   const [copied, setCopied] = useState(false)
@@ -39,7 +39,7 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
       window.api.getRemoteInfo().then(d => {
         const s = shown.current
         if (!s || s.url !== d.url) { load(d).catch(() => { /* next tick */ }); return }
-        if (s.code !== d.code || s.obsUrl !== d.obsUrl) { shown.current = d; setInfo(d) }
+        if (s.code !== d.code || s.obsUrl !== d.obsUrl || s.phones !== d.phones) { shown.current = d; setInfo(d) }
       }).catch(() => { /* next tick */ })
     }, 3000)
     return () => clearInterval(t)
@@ -81,6 +81,9 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
               letterSpacing: '8px', color: 'var(--accent)',
             }}>
               {info.code}
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+              Telefoni collegati: {info.phones ?? 0} di 4 · il quinto scollega il più vecchio
             </div>
             {/* I2: the same output page for OBS (Browser Source) or a browser on
                 another computer. Second render: it costs GPU to whoever opens it. */}
