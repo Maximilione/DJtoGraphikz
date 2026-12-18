@@ -142,7 +142,7 @@
   #strip #blackout { font-size:18px; }
   #blackout { border-color:var(--mute); }
   /* filled when on: a tint on black was not readable, and these two stop the wall */
-  #blackout.on { background:var(--danger); border-color:var(--danger); color:#000; box-shadow:0 0 12px rgba(255,68,85,.25); }
+  #blackout.on { background:var(--danger); border-color:var(--danger); color:#000; }
   #freeze { color:var(--frozen); border-color:var(--frozen); }
   #freeze.on { background:var(--frozen); border-color:var(--frozen); color:#000; }
   #panic { margin-left:10px; color:var(--danger); border:2px solid var(--danger); }
@@ -249,6 +249,8 @@
     font-family:ui-monospace,monospace; }
   .seg button.on { background:var(--panel3); color:var(--ink); box-shadow:inset 0 -2px 0 var(--ink); }
   .seg button + button { border-left:1px solid var(--line); }
+  /* labels stay clear of the cell edges (MANUALE, EFFETTO); #blend keeps the UA inset, 5 to a row */
+  #bpmmode button, #vdmode button { padding:0 var(--s3); }
   /* 10 modes on one row overflowed a hidden box: luma and audio were unreachable in portrait */
   #blend { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); }
   #blend button { font-size:11px; }
@@ -311,6 +313,61 @@
     #tabs button { min-height:42px; }
     #wall .wrow { min-height:36px; }
     #wname { font-size:17px; }
+  }
+
+  /* ---- tablet: LIVE and MIX always open side by side, the tabs pick only the third panel ----
+     min-height keeps phones in landscape (<=500px tall) out. #app becomes the grid; main and
+     #dock step aside (display:contents) so their children are placed directly. */
+  @media (min-width: 768px) and (min-height: 600px) {
+    :root { --dock:0px; }
+    #app { display:grid; height:100vh; height:100dvh; overflow:hidden;
+      grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+      grid-template-rows:auto minmax(0,1.25fr) auto minmax(0,1fr) auto;
+      grid-template-areas:"head head" "live mix" "tabs tabs" "slot slot" "strip strip"; }
+    main, #dock { display:contents; }
+    #wall { grid-area:head; position:relative; display:grid; align-items:center;
+      grid-template-columns:minmax(0,1fr) minmax(280px,.9fr); column-gap:32px;
+      padding:calc(8px + env(safe-area-inset-top)) var(--s4) 4px; }
+    #wall .wrow { grid-column:1; }
+    #wall .srow2 { grid-column:2; }
+    #nrg, #lost { grid-column:1 / -1; }
+    #lost { margin:6px calc(-1 * var(--s4)) 0; }
+    /* the [hidden] of a tab click stops at the slot: LIVE and MIX never close here */
+    #tab-live[hidden], #tab-mix[hidden] { display:flex !important; }
+    #tab-live { grid-area:live; border-right:1px solid var(--line); }
+    #tab-mix { grid-area:mix; }
+    #tab-fx, #tab-color, #tab-setup { grid-area:slot; }
+    main > section { min-height:0; overflow-y:auto; overscroll-behavior:contain;
+      padding:calc(var(--s3) + 3px) var(--s4) 0; }
+    main > section > * { flex-shrink:0; }
+    /* the pins of the columns line up into one bar over the safety row */
+    .pin { bottom:0; margin-left:calc(-1 * var(--s4)); margin-right:calc(-1 * var(--s4));
+      padding:var(--s2) var(--s4); border-radius:0; border-left:0; border-right:0; }
+    #tabs #tb_live, #tabs #tb_mix { display:none; }
+    #tabs { grid-area:tabs; padding:0 var(--s4); background:var(--panel);
+      border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+    #tabs button { flex:0 1 160px; }
+    #tabs button.on { box-shadow:inset 0 -3px 0 var(--ink); }
+    #tabs #tap { flex:none; min-width:120px; margin-left:auto; flex-direction:row; gap:var(--s2); border-right:1px solid var(--line); }
+    #strip { grid-area:strip; background:var(--panel); border-top:1px solid var(--line);
+      padding:var(--s2) var(--s4) calc(var(--s2) + env(safe-area-inset-bottom)); }
+    /* the slot is as wide as the screen: effects and palettes spread instead of stretching */
+    #tab-fx .grid3 { grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); }
+    #fxcats { padding:var(--s2) var(--s4); }
+    .palgrid { grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); }
+    #tab-setup > * { max-width:640px; }
+  }
+  /* landscape tablet: three columns, the tabs head the third */
+  @media (min-width: 768px) and (min-height: 600px) and (orientation: landscape) {
+    #app { grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+      grid-template-rows:auto auto minmax(0,1fr) auto;
+      grid-template-areas:"head head head" "live mix tabs" "live mix slot" "strip strip strip"; }
+    #tab-mix { border-right:1px solid var(--line); }
+    #tabs { border-top:0; padding:0 var(--s2); }
+    #tabs button { flex:1; }
+    #tabs #tap { min-width:96px; border-right:0; }
+    #tab-fx .grid3 { grid-template-columns:repeat(3,1fr); }
+    .palgrid { grid-template-columns:repeat(2,1fr); }
   }
 </style>
 </head>
@@ -777,7 +834,7 @@ function buildStatic(){
   const pick = function(c, chip){
     wrap.querySelectorAll('[data-c]').forEach(function(n){ n.hidden = c !== null && n.dataset.c !== c })
     chips.querySelectorAll('button').forEach(function(b){ b.classList.toggle('on', b === chip) })
-    window.scrollTo(0, 0)
+    window.scrollTo(0, 0); $('tab-fx').scrollTop = 0   // on the tablet the column scrolls, not the page
   }
   ;[null].concat(cats).forEach(function(c){
     const b = el('button', c === null ? 'on' : '', c === null ? 'Tutti' : c)
@@ -1618,20 +1675,29 @@ function wireStatic(){
   const tabs = ['live', 'fx', 'mix', 'color', 'setup']
   const scrolls = {}
   let cur = 'live'
+  const show = function(t){
+    scrolls[cur] = window.scrollY
+    tabs.forEach(function(o){
+      $('tab-' + o).hidden = o !== t
+      $('tb_' + o).classList.toggle('on', o === t)
+    })
+    cur = t
+    window.scrollTo(0, scrolls[t] || 0)
+  }
   tabs.forEach(function(t){
     $('tb_' + t).addEventListener('click', function(){
-      scrolls[cur] = window.scrollY
-      tabs.forEach(function(o){
-        $('tab-' + o).hidden = o !== t
-        $('tb_' + o).classList.toggle('on', o === t)
-      })
-      cur = t
-      window.scrollTo(0, scrolls[t] || 0)
+      show(t)
       // the FX tab fetches its thumbnails once visible; on the live stream no poll may come
       if (t === 'fx' && srvThumbsRev !== thumbsRev) refreshThumbs(srvThumbsRev)
       pollSoon()
     })
   })
+  // tablet: LIVE and MIX are columns (CSS keeps them open), the third panel must never be empty.
+  // show(), not a click: before pairing a click would poll without a token
+  const tablet = matchMedia('(min-width: 768px) and (min-height: 600px)')
+  const slot = function(){ if (tablet.matches && (cur === 'live' || cur === 'mix')) show('fx') }
+  tablet.addEventListener('change', slot)
+  slot()
 }
 
 wireStatic()
