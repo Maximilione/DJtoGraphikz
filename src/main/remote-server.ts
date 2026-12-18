@@ -679,8 +679,9 @@ const REMOTE_PAGE = `<!DOCTYPE html>
     /* pan-y: a swipe that starts on a slider still scrolls the page (MIX is all sliders) */
     touch-action:pan-y;
   }
-  /* the two performance faders keep the old rule: a slightly diagonal drag must not turn into a scroll */
-  #xfade, #master { touch-action:pan-x; }
+  /* the two performance faders move by drag only (relFader): their row takes the finger, never the page */
+  #xfade, #master { pointer-events:none; }
+  .xrow, #wall .srow2 { touch-action:none; }
   .row { display:flex; gap:var(--s2); align-items:center; }
   .row > * { flex:1; }
 
@@ -1330,6 +1331,38 @@ function wireRange(inp, key, make, valEl){
   }, { passive: true })
   inp.addEventListener('change', function(){ flush(key, make(parseFloat(inp.value))) })
   fill(inp)
+}
+// Master and crossfader follow how far the finger moves, never where it
+// lands: a touch on the track jumped the master to 10% or cut the crossfade
+// dead. The input takes no pointer (CSS); its row does, and feeds the input
+// the same input/change events wireRange already listens to.
+function relFader(inp){
+  const row = inp.parentNode
+  let id = null, x0 = 0, v0 = 0, w = 1, moved = false
+  row.addEventListener('pointerdown', function(ev){
+    if (id !== null) return
+    id = ev.pointerId; x0 = ev.clientX; v0 = parseFloat(inp.value); moved = false
+    w = inp.getBoundingClientRect().width || 1
+    dragging[inp.dataset.dk] = true; dragPtr[id] = inp.dataset.dk
+    try { row.setPointerCapture(id) } catch (_) {}
+  })
+  row.addEventListener('pointermove', function(ev){
+    if (ev.pointerId !== id) return
+    const lo = parseFloat(inp.min), hi = parseFloat(inp.max)
+    const v = Math.max(lo, Math.min(hi, v0 + (ev.clientX - x0) / w * (hi - lo)))
+    const before = inp.value
+    inp.value = v
+    if (inp.value === before) return
+    moved = true
+    inp.dispatchEvent(new Event('input'))
+  })
+  const end = function(ev){
+    if (ev.pointerId !== id) return
+    id = null
+    if (moved) inp.dispatchEvent(new Event('change'))
+  }
+  row.addEventListener('pointerup', end)
+  row.addEventListener('pointercancel', end)
 }
 // Poll-side updates: never touch a slider the user is dragging
 function setRange(inp, v){
@@ -2048,6 +2081,8 @@ function wireStatic(){
   wireRange($('master'), 'master', function(v){ return { type: 'brightness', value: v } })
   $('master').addEventListener('input', function(){ $('master_v').textContent = Math.round(this.value * 100) + '%' })
   wireRange($('xfade'), 'xfade', function(v){ return { type: 'crossfade', value: v } })
+  relFader($('master'))
+  relFader($('xfade'))
   wireRange($('mblur'), 'mblur', function(v){ return { type: 'motionBlur', value: v } }, $('mblur_v'))
   wireRange($('msoft'), 'msoft', function(v){ return { type: 'maskSoft', value: v } }, $('msoft_v'))
   wireRange($('intens'), 'intens', function(v){ return { type: 'intensity', value: v } }, $('intens_v'))
