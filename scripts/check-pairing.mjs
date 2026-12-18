@@ -7,7 +7,7 @@
  *   node scripts/check-pairing.mjs
  */
 import { build } from 'esbuild'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, rmSync, readFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -23,6 +23,9 @@ await build({
   entryPoints: [join(REPO, 'src/main/remote-server.ts')], bundle: true, format: 'cjs', platform: 'node',
   outfile: bundle, logLevel: 'silent',
   plugins: [{ name: 'no-electron', setup(b) {
+    // Vite's ?raw (the phone page): the file's text
+    b.onResolve({ filter: /\?raw$/ }, a => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: 'raw' }))
+    b.onLoad({ filter: /.*/, namespace: 'raw' }, a => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' }))
     b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
   } }],

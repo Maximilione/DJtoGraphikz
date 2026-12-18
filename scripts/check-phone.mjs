@@ -206,6 +206,9 @@ await build({
   entryPoints: [join(REPO, 'src/main/remote-server.ts')], bundle: true, format: 'cjs', platform: 'node',
   outfile: rsBundle, logLevel: 'silent',
   plugins: [{ name: 'no-electron', setup(b) {
+    // Vite's ?raw (the phone page): the file's text
+    b.onResolve({ filter: /\?raw$/ }, a => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: 'raw' }))
+    b.onLoad({ filter: /.*/, namespace: 'raw' }, a => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' }))
     b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
   } }],
@@ -250,15 +253,10 @@ check('stato per il telefono: senza shader resta false, deck sporco o assente no
   assert.equal(phoneState(null), null)
 })
 
-// ---- the page itself: a syntax error in the template is a blank phone at the gig ----
-// The page is a TS template literal with no interpolation (see the NOTE above
-// REMOTE_PAGE), so its source text is the string the phone gets.
+// ---- the page itself: a syntax error in it is a blank phone at the gig ----
+// src/main/remote-page.html is served as is (imported ?raw), so its text is what the phone gets.
 check('pagina del telefono: lo <script> passa node --check', () => {
-  const src = readFileSync(join(REPO, 'src/main/remote-server.ts'), 'utf8')
-  const m = src.match(/const REMOTE_PAGE = `([^`]*)`/)
-  assert.ok(m, 'REMOTE_PAGE non trovata o contiene un backtick')
-  const page = m[1]
-  assert.ok(!page.includes('${'), 'la pagina non deve interpolare')
+  const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x => x[1])
   assert.equal(scripts.length, 1)
   const f = join(out, 'page.js')
