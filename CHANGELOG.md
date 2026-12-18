@@ -4,6 +4,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.95.0-beta] — 2026-12-18
+
+### Changed
+- **Telefono più sicuro dal vivo (T1)** (30c2451):
+  - **TAP fuori dalla fila di sicurezza**: si batte 4-8 volte di fila e stava tra BLACK e FREEZE. Ora è in fondo alla barra delle schede, dove un pollice che scivola cambia solo scheda.
+  - **PANIC si annulla dal telefono**: dopo la conferma il tasto diventa ANNULLA per 5 s e rimette tutto com'era, come l'Annulla del toast sul computer.
+  - **Il telefono scollegato dice perché**: "si è collegato un altro telefono (al massimo 4)" oppure "hanno generato un codice nuovo", invece di tornare in silenzio alla schermata del codice. La finestra Remote mostra quanti telefoni sono collegati.
+  - **Lo schermo resta acceso** finché la pagina è aperta (un video muto in loop; il blocco schermo standard dei browser vuole HTTPS e il remote è HTTP).
+  - **Un effetto tenuto premuto non resta acceso**: se il rilascio non arriva il telefono lo rimanda fino a tre volte, e in ogni caso l'app lo lascia dopo 60 s.
+### Fixed
+- Pagina del telefono: nessun errore se uno stato arriva senza colori (30c2451).
+
 ## [0.94.4-beta] — 2026-12-18
 
 ### Fixed
