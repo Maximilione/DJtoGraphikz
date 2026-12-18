@@ -200,6 +200,32 @@ check('oltre il massimo esce il telefono piu\' vecchio; clear li toglie tutti', 
   assert.equal(s.count, 0)
 })
 
+check('abbinamenti salvati su disco: sopravvivono al riavvio, senza mai scrivere un token', () => {
+  let saves = 0
+  const a = new Sessions(() => {}, () => saves++)
+  const t1 = a.add('192.168.1.20'), t2 = a.add('192.168.1.21')
+  assert.equal(saves, 2, 'ogni abbinamento si salva')
+  const disk = JSON.parse(JSON.stringify(a.saved()))
+  const text = JSON.stringify(disk)
+  assert.ok(!text.includes(t1) && !text.includes(t2), 'sul disco solo hash')
+  const b = new Sessions()
+  b.restore(disk)
+  assert.ok(b.has(t1, '192.168.1.20') && b.has(t2, '192.168.1.21'), 'dopo il riavvio il telefono resta abbinato')
+  assert.ok(!b.has(t1, '192.168.1.66'), 'e sempre solo dal suo indirizzo')
+  assert.ok(!b.has(disk[0].hash, '192.168.1.20'), 'l\'hash letto dal file non vale come token')
+  a.clear()
+  assert.equal(saves, 3, 'Nuovo codice svuota anche il file')
+  assert.deepEqual(a.saved(), [])
+  const c = new Sessions()
+  c.restore([null, { hash: 'zz', ip: '1.2.3.4' }, { hash: disk[0].hash }, 'x', { hash: disk[0].hash, ip: '192.168.1.20' }])
+  assert.equal(c.count, 1, 'le voci rovinate si scartano')
+  c.restore({ not: 'a list' })
+  assert.equal(c.count, 1)
+  const many = Array.from({ length: MAX_SESSIONS + 3 }, (_, i) => ({ hash: String(i % 10).repeat(64), ip: ip(i) }))
+  c.restore(many)
+  assert.equal(c.count, MAX_SESSIONS, 'mai piu\' di MAX_SESSIONS dal file')
+})
+
 rmSync(out, { recursive: true, force: true })
 if (failed) { console.log(`\n${failed} fallite`); process.exit(1) }
 console.log('\ncheck-pairing: tutto ok')

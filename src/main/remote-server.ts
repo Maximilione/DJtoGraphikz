@@ -1,8 +1,9 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { createServer, type IncomingMessage, type ServerResponse } from 'http'
-import { randomBytes, randomInt, timingSafeEqual } from 'crypto'
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import { networkInterfaces } from 'os'
 import { readFile } from 'fs/promises'
+import { readFileSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { AUDIO_SOURCES } from '../engine/EffectParams'
 import { encodeEvent, feedStalled, tokenFromRequest, type FeedMark } from '../shared/obsWire'
@@ -109,46 +110,70 @@ const NOSLEEP_MP4 = Buffer.from('AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAM
  * Paired phones. A token is worth something only from the address that paired
  * it: it travels in clear over HTTP on the venue wifi, and a sniffed one used
  * to drive the wall from any other host. (A phone whose DHCP lease changes
- * pairs again.) Pure: scripts/check-pairing.mjs drives it.
+ * pairs again.) Only a hash of each token is kept, so the list can sit on
+ * disk and survive a restart (a crash mid-set used to send every phone back
+ * to the code screen) without the file being a key. Pure: check-pairing.mjs.
  */
+export type SavedSession = { hash: string; ip: string }
+const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex')
+const HASH_RE = /^[0-9a-f]{64}$/
+
 export class Sessions {
-  private list: { token: string; ip: string }[] = []
+  private list: SavedSession[] = []
   // Why a token stopped working, so the phone can say it instead of dropping
   // to the code screen in silence mid-set. Bounded: a few pairings a night.
   private gone = new Map<string, 'replaced' | 'reset'>()
 
-  /** @param onPair the code that let this phone in is spent: the owner changes it */
-  constructor(private onPair: () => void = () => {}) {}
+  /**
+   * @param onPair the code that let this phone in is spent: the owner changes it
+   * @param onChange the list changed: the owner saves `saved()`
+   */
+  constructor(private onPair: () => void = () => {}, private onChange: () => void = () => {}) {}
 
   /** A new token for `ip`; past MAX_SESSIONS the oldest phone is dropped */
   add(ip: string): string {
     const token = randomBytes(24).toString('hex')
-    this.list.push({ token, ip })
-    if (this.list.length > MAX_SESSIONS) this.forget(this.list.shift()!.token, 'replaced')
+    this.list.push({ hash: tokenHash(token), ip })
+    if (this.list.length > MAX_SESSIONS) this.forget(this.list.shift()!.hash, 'replaced')
     this.onPair()
+    this.onChange()
     return token
   }
 
   has(token: string, ip: string): boolean {
     if (token === '') return false
+    const h = tokenHash(token)
     // ponytail: linear scan is fine at 4 tokens; each compare stays timing-safe
     let ok = false
-    for (const s of this.list) if (safeEqual(token, s.token) && s.ip === ip) ok = true
+    for (const s of this.list) if (safeEqual(h, s.hash) && s.ip === ip) ok = true
     return ok
   }
 
   /** Why `token` is no longer valid, if it once was */
   why(token: string): 'replaced' | 'reset' | undefined {
-    for (const [t, r] of this.gone) if (safeEqual(token, t)) return r
+    const h = tokenHash(token)
+    for (const [t, r] of this.gone) if (safeEqual(h, t)) return r
     return undefined
   }
 
   get count(): number { return this.list.length }
 
-  clear(): void { for (const s of this.list) this.forget(s.token, 'reset'); this.list = [] }
+  clear(): void { for (const s of this.list) this.forget(s.hash, 'reset'); this.list = []; this.onChange() }
 
-  private forget(token: string, why: 'replaced' | 'reset'): void {
-    this.gone.set(token, why)
+  /** What goes on disk: hashes and addresses, never a token */
+  saved(): SavedSession[] { return this.list.map(s => ({ ...s })) }
+
+  /** Back from disk; anything malformed is dropped, the newest MAX_SESSIONS kept */
+  restore(raw: unknown): void {
+    if (!Array.isArray(raw)) return
+    this.list = raw
+      .filter((s): s is SavedSession => !!s && typeof s.hash === 'string' && HASH_RE.test(s.hash) && typeof s.ip === 'string' && s.ip.length > 0 && s.ip.length < 64)
+      .map(s => ({ hash: s.hash, ip: s.ip }))
+      .slice(-MAX_SESSIONS)
+  }
+
+  private forget(hash: string, why: 'replaced' | 'reset'): void {
+    this.gone.set(hash, why)
     if (this.gone.size > 32) this.gone.delete(this.gone.keys().next().value!)
   }
 }
@@ -158,7 +183,14 @@ const newPairingCode = () => String(randomInt(0, 1000000)).padStart(6, '0')
 // One code, one phone: whoever read the code off the screen (or over a
 // shoulder) could pair again and again, each time pushing the oldest phone
 // out. The Remote window re-reads the code while open.
-const sessions = new Sessions(() => { pairingCode = newPairingCode() })
+// On disk under userData, so the phones stay paired across a restart; set in
+// setupRemoteServer (app paths are not ready at import).
+let sessionsFile = ''
+const sessions = new Sessions(() => { pairingCode = newPairingCode() }, () => {
+  if (!sessionsFile) return
+  try { writeFileSync(sessionsFile, JSON.stringify(sessions.saved()), { mode: 0o600 }) }
+  catch (e) { console.warn('[Remote] sessioni non salvate:', (e as Error).message) }
+})
 // The code changes at every global lock: a guesser never gets to cross codes
 // off a list. The Remote window re-reads it while open.
 const pairGuard = new PairGuard(() => {
@@ -336,6 +368,8 @@ export function setupRemoteServer(
   replayOutput: (send: (channel: string, ...args: unknown[]) => void) => void = () => {},
 ) {
   pairingCode = newPairingCode()
+  sessionsFile = join(app.getPath('userData'), 'remote-sessions.json')
+  try { sessions.restore(JSON.parse(readFileSync(sessionsFile, 'utf8'))) } catch { /* first run or unreadable: no phones */ }
 
   // The handler is async: a throw in it was an unhandledRejection in main and
   // a client (OBS) left hanging. One catch here closes the request instead.
