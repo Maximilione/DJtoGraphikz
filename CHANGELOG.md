@@ -4,6 +4,21 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.96.0-beta] — 2026-12-18
+
+### Added
+- **Telefono alla pari col computer (T4)**: beat-roll 1/4·1/8·1/16, "tieni scena" dell'Auto VJ, blackout e freeze anche tenuti premuti, Intensità in LIVE con tasto MAX, velocità degli LFO, Magic Mapping, transizione a tempo, velocità del cambio colore, pan della camera e Impatto, sensibilità audio (3833492).
+- **Salvare un look dal telefono (T5)**: tieni premuto un pad vuoto del Look Bank; non sovrascrive mai un look esistente (3833492).
+- **Stato in diretta (T6)**: il telefono riceve lo stato appena cambia (SSE, fino a 10 volte al secondo) invece di chiederlo ogni 1,5 s; il poll resta di riserva. In testata un puntino batte col beat e una barra mostra l'energia. Nuova suite `yarn check:phonelive` (59d8ea9).
+- **Shader ISF dal telefono (T8)**: griglia degli shader caricati nella scheda EFFETTI (e4a44de).
+- **Aggiungi a Home**: la pagina si apre a tutto schermo (e4a44de).
+
+### Changed
+- **Gli abbinamenti sopravvivono al riavvio (T2)**: su disco solo l'impronta dei token, legata all'indirizzo; «Scollega tutti» svuota anche il file (3833492).
+- **Master e crossfader si muovono solo trascinando (T3)**: un tocco sul binario non li fa più saltare (3833492).
+- **Cataloghi aggiornati (T7)**: palette e plugin aggiunti a serata in corso arrivano al telefono; un cambio del Look Bank riscarica solo i look (`/looks`) (59d8ea9).
+- **Rifiniture (T9)**: ±1 BPM conta i tocchi rapidi; la ✕ dei post è staccata e vuole due tocchi; bersagli ≥44 px e testo ≥12 px; lampo sul tasto premuto (iOS non vibra); lo stesso look tenuto da due telefoni non si annulla più a vicenda; `/pair` rifiuta pagine di altri siti; `/state` manda solo i parametri dell'effetto in onda (da 24 kB a 4 kB a fine serata); `check:phone` controlla anche la sintassi dello script della pagina (e4a44de).
+
 ## [0.95.0-beta] — 2026-12-18
 
 ### Changed
