@@ -1,60 +1,36 @@
 # DJtoGraphikz — TODO
 
-Riordinato per priorità il 2026-12-03; rivisto il 2026-12-17 a v0.93.0-beta: le voci chiuse sono in ARCHIVIO, qui solo quelle aperte. Raccoglie in un posto solo
-le voci aperte di questo file, di `plans/`, dell'audit del codice del 2026-11-30 e
-dell'audit dell'interfaccia del 2026-12-01. In cima quello che è rischio o lavoro
-lasciato a metà, poi quello che si vede in serata, poi il codice, poi le prove che
-vogliono una persona o un apparecchio. Taglie: S = ore, M = un giorno o due, L = di più.
+Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Pulito il 2026-12-21 a v0.97.0-beta.
+Taglie: S = ore, M = un giorno o due, L = di più.
 
-## 1. SUBITO — rischio, o lavoro a metà
+## 1. SERATA — quello che si vede mentre si suona
 
-Niente di aperto.
-
-## 1b. AUDIT INTERFACCIA 2026-12-17 — chiuso
-
-Tutte le voci dell'audit `/impeccable` del 2026-12-17 (14/20, report in `.impeccable/audit/2026-12-17T10-29-32Z__project.md`) sono chiuse: A1–A24 e A29 in v0.90.0-beta, UI25–UI28, UI30 e UI31 in v0.91.1–0.92.1 (in ARCHIVIO). Prossimo passo, quando serve: rifare `/impeccable audit` per il punteggio nuovo.
-
-## 2. SERATA — quello che si vede mentre si suona
-
-- [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` (intensità e spinta della camera per fase, da v0.92.0) e gli override `drive` dei generi, oggi una prima stima · **S**, serve la registrazione
-- [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), generate sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp (la strada scorre più lenta del passo), la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
+- [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` e gli override `drive` dei generi · **S**, serve la registrazione
+- [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp, la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
 - [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
+- [ ] **Blackout dal telefono oltre 60 s** — `REMOTE_HOLD_MAX_MS` (`App.tsx`) rilascia da solo ogni pressione `remote:*` dopo 60 s: BLACK tenuto più a lungo riaccende il muro. Decidere se escludere blackout/freeze · **S**, decisione tua
 
-## 2b. TELEFONO E TABLET — audit 2026-12-18, in ordine di priorità
+## 2. CODICE — non si vede, ma costa
 
-Fonte: audit Fable (sola lettura del codice, mai provato su un telefono). `rs` = `src/main/remote-server.ts`. Restano sul computer per scelta (CHANGELOG 0.63): caricamento file, editor, MIDI learn, DMX, uscite, dispositivo audio.
+- [ ] **C29b `check:palette-use` senza fogli sprite** — misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`, loader `.png` vuoto) · **S**
 
-- [x] **T1 Sicurezza dal vivo, ritocchi** · S — fatto in v0.95.0-beta (30c2451); provato in Chrome a misura di telefono (abbinamento, TAP, PANIC → ANNULLA, video attivo, nessun errore JS); da provare su un telefono vero lo schermo acceso (iOS/Android). Era: (a) `release` di un hold ritentato 3 volte (è idempotente; blackout/freeze no) + scadenza lato app delle pressioni `remote:*` (`rs:1133-1151`, `momentary.ts`); (b) TAP fuori dalla fila BLACK/FREEZE (`rs:830`, `rs:1882`); (c) PANIC con ANNULLA per 5 s, comando `panicUndo` (`App.tsx:1161-1174`); (d) telefono espulso dal 5° abbinamento: messaggio sulla schermata del codice + elenco telefoni nella finestra Remote (`rs:100-118`); (e) schermo che non si spegne: video muto in loop al primo tocco, Wake Lock non va su http (`rs:1072`); (f) guardia su `e.colors.join` (`rs:1842`)
-- [x] **T2 Abbinamenti che sopravvivono al riavvio** · S — fatto in v0.96.0-beta (3833492), da provare su un telefono vero. Era: sessioni solo in RAM: dopo un crash ogni telefono torna al codice. Token (hash + IP) su disco fino a "Nuovo codice" (`rs:108-139`)
-- [x] **T3 Fader a trascinamento relativo per master e crossfader** · M — fatto in v0.96.0-beta (3833492), da provare su un telefono vero. Era: un tocco sul binario porta lì il valore (master al 10%, taglio secco). Il tocco non deve spostare (`rs:960`, `rs:1048`, `rs:1233-1243`); da confermare su iOS/Android
-- [x] **T4 Parità rapida col desktop** · S — fatto in v0.96.0-beta (3833492), da provare su un telefono vero. Era: comandi e controlli che riusano `holdBtn`/`wireRange`: beat-roll 1/4·1/8·1/16 (`App.tsx:1258`); Auto VJ "tieni scena" (`App.tsx:1053`); blackout e freeze anche momentanei; Intensità nel `.pin` di LIVE con hold; velocità LFO (`phoneCmd.ts:94-96`); Magic Mapping; transizione a tempo e velocità cambio colore; camera pan X/Y (il validatore li accetta già, `phoneCmd.ts:35`) e Impatto; sensibilità audio
-- [x] **T5 Salvare un look dal telefono** · M — fatto in v0.96.0-beta (3833492), da provare su un telefono vero. Era: pressione lunga su slot vuoto (`rs:1389`, `LookBank.tsx:62-67`)
-- [x] **T6 Stato in diretta (SSE) e segnale d'audio** · M — fatto in v0.96.0-beta (59d8ea9), da provare su un telefono vero. Era: oggi poll ogni 1,5 s; SSE come per OBS (token via cookie), poll di riserva (`rs:375-389`); poi puntino del beat e barra energia nella testata (`rs:498-502`)
-- [x] **T7 Cataloghi aggiornati** · M — fatto in v0.96.0-beta (59d8ea9), da provare su un telefono vero. Era: `remote:defs` parte una volta sola: palette/plugin aggiunti dopo non compaiono → `defsRev` (`App.tsx:620-630`); endpoint `/looks` separato, così un cambio nel Look Bank non riscarica tutto `/defs` (`rs:427-438`)
-- [x] **T8 Shader custom/ISF sceglibili** · M — fatto in v0.96.0-beta (e4a44de), da provare su un telefono vero. Era: elenco degli shader caricati in `ext`, come gli overlay (`rs:1566`)
-- [x] **T9 Rifiniture** · S — fatto in v0.96.0-beta (e4a44de), da provare su un telefono vero. Era: ±1 BPM aggiorna `local.bpm` subito (`rs:1891`); ✕ del post staccato da ↑↓ o a due tocchi (`rs:724`); bersagli ≥44px e testo ≥12px (`rs:700-702`, `rs:844`, `rs:869`); meta `apple-mobile-web-app-capable` + manifest; lampo di 150 ms sul tasto (iOS non vibra); hold dello stesso look da due telefoni con chiave per sessione (`App.tsx:1401-1414`); `/pair` rifiuta `Origin` estraneo; misurare il peso di `/state` (ETag se serve); `check:phone` passa lo `<script>` della pagina a `node --check`
-- [x] **T10 Pagina fuori dal template, CSS in un solo strato** · M — fatto in v0.96.1-beta (c81ebb8): `src/main/remote-page.html`, CSS in un solo strato, resa uguale al pixel. Era: prerequisito del tablet: `remote-page.html` importato `?raw` (`rs:557-559`) e fusione del vecchio layout con il REDESIGN (`rs:570-770` vs `772-938`)
-- [x] **T11 Pannello da tablet** · L — fatto in v0.97.0-beta (427d242): LIVE e MIX sempre aperti, terzo pannello a schede; regge sia tablet accanto al telefono sia al posto del portatile (dal vivo; la preparazione resta sul computer). Da provare su un iPad vero: 100dvh, margini di sicurezza, scorrimento per colonna, rotazione. Era: dopo T10 (e meglio dopo T3, T6). Griglia `min-width:768px` con Look Bank + deck A/B e crossfader + catena post insieme, testata e fila di sicurezza sempre a vista; le tab diventano colonne. Stesso `/defs`/`/state`/`/cmd`, nessun endpoint nuovo. Da decidere: accanto al telefono (serve T1d e la chiave per sessione di T9) o al posto del portatile
+## 3. PROVE — vogliono una persona o un apparecchio, zero codice
 
-## 3. CODICE — non si vede, ma costa
-
-- [x] **C29 Buchi nelle suite** — fatto in v0.94.3-beta: `check:render` guarda i pixel finali della pipeline su due Engine veri (controllo + output `remote`, collegati come l'IPC): immagine, blackout, master, catena post, grade, palette che arriva all'output anche con transizione lenta (il caso di `check:colorsync`, ora provato dal vero e non solo con la regex). Verificata rompendo 5 punti della catena. Resta: `check:palette-use` misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`, loader `.png` vuoto)
-
-## 4. PROVE — vogliono una persona o un apparecchio, zero codice
-
+- [ ] **Telefono vero (T1–T10, v0.95–0.96.1)** — iOS e Android: schermo che resta acceso, fader relativi, pressione lunga per salvare un look, SSE e puntino del beat, abbinamenti dopo un riavvio dell'app, PANIC → ANNULLA
+- [ ] **iPad vero (T11, v0.97.0)** — 100dvh in Safari, margini di sicurezza, scorrimento per colonna, rotazione; in verticale LIVE/MIX forse bassi (alzare a ~60% se serve)
 - [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`)
 - [ ] **I2 Uscita dentro OBS** — fatta in v0.54.0, mai provata in OBS
 - [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
 - [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
 - [ ] **Installer Windows** — header e sidebar NSIS fatti in v0.85.0 (`build/make-nsis-art.py`), mai visti su Windows
-- [ ] **Clip HAP vere sul deck video** — le varianti nuove di v0.93.0 (HapY, HapA, HapM, Hap7, HapH) provate solo su frame sintetici: aprire clip di un pacchetto VJ, anche su Windows
-- [x] **dmg in Finder** — fatto in v0.94.4-beta: aperto in Finder il dmg della release 0.94.2. Finestra, posizioni, icona volume e sfondo giusti, ma le etichette delle icone erano nere su nero (Finder le scrive sempre in nero sopra uno sfondo immagine). Piastra chiara sotto ciascuna in `scripts/make-dmg-background.py`, riprovata in Finder sullo stesso dmg
+- [ ] **Clip HAP vere sul deck video** — HapY, HapA, HapM, Hap7, HapH (v0.93.0) provate solo su frame sintetici: aprire clip di un pacchetto VJ, anche su Windows
+- [ ] **`/impeccable audit` di nuovo** — l'audit del 2026-12-17 è tutto chiuso: rifarlo per il punteggio nuovo, quando serve
 
-## 5. DA COSTRUIRE, SENZA FRETTA
+## 4. DA COSTRUIRE, SENZA FRETTA
 
 - [ ] **I3b StagelinQ (Denon) e titolo del brano** — nessun codice StagelinQ in `src/`; il titolo vuole la sessione dbserver TCP che `prodjlink.ts` non apre · **L**
 
-## PARCHEGGIO — addon nativi, restano parcheggiati
+## PARCHEGGIO — addon nativi
 
 - [ ] **Ableton Link** — verificato il 2026-10-01: non esiste un'implementazione JS pura; i due pacchetti sono addon nativi da ricompilare a ogni aggiornamento di Electron. La resa equivalente c'è già con il MIDI Clock. Se mai: processo ponte separato (binario Link → OSC/UDP)
 - [ ] **Syphon/Spout** — condivisione di texture GPU
@@ -62,6 +38,13 @@ Fonte: audit Fable (sola lettura del codice, mai provato su un telefono). `rs` =
 - Pixel sorting come post: rimandato, costoso e di nicchia.
 
 ## ARCHIVIO — fatto
+
+### Chiuse fra il 2026-12-17 e il 2026-12-18 (v0.94 → v0.97)
+
+- [x] **T1–T11 Telefono e tablet** (audit Fable 2026-12-18) — T1 sicurezza dal vivo v0.95.0 (30c2451); T2 abbinamenti su disco, T3 fader relativi, T4 parità col desktop, T5 salva look, T6 SSE + segnale audio, T7 cataloghi aggiornati, T8 shader ISF, T9 rifiniture in v0.96.0 (3833492, 59d8ea9, e4a44de); T10 pagina in `src/main/remote-page.html` v0.96.1 (c81ebb8); T11 pannello da tablet v0.97.0 (427d242, 79b49cd)
+- [x] **C29 Buchi nelle suite** — v0.94.3: `check:render` sui pixel finali di due Engine veri; resta C29b
+- [x] **dmg in Finder** — v0.94.4: piastra chiara sotto le etichette delle icone (`scripts/make-dmg-background.py`)
+- [x] **Audit interfaccia 2026-12-17** — A1–A24, A29, UI25–UI31 tutte chiuse (report in `.impeccable/audit/2026-12-17T10-29-32Z__project.md`)
 
 ### Chiuse il 2026-12-17 (v0.91.0 → v0.93.0)
 
