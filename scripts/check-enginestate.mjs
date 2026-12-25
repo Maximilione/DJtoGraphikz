@@ -192,6 +192,25 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.isFrozen() === false && last.frozen === false, 'freeze tenuto dopo il ripristino')
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
     ok(await frames() > 3, 'frame fermi dopo il ripristino')
+
+    // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
+    const realRaf = window.requestAnimationFrame.bind(window)
+    let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
+    window.requestAnimationFrame = cb => { raf = cb; return 1 }
+    eng.renderFrame = () => { eng.lastFrameAt = performance.now(); if (eng.rafDriven) byRaf++; else byTimer++ }
+    await sleep(100)
+    const tick = (ts: number) => { const cb = raf!; raf = null; cb(ts) }
+    // a slow display (24 Hz) and a late GPU (20 fps): the timer must stay out of the way
+    for (const ms of [41.7, 50]) {
+      byRaf = byTimer = 0
+      for (let i = 0; i < 20; i++) { tick(performance.now()); await sleep(ms) }
+      ok(byRaf === 20 && byTimer <= 1, 'rAF ogni ' + ms + ' ms: ' + byTimer + ' fotogrammi in piu\\' dal timer')
+    }
+    // rAF suspended (occluded window): the timer takes over
+    byTimer = 0
+    await sleep(1100)
+    ok(byTimer >= 10, 'rAF fermo: il timer ha disegnato solo ' + byTimer + ' fotogrammi in un secondo')
+    window.requestAnimationFrame = realRaf
     ;(window as any).__done = { n, fails, sim: !!chain }
   } catch (e: any) {
     ;(window as any).__done = { n, fails: [...fails, 'eccezione: ' + (e?.stack || e)] }

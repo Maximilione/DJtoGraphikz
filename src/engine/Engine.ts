@@ -3507,6 +3507,7 @@ export class Engine {
     if (this.disposed) return
     if (!this.watchdogId) this.startWatchdog()
     this.rafDriven = true
+    this.lastRafAt = performance.now()
     // One bad frame (a broken GIF, a listener throw) must never kill the rAF
     // chain — a frozen projector mid-set is the worst possible failure mode
     try {
@@ -3577,6 +3578,7 @@ export class Engine {
   setDisplayHz(hz: number) { this.framePeriodMs = 1000 / Math.min(60, Math.max(24, hz || 60)) }
 
   private lastFrameAt = 0
+  private lastRafAt = 0
   private watchdogId = 0
   private rafDriven = true
 
@@ -3598,8 +3600,11 @@ export class Engine {
       // rAF healthy → nothing to do (this is just a timestamp compare).
       // The threshold must clear a whole rAF period or the timer fires between
       // every pair of rAF frames and the projector draws twice the frames it
-      // needs: 16.7ms at 60Hz, 33.3ms on a 4K projector running at 30Hz.
-      if (performance.now() - this.lastFrameAt < 40) return
+      // needs: 16.7ms at 60Hz, 33.3ms on a 4K projector running at 30Hz, 41.7ms
+      // at 24Hz, and more when the GPU is late — the worst moment to add frames.
+      // So rAF must have been silent for 100 ms; from there on, a frame every 40.
+      const now = performance.now()
+      if (now - this.lastRafAt < 100 || now - this.lastFrameAt < 40) return
       this.rafDriven = false   // timer frames must not be read as GPU overload
       try { this.renderFrame() } catch (e) { console.error('[Engine] watchdog frame error:', e) }
     }, 8)
