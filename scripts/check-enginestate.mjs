@@ -45,6 +45,15 @@ const fails: string[] = []
 let n = 0
 const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
 const frames = async () => { const f = eng.frames; await sleep(300); return eng.frames - f }
+/** Mean RGB of the next frame drawn */
+async function grab() {
+  const bmp = await createImageBitmap(await eng.screenshot())
+  const x = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!
+  x.drawImage(bmp, 0, 0)
+  const px = x.getImageData(0, 0, bmp.width, bmp.height).data, m = [0, 0, 0]
+  for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) m[k] += px[i + k]
+  return m.map(v => Math.round(v / (px.length / 4)))
+}
 const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloom'], colors: ['#ff0000', '#00ff00', '#0000ff'], ...over })
 
 ;(async () => {
@@ -113,6 +122,29 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.transitionProgress > 0.2 && eng.transitionProgress < 0.7, 'durata letta dal vivo: progress ' + eng.transitionProgress)
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
 
+    // --- the render scale changes (perfScale does it on its own, mid-song): the
+    // targets are emptied, so rgb-delay must refill its history instead of
+    // reading black for green and blue. Feedback and motion blur restart too.
+    eng.setColors('#ffffff', '#ffffff', '#ffffff')
+    eng.setActivePosts(['rgb-delay', 'feedback'])
+    eng.setMotionBlur(0.5)
+    eng.setEffect('plasma', { immediate: true })
+    await sleep(500)
+    eng.perfCooldown = 1e9   // the scale only moves by hand here
+    const rescale = (v: number) => { eng.perfScale = v; eng.setRenderSize(eng.outputWidth, eng.outputHeight) }
+    rescale(1)
+    await sleep(300)
+    const rgb = await grab()
+    rescale(0.8)
+    ok(eng.rgbDelayLastFrame === -2 && eng.feedbackLastFrame === -2 && eng.motionBlurLastFrame === -2, 'cambio di scala: la storia svuotata passa per buona')
+    const rgb2 = await grab()
+    ok(rgb2[1] > rgb[1] * 0.4 && rgb2[2] > rgb[2] * 0.4, 'rgb-delay rosso pieno al cambio di scala: ' + rgb + ' -> ' + rgb2)
+    await grab()
+    eng.setRenderSize(eng.outputWidth, eng.outputHeight)
+    ok(eng.rgbDelayLastFrame > 0 && eng.feedbackLastFrame > 0, 'stessa misura: la storia andava tenuta')
+    eng.setActivePosts(['rgb-delay']); eng.setMotionBlur(0)
+    eng.perfCooldown = 0
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)
@@ -124,8 +156,11 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     await sleep(300)
     ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
     if (chain) chain.frames = 999
+    let histories: number[] = []
+    canvas.addEventListener('webglcontextrestored', () => { histories = [eng.rgbDelayLastFrame, eng.feedbackLastFrame, eng.motionBlurLastFrame] }, { once: true })
     ext.restoreContext()
     await sleep(600)
+    ok(String(histories) === '-2,-2,-2', 'ripristino: la storia dei post svuotata passa per buona ' + histories)
     ok(!eng.isContextLost() && eng.health().includes('ctxLost=false'), 'contesto non tornato')
     ok(eng.isFrozen() === false && last.frozen === false, 'freeze tenuto dopo il ripristino')
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')

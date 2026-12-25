@@ -1165,6 +1165,7 @@ export class Engine {
       // again (uFrame 0), and the frozen frame is gone — holding it would
       // hold black. On the output window the next snapshot freezes it again.
       for (const chain of this.chains.values()) chain.frames = 0
+      this.dropPostHistory()
       if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.emitState() }
     })
 
@@ -1245,6 +1246,10 @@ export class Engine {
     const bw = Math.max(2, Math.round(w * scale))
     const bh = Math.max(2, Math.round(h * scale))
     this.resolution.set(bw, bh)
+    // resized targets come back empty: the posts that read past frames must
+    // refill from the current one (rgb-delay showed plain red). The feedback
+    // and motion blur trail restarts all the same.
+    if (this.rtA.width !== bw || this.rtA.height !== bh) this.dropPostHistory()
 
     for (const rt of [this.rtA, this.rtB, this.rtPrev, this.rtTransition, this.rtDeckB, this.rtFreeze, this.rtAccum, this.rtAccum2]) {
       // Resizing an RT discards its contents — the freeze frame must survive
@@ -1276,6 +1281,9 @@ export class Engine {
       chain.frames = 0
     }
   }
+
+  /** The history targets are empty: the "fed last frame?" checks must say no, even to the frame being drawn now */
+  private dropPostHistory() { this.rgbDelayLastFrame = this.feedbackLastFrame = this.motionBlurLastFrame = -2 }
 
   /** Common uniform block of an effect pass — audio, palette, size, params */
   private effectUniforms(id: EffectId, buffers: string[], size: THREE.Vector2): Record<string, THREE.IUniform> {
