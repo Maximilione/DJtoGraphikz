@@ -74,6 +74,19 @@ async function grab(e: any) {
   const n = px.length / 4, mean = s / n
   return { mean, std: Math.sqrt(Math.max(0, s2 / n - mean * mean)), max, chroma: chroma / n }
 }
+/** Mean brightest channel over the outer 8% of each side. */
+async function sides(e: any) {
+  const bmp = await createImageBitmap(await e.screenshot())
+  const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d')!
+  x.drawImage(bmp, 0, 0)
+  const b = Math.round(bmp.width * 0.08)
+  let s = 0, n = 0
+  for (const x0 of [0, bmp.width - b]) {
+    const px = x.getImageData(x0, 0, b, bmp.height).data
+    for (let i = 0; i < px.length; i += 4) { s += Math.max(px[i], px[i + 1], px[i + 2]); n++ }
+  }
+  return s / n
+}
 /** Mean over a few frames: the effect moves, one frame alone is noise. */
 async function avg(e: any, k = 4) {
   const r = { mean: 0, std: 0, max: 0, chroma: 0 }
@@ -159,6 +172,15 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     ok(far(eng.getCurrentColors(), want) <= 4, 'controllo: palette non arrivata ' + eng.getCurrentColors())
     ok(far(out.getCurrentColors(), want) <= 4, 'output: palette non arrivata ' + out.getCurrentColors())
     eng.setColorTransitionSpeed(0)
+
+    // 7. very wide output (48:9): the vignette, tuned on 16:9, must not black out the sides
+    eng.setColors('#ff3010', '#10ff60', '#2040ff')
+    out.setRenderSize(960, 180)
+    for (const fx of ['snowride', 'sacred', 'truchet', 'moire', 'mandala']) {
+      eng.setEffect(fx, { immediate: true }); await sleep(500)
+      const side = await sides(out)
+      ok(side > 2, 'output 48:9: ' + fx + ' nero ai lati (media ' + f1(side) + ')')
+    }
 
     ;(window as any).__done = { n, fails, base: { C: base.C && f1(base.C.mean), R: base.R && f1(base.R.mean) } }
   } catch (e: any) {

@@ -591,7 +591,8 @@ void main() {
   }
   color += moonC * land * 0.08;                     // the flash of the impact
 
-  color *= 1.0 - 0.30 * vig;
+  // floored: on very wide outputs it went below 0 (black sides, and a pole in the shoulder below)
+  color *= max(1.0 - 0.30 * vig, 0.45);
   color = color / (1.0 + 0.12 * color);             // soft shoulder: the neon stays coloured on the peaks
   gl_FragColor = vec4(color, 1.0);
 }
