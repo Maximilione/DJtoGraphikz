@@ -167,8 +167,8 @@ void main() {
       im.rgb = l < 0.5 ? mix(uColor3 * 0.25, uColor1, l * 2.0) : mix(uColor1, uColor2 * 1.1, l * 2.0 - 1.0);
     } else if (sty < 3.5) {
       // horizontal slices shifted per slice, RGB split, both riding the hit
-      float sl = floor(q.y * 11.0 + idx * 3.7);
-      float tt = floor(uTime * 12.0);
+      float sl = floor(q.y * 11.0 + mod(idx, 512.0) * 3.7);
+      float tt = mod(floor(uTime * 12.0), 512.0);   // sin() hash: 0 for huge arguments
       float h = hash11(sl + tt * 7.31);
       float off = (hash11(sl * 1.7 + tt) - 0.5) * step(0.45, h) * 0.6 * env * punch;
       float sp = 0.05 * env * punch + 0.006;

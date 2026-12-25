@@ -239,7 +239,7 @@ vec3 tapeLook(vec3 c0, vec3 cl, vec2 fc, float amt, float hi) {
   c *= 1.0 - 0.1 * hi * mod(line + floor(uTime * 30.0), 2.0);                   // interlace
   c += (h21(fc + fract(uTime) * 91.0) - 0.5) * 0.07 * hi;                     // tape noise
   float sw = step(fc.y / uResolution.y, 0.02) * hi;                            // head-switching band
-  c = mix(c, vec3(h21(vec2(floor(fc.x / 5.0), floor(uTime * 60.0) + line))) * 0.8, 0.6 * sw * step(0.35, h11(line + floor(uTime * 60.0))));
+  c = mix(c, vec3(h21(vec2(floor(fc.x / 5.0), mod(floor(uTime * 60.0), 997.0) + line))) * 0.8, 0.6 * sw * step(0.35, h11(line + mod(floor(uTime * 60.0), 997.0))));
   c = mix(vec3(dot(c, W)), c, 1.0 + 0.25 * amt);                              // tape oversaturates
   c = c * (1.0 - 0.04 * amt) + 0.022 * amt;                                    // lifted blacks
   return c;
@@ -614,7 +614,7 @@ void main() {
   vec2 vq = floor(gl_FragCoord.xy / scl);
   float hi = smoothstep(0.5, 1.0, tp);
   // tracking error, only at the high end of the tape: a row slips sideways by a whole pixel
-  vq.x += floor(hi * 1.6 * (h11(vq.y + floor(uTime * 30.0) * 3.1) - 0.5) + 0.5);
+  vq.x += floor(hi * 1.6 * (h11(vq.y + mod(floor(uTime * 30.0), 997.0) * 3.1) - 0.5) + 0.5);
   vq -= floor(0.5 * uResolution / scl);
   // the smear's second render is a second pass through the same code, not a second copy of it:
   // a copy behind `if (hi > 0.0)` cost every pixel as much as the first, tape or no tape

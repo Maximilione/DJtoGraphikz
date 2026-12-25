@@ -131,7 +131,7 @@ void main() {
     vec2 am = abs(m) / vec2(0.40, 0.26);
     float mouth = max(am.x, am.y);
     float in_ = 1.0 - smoothstep(1.0 - 3.0 * pc, 1.0 + 3.0 * pc, mouth);
-    float fl = 0.55 + 0.45 * step(0.35, hash21(id + floor(uTime * 16.0)));
+    float fl = 0.55 + 0.45 * step(0.35, hash21(id + mod(floor(uTime * 16.0), 997.0)));
     float hz = clamp(uHigh * (0.5 + 0.5 * pw) * fl + 0.15 * z, 0.0, 1.4);
     float throat = exp(-7.0 * am.x * am.x) * exp(-26.0 * am.y * am.y);
     float flare = pow(1.0 - min(mouth, 1.0), 0.7);

@@ -38,6 +38,7 @@ const int SKY_STEPS = 22;
 const int LAKE_STEPS = 14;
 
 float gCurt, gH, gShim, gKick;
+float gId = -1e9, gStri, gAmpId;   // per-curtain values of the last id met: az and tt are fixed in a pixel
 
 float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(27.17, 91.43))) * 43758.5453); }
@@ -69,17 +70,22 @@ vec2 foot(vec2 q, float tt, float ws, float az) {
   float life = vn1(along - tt * 0.12) * vn1(along * 0.37 + 9.0 + tt * 0.05);
   float sg = fract(along * 0.25 - uBeatClock * 0.25) - 0.5;
   float surge = exp(-sg * sg * 40.0) * gKick;
-  float amp = smoothstep(0.12, 0.5, life + 0.35 * surge) * (0.55 + 0.9 * h11(id + 4.0));
+  float amp = smoothstep(0.12, 0.5, life + 0.35 * surge);
   if (amp <= 0.0) return vec2(0.0);       // exact: f.x scales everything
+  if (id != gId) {
+    gId = id;
+    gAmpId = 0.55 + 0.9 * h11(id + 4.0);
+    // rays: keyed on the azimuth of the view ray, so they are the same at every
+    // altitude sample (no moire) and converge overhead the way real ones do
+    float stri = vn1(az * 150.0 + id * 13.0 + tt * 0.9) * 0.7 + vn1(az * 47.0 - id * 5.0 - tt * 0.4) * 0.3;
+    gStri = mix(1.0, 0.25 + 1.6 * stri * stri, clamp(gShim, 0.0, 1.0));
+  }
+  amp *= gAmpId;
   // ws = how far w moves between two altitude samples: the sheet is widened to
   // that (and dimmed to keep its energy) so a thin curtain is never missed
   float s2 = 0.0038 + ws * ws * 0.6;
   float core = sqrt(0.0038 / s2) * exp(-d * d / s2) + 0.2 * exp(-d * d * 22.0);
-  // rays: keyed on the azimuth of the view ray, so they are the same at every
-  // altitude sample (no moire) and converge overhead the way real ones do
-  float stri = vn1(az * 150.0 + id * 13.0 + tt * 0.9) * 0.7 + vn1(az * 47.0 - id * 5.0 - tt * 0.4) * 0.3;
-  stri = mix(1.0, 0.25 + 1.6 * stri * stri, clamp(gShim, 0.0, 1.0));
-  return vec2(core * amp, stri);
+  return vec2(core * amp, gStri);
 }
 
 vec3 stars(vec3 d) {
@@ -101,7 +107,8 @@ vec3 sky(vec3 d, int steps) {
   float base = 2.0, top = 2.0 + 3.2 * gH;
   float n = float(steps);
   float az = atan(d.x, d.z);
-  float ws = 0.3 * gCurt * abs(d.z) * (top - base) / (n * dy);
+  // the d.x term: looking along the curtains only q.x moves w, through the folds
+  float ws = (0.3 * gCurt * abs(d.z) + 0.3 * abs(d.x)) * (top - base) / (n * dy);
   // exp(-k*2.1) and exp(-k*14) run incrementally: k steps by 1/n
   float e1 = exp(-1.05 / n), e2 = exp(-7.0 / n), p1 = e1, p2 = e2;
   e1 *= e1; e2 *= e2;
