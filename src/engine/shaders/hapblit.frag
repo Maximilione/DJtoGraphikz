@@ -7,6 +7,7 @@ precision highp float;
 uniform sampler2D tDiffuse;
 uniform sampler2D tAlpha;
 uniform int uMode;
+uniform vec2 uCrop;   // clip size / texture size: S3TC wants sides that are multiples of 4
 varying vec2 vUv;
 
 // HapVideoDRAFT.md / ScaledCoCgYToRGBA: Co in .r, Cg in .g (offset by
@@ -20,9 +21,12 @@ vec3 scaledYCoCg(vec4 c) {
 }
 
 void main() {
-  vec4 t = texture2D(tDiffuse, vUv);
+  // a compressed texture cannot be flipped at upload the way three flips video
+  // and canvas ones: its first row is the top of the picture
+  vec2 uv = vec2(vUv.x, 1.0 - vUv.y) * uCrop;
+  vec4 t = texture2D(tDiffuse, uv);
   if (uMode == 1) gl_FragColor = vec4(scaledYCoCg(t), 1.0);
   else if (uMode == 2) gl_FragColor = vec4(t.aaa, 1.0);
-  else if (uMode == 3) gl_FragColor = vec4(scaledYCoCg(t), texture2D(tAlpha, vUv).a);
+  else if (uMode == 3) gl_FragColor = vec4(scaledYCoCg(t), texture2D(tAlpha, uv).a);
   else gl_FragColor = t;
 }

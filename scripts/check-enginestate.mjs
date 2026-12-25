@@ -6,7 +6,7 @@
  * projector: malformed effectParams, an effect id off the prototype, a scene
  * whose params landed on the outgoing effect, a transition read live, a look
  * that changed post/colours without telling the output, a lost GL context.
- * ~10 s.
+ * ~30 s.
  *
  *     yarn check:enginestate
  */
@@ -42,9 +42,19 @@ eng.start()
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const fails: string[] = []
+let hapSkipped = false
 let n = 0
 const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
 const frames = async () => { const f = eng.frames; await sleep(300); return eng.frames - f }
+/** Mean RGB of the next frame drawn */
+async function grab() {
+  const bmp = await createImageBitmap(await eng.screenshot())
+  const x = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!
+  x.drawImage(bmp, 0, 0)
+  const px = x.getImageData(0, 0, bmp.width, bmp.height).data, m = [0, 0, 0]
+  for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) m[k] += px[i + k]
+  return m.map(v => Math.round(v / (px.length / 4)))
+}
 const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloom'], colors: ['#ff0000', '#00ff00', '#0000ff'], ...over })
 
 ;(async () => {
@@ -94,6 +104,25 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setTransitionBeatSync(false)
     eng.setEffect('tunnel')
 
+    // --- a look is one state change: an intermediate emit is the new look's posts on the old effect
+    eng.setTransitionDuration(0.3)
+    const seen: string[] = []
+    const off = eng.onState((s: any) => seen.push(s.activeEffect + ' ' + s.crossfade + ' ' + s.grade.contrast))
+    eng.applyPreset(look({ effect: 'rings', post: ['invert'], grade: { contrast: 1.3 }, deckBEffect: 'plasma', crossfade: 0.3 }))
+    ok(String(seen) === 'rings 0.3 1.3', 'un look, emit: ' + seen.join(' | '))
+    seen.length = 0
+    eng.applyPreset(look({ effect: 'rings', crossfade: 0 }))
+    ok(seen.length === 1, 'look richiamato a transizione in corso: ' + seen.length + ' emit')
+    off(); eng.setTransitionDuration(0); eng.setEffect('tunnel')
+
+    // --- an effect queued for the beat, then a look that keeps the one on air: the look wins
+    eng.setTransitionBeatSync(true)
+    eng.setEffect('plasma')
+    eng.applyPreset(look({ effect: 'tunnel' }))
+    await sleep(2300)
+    ok(eng.getCurrentEffect() === 'tunnel', 'l\\'effetto in coda ha scavalcato il look: ' + eng.getCurrentEffect())
+    eng.setTransitionBeatSync(false)
+
     // --- applyPreset whose custom shader does not compile still emits
     e0 = emits
     eng.applyPreset(look({ post: ['invert'], customShader: 'void main() { questo non compila ', customParams: [] }))
@@ -113,6 +142,119 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.transitionProgress > 0.2 && eng.transitionProgress < 0.7, 'durata letta dal vivo: progress ' + eng.transitionProgress)
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
 
+    // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
+    eng.setBlackout(true); eng.setTransitionDuration(0.3)
+    eng.setEffect('rings')
+    await sleep(700)
+    ok(eng.transitionProgress === -1 && !eng.transitionOldMaterial, 'transizione ferma sotto blackout: progress ' + eng.transitionProgress)
+    ok(!last.transition, 'fine della transizione sotto blackout non comunicata')
+    // under freeze it waits instead: the fade starts from the frame on show
+    eng.setBlackout(false); eng.setFreeze(true)
+    await sleep(100)
+    eng.setEffect('tunnel')
+    await sleep(500)
+    ok(eng.transitionProgress === 0 && eng.transitionOldMaterial, 'la transizione avanza sotto freeze: ' + eng.transitionProgress)
+    eng.setFreeze(false); eng.setTransitionDuration(0)
+    await sleep(500)
+
+    // --- dynamic resolution: the empty frames of blackout and freeze are not headroom
+    for (const [name, set] of [['blackout', (on: boolean) => eng.setBlackout(on)], ['freeze', (on: boolean) => eng.setFreeze(on)]] as const) {
+      set(true)
+      await sleep(100)
+      eng.perfScale = 0.5; eng.perfCeil = 1; eng.perfEmaMs = eng.framePeriodMs; eng.perfCooldown = 1
+      await sleep(300)
+      ok(eng.perfScale === 0.5, name + ': la scala di rendering sale a vuoto, ' + eng.perfScale)
+      eng.perfCooldown = 1e9
+      set(false)
+      await sleep(100)
+    }
+
+    // --- the render scale changes (perfScale does it on its own, mid-song): the
+    // targets are emptied, so rgb-delay must refill its history instead of
+    // reading black for green and blue. Feedback and motion blur restart too.
+    eng.setColors('#ffffff', '#ffffff', '#ffffff')
+    eng.setActivePosts(['rgb-delay', 'feedback'])
+    eng.setMotionBlur(0.5)
+    eng.setEffect('plasma', { immediate: true })
+    await sleep(500)
+    eng.perfCooldown = 1e9   // the scale only moves by hand here
+    const rescale = (v: number) => { eng.perfScale = v; eng.setRenderSize(eng.outputWidth, eng.outputHeight) }
+    rescale(1)
+    await sleep(300)
+    const rgb = await grab()
+    rescale(0.8)
+    ok(eng.rgbDelayLastFrame === -2 && eng.feedbackLastFrame === -2 && eng.motionBlurLastFrame === -2, 'cambio di scala: la storia svuotata passa per buona')
+    const rgb2 = await grab()
+    ok(rgb2[1] > rgb[1] * 0.4 && rgb2[2] > rgb[2] * 0.4, 'rgb-delay rosso pieno al cambio di scala: ' + rgb + ' -> ' + rgb2)
+    await grab()
+    eng.setRenderSize(eng.outputWidth, eng.outputHeight)
+    ok(eng.rgbDelayLastFrame > 0 && eng.feedbackLastFrame > 0, 'stessa misura: la storia andava tenuta')
+    eng.setActivePosts(['rgb-delay']); eng.setMotionBlur(0)
+
+    // --- a freeze after a freeze: the target must follow the scale that moved meanwhile
+    rescale(0.4); eng.setFreeze(true); await sleep(150)
+    rescale(1); eng.setFreeze(false); await sleep(100)
+    eng.setFreeze(true); await sleep(150)
+    ok(eng.rtFreeze.width === eng.rtA.width, 'secondo freeze sgranato: ' + eng.rtFreeze.width + ' su ' + eng.rtA.width)
+    eng.setFreeze(false); await sleep(100)
+
+    // --- fader on A, then the video deck switched off: the clip must stop decoding
+    let paused = 0, disposed = 0
+    eng.setCrossfade(0)
+    eng.setVideoDeck({ enabled: false, clips: [] })
+    eng.deckVideo = { pause: () => paused++, removeAttribute: () => {} }; eng.deckVideoPath = '/x.webm'
+    eng.deckSeq = { dispose: () => disposed++ }; eng.deckHap = { dispose: () => disposed++ }
+    await sleep(150)
+    ok(paused === 1 && disposed === 2 && !eng.deckVideoPath && !eng.deckSeq && !eng.deckHap, 'deck video spento ma la clip resta viva: pause ' + paused + ', dispose ' + disposed)
+    eng.deckVideo = null; eng.deckVideoPath = ''; eng.deckSeq = eng.deckHap = null
+
+    // --- a HAP clip whose sides are not multiples of 4, top half red, bottom blue: right way up, no GL error
+    const HW = 1366, HH = 766, BW = Math.ceil(HW / 4), BH = Math.ceil(HH / 4)
+    const dxt = new Uint8Array(BW * BH * 8)
+    for (let i = 0; i < BW * BH; i++) dxt.set(i < BW * BH / 2 ? [0x00, 0xf8] : [0x1f, 0x00], i * 8)   // DXT1 colour 0, all indices 0
+    const g = eng.renderer.getContext()
+    while (g.getError()) { /* drain */ }
+    if (eng.renderer.extensions.get('WEBGL_compressed_texture_s3tc')) {
+      const clip = { frame: { format: 'dxt1', data: dxt }, bufferTime: 1, width: HW, height: HH }
+      eng.uploadHapTexture(clip)
+      const tex = eng.deckHapTex
+      eng.uploadHapTexture({ ...clip, bufferTime: 2 })
+      ok(eng.deckHapTex === tex, 'HAP: texture ricreata a ogni fotogramma')
+      eng.renderPass(eng.hapBlitMaterial, eng.rtDeckB)
+      const at = (y: number) => { const px = new Uint8Array(4); eng.renderer.readRenderTargetPixels(eng.rtDeckB, 10, y, 1, 1, px); return String([...px.slice(0, 3)]) }
+      const top = at(eng.rtDeckB.height - 10), bottom = at(10), err = g.getError()
+      ok(top === '255,0,0' && bottom === '0,0,255' && !err, 'HAP 1366x766: in alto ' + top + ', in basso ' + bottom + ', errore GL ' + err)
+      eng.teardownDeckHap()
+    } else hapSkipped = true
+
+    // --- a grid fixed in rows keeps its width at every render scale (one texel off restarts the simulation)
+    const [ow, oh] = [eng.outputWidth, eng.outputHeight]
+    for (const [w, h] of [[1920, 1080], [1536, 256], [3840, 2160]]) {
+      const widths = new Set<number>()
+      for (let s = 30; s <= 100; s++) { eng.perfScale = s / 100; eng.setRenderSize(w, h); widths.add(eng.simSize(1, 360, 0)[0]); widths.add(-eng.simSize(1, 320, 0)[0]) }
+      ok(widths.size === 2, w + 'x' + h + ': la griglia delle simulazioni cambia con la scala, larghezze ' + [...widths])
+    }
+    eng.perfScale = 1; eng.setRenderSize(ow, oh)
+    eng.perfCooldown = 0
+
+    // --- fader hard on B: deck A is not drawn, unless its simulation has a memory to keep alive
+    eng.setDeckBEffect('plasma'); eng.setBlendMode('mix')
+    const draw = eng.renderEffect
+    for (const [id, skipped] of [['tunnel', true], ['particles', true], ['pulsar', true], ['mandelbulb', true], ['reaction', false], ['smoke', false], ['swarm', false]]) {
+      eng.setEffect(id); eng.setCrossfade(1)
+      await sleep(100)
+      let a = 0, b = 0
+      eng.renderEffect = function (m: any, rt: any) { if (m === this.mainMaterial) a++; else if (m === this.deckBMaterial) b++; return draw.call(this, m, rt) }
+      eng.renderFrame()
+      ok(eng.getCurrentEffect() === id && a === (skipped ? 0 : 1) && b === 1, id + ', fader 1: deck A disegnato ' + a + ' volte, deck B ' + b)
+      eng.setCrossfade(0.5); a = 0
+      eng.renderFrame()
+      ok(a === 1, id + ', fader a meta\\': deck A disegnato ' + a + ' volte')
+      delete eng.renderEffect
+      for (const p of eng.chains.get(eng.mainMaterial)?.defs ?? []) ok(!p.stateless || !/tBuffer|uFrame\\b/.test(p.frag), id + ': pass segnato stateless ma legge la propria storia')
+    }
+    eng.setCrossfade(0)
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)
@@ -124,13 +266,140 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     await sleep(300)
     ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
     if (chain) chain.frames = 999
+    let histories: number[] = []
+    canvas.addEventListener('webglcontextrestored', () => { histories = [eng.rgbDelayLastFrame, eng.feedbackLastFrame, eng.motionBlurLastFrame] }, { once: true })
     ext.restoreContext()
     await sleep(600)
+    ok(String(histories) === '-2,-2,-2', 'ripristino: la storia dei post svuotata passa per buona ' + histories)
     ok(!eng.isContextLost() && eng.health().includes('ctxLost=false'), 'contesto non tornato')
     ok(eng.isFrozen() === false && last.frozen === false, 'freeze tenuto dopo il ripristino')
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
     ok(await frames() > 3, 'frame fermi dopo il ripristino')
-    ;(window as any).__done = { n, fails, sim: !!chain }
+
+    // --- picture overlays: capped at 4096, shape kept, small ones untouched
+    for (const [w, h, cw, ch] of [[100, 50, 100, 50], [8192, 200, 4096, 100], [9000, 1, 4096, 1]]) {
+      const c = document.createElement('canvas'); c.width = w; c.height = h
+      const x = c.getContext('2d')!; x.fillStyle = '#0f0'; x.fillRect(0, 0, w, h)
+      const o = await eng.addOverlay('foto', c.toDataURL())
+      const px = o._canvas.getContext('2d').getImageData(cw - 2, ch - 1, 1, 1).data
+      ok(o._canvas.width === cw && o._canvas.height === ch && o._aspect === w / h && px[1] > 250 && px[3] > 250, 'immagine ' + w + 'x' + h + ': canvas ' + o._canvas.width + 'x' + o._canvas.height + ', proporzioni ' + o._aspect + ', angolo ' + [...px])
+      eng.removeOverlay(o.id)
+    }
+
+    // --- webcam unplugged / video file gone while on air: hidden and announced once, by the console only
+    const streamOf = () => { const c = document.createElement('canvas'); c.width = c.height = 16; c.getContext('2d')!.fillRect(0, 0, 16, 16); return c.captureStream(30) }
+    if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {} })
+    navigator.mediaDevices.getUserMedia = async () => streamOf()
+    const srcOf = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
+    const lost: any[] = []
+    window.addEventListener('djg:overlay-lost', (e: any) => lost.push(e.detail))
+    const end = (o: any) => o.source.kind === 'webcam' ? o._video.srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended')) : o._video.dispatchEvent(new Event('error'))
+    // no file protocol here: a src that "loads" is a stream
+    Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...srcOf, set(this: HTMLMediaElement) { this.srcObject = streamOf() } })
+    try {
+      for (const source of [{ kind: 'webcam' }, { kind: 'video', path: '/x/a.mp4' }]) {
+        const o = await eng.addVideoOverlay('sorgente', source)
+        end(o); end(o)
+        ok(o.visible === false && lost.length === 1 && lost[0].name === 'sorgente' && lost[0].kind === source.kind, source.kind + ' persa: visibile ' + o.visible + ', avvisi ' + JSON.stringify(lost))
+        lost.length = 0
+        eng.removeOverlay(o.id)
+        const p = await eng.addVideoOverlay('tolta', source), track = p._video.srcObject.getVideoTracks()[0], video = p._video
+        eng.removeOverlay(p.id)
+        track.dispatchEvent(new Event('ended')); video.dispatchEvent(new Event('error'))
+        const r = await out.addVideoOverlay('uscita', source, 'r' + source.kind)
+        end(r)
+        ok(!lost.length && r.visible, source.kind + ': avviso per un overlay tolto o dalla finestra di uscita ' + JSON.stringify(lost))
+        out.removeOverlay(r.id)
+      }
+    } finally { Object.defineProperty(HTMLMediaElement.prototype, 'src', srcOf) }
+
+    // --- timing on a clock moved by hand: 60 Hz, no awaits, so the real rAF cannot slip a frame in
+    // The time run through stays added to the clock afterwards: it never goes back.
+    const realNow = performance.now.bind(performance)
+    let skew = 0
+    const run = (seconds: number, step: () => void) => {
+      let t = performance.now()
+      performance.now = () => t
+      try { for (let i = 0; i < seconds * 60; i++) { t += 1000 / 60; step() } }
+      finally { skew = t - realNow(); performance.now = () => realNow() + skew }
+    }
+    eng.perfCooldown = 1e9
+    const cell = document.createElement('canvas'); cell.width = cell.height = 2
+    const gif = await eng.addOverlay('gif', cell.toDataURL())
+    Object.assign(gif, { _isGif: true, _gifFrameIndex: 0, _gifFrames: Array.from({ length: 1000 }, () => ({ imageData: new ImageData(2, 2), delay: 40 })) })
+    eng.updateOverlay(gif.id, { gifSync: 'free' })
+    run(10, () => eng.renderFrame())
+    ok(Math.abs(gif._gifFrameIndex - 250) <= 2, 'GIF libera a 25 fps: ' + gif._gifFrameIndex + ' fotogrammi in 10 s, attesi 250')
+    eng.updateOverlay(gif.id, { gifSync: 'bpm' })
+    run(1, () => eng.renderFrame())
+    const g0 = gif._gifFrameIndex, c0 = eng.beatClock
+    run(30, () => eng.renderFrame())
+    ok(gif._gifFrameIndex === Math.floor(eng.beatClock) && gif._gifFrameIndex - g0 >= 62, 'GIF sul BPM: ' + (gif._gifFrameIndex - g0) + ' fotogrammi in ' + (eng.beatClock - c0).toFixed(1) + ' battiti')
+    eng.removeOverlay(gif.id)
+
+    // --- HAP clip with the fader on A: a slow refresh, not a decode per frame; first frame at once
+    let shows = 0, withFrame = 0
+    eng.hapExtOk.set('WEBGL_compressed_texture_s3tc', true)
+    const hap: any = { fourcc: 'Hap1', durationSec: 1000, frame: null, bufferTime: -1, show() { shows++; if (this.frame) withFrame++ } }
+    const tickHap = () => eng.tickDeckHapFrame(hap, 128, { path: '/x.mov', name: 'x', bpm: 128 })
+    eng.setCrossfade(0)
+    run(0.5, tickHap)
+    ok(shows === 30, 'HAP: il primo fotogramma va chiesto subito, richieste ' + shows)
+    hap.frame = { format: 'dxt1', data: new Uint8Array(8) }
+    run(2, tickHap)
+    ok(withFrame >= 6 && withFrame <= 9, 'HAP col fader su A: ' + withFrame + ' richieste in 2 s, attese circa 8')
+    eng.setCrossfade(0.5); shows = 0
+    run(0.5, tickHap)
+    ok(shows === 30, 'HAP in onda: una richiesta a fotogramma, ' + shows + ' su 30')
+    eng.setCrossfade(0)
+
+    // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
+    const off2 = (eng.beatClock + 0.3) % 1
+    let beats = 0
+    run(10, () => { beats += 128 / 3600; d.beatPhase = (off2 + beats) % 1; eng.renderFrame() })
+    const drift = eng.beatClock - d.beatPhase
+    ok(Math.abs(drift - Math.round(drift)) < 0.02, 'uBeatClock fuori dalla griglia di ' + (drift - Math.round(drift)))
+    const still = eng.beatClock
+    run(5, () => eng.renderFrame())
+    ok(Math.abs(eng.beatClock - still - 5 * 128 / 60) < 0.05, 'fase ferma: uBeatClock avanza di ' + (eng.beatClock - still) + ' battiti, attesi ' + 5 * 128 / 60)
+    d.bpm = 140.4
+    ok(eng.stateSnapshot().bpm === 140, 'BPM con i decimali nello snapshot: ' + eng.stateSnapshot().bpm)
+    d.bpm = 128
+
+    // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
+    const realRaf = window.requestAnimationFrame.bind(window)
+    let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
+    window.requestAnimationFrame = cb => { raf = cb; return 1 }
+    eng.renderFrame = () => { eng.lastFrameAt = performance.now(); if (eng.rafDriven) byRaf++; else byTimer++ }
+    await sleep(100)
+    const tick = (ts: number) => { const cb = raf!; raf = null; cb(ts) }
+    // a slow display (24 Hz) and a late GPU (20 fps): the timer must stay out of the way
+    for (const ms of [41.7, 50]) {
+      byRaf = byTimer = 0
+      for (let i = 0; i < 20; i++) { tick(performance.now()); await sleep(ms) }
+      ok(byRaf === 20 && byTimer <= 3, 'rAF ogni ' + ms + ' ms: ' + byTimer + ' fotogrammi in piu\\' dal timer')
+    }
+    // fast displays: about 60 fps drawn, and rAF always asked for again
+    let ts = performance.now() + 1000
+    for (const [hz, want] of [[60, 60], [75, 75], [90, 90], [100, 100], [120, 60], [144, 72]]) {
+      byRaf = 0; ts += 1000
+      for (let i = 0; i < hz; i++) tick(ts += 1000 / hz)
+      ok(Math.abs(byRaf - want) <= 1, hz + ' Hz: ' + byRaf + ' fotogrammi al secondo, attesi ' + want)
+    }
+    byRaf = 0
+    eng.loop(); eng.loop()
+    ok(byRaf === 2, 'loop() senza timestamp (start) deve disegnare sempre')
+    // skipped frames still prove rAF alive
+    byTimer = 0
+    ts += 1000; tick(ts)
+    for (let i = 0; i < 20; i++) { tick(ts + 1); await sleep(20) }
+    ok(byTimer <= 1, 'fotogrammi saltati: il timer crede rAF fermo, ' + byTimer)
+    // rAF suspended (occluded window): the timer takes over
+    byTimer = 0
+    await sleep(1100)
+    ok(byTimer >= 10, 'rAF fermo: il timer ha disegnato solo ' + byTimer + ' fotogrammi in un secondo')
+    window.requestAnimationFrame = realRaf
+    ;(window as any).__done = { n, fails, sim: !!chain, hapSkipped }
   } catch (e: any) {
     ;(window as any).__done = { n, fails: [...fails, 'eccezione: ' + (e?.stack || e)] }
   }
@@ -149,7 +418,7 @@ app.whenReady().then(async () => {
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })
   })
-  setTimeout(() => app.quit(), 60000)
+  setTimeout(() => app.quit(), 120000)
   await win.loadFile(path.join(__dirname, 'index.html'))
 })
 `)
@@ -176,6 +445,7 @@ try {
   rmSync(T, { recursive: true, force: true })
 }
 if (!res.sim) console.warn('  nota: nessuna simulazione multi-pass trovata, ripartenza di uFrame non verificata')
+if (res.hapSkipped) console.warn('  nota: la GPU non ha le texture S3TC, caso HAP saltato')
 if (res.fails.length) {
   for (const f of res.fails) console.error('  FAIL', f)
   process.exit(1)
