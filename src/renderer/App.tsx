@@ -1067,7 +1067,7 @@ export function App() {
     }
     setVjEnabled(on)
     idleBeforeRef.current = null   // a look remembered before the toggle is not the one to restore after it
-    if (on) setVjStatus({ current: '', count: 0, phase: 'groove' })
+    if (on) setVjStatus({ current: '', count: 0, phase: vjRef.current.getPhase() })
     // held is meaningless with the Auto VJ off; don't carry it into the next enable
     if (!on) { vjRef.current.setHeld(false); setVjHeld(false) }
     // Keep the phone remote honest — hotkeys/effect cmds disable AutoVJ silently
