@@ -216,6 +216,22 @@ await check('stream muto da 3 s: conta come primo errore, uno sano no', async ()
   p.es = null; await p.poll(); assert.deepEqual(log, ['state'], 'senza stream (pagina appena tornata visibile) nessun errore')
 })
 
+await check('miniature: prima subito, poi 30 s di pausa, anche dopo un errore; a mappa vuota nessuna pausa', async () => {
+  let now = 1e12, asked = 0, map = {}, limit = 0
+  const p = page(['refreshThumbs'], {
+    Date: { now: () => now }, THUMBS_EVERY_MS: Number(/THUMBS_EVERY_MS = (\d+)/.exec(PAGE)?.[1]),
+    thumbsFetching: false, thumbsAt: 0, thumbs: {}, thumbsRev: -1, auth: () => ({}), paintThumbs() {},
+    tfetch: async (_u, _o, ms) => { asked++; limit = ms; if (!map) throw new Error('rete'); return { status: 200, json: async () => ({ thumbs: map }) } },
+  })
+  await p.refreshThumbs(0); assert.equal(asked, 1)
+  map = { a: 'x' }; await p.refreshThumbs(1); assert.equal(asked, 2, 'app appena avviata: la mappa vera arriva subito')
+  await p.refreshThumbs(2); assert.equal(asked, 2); assert.equal(p.thumbsRev, 1, 'resta indietro, quindi si recupera')
+  now += 30000; map = null; await p.refreshThumbs(2); assert.equal(asked, 3)
+  now += 29999; await p.refreshThumbs(2); assert.equal(asked, 3, 'dopo un errore non riparte subito')
+  now += 1; map = { a: 'x' }; await p.refreshThumbs(2); assert.equal(asked, 4); assert.equal(p.thumbsRev, 2)
+  assert.equal(limit, 20000)
+})
+
 rmSync(out, { recursive: true, force: true })
 if (failed) { console.log(`\n${failed} fallite`); process.exit(1) }
 console.log('\ncheck-phonelive: tutto ok')

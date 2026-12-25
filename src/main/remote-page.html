@@ -1054,19 +1054,24 @@ function renderShaders(names, active){
   }
   for (const n in shBtns) shBtns[n].classList.toggle('on', n === active)
 }
-let thumbsFetching = false
+let thumbsFetching = false, thumbsAt = 0
+// The whole map every time (~350 kB after a night), on the network BLACK uses:
+// 30 s between downloads. The first state after the pause picks up what changed.
+const THUMBS_EVERY_MS = 30000
 async function refreshThumbs(rev){
-  if (thumbsFetching) return
+  if (thumbsFetching || Date.now() - thumbsAt < THUMBS_EVERY_MS) return
   thumbsFetching = true
+  let empty = false   // the app is still starting: nothing downloaded, no pause
   try {
-    const r = await tfetch('/thumbs', { headers: auth() }, 6000)
+    const r = await tfetch('/thumbs', { headers: auth() }, 20000)
     if (r.status === 401) return logout(r)
     const d = await r.json()
     thumbs = d.thumbs || {}
     paintThumbs()
     thumbsRev = rev
+    empty = !Object.keys(thumbs).length
   } catch (_) {}
-  finally { thumbsFetching = false }
+  finally { thumbsFetching = false; if (!empty) thumbsAt = Date.now() }
 }
 
 // ---- active-effect params (rebuilt only when the def set changes) ----
