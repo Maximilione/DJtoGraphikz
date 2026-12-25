@@ -42,6 +42,7 @@ eng.start()
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const fails: string[] = []
+let hapSkipped = false
 let n = 0
 const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
 const frames = async () => { const f = eng.frames; await sleep(300); return eng.frames - f }
@@ -207,6 +208,25 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(paused === 1 && disposed === 2 && !eng.deckVideoPath && !eng.deckSeq && !eng.deckHap, 'deck video spento ma la clip resta viva: pause ' + paused + ', dispose ' + disposed)
     eng.deckVideo = null; eng.deckVideoPath = ''; eng.deckSeq = eng.deckHap = null
 
+    // --- a HAP clip whose sides are not multiples of 4, top half red, bottom blue: right way up, no GL error
+    const HW = 1366, HH = 766, BW = Math.ceil(HW / 4), BH = Math.ceil(HH / 4)
+    const dxt = new Uint8Array(BW * BH * 8)
+    for (let i = 0; i < BW * BH; i++) dxt.set(i < BW * BH / 2 ? [0x00, 0xf8] : [0x1f, 0x00], i * 8)   // DXT1 colour 0, all indices 0
+    const g = eng.renderer.getContext()
+    while (g.getError()) { /* drain */ }
+    if (eng.renderer.extensions.get('WEBGL_compressed_texture_s3tc')) {
+      const clip = { frame: { format: 'dxt1', data: dxt }, bufferTime: 1, width: HW, height: HH }
+      eng.uploadHapTexture(clip)
+      const tex = eng.deckHapTex
+      eng.uploadHapTexture({ ...clip, bufferTime: 2 })
+      ok(eng.deckHapTex === tex, 'HAP: texture ricreata a ogni fotogramma')
+      eng.renderPass(eng.hapBlitMaterial, eng.rtDeckB)
+      const at = (y: number) => { const px = new Uint8Array(4); eng.renderer.readRenderTargetPixels(eng.rtDeckB, 10, y, 1, 1, px); return String([...px.slice(0, 3)]) }
+      const top = at(eng.rtDeckB.height - 10), bottom = at(10), err = g.getError()
+      ok(top === '255,0,0' && bottom === '0,0,255' && !err, 'HAP 1366x766: in alto ' + top + ', in basso ' + bottom + ', errore GL ' + err)
+      eng.teardownDeckHap()
+    } else hapSkipped = true
+
     // --- a grid fixed in rows keeps its width at every render scale (one texel off restarts the simulation)
     const [ow, oh] = [eng.outputWidth, eng.outputHeight]
     for (const [w, h] of [[1920, 1080], [1536, 256], [3840, 2160]]) {
@@ -271,7 +291,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     await sleep(1100)
     ok(byTimer >= 10, 'rAF fermo: il timer ha disegnato solo ' + byTimer + ' fotogrammi in un secondo')
     window.requestAnimationFrame = realRaf
-    ;(window as any).__done = { n, fails, sim: !!chain }
+    ;(window as any).__done = { n, fails, sim: !!chain, hapSkipped }
   } catch (e: any) {
     ;(window as any).__done = { n, fails: [...fails, 'eccezione: ' + (e?.stack || e)] }
   }
@@ -317,6 +337,7 @@ try {
   rmSync(T, { recursive: true, force: true })
 }
 if (!res.sim) console.warn('  nota: nessuna simulazione multi-pass trovata, ripartenza di uFrame non verificata')
+if (res.hapSkipped) console.warn('  nota: la GPU non ha le texture S3TC, caso HAP saltato')
 if (res.fails.length) {
   for (const f of res.fails) console.error('  FAIL', f)
   process.exit(1)

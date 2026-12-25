@@ -283,12 +283,26 @@ if (process.env.DJG_HAP_NO_GPU || !CHROME) {
   const MODE = { dxt1: 0, dxt5: 0, bc7: 0, bc6u: 0, bc6s: 0, ycocg: 1, alpha: 2 }
   const cases = [...VARIANTS.map(v => v.fourcc), 'HapM'].map(fourcc => {
     const f = decodeHapFrame(frameFor(fourcc), fourcc, W, H)
-    return { fourcc, format: f.format, mode: f.alpha ? 3 : MODE[f.format], data: [...f.data], alpha: f.alpha ? [...f.alpha] : null }
+    return { fourcc, w: W, h: H, format: f.format, mode: f.alpha ? 3 : MODE[f.format], data: [...f.data], alpha: f.alpha ? [...f.alpha] : null }
   })
+  // Orientation and crop: top half red, bottom half blue, and green in the texels
+  // past the clip's edge (sides that are not multiples of 4 leave some in the last blocks).
+  const TWO = { 'Hap1 8x8 a due colori': [8, 8], 'Hap1 1366x766 a due colori': [1366, 766] }
+  for (const [name, [w, h]] of Object.entries(TWO)) {
+    const bw = Math.ceil(w / 4), bh = Math.ceil(h / 4), data = new Uint8Array(bw * bh * 8)
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      const idx = [0, 1, 2, 3].map(r => [0, 1, 2, 3].reduce((b, c) => b | ((x * 4 + c >= w || y * 4 + r >= h ? 1 : 0) << (c * 2)), 0))
+      data.set([...(y < bh / 2 ? [0x00, 0xf8] : [0x1f, 0x00]), 0xe0, 0x07, ...idx], (y * bw + x) * 8)   // colour 1 = green
+    }
+    const f = decodeHapFrame(texSection('dxt1', data, 'raw'), 'Hap1', w, h)
+    cases.push({ fourcc: name, w, h, format: f.format, mode: 0, data: [...f.data], alpha: null, corners: true })
+  }
   const EXPECT = { Hap1: [255, 0, 0, 255], Hap5: [255, 0, 0, 255], HapY: [...ycocgExpected, 255], HapA: [200, 200, 200, 255], HapM: [...ycocgExpected, 200], Hap7: [255, 1, 1, 255], HapH: [255, 0, 0, 255] }
+  const RED = [255, 0, 0, 255], BLUE = [0, 0, 255, 255]
+  for (const name in TWO) EXPECT[name] = [...RED, ...RED, ...BLUE, ...BLUE]   // corners: top left, top right, bottom left, bottom right
   const frag = '#version 300 es\nprecision highp float;\n#define varying in\n#define texture2D texture\n#define gl_FragColor pc_fragColor\nlayout(location=0) out highp vec4 pc_fragColor;\n' + readFileSync(join(REPO, 'src/engine/shaders/hapblit.frag'), 'utf8')
   const page = `<!doctype html><body><pre id=out>pending</pre><script>
-const cases = ${JSON.stringify(cases)}, frag = ${JSON.stringify(frag)}, W = ${W}, H = ${H}
+const cases = ${JSON.stringify(cases)}, frag = ${JSON.stringify(frag)}
 const out = {}
 try {
   const gl = document.createElement('canvas').getContext('webgl2')
@@ -304,25 +318,32 @@ try {
   gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, frag))
   gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog))
   gl.useProgram(prog)
-  const fbTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, fbTex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H)
-  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fbTex, 0)
-  gl.viewport(0, 0, W, H)
-  const upload = (unit, fmt, bytes) => {
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+  const target = (w, h) => {
+    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0)
+    gl.viewport(0, 0, w, h)
+  }
+  const upload = (unit, fmt, bytes, w, h) => {   // w, h: whole blocks, as the Engine declares them
     const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.compressedTexImage2D(gl.TEXTURE_2D, 0, fmt, W, H, 0, new Uint8Array(bytes))
+    gl.compressedTexImage2D(gl.TEXTURE_2D, 0, fmt, w, h, 0, new Uint8Array(bytes))
     return t
   }
   for (const c of cases) {
     const fmt = GLF[c.format]
     if (!fmt) { out[c.fourcc] = 'no-ext'; continue }
-    const t = upload(0, fmt, c.data)
-    if (c.alpha) upload(1, GLF.alpha, c.alpha); else { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t) }   // as the Engine: tAlpha = the colour texture
+    const tw = Math.ceil(c.w / 4) * 4, th = Math.ceil(c.h / 4) * 4
+    target(c.w, c.h)
+    const t = upload(0, fmt, c.data, tw, th)
+    if (c.alpha) upload(1, GLF.alpha, c.alpha, tw, th); else { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t) }   // as the Engine: tAlpha = the colour texture
     gl.uniform1i(gl.getUniformLocation(prog, 'tDiffuse'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'tAlpha'), 1); gl.uniform1i(gl.getUniformLocation(prog, 'uMode'), c.mode)
+    gl.uniform2f(gl.getUniformLocation(prog, 'uCrop'), c.w / tw, c.h / th)
     gl.clearColor(0, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    const px = new Uint8Array(4); gl.readPixels(W >> 1, H >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
-    const err = gl.getError(); out[c.fourcc] = err ? 'gl-error-' + err : [...px]
+    const px = new Uint8Array(4), read = (x, y) => { gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px] }
+    const res = c.corners ? [...read(0, c.h - 1), ...read(c.w - 1, c.h - 1), ...read(0, 0), ...read(c.w - 1, 0)] : read(c.w >> 1, c.h >> 1)
+    const err = gl.getError(); out[c.fourcc] = err ? 'gl-error-' + err : res
   }
 } catch (e) { out.error = String(e) }
 document.getElementById('out').textContent = JSON.stringify(out)

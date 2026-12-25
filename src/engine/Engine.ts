@@ -2636,13 +2636,17 @@ export class Engine {
   private uploadHapTexture(hap: HapPlayer) {
     const f = hap.frame
     if (!f || hap.bufferTime === this.deckHapTexTime) return
-    this.deckHapTex = this.hapTexture(this.deckHapTex, f.data, HAP_THREE_FORMAT[f.format], hap.width, hap.height)
-    if (f.alpha) this.deckHapAlphaTex = this.hapTexture(this.deckHapAlphaTex, f.alpha, THREE.RGBA_S3TC_DXT5_Format, hap.width, hap.height)
+    // whole 4x4 blocks: WebGL refuses a compressed texture of 1366x768 and the deck
+    // stayed black with no error. The data already covers them, uCrop hides the extra.
+    const w = Math.ceil(hap.width / 4) * 4, h = Math.ceil(hap.height / 4) * 4
+    this.deckHapTex = this.hapTexture(this.deckHapTex, f.data, HAP_THREE_FORMAT[f.format], w, h)
+    if (f.alpha) this.deckHapAlphaTex = this.hapTexture(this.deckHapAlphaTex, f.alpha, THREE.RGBA_S3TC_DXT5_Format, w, h)
     const m = this.hapBlitMaterial ??= new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: hapBlitFrag,
-      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 } },
+      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 }, uCrop: { value: new THREE.Vector2(1, 1) } },
     })
+    m.uniforms.uCrop.value.set(hap.width / w, hap.height / h)
     m.uniforms.tDiffuse.value = this.deckHapTex
     m.uniforms.tAlpha.value = f.alpha ? this.deckHapAlphaTex : this.deckHapTex   // never an unbound sampler
     m.uniforms.uMode.value = f.alpha ? 3 : HAP_BLIT_MODE[f.format]
