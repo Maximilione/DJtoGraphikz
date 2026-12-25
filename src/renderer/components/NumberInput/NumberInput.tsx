@@ -28,6 +28,8 @@ export function NumberInput({
   // Escape unmounts the input while it has the focus: the blur that follows
   // used to commit the very text Escape was cancelling
   const cancelled = useRef(false)
+  // the text the field opened with: `value` may move while the user types
+  const openedWith = useRef('')
 
   const clamp = useCallback((v: number) => {
     return Math.min(max, Math.max(min, Math.round(v / step) * step))
@@ -36,7 +38,8 @@ export function NumberInput({
   // Start editing on double-click
   const startEdit = useCallback(() => {
     cancelled.current = false
-    setEditText(formatValue(value, step))
+    openedWith.current = formatValue(value, step)
+    setEditText(openedWith.current)
     setEditing(true)
   }, [value, step])
 
@@ -44,11 +47,13 @@ export function NumberInput({
   const commitEdit = useCallback(() => {
     if (cancelled.current) return
     const parsed = parseFloat(editText)
-    if (!isNaN(parsed)) {
-      onChange(clamp(parsed))
+    // Not on the step grid of the arrows: with 0..3 in steps of 0.03, a typed 1
+    // reached the engine as 0.99. Left as it opened, it changes nothing.
+    if (!isNaN(parsed) && editText !== openedWith.current) {
+      onChange(Math.min(max, Math.max(min, step >= 1 ? Math.round(parsed) : parsed)))
     }
     setEditing(false)
-  }, [editText, onChange, clamp])
+  }, [editText, onChange, min, max, step])
 
   // Focus input when editing starts
   useEffect(() => {
