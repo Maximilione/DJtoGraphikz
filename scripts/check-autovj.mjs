@@ -219,7 +219,9 @@ function run(genre, script) {
       else if (clock >= nextBeat) nextBeat += beatMs
       const barPhase = ((clock / beatMs) % 4) / 4
       const sinceBeat = (clock % beatMs)
-      const spike = step.beats !== false ? 0.28 * Math.exp(-sinceBeat / 120) : 0
+      const spike = step.beats === false ? 0
+        : step.soft ? 0.15 * Math.sin(2 * Math.PI * clock / beatMs)   // a kick faded in: no sharp attack, so no drop
+        : 0.28 * Math.exp(-sinceBeat / 120)
       const bassRaw = step.silent ? 0 : 0.5 + spike
       const energyRaw = step.silent ? 0 : (step.energyRaw ?? 0.2)
       vj.update({ beat, energy: step.energy, bass: step.bass, barPhase, bassRaw, energyRaw }, clock)
@@ -437,6 +439,32 @@ check('con una o due scene mie nessun effetto torna entro tre cambi', () => {
     const share = seen.filter(e => mine.includes(e)).length / seen.length
     assert.ok(share > lo && share < hi, `${count} scene mie: quota ${(share * 100).toFixed(1)}%`)
   }
+})
+
+// Auto VJ on at soundcheck: ten minutes of hum taught the long mean that the
+// room is quiet, and the set then read as a peak for seven minutes.
+check('dopo una sala vuota la media riparte: niente picco finto a inizio serata', () => {
+  for (const soft of [false, true]) {
+    const { events, vj } = run('hard-tekno', [
+      { ms: 600000, energy: 0.1, bass: 0.1, beats: false, energyRaw: 0.05 },
+      { ms: 90000, energy: 0.9, bass: 0.9, energyRaw: 0.5, soft },
+    ])
+    const to = events.filter(e => e.to && e.t >= 600000)
+    const groove = to.find(e => e.to === 'groove')
+    const how = soft ? 'uscita silenziosa' : 'drop'
+    assert.ok(groove && groove.t - 600000 < 15000, `${how}: groove ${groove ? ((groove.t - 600000) / 1000).toFixed(1) + ' s dopo' : 'mai'}`)
+    assert.ok(!to.some(e => e.t > groove.t), `${how}: ${to.map(e => e.to)}`)
+    assert.equal(vj.getPhase(), 'groove', how)
+  }
+})
+
+check('una pausa vera di un minuto non azzera la media: il picco dopo il drop resta', () => {
+  const { events } = run('hard-tekno', [
+    { ms: 120000, energy: 0.5, bass: 0.6, energyRaw: 0.4 },
+    { ms: 60000, energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.1 },
+    { ms: 30000, energy: 0.9, bass: 0.95, energyRaw: 0.5 },
+  ])
+  assert.deepEqual(events.filter(e => e.to && e.t >= 180000 - 20).map(e => e.to), ['peak'])
 })
 
 console.log(`\n${checks} controlli passati`)

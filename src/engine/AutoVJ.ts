@@ -940,6 +940,8 @@ export const PHASE = {
   dropHoldMs: 8000,
   /** in a break, loudness this far above where the break started = the build (0.02 is 1.6 dB) */
   buildAbove: 0.02,
+  /** a "break" longer than this was an empty room, not music: its level says nothing about the set */
+  emptyRoomMs: 180000,
 }
 /** a scene keeps its palette for this many groove/peak switches */
 const PALETTE_EVERY = 4
@@ -1210,6 +1212,7 @@ export class AutoVJ {
 
     // --- the drop: the bass comes back sharply after a break. Cut now.
     if ((this.phase === 'break' || this.phase === 'build') && t - this.breakSince > 4000 && rise > PHASE.dropRise) {
+      this.forgetEmptyRoom(t)
       this.setPhase('peak')
       this.loudHighSince = t
       this.peakHoldUntil = t + PHASE.dropHoldMs
@@ -1237,7 +1240,7 @@ export class AutoVJ {
     // a kick that fades back in without a drop: leave the break quietly
     if ((this.phase === 'break' || this.phase === 'build') && kick > PHASE.kickBack) {
       if (this.kickBackSince < 0) this.kickBackSince = t
-      else if (t - this.kickBackSince > 2000) { this.setPhase('groove'); this.armed = true; this.armedAt = t }
+      else if (t - this.kickBackSince > 2000) { this.forgetEmptyRoom(t); this.setPhase('groove'); this.armed = true; this.armedAt = t }
     } else {
       this.kickBackSince = -1
     }
@@ -1289,6 +1292,18 @@ export class AutoVJ {
       }
     }
     this.prevBarPhase = frame.barPhase
+  }
+
+  /**
+   * Leaving a break: after minutes of hum the long mean sat on the hum with its
+   * slow 120 s constant, and the whole start of the set read as a peak.
+   * shortcut: background music with a kick is never a break, so it still
+   * teaches the mean, as does an input gain change; upgrade with a real recording.
+   */
+  private forgetEmptyRoom(t: number) {
+    if (t - this.breakSince <= PHASE.emptyRoomMs) return
+    this.loudMean = -1
+    this.elapsed = 0
   }
 
   /** beats a scene lasts in the current phase */
