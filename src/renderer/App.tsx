@@ -354,6 +354,8 @@ export function App() {
     const eng = new Engine(canvas)
     // a look's shader pictures come back from the library, through the same library-only reader as step graphics
     eng.readImage = readStepImage
+    // the engine drops the freeze by itself when a lost context comes back
+    const offFrozen = eng.onState(s => setFrozen(!!s.frozen))
     // Persistence debounced: a synchronous localStorage write per emitted state
     // (~16/s while dragging a remote slider) blocks the render thread
     let persistTimer = 0
@@ -662,6 +664,7 @@ export function App() {
       clearTimeout(sweepTimer)
       clearInterval(dryRunTimer)
       unsubscribe()
+      offFrozen()
       unIdle()
       unDefs()
       vj.onSceneChange = null
