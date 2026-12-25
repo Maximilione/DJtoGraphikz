@@ -239,4 +239,19 @@ check('un tick perso non piega il tempo', () => {
   }
 })
 
+// Tick 23 with tick 24 late: `within` reached 1, the beat phase wrapped to 0 and
+// the bar, still on the old beat, jumped back a quarter for a frame.
+check('un tick del battere in ritardo non fa tornare indietro la battuta', () => {
+  const c = new MidiClock()
+  c.onByte(MIDI_START, 1000)
+  const t = run(c, 140, 1)            // last tick in: index 23
+  let last = c.read(t).barPhase
+  for (let ms = 1; ms <= 40; ms++) {
+    const bar = c.read(t + ms).barPhase
+    assert.ok(bar >= last, `barPhase indietro a +${ms} ms: ${last.toFixed(3)} -> ${bar.toFixed(3)}`)
+    last = bar
+  }
+  assert.ok(last < 0.25, `battuta oltre il battito non ancora arrivato: ${last}`)
+})
+
 console.log(`\n${checks} controlli passati`)

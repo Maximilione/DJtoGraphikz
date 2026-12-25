@@ -172,8 +172,9 @@ export class MidiClock {
     const tickMs = 60000 / (bpm * TICKS_PER_BEAT)
     // Interpolate inside the tick we are in, so phase moves every frame at
     // 60 fps instead of stepping 24 times a beat. The tick we are in is the
-    // last one received, index ticks - 1.
-    const within = Math.min(1, Math.max(0, (nowMs - this.lastTickAt) / tickMs))
+    // last one received, index ticks - 1. Never a full tick: with the next one
+    // late, phase would wrap while the beat in the bar has not moved yet.
+    const within = Math.min(0.999, Math.max(0, (nowMs - this.lastTickAt) / tickMs))
     const idx = Math.max(0, this.ticks - 1)
     const tickPos = (idx % TICKS_PER_BEAT) + within
     const beatPhase = (tickPos / TICKS_PER_BEAT) % 1
