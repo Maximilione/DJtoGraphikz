@@ -60,7 +60,13 @@ export interface LibraryItem { name: string; path: string }
  */
 const thumbUrl = (path: string) => `djg-media://f/?p=${encodeURIComponent(path)}`
 
-const sameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i])
+/**
+ * What a card shows. The engine edits an overlay in place, so comparing the
+ * items missed a change made on the phone: the switch stayed on for a layer
+ * already hidden, and the click to hide it showed it again.
+ */
+const cardSig = (list: OverlayItem[]) => list.map(o =>
+  [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats].join('|')).join('\n')
 
 function OverlayPanelImpl({ engine }: OverlayPanelProps) {
   const [overlays, setOverlays] = useState<OverlayItem[]>([])
@@ -74,18 +80,20 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
   const [textValue, setTextValue] = useState('')
   const [textColor, setTextColor] = useState('#ffffff')
 
+  const shownSig = useRef('')
   const refresh = useCallback(() => {
-    if (engine) setOverlays([...engine.getOverlays()])
+    if (!engine) return
+    const cur = engine.getOverlays()
+    shownSig.current = cardSig(cur)
+    setOverlays([...cur])
   }, [engine])
   // The list used to start empty and change only after this panel's own
   // actions: overlays added by a preset, the phone or a playlist step before
-  // the mount never showed. Synced at mount, then a light poll by identity —
-  // the engine mutates the items in place, so unchanged lists cost no render.
+  // the mount never showed. Synced at mount, then a light poll on what
+  // the cards show, so unchanged lists cost no render.
   useEffect(() => { refresh() }, [refresh])
   useVisibleInterval(() => {
-    if (!engine) return
-    const cur = engine.getOverlays()
-    setOverlays(p => (sameList(p, cur) ? p : [...cur]))
+    if (engine && cardSig(engine.getOverlays()) !== shownSig.current) refresh()
   }, engine ? 1000 : null)
 
   const loadLibrary = useCallback(async () => {
