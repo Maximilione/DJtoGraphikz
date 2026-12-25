@@ -4102,6 +4102,8 @@ export class Engine {
 
     // Capture the frame the moment freeze is armed
     if (this.freezeRequested) {
+      // setRenderSize leaves this target alone during a freeze: it can still have the size of the last one
+      this.rtFreeze.setSize(this.resolution.x, this.resolution.y)
       this.blit(finalTexture, this.rtFreeze)
       this.freezeRequested = false
       finalTexture = this.rtFreeze.texture

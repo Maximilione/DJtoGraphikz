@@ -189,7 +189,13 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setRenderSize(eng.outputWidth, eng.outputHeight)
     ok(eng.rgbDelayLastFrame > 0 && eng.feedbackLastFrame > 0, 'stessa misura: la storia andava tenuta')
     eng.setActivePosts(['rgb-delay']); eng.setMotionBlur(0)
-    eng.perfCooldown = 0
+
+    // --- a freeze after a freeze: the target must follow the scale that moved meanwhile
+    rescale(0.4); eng.setFreeze(true); await sleep(150)
+    rescale(1); eng.setFreeze(false); await sleep(100)
+    eng.setFreeze(true); await sleep(150)
+    ok(eng.rtFreeze.width === eng.rtA.width, 'secondo freeze sgranato: ' + eng.rtFreeze.width + ' su ' + eng.rtA.width)
+    eng.setFreeze(false); await sleep(100)
 
     // --- a grid fixed in rows keeps its width at every render scale (one texel off restarts the simulation)
     const [ow, oh] = [eng.outputWidth, eng.outputHeight]
@@ -199,6 +205,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       ok(widths.size === 2, w + 'x' + h + ': la griglia delle simulazioni cambia con la scala, larghezze ' + [...widths])
     }
     eng.perfScale = 1; eng.setRenderSize(ow, oh)
+    eng.perfCooldown = 0
 
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
