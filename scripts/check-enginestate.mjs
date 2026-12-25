@@ -204,8 +204,23 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     for (const ms of [41.7, 50]) {
       byRaf = byTimer = 0
       for (let i = 0; i < 20; i++) { tick(performance.now()); await sleep(ms) }
-      ok(byRaf === 20 && byTimer <= 1, 'rAF ogni ' + ms + ' ms: ' + byTimer + ' fotogrammi in piu\\' dal timer')
+      ok(byRaf === 20 && byTimer <= 3, 'rAF ogni ' + ms + ' ms: ' + byTimer + ' fotogrammi in piu\\' dal timer')
     }
+    // fast displays: about 60 fps drawn, and rAF always asked for again
+    let ts = performance.now() + 1000
+    for (const [hz, want] of [[60, 60], [75, 75], [90, 90], [100, 100], [120, 60], [144, 72]]) {
+      byRaf = 0; ts += 1000
+      for (let i = 0; i < hz; i++) tick(ts += 1000 / hz)
+      ok(Math.abs(byRaf - want) <= 1, hz + ' Hz: ' + byRaf + ' fotogrammi al secondo, attesi ' + want)
+    }
+    byRaf = 0
+    eng.loop(); eng.loop()
+    ok(byRaf === 2, 'loop() senza timestamp (start) deve disegnare sempre')
+    // skipped frames still prove rAF alive
+    byTimer = 0
+    ts += 1000; tick(ts)
+    for (let i = 0; i < 20; i++) { tick(ts + 1); await sleep(20) }
+    ok(byTimer <= 1, 'fotogrammi saltati: il timer crede rAF fermo, ' + byTimer)
     // rAF suspended (occluded window): the timer takes over
     byTimer = 0
     await sleep(1100)

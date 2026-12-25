@@ -3503,11 +3503,20 @@ export class Engine {
     this.loop()
   }
 
-  private loop = () => {
+  private loop = (ts?: number) => {
     if (this.disposed) return
     if (!this.watchdogId) this.startWatchdog()
     this.rafDriven = true
     this.lastRafAt = performance.now()
+    // Nothing here is worth more than ~60 fps, and the posts with a memory step
+    // per frame: on a 120 Hz screen the preview would cost twice the GPU and run
+    // its trails twice as fast as the projector. 9 ms leaves 60..100 Hz alone,
+    // 120 becomes 60, 144 becomes 72. Compared on rAF's own timestamps, which do
+    // not jitter; start() passes none and always draws.
+    if (ts !== undefined) {
+      if (ts - this.lastDrawnTs < 9) { this.animFrameId = requestAnimationFrame(this.loop); return }
+      this.lastDrawnTs = ts
+    }
     // One bad frame (a broken GIF, a listener throw) must never kill the rAF
     // chain — a frozen projector mid-set is the worst possible failure mode
     try {
@@ -3579,6 +3588,7 @@ export class Engine {
 
   private lastFrameAt = 0
   private lastRafAt = 0
+  private lastDrawnTs = 0
   private watchdogId = 0
   private rafDriven = true
 
