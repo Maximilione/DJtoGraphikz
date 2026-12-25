@@ -545,8 +545,12 @@ export function setupRemoteServer(
       const token = tokenFromRequest(url)
       const ip = req.socket.remoteAddress ?? ''
       if (!sessions.has(token, ip)) { json(res, 401, { error: 'unauthorized', reason: sessions.why(token) }); return }
-      // A phone reconnecting after a wifi drop may leave its old stream half-open: oldest out
-      if (liveClients.size >= LIVE_MAX) { const old = liveClients.keys().next().value!; liveClients.delete(old); old.destroy() }
+      // A phone reconnecting after a wifi drop may leave its old stream half-open: oldest out,
+      // its own first, or one phone on bad wifi cut the healthy stream of another
+      if (liveClients.size >= LIVE_MAX) {
+        const old = [...liveClients].find(([, c]) => c.token === token)?.[0] ?? liveClients.keys().next().value!
+        liveClients.delete(old); old.destroy()
+      }
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' })
       liveClients.set(res, { token, ip })
       liveWrite(res, `event: state\ndata: ${JSON.stringify(stateBody())}\n\n` + audioFrame())

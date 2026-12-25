@@ -154,6 +154,16 @@ await check('/looks: solo il banco, senza cataloghi; 401 senza token', async () 
   assert.equal(s.frames.filter(f => f.event === 'state').at(-1).data.looksRev, r.body.looksRev)
 })
 
+await check('troppi stream: escono prima quelli del telefono che riconnette, non quello sano di un altro', async () => {
+  const r = await fetch(base + '/pair', { method: 'POST', body: JSON.stringify({ code: handle['remote:info']().code }) })
+  const other = (await r.json()).token, mine = []
+  for (let i = 0; i < 10; i++) mine.push(await stream('/live?token=' + other))
+  await sleep(50)
+  assert.ok(!s.closed, 'chiuso lo stream sano dell\'altro telefono')
+  assert.ok(mine[0].closed && mine[2].closed && !mine[3].closed, 'usciti i tre piu\' vecchi dei suoi')
+  for (const m of mine) m.req.destroy()
+})
+
 await check('telefono scollegato dal computer: lo stream si chiude entro un secondo', async () => {
   handle['remote:reset']()
   await sleep(1300)
