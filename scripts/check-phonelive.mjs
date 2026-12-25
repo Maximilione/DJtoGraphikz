@@ -183,6 +183,28 @@ await check('schermata del codice: senza token il poll non chiede nulla (un 401 
   p.token = 'x'; await p.poll(); assert.equal(asked, 1)
 })
 
+await check('slider: il valore del rilascio non sorpassa quello ancora in volo', async () => {
+  let inFlight = 0, most = 0, ok = true
+  const got = []
+  const p = page(['slide', 'flush', 'fire'], {
+    timers: {}, pending: {}, flying: {}, rush: {},
+    // 0.4 is the packet the wifi had to retransmit
+    send: async c => { most = Math.max(most, ++inFlight); await sleep(c === 0.4 ? 300 : 5); got.push(c); inFlight--; return ok },
+  })
+  p.slide('m', 0.4); await sleep(120)
+  p.flush('m', 1); p.slide('m', 0.6); p.flush('m', 0.9)
+  await sleep(400)
+  assert.deepEqual(got, [0.4, 0.9], 'in ordine, e solo l\'ultimo rilascio')
+  got.length = 0; ok = false
+  p.flush('m', 0.4); p.slide('m', 0.5); await sleep(150); p.flush('m', 1)
+  await sleep(300)
+  assert.deepEqual(got, [0.4, 1], 'anche l\'invio del rilascio conta come in volo, e uno fallito non blocca il successivo')
+  assert.equal(most, 1, 'mai due richieste insieme per lo stesso slider')
+  got.length = 0
+  p.flush('m', 0.7); assert.equal(inFlight, 1, 'senza nulla in volo il rilascio parte subito')
+  await sleep(50); assert.deepEqual(got, [0.7])
+})
+
 rmSync(out, { recursive: true, force: true })
 if (failed) { console.log(`\n${failed} fallite`); process.exit(1) }
 console.log('\ncheck-phonelive: tutto ok')

@@ -553,7 +553,7 @@ let thumbsRev = -1, thumbs = {}, srvThumbsRev = -1
 const prev = {}            // dirty-check cache for structural updates
 const dragging = {}        // range keys currently touched — poll must not move them
 const dragPtr = {}         // pointerId -> range key
-const timers = {}, pending = {}
+const timers = {}, pending = {}, flying = {}, rush = {}
 const fxBtns = {}, blendBtns = {}
 let favBtns = {}
 let paramEls = {}, chainEls = {}
@@ -625,16 +625,25 @@ function cmd(c){ return send(c).then(function(ok){ pollSoon(); return ok }) }
 // ~16ms and kept re-arming it), flush on release. One request in flight per
 // slider: ~11 unawaited POSTs a second with a 4 s timeout filled the browser's
 // connections on bad wifi and BLACK queued behind stale values.
+// The release waits for the request in flight too: sent at once, on another
+// connection, it overtook a retransmitted 40% and the wall stayed at 40%.
 function slide(k, c){
   pending[k] = c
-  if (timers[k]) return
-  const id = timers[k] = setTimeout(async function(){
-    const v = pending[k]; pending[k] = null
-    if (v) await send(v)
-    if (timers[k] === id) { timers[k] = 0; if (pending[k]) slide(k, pending[k]) }
-  }, 90)
+  if (!timers[k] && !flying[k]) timers[k] = setTimeout(function(){ fire(k) }, 90)
 }
-function flush(k, c){ clearTimeout(timers[k]); timers[k] = 0; pending[k] = null; send(c) }
+function flush(k, c){
+  clearTimeout(timers[k]); timers[k] = 0
+  pending[k] = c
+  if (flying[k]) rush[k] = true; else fire(k)
+}
+async function fire(k){
+  const c = pending[k]
+  timers[k] = 0; pending[k] = null; rush[k] = false
+  flying[k] = true
+  await send(c)
+  flying[k] = false
+  if (pending[k]) { if (rush[k]) fire(k); else slide(k, pending[k]) }
+}
 
 // Press-and-hold button (looks, post-FX). The old pointerdown fired at once,
 // so a thumb scrolling over the grid put a look on the wall. Now: a tap sends
