@@ -121,8 +121,13 @@ class MidiEngine {
           if (input.state === 'connected') {
             this.deviceNames.push(input.name || 'MIDI in')
             input.onmidimessage = this.onMessage
-          } else {
+          } else if (input.onmidimessage) {
+            // Only as it goes: a gone port stays in the map, and this runs on every
+            // event of the others. The note-off of a pad held on it never comes, and
+            // a CC left "pressed" would swallow the first press after the replug.
             input.onmidimessage = null
+            momentary.releaseWhere('midi:')
+            this.lastCcValue.clear()
             if (input.id === this.clockPort) this.clockPortAt = -Infinity
           }
         })

@@ -372,4 +372,24 @@ check('la porta scollegata lascia subito il posto', () => {
   A.state = 'connected'; access.onstatechange()
 })
 
+// A cable that comes out mid-hold never sends the note-off
+check('porta staccata col pad premuto: FREEZE si rilascia, una volta sola', () => {
+  const realNow = performance.now.bind(performance)
+  let now = 1000
+  performance.now = () => now
+  try {
+    midi.setBinding('freeze', { kind: 'cc', ch: 0, num: 20 })
+    say(A, 1, 0xb0, 20, 127); assert.equal(wall.frozen, true)
+    now += 500
+    access.onstatechange(); assert.equal(wall.frozen, true, 'un evento di altre porte non rilascia nulla')
+    A.state = 'disconnected'; access.onstatechange()
+    assert.equal(wall.frozen, false, 'il muro resta fermo')
+    // B holds it now: more events about the port already gone must not let go
+    say(B, 2, 0xb0, 20, 127); assert.equal(wall.frozen, true, 'la pressione dopo lo stacco non va persa')
+    now += 500
+    access.onstatechange(); assert.equal(wall.frozen, true, 'la porta gia\' staccata rilascia di nuovo')
+    say(B, 3, 0xb0, 20, 0); assert.equal(wall.frozen, false)
+  } finally { performance.now = realNow }
+})
+
 console.log(`\n${checks} controlli passati`)
