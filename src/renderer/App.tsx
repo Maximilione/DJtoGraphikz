@@ -52,7 +52,7 @@ import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
-import { sessionImages, missingImages, type PendingImages } from './sessionResume'
+import { sessionImages, missingImages, parseResume, takeResume, saveResume, type PendingImages } from './sessionResume'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
@@ -101,6 +101,13 @@ const KNOWN: Known = {
   genres: new Set(Object.keys(GENRE_CONFIGS)),
   sources: new Set(AUDIO_SOURCES),
 }
+
+// What was running when this window crashed, read when the page loads: an
+// effect would read it twice under StrictMode. Never under the release gate.
+const selfTest = Object.entries(window.api ?? {}).some(([k, v]) => k.startsWith('selfTest') && !!v)
+let resumeRaw = selfTest ? null : takeResume()
+/** A console that dies again before this did not come back well: that crash resumes nothing */
+const RESUME_AFTER_MS = 60_000
 
 // Short Italian verb for external-command toasts (U1.4)
 function cmdToastLabel(type: string, v: any): string {
@@ -462,6 +469,9 @@ export function App() {
     // here, before setEngine and before the cleanup was registered: an app
     // with no engine, at every start, until the user cleared the data by hand.
     const saved = loadSettings()
+    // a BLACK that was on when the console crashed: before the look, so the
+    // first state the outputs hear is already black
+    if (parseResume(resumeRaw, KNOWN.genres, [])?.blackout) { eng.setBlackout(true); setBlackout(true) }
     if (saved) {
       try {
         eng.applySettings(saved)
@@ -1660,6 +1670,43 @@ export function App() {
       pushToast('Auto VJ spento: guida la scaletta', 'vj-seq')
     }
   }, [seqPlayer.playing, vjEnabled, toggleVJ])
+
+  // Back from a crash: main reloaded this window by itself, and whoever was
+  // driving the wall picks up from there. Then the record is kept for the next one.
+  useEffect(() => {
+    if (!engine || selfTest) return
+    const r = parseResume(resumeRaw, KNOWN.genres, seqNow.current.sequences)
+    resumeRaw = null
+    if (r) {
+      if (r.vj) {
+        if (r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
+        toggleVJ(true)
+        if (r.vj.pre) preDriveRef.current = r.vj.pre
+        if (r.vj.held) toggleVJHold(true)
+      }
+      if (r.seq) seqNow.current.start(seqNow.current.sequences[r.seq.index], r.seq.step)
+      const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout'].filter(Boolean)
+      pushToast(`Console ripartita dopo un errore. Ripresi: ${back.join(', ')}`, 'resume', undefined, 'err')
+      window.api?.logToFile?.('resume', `[Resume] ripresi: ${back.join(', ')}`)
+    }
+    const upSince = performance.now()
+    let black = engine.isBlackout()
+    const id = setInterval(() => {
+      // a BLACK held down is not a choice to keep: until the release the last settled value counts
+      black = engine.isBlackout() && (black || !momentary.anyDown())
+      if (performance.now() - upSince < RESUME_AFTER_MS) return
+      const s = seqNow.current, vj = vjRef.current
+      let index = s.playing && s.playingSeq ? s.sequences.indexOf(s.playingSeq) : -1
+      // saved from the editor while it plays: another object, the same name
+      if (index < 0 && s.playing) index = s.sequences.findIndex(q => q.name === s.playingSeq?.name)
+      saveResume({
+        vj: vj.isEnabled() ? { genre: vj.getGenre(), held: vj.isHeld(), pre: preDriveRef.current } : null,
+        seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
+        blackout: black,
+      })
+    }, 1000)
+    return () => clearInterval(id)
+  }, [engine, changeVJGenre, toggleVJ, toggleVJHold])
 
   // A controller whose cable drops goes quiet with no word anywhere but the
   // MIDI panel, collapsed and Pro-only. The bottom bar is in every mode.

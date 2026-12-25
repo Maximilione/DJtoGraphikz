@@ -5,7 +5,7 @@
  * step must behave exactly like N / Shift+N.
  *
  * And what comes back after the window reloads (sessionResume.ts): the shader
- * pictures of the snapshot.
+ * pictures of the snapshot, and who was driving the wall.
  *
  *   node scripts/check-phoneseq.mjs
  */
@@ -26,7 +26,7 @@ const { validSeqIndex, manualStep } = createRequire(import.meta.url)(bundle)
 const resumeBundle = join(out, 'resume.cjs')
 execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/sessionResume.ts'),
   '--bundle', '--format=cjs', '--platform=node', `--outfile=${resumeBundle}`], { cwd: REPO, stdio: 'pipe' })
-const { sessionImages, missingImages } = createRequire(import.meta.url)(resumeBundle)
+const { sessionImages, missingImages, parseResume, takeResume, saveResume } = createRequire(import.meta.url)(resumeBundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -89,6 +89,38 @@ check('snapshot vecchio con le foto in base64: niente da rileggere', () => {
   assert.equal(missingImages({ customShader: 'S', customImages: { tex: 'data:A' }, customImagePaths: { tex: '/lib/a.png' } }), null)
   for (const bad of [{}, { customShader: 'S' }, { customShader: 'S', customImagePaths: 'x' }, { customShader: 'S', customImagePaths: { a: 7, b: '' } }, { customImagePaths: { a: '/x' } }])
     assert.equal(missingImages(bad), null, JSON.stringify(bad))
+})
+
+// ---- the console reloaded after a crash ----
+const G = new Set(['techno', 'hard-tekno']), SEQS = [{ name: 'A', steps: [1] }, { name: 'B', steps: [1, 2, 3] }]
+const P = (o, seqs = SEQS) => parseResume(typeof o === 'string' || o === null ? o : JSON.stringify(o), G, seqs)
+const VJ = { genre: 'techno', held: true, pre: { intensity: 0.1, push: 0 } }
+check('ripresa: Auto VJ, scaletta e blackout come erano', () => {
+  assert.deepEqual(P({ vj: VJ, seq: null, blackout: true }), { vj: VJ, seq: null, blackout: true })
+  assert.deepEqual(P({ vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false }), { vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false })
+})
+check('ripresa: mai Auto VJ e scaletta insieme, vince la scaletta', () => {
+  const both = { vj: VJ, seq: { index: 1, name: 'B', step: 0 } }
+  assert.equal(P(both).vj, null)
+  assert.deepEqual(P(both, []).vj, VJ, 'scaletta sparita: resta l\'Auto VJ')
+})
+check('ripresa: record assente, vuoto o storto = avvio normale', () => {
+  for (const bad of [null, '', '{', 'null', '7', '[]', '{}', { vj: null, seq: null, blackout: false }, { blackout: 'si' }, { vj: true }, { vj: { genre: 'constructor' } },
+    { seq: { index: 9, name: 'B', step: 0 } }, { seq: { index: 1, name: 'A', step: 0 } }, { seq: { index: 1, name: 'B', step: 3 } },
+    { seq: { index: 1, name: 'B', step: -1 } }, { seq: { index: '1', name: 'B', step: 0 } }, { seq: { index: 1, name: 'B', step: 0.5 } }])
+    assert.equal(P(bad), null, JSON.stringify(bad))
+  assert.deepEqual(P({ vj: { genre: 'techno', held: 1, pre: { intensity: 'x', push: 0 } } }).vj, { genre: 'techno', held: false, pre: null })
+})
+check('ripresa: il record si legge una volta sola', () => {
+  const store = new Map()
+  globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) }
+  assert.equal(takeResume(), null)
+  saveResume({ vj: VJ, seq: null, blackout: false })
+  assert.deepEqual(P(takeResume()).vj, VJ)
+  assert.equal(takeResume(), null)
+  globalThis.sessionStorage = { getItem() { throw new Error('SecurityError') }, setItem() { throw new Error('SecurityError') } }
+  assert.equal(takeResume(), null); saveResume({ vj: null, seq: null, blackout: true })
+  delete globalThis.sessionStorage
 })
 
 rmSync(out, { recursive: true, force: true })
