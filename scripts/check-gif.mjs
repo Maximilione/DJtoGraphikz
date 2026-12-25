@@ -85,3 +85,15 @@ await check('tempi: fps, ritardo, battute', () => {
   assert.equal(barsSeconds(2, 120), 4)
   assert.equal(barsSeconds(1, 128), 1.875)
 })
+
+const dec = await build({ entryPoints: [join(REPO, 'src/engine/GifDecoder.ts')], bundle: true, format: 'esm', write: false, platform: 'node' })
+const { gifFramesToDecode, GifDecoder } = await import('data:text/javascript;base64,' + Buffer.from(dec.outputFiles[0].text).toString('base64'))
+
+await check('una GIF troncata prima del primo frame e\' un errore, non un overlay 0x0', async () => {
+  const whole = await encodeGif([mk(0)], { width: W, height: H, delayCs: 7 })
+  assert.equal(gifFramesToDecode(parseGIF(whole.slice().buffer)).length, 1)
+  // header, logical screen 10x10, trailer: 14 bytes
+  const empty = Uint8Array.from([...Buffer.from('GIF89a'), 10, 0, 10, 0, 0, 0, 0, 0x3b])
+  assert.throws(() => gifFramesToDecode(parseGIF(empty.buffer)), /GIF senza frame leggibili/)
+  await assert.rejects(new GifDecoder().decode('data:image/gif;base64,' + Buffer.from(empty).toString('base64')), /GIF senza frame leggibili/)
+})

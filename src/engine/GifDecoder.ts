@@ -13,11 +13,13 @@ const MAX_FRAMES = 240
 // patch is width*height*4 bytes: a 98-byte GIF declaring 65535x65535 frames
 // asked for 1.25 GB and took the renderer down.
 export const GIF_MAX_NATIVE = 4096
+const NO_FRAMES = 'GIF senza frame leggibili'
 
 /**
  * The image frames worth decoding (at most MAX_FRAMES), after checking what
  * the headers declare. Throws on a logical screen or a frame descriptor
- * outside 1..GIF_MAX_NATIVE. No DOM, no decompression: checked by check-media.
+ * outside 1..GIF_MAX_NATIVE, and on a file with no image at all (a download cut
+ * after the header: a 0x0 overlay is a black rectangle on the wall). No DOM, no decompression: checked by check-media.
  */
 export function gifFramesToDecode(gif: ReturnType<typeof parseGIF>): any[] {
   const ok = (n: unknown) => typeof n === 'number' && n >= 1 && n <= GIF_MAX_NATIVE
@@ -25,6 +27,7 @@ export function gifFramesToDecode(gif: ReturnType<typeof parseGIF>): any[] {
     throw new Error(`GIF: schermo logico ${gif.lsd?.width}x${gif.lsd?.height} fuori dai limiti (massimo ${GIF_MAX_NATIVE} per lato)`)
   }
   const images = (gif.frames as any[]).filter(f => f?.image)
+  if (!images.length) throw new Error(NO_FRAMES)
   if (images.length > MAX_FRAMES) {
     console.warn(`GifDecoder: frame cap hit — keeping ${MAX_FRAMES} of ${images.length} frames`)
     images.length = MAX_FRAMES
@@ -55,8 +58,6 @@ export class GifDecoder {
     // however many: frames are now vetted first and decompressed one at a
     // time inside the loop, so only one patch is alive at once
     const rawFrames = gifFramesToDecode(gif)
-
-    if (rawFrames.length === 0) return
 
     // Native size — compositing must happen here (patch offsets/disposal use it)
     const nativeW = gif.lsd.width
@@ -122,6 +123,7 @@ export class GifDecoder {
       prevDims = frame.dims
     }
     patchCanvas.width = patchCanvas.height = 0
+    if (!this.frames.length) throw new Error(NO_FRAMES)
 
     const estBytes = this.frames.length * this.width * this.height * 4
     if (estBytes > 100 * 1024 * 1024) {
