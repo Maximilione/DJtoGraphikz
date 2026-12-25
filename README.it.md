@@ -20,7 +20,7 @@ Visual generativi in tempo reale per serate techno: ascolta il mixer e segue la 
 
 Le build non sono firmate, quindi al primo avvio il sistema avvisa:
 
-- **macOS** — "app danneggiata" o "sviluppatore non verificato": tasto destro sull'app → **Apri** → **Apri** di nuovo. Se non basta: `xattr -cr /Applications/DJtoGraphikz.app` nel Terminale.
+- **macOS** — "app danneggiata" o "sviluppatore non verificato": da macOS 15 prova ad aprire l'app una volta, poi **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**; fino a macOS 14 tasto destro sull'app → **Apri** → **Apri** di nuovo. Se non basta: `xattr -cr /Applications/DJtoGraphikz.app` nel Terminale.
 - **Windows** — SmartScreen: **Ulteriori informazioni** → **Esegui comunque**.
 - **Linux** — se il doppio click non fa niente, avvialo da terminale.
 
@@ -64,7 +64,7 @@ Tutto è sulla tastiera (tabella sotto) e **tieni premuto = momentaneo**: un toc
 
 ### Uscite
 
-Finestra di controllo + uscita fullscreen su qualsiasi display, 720p-4K. **Più uscite**, una finestra per muro, ognuna con la sua risoluzione, la sua fetta di scena, gamma/tetto e **keystone** a 4 angoli. Ogni uscita prende un display suo: se lo schermo è scollegato aspetta e si apre quando torna, e un'uscita che non risponde più viene riavviata da sola (se si blocca ancora sullo stesso look, un toast propone **Riapri uscita**). La pagina di uscita è servita anche a **OBS** o a un secondo PC in rete (`:9666/output`). **Registrazione** in WebM, screenshot PNG e un **reel**: `V` salva gli ultimi 15-30 s in 9:16, pronti da postare.
+Finestra di controllo + uscita fullscreen su qualsiasi display, 720p-4K. **Più uscite**, una finestra per muro, ognuna con la sua risoluzione, la sua fetta di scena, gamma/tetto e **keystone** a 4 angoli. Ogni uscita prende un display suo: se lo schermo è scollegato aspetta e si apre quando torna, anche se è un altro o su un'altra porta, e un'uscita che non risponde più viene riavviata da sola (se si blocca ancora sullo stesso look, un toast propone **Riapri uscita**). La pagina di uscita è servita anche a **OBS** o a un secondo PC in rete (`:9666/output`). **Registrazione** in WebM, screenshot PNG e un **reel**: `V` salva gli ultimi 15-30 s in 9:16, pronti da postare.
 
 ### Luci
 
@@ -98,6 +98,7 @@ Tenuto, ognuno è momentaneo: molli e torna com'era.
 yarn                 # dipendenze
 yarn dev             # Electron + Vite
 yarn build           # build di produzione
+yarn check:offline   # tutte le suite che non avviano l'app, in un comando (le stesse della CI)
 yarn check:output    # gate di release: il proiettore disegna davvero? (avvia l'app)
 yarn check:dryrun    # il beat tracker segue un brano sintetico a 128 BPM
 yarn check:sweep     # sweep in-app di ogni effetto e post: fallisce su frame bianco, nero o piatto (avvia l'app)
