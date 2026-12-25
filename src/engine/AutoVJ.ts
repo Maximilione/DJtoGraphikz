@@ -949,7 +949,10 @@ const BEAT_TIMEOUT_MS = 2000
  * has both — fixed, not proportional to either pool's size. A flat combined
  * pool let 2 scenes saved against a 5-scene break pool take ~29% of picks,
  * the same 2 against a 20-scene groove pool only ~12.5% — same save, very
- * different presence depending on which phase happened to be thin. */
+ * different presence depending on which phase happened to be thin.
+ * It is drawn only when at least one of the user's scenes is off the last three
+ * switches, so with very few of them the real share is lower: about 17% with
+ * one scene in the phase, about 27% with two. */
 const USER_SCENE_SHARE = 0.3
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now())
@@ -1340,9 +1343,11 @@ export class AutoVJ {
     // "solo le mie" holds for the phases the user has written; the others
     // still need a picture, so the factory covers them. Otherwise, when both
     // sides have scenes for this phase, USER_SCENE_SHARE decides the source
-    // first instead of pooling scenes of very different pool sizes together.
+    // first instead of pooling scenes of very different pool sizes together —
+    // unless every one of the user's was just on: then the factory plays.
+    const mineFresh = mineInPhase.some(sc => !this.recent.includes(sc.effect))
     let pool: Scene[] = this.onlyMine && mineInPhase.length ? mineInPhase
-      : mineInPhase.length && builtinInPhase.length ? (Math.random() < USER_SCENE_SHARE ? mineInPhase : builtinInPhase)
+      : mineInPhase.length && builtinInPhase.length ? (mineFresh && Math.random() < USER_SCENE_SHARE ? mineInPhase : builtinInPhase)
       : [...builtinInPhase, ...mineInPhase]
     // a genre with no scenes at all in this phase (from either source) rides
     // the build on its break scenes, or the peak on its groove

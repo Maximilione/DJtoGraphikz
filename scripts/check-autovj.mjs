@@ -421,4 +421,22 @@ check('il drop consuma il cambio in attesa: nessuna seconda scena subito dopo il
   }
 })
 
+check('con una o due scene mie nessun effetto torna entro tre cambi', () => {
+  const cfg = GENRE_CONFIGS['hard-tekno']
+  const free = Object.keys(FAMILY).filter(e => !cfg.scenes.some(sc => sc.effect === e))
+  for (const [count, lo, hi] of [[1, 0.12, 0.22], [2, 0.2, 0.32]]) {
+    const mine = free.slice(0, count)
+    const vj = new AutoVJ()
+    const seen = []
+    vj.onSceneChange = (sc) => seen.push(sc.effect)
+    vj.setGenre('hard-tekno'); vj.setEnabled(true)
+    vj.setUserScenes({ 'hard-tekno': mine.map(effect => ({ effect, phase: 'groove', posts: [] })) }, false)
+    for (let i = 0; i < 4000; i++) vj['switchTo'](cfg, 'groove', cfg.cut)
+    const back = seen.filter((e, i) => seen.slice(Math.max(0, i - 3), i).includes(e)).length
+    assert.equal(back, 0, `${count} scene mie: ${back} ritorni entro tre cambi su ${seen.length}`)
+    const share = seen.filter(e => mine.includes(e)).length / seen.length
+    assert.ok(share > lo && share < hi, `${count} scene mie: quota ${(share * 100).toFixed(1)}%`)
+  }
+})
+
 console.log(`\n${checks} controlli passati`)
