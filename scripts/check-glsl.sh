@@ -4,7 +4,7 @@
 # checks types, redefinitions and undeclared names: the things tsc/build never
 # see and a black screen at runtime. Does not launch the app.
 #   yarn check:glsl
-command -v glslangValidator >/dev/null 2>&1 || { echo "glslangValidator non trovato (brew install glslang): salto"; exit 0; }
+command -v glslangValidator >/dev/null 2>&1 || { echo "glslangValidator non trovato (brew install glslang): nessuno shader controllato"; exit 1; }
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); fail=0; n=0
 for f in src/engine/shaders/*.frag; do

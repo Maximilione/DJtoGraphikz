@@ -42,7 +42,7 @@ jobs:
       # suite pure (node, nessun hardware, niente app, GPU, ffmpeg o file audio):
       # tutte le check:* di package.json tranne quelle che avviano l'app, Electron o Chrome
       # (output, sweep, ui, dryrun, palette-use, shaders, posts, deckmix), glsl
-      # (vuole glslangValidator) e phases (vuole tracce audio)
+      # (passo a parte, qui sotto) e phases (vuole tracce audio)
       - name: Suite offline
         shell: bash
         run: |
@@ -52,6 +52,15 @@ jobs:
                    key idle palette soundcheck reel contrast buttons videodeck trackchange hap hotkeys log rateclock pairing; do
             echo "== check:$s"; yarn -s "check:$s" || exit 1
           done
+
+      # tsc e build non leggono il GLSL: senza questo uno shader rotto arriva
+      # all'installer. Se la versione di Ubuntu rifiuta shader validi si toglie
+      # solo questo passo, check:glsl resta in locale
+      - name: Shader compilati con glslang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          yarn -s check:glsl
 
   build:
     needs: verify
