@@ -96,7 +96,7 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "DJtoGraphikz needs microphone access to analyze audio input for real-time visuals.",
+        "NSMicrophoneUsageDescription": "DJtoGraphikz usa l'ingresso audio per far reagire i visual alla musica.",
         "NSCameraUsageDescription": "DJtoGraphikz usa la webcam come layer video reattivo."
       },
       "icon": "build/icon.icns"
