@@ -14,6 +14,13 @@ const USER_DATA_DIR = join(homedir(), '.djtographikz')
 const ASSETS_DIR = join(USER_DATA_DIR, 'assets')
 const ISF_DIR = join(USER_DATA_DIR, 'isf')
 const PLUGINS_DIR = join(USER_DATA_DIR, 'plugins')
+/**
+ * EXR/TIFF/DPX sequences converted to PNG. Not in tmpdir: a deck clip keeps
+ * these paths in its saved settings and must still play next week.
+ * shortcut: never cleaned, main cannot tell which folders a saved clip uses;
+ * needs a "libera spazio" in the renderer when disk use becomes a complaint.
+ */
+const SEQ_DIR = join(USER_DATA_DIR, 'sequences')
 
 // sips runs OUT of process and the main thread must not wait for it: while a
 // sync spawn converted a TIFF sequence, main forwarded no state and no audio
@@ -28,8 +35,9 @@ const tmpPng = () => join(tmpdir(), `djg-${Date.now()}-${Math.random().toString(
 /**
  * The PNGs sips leaves in tmpdir were never removed: every EXR/TIFF import
  * left tens of MB behind and macOS clears /var/folders only after days. Old
- * ones go at startup, never at quit — a sequence loaded this session may
- * still point into one of these folders.
+ * ones go at startup, never at quit — a picture picked this session may
+ * still be one of these files. The `djg-seq-*` folders of versions up to 0.97
+ * are left alone: clips saved back then still point into them.
  */
 const TMP_KEEP_MS = 7 * 24 * 3600_000
 async function sweepTmp() {
@@ -37,10 +45,10 @@ async function sweepTmp() {
     const dir = tmpdir()
     const cutoff = Date.now() - TMP_KEEP_MS
     for (const f of await readdir(dir)) {
-      if (!/^djg-seq-/.test(f) && !/^djg-.*\.png$/i.test(f)) continue
+      if (!/^djg-.*\.png$/i.test(f)) continue
       const p = join(dir, f)
       try {
-        if ((await stat(p)).mtimeMs < cutoff) await rm(p, { recursive: true, force: true })
+        if ((await stat(p)).mtimeMs < cutoff) await rm(p, { force: true })
       } catch { /* vanished meanwhile */ }
     }
   } catch { /* tmpdir unreadable: nothing to clean */ }
@@ -56,7 +64,7 @@ const NODE_PLUGIN_FS: PluginFs = {
 }
 
 function ensureDirs() {
-  for (const dir of [USER_DATA_DIR, ASSETS_DIR, ISF_DIR, PLUGINS_DIR]) {
+  for (const dir of [USER_DATA_DIR, ASSETS_DIR, ISF_DIR, PLUGINS_DIR, SEQ_DIR]) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   }
 }
@@ -509,10 +517,10 @@ export function setupIpcHandlers(
     if (process.platform !== 'darwin') {
       return { name, dir, paths: [], note: 'EXR/DPX/TIFF non si leggono qui: convertili in PNG (ffmpeg, oiiotool) e riprova' }
     }
-    // macOS: sips → PNG in a temp folder, in batches of SIPS_BATCH frames
+    // macOS: sips → PNG in a folder of ours, in batches of SIPS_BATCH frames
     // (ARG_MAX), two batches at a time, each one on its own: a batch that
     // fails leaves the others' output, and what landed is what counts
-    const out = mkdtempSync(join(tmpdir(), 'djg-seq-'))
+    const out = mkdtempSync(join(SEQ_DIR, 'seq-'))
     const src = sortNatural(foreign).map(f => join(dir, f))
     const batches: string[][] = []
     for (let i = 0; i < src.length; i += SIPS_BATCH) batches.push(src.slice(i, i + SIPS_BATCH))
@@ -524,7 +532,10 @@ export function setupIpcHandlers(
     }
     await Promise.all([worker(), worker()])
     const pngs = sortNatural((await readdir(out)).filter(f => /\.png$/i.test(f))).map(f => join(out, f))
-    if (!pngs.length) return { name, dir, paths: [], note: 'conversione con sips fallita: converti i frame in PNG' }
+    if (!pngs.length) {
+      await rm(out, { recursive: true, force: true }).catch(() => {})
+      return { name, dir, paths: [], note: 'conversione con sips fallita: converti i frame in PNG' }
+    }
     return { name, dir, paths: pngs, note: 'frame convertiti in PNG a 8 bit (sips)' }
   })
 

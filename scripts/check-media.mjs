@@ -19,7 +19,7 @@ import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
@@ -35,7 +35,20 @@ const REPO = dirname(dirname(SELF))
 const TMP = mkdtempSync(join(tmpdir(), 'djg-check-media-'))
 process.on('exit', () => rmSync(TMP, { recursive: true, force: true }))
 
-writeFileSync(join(TMP, 'electron.cjs'), 'module.exports = {}')
+// the handlers themselves run too, on a home and a tmpdir of our own: both are
+// read by ipc-handlers, and its startup sweep must not touch the real ones
+const HOME = join(TMP, 'home')
+const SYSTMP = join(TMP, 'tmp')
+mkdirSync(HOME); mkdirSync(SYSTMP)
+process.env.HOME = process.env.USERPROFILE = HOME
+process.env.TMPDIR = process.env.TMP = process.env.TEMP = SYSTMP
+const ipc = {}
+let picked = []
+globalThis.__electron = {
+  ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
+  dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: picked }) },
+}
+writeFileSync(join(TMP, 'electron.cjs'), 'module.exports = globalThis.__electron')
 async function load(file) {
   const outfile = join(TMP, file.replace(/\W/g, '_') + '.cjs')
   await build({
@@ -49,7 +62,7 @@ const { planRange, mediaResponse, mediaMime } = await load('src/main/mediaRange.
 const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
-const { unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
+const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
 const { parseGIF } = await import('gifuct-js')
@@ -378,6 +391,32 @@ await check('library:save-copy: un file omonimo non viene sovrascritto', async (
   await assert.rejects(copyToLibrary(L, 'x.html', join(A, 'intro.mp4')), /non ammesso/)
   await assert.rejects(copyToLibrary(L, 'x.mp4', join(A, 'manca.mp4')))
   await assert.rejects(copyToLibrary(L, 'x.mp4', A + '.mp4'))
+})
+
+await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le cartelle vecchie in tmpdir non si cancellano', async () => {
+  // a clip saved by 0.97 points in here; the lone PNG is a leftover
+  const oldSeq = join(SYSTMP, 'djg-seq-vecchia')
+  const oldPng = join(SYSTMP, 'djg-1-abcd.png')
+  mkdirSync(oldSeq); writeFileSync(oldPng, '')
+  for (const p of [oldSeq, oldPng]) utimesSync(p, 1, 1)
+  setupIpcHandlers()
+  for (let i = 0; i < 100 && existsSync(oldPng); i++) await new Promise(r => setTimeout(r, 20))
+  assert.ok(!existsSync(oldPng), 'il PNG sparso si pulisce')
+  assert.ok(existsSync(oldSeq), 'la cartella citata da una clip salvata resta')
+
+  if (process.platform !== 'darwin') return // sips
+  const seqDir = join(HOME, '.djtographikz', 'sequences')
+  const src = join(TMP, 'frames')
+  mkdirSync(src)
+  writeFileSync(join(src, 'f1.tiff'), 'non un tiff')
+  picked = [src]
+  assert.deepEqual((await ipc['asset:pick-sequence']()).paths, [])
+  assert.deepEqual(readdirSync(seqDir), [], 'nessuna cartella vuota dopo una conversione fallita')
+  rmSync(join(src, 'f1.tiff'))
+  spawnSync('/usr/bin/sips', ['-s', 'format', 'tiff', '-Z', '8', join(REPO, 'build/icon.png'), '--out', join(src, 'f1.tiff')], { stdio: 'ignore' })
+  const { paths } = await ipc['asset:pick-sequence']()
+  assert.equal(paths.length, 1)
+  assert.ok(paths[0].startsWith(seqDir) && existsSync(paths[0]), paths[0])
 })
 
 await check('isf online: stesso titolo, altro sorgente → un secondo file; risposta oltre il tetto rifiutata', async () => {
