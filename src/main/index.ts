@@ -28,7 +28,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
-import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, hangVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
+import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, hangVerdict, lostVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 import { stat } from 'fs/promises'
 import { mediaResponse } from './mediaRange'
 
@@ -87,6 +87,8 @@ interface Output {
   hung?: boolean
   /** When the liveness ping still waiting for its answer was sent */
   pingAt?: number
+  /** Pings in a row answered with the GPU context lost: alive, and painting nothing */
+  lostPings?: number
   /** Hung again on the show it was already killed for: reported, not killed */
   hangWarned?: boolean
   /** Bumped by every setOutputFullscreen: the delayed bounds checks of an older call stand down */
@@ -276,6 +278,8 @@ const overlays = new Map<string, Record<string, unknown>>()
 let showRev = 0
 /** The showRev each output id was last killed for hanging on: by id, the recreated window is a new Output */
 const hangKilledAt = new Map<number, number>()
+/** How many times each output id was killed for a lost GPU context, and when last (see lostVerdict) */
+const lostKills = new Map<number, { n: number; at: number }>()
 
 function onHang(o: Output, stuckMs: number) {
   if (quitting || o.win.isDestroyed()) return
@@ -287,14 +291,35 @@ function onHang(o: Output, stuckMs: number) {
     try { o.win.webContents.forcefullyCrashRenderer() } catch { /* already gone */ }
     return
   }
+  warnHung(o, 'di nuovo bloccata sullo stesso stato')
+}
+
+// The renderer answers but its context did not come back: the wall is on the
+// "no signal" placard. A new renderer gets a new context.
+function onLost(o: Output) {
+  if (quitting || o.win.isDestroyed()) return
+  const kills = lostKills.get(o.id)?.n ?? 0
+  const verdict = lostVerdict(o.lostPings ?? 0, showRev, hangKilledAt.get(o.id), kills)
+  if (verdict === 'wait') return
+  if (verdict === 'kill') {
+    hangKilledAt.set(o.id, showRev)
+    lostKills.set(o.id, { n: kills + 1, at: Date.now() })
+    logLine('output/fatal', `uscita ${o.id}: contesto GPU perso e non tornato, la riavvio`)
+    try { o.win.webContents.forcefullyCrashRenderer() } catch { /* already gone */ }
+    return
+  }
+  warnHung(o, 'contesto GPU di nuovo perso')
+}
+
+function warnHung(o: Output, why: string) {
   if (o.hangWarned) return
   o.hangWarned = true
-  logLine('output/fatal', `uscita ${o.id}: di nuovo bloccata sullo stesso stato, non la riavvio (cambia effetto o Riapri uscita)`)
+  logLine('output/fatal', `uscita ${o.id}: ${why}, non la riavvio (cambia effetto o Riapri uscita)`)
   notifyOutputChanged()   // the console reads `hung` from output:info and says so
 }
 
 function hangOver(o: Output) {
-  if (!o.hangWarned) return
+  if (!o.hangWarned || o.lostPings) return   // answering again is not painting again
   o.hangWarned = false
   notifyOutputChanged()
 }
@@ -309,12 +334,21 @@ function pingOutputs() {
     if (wc.isLoading()) { o.pingAt = undefined; continue }
     if (o.pingAt) { onHang(o, now - o.pingAt); continue }
     o.pingAt = now
-    const back = () => { if (o.pingAt === now) { o.pingAt = undefined; hangOver(o) } }
-    wc.executeJavaScript('0').then(back, back)
+    const back = (lost?: unknown) => {
+      if (o.pingAt !== now) return
+      o.pingAt = undefined
+      if (lost === true) { o.lostPings = (o.lostPings ?? 0) + 1; onLost(o); return }
+      o.lostPings = 0
+      // healthy for a while, not just freshly restarted: a new count
+      if (now - (lostKills.get(o.id)?.at ?? now) > LOST_KILL_FORGET_MS) lostKills.delete(o.id)
+      hangOver(o)
+    }
+    // set by output-main; missing (page still starting) = not lost
+    wc.executeJavaScript(`window['djgContextLost']?.() === true`).then(back, () => back())
   }
 }
 
-const isHung = (o: Output) => !!o.hung || (!!o.pingAt && Date.now() - o.pingAt > 2000)
+const isHung = (o: Output) => !!o.hung || (o.lostPings ?? 0) >= LOST_PINGS || (!!o.pingAt && Date.now() - o.pingAt > 2000)
 
 /** Renderer crash times per output id, for the recreate backoff */
 const crashTimes = new Map<number, number[]>()
@@ -991,6 +1025,7 @@ app.whenReady().then(async () => {
   ipcMain.on('output:reopen', () => {
     crashTimes.clear()
     hangKilledAt.clear()   // the operator's retry is a retry
+    lostKills.clear()
     for (const o of liveOutputs()) {
       if (!isHung(o)) continue
       logLine('output', `uscita ${o.id}: bloccata, la ricreo`)

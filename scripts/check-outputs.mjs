@@ -21,6 +21,7 @@ const out = await build({
 const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
   totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
+  lostVerdict, LOST_KILL_MAX,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
@@ -191,6 +192,24 @@ check('un\'uscita bloccata si riavvia una volta per stato, mai in ciclo', () => 
   assert.equal(hangVerdict(HANG_GRACE_MS, 0, undefined), 'kill')
   assert.equal(hangVerdict(HANG_GRACE_MS, 5, 5), 'warn')
   assert.equal(hangVerdict(HANG_GRACE_MS, 6, 5), 'kill')
+})
+
+check('contesto GPU perso: un riavvio, e mai un ciclo nemmeno se lo show cambia da solo', () => {
+  // un ripristino normale (circa 1 s) puo' farsi vedere da un ping solo
+  assert.equal(lostVerdict(1, 0, undefined, 0), 'wait')
+  assert.equal(lostVerdict(2, 0, undefined, 0), 'kill')
+  assert.equal(lostVerdict(2, 5, 5, 1), 'warn')
+  // lo shader abbatte la GPU appena il renderer riparte; un'ora di ping ogni 4 s
+  const watch = autoVj => {
+    let rev = 0, killedAt, lost = 0, kills = 0
+    for (let t = 0; t < 3_600_000; t += 4000) {
+      if (autoVj) rev++
+      if (lostVerdict(++lost, rev, killedAt, kills) === 'kill') { kills++; killedAt = rev; lost = 0 }
+    }
+    return kills
+  }
+  assert.equal(watch(false), 1)
+  assert.equal(watch(true), LOST_KILL_MAX)
 })
 
 console.log(`\n${checks} controlli passati`)

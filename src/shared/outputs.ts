@@ -127,6 +127,24 @@ export function hangVerdict(stuckMs: number, showRev: number, killedAtRev: numbe
   return killedAtRev === showRev ? 'warn' : 'kill'
 }
 
+/** Pings in a row (one every 4 s) with the GPU context lost: Chromium gives it back in about 1 s when it can. */
+export const LOST_PINGS = 2
+export const LOST_KILL_MAX = 3
+/** An output still painting this long after its last kill starts from zero */
+export const LOST_KILL_FORGET_MS = 10 * 60_000
+
+/**
+ * Same question for an output that answers but has lost its GPU context for
+ * good. Once per show like a hang, plus a ceiling on the `kills` so far: the show
+ * changes on its own under the Auto VJ, so with a shader that brings the GPU
+ * down "once per show" alone would restart the wall every few seconds.
+ */
+export function lostVerdict(
+  lostPings: number, showRev: number, killedAtRev: number | undefined, kills: number,
+): 'wait' | 'kill' | 'warn' {
+  if (lostPings < LOST_PINGS) return 'wait'
+  return killedAtRev === showRev || kills >= LOST_KILL_MAX ? 'warn' : 'kill'
+}
 
 /** What `pickDisplay` needs to know about a screen (an Electron `Display`, flattened). */
 export interface DisplayInfo { id: number; internal: boolean; x: number; y: number }

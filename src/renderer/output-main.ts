@@ -44,6 +44,8 @@ const api: Feed = window.api ?? sseFeed()
 const canvas = document.getElementById('output-canvas') as HTMLCanvasElement
 const engine = new Engine(canvas, { remote: true })
 engine.start()
+// Main's liveness ping reads this. Quoted: the packaged renderer is obfuscated
+;(window as any)['djgContextLost'] = () => engine.isContextLost()
 
 // Release gate: hand back the real projector frame on request
 window.api?.onSelfTestShot?.(() => {
