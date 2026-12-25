@@ -42,19 +42,14 @@ jobs:
 
       - run: yarn typecheck
 
-      # suite pure (node, nessun hardware, niente app, GPU, ffmpeg o file audio):
-      # tutte le check:* di package.json tranne quelle che avviano l'app, Electron o Chrome
-      # (output, sweep, ui, dryrun, palette-use, shaders, posts, deckmix), glsl
-      # (passo a parte, qui sotto) e phases (vuole tracce audio)
+      # tutte le check:* di package.json tranne l'elenco, con i motivi, in cima a
+      # scripts/check-offline.mjs (app, Electron, GPU, tracce audio): una suite
+      # nuova entra da sola. Una alla volta: il runner e' piccolo e alcune
+      # suite misurano tempi
       - name: Suite offline
-        shell: bash
-        run: |
-          for s in beat midiclock prodjlink storage loaders sequenza sequences autovj gif obs pixelmap \
-                   audiorecovery colorsync audiodevice gamepad plugins momentary intensity presence \
-                   lineboost pipes fxpicks simpleflow mappings phone phoneseq venues outputs reactivity \
-                   key idle palette soundcheck reel contrast buttons videodeck trackchange hap hotkeys log rateclock pairing; do
-            echo "== check:$s"; yarn -s "check:$s" || exit 1
-          done
+        run: yarn -s check:offline
+        env:
+          DJG_CHECK_JOBS: 1
 
       # tsc e build non leggono il GLSL: senza questo uno shader rotto arriva
       # all'installer. Se la versione di Ubuntu rifiuta shader validi si toglie
