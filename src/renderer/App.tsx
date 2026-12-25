@@ -2010,7 +2010,7 @@ export function App() {
       {/* Banners: one stack. Static in Simple and Pro; in Live it floats over
           the monitor, so pads and rail never move while something is wrong. */}
       <div className="banner-stack" role="alert">
-      {gpuLost && <div className="audio-banner"><IconWarning size={14} />Preview persa (contesto grafico), ripristino in corso… il proiettore ha il suo motore</div>}
+      {gpuLost && <div className="audio-banner"><IconWarning size={14} />Preview persa (contesto grafico), ripristino in corso… controlla anche il proiettore</div>}
       {/* U1.2 — slim static banner: layout shifts once, no overlay on the preview */}
       {audioStatus === 'reconnecting' && (
         <div className="audio-banner"><IconWarning size={14} />Audio perso — riconnessione in corso…</div>
