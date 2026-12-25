@@ -91,7 +91,7 @@ void main() {
   uv *= 1.0 - 0.07 * uBassHit - 0.03 * uBass;
 
   float r = length(uv);
-  float a = atan(uv.y, uv.x);
+  float a = atan(uv.y, uv.x + 1e-6);
 
   float folds = max(floor(symmetry), 3.0);
 

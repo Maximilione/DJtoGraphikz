@@ -40,7 +40,7 @@ void main() {
   uv *= 1.0 - 0.06 * uBassHit;
 
   float r = length(uv);
-  float a = atan(uv.y, uv.x);
+  float a = atan(uv.y, uv.x + 1e-6);
 
   // Infinite tunnel. Travel is integrated (uBassTime, uTime) so speed changes
   // never teleport the pattern; the kick adds an instant lurch forward.
