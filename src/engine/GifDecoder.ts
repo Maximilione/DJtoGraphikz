@@ -1,4 +1,5 @@
 import { parseGIF, decompressFrame } from 'gifuct-js'
+import { yieldNow } from './yieldNow'
 
 export interface GifFrame {
   imageData: ImageData
@@ -92,7 +93,11 @@ export class GifDecoder {
     let prevDims: { left: number; top: number; width: number; height: number } | null = null
     let saved: ImageData | null = null
 
+    // The whole decode in one go held the thread, projector included, for up to
+    // two seconds: give it back whenever a slice has taken about half a frame
+    let sliceStart = performance.now()
     for (const raw of rawFrames) {
+      if (performance.now() - sliceStart > 8) { await yieldNow(); sliceStart = performance.now() }
       const frame = decompressFrame(raw, gif.gct, true)
       if (!frame) continue
       if (prevDisposal === 2 && prevDims) ctx.clearRect(prevDims.left, prevDims.top, prevDims.width, prevDims.height)
