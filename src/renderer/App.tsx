@@ -1685,6 +1685,8 @@ export function App() {
   const [toolsOpen, setToolsOpen] = useState(false)
   /** the scaletta picked in the Live Regia, before it starts */
   const [liveSeq, setLiveSeq] = useState(0)
+  // the list can shrink in Pro after the pick: the menu, the button and the start read the same row
+  const liveIdx = Math.min(liveSeq, Math.max(0, seqPlayer.sequences.length - 1))
   const toolsRef = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!toolsOpen) return
@@ -2222,7 +2224,7 @@ export function App() {
                 <div className="ld-row">
                   <span className="ld-label">Scaletta</span>
                   <select
-                    value={seqPlayer.playing && seqPlayer.playingSeq ? seqPlayer.sequences.indexOf(seqPlayer.playingSeq) : liveSeq}
+                    value={seqPlayer.playing && seqPlayer.playingSeq ? seqPlayer.sequences.indexOf(seqPlayer.playingSeq) : liveIdx}
                     onChange={e => setLiveSeq(+e.target.value)}
                     disabled={seqPlayer.playing}
                     title="Scaletta da avviare"
@@ -2235,8 +2237,8 @@ export function App() {
                     <button
                       className={`btn${seqPlayer.playing ? ' btn-primary' : ''}`}
                       style={{ flex: 1 }}
-                      disabled={!seqPlayer.playing && !seqPlayer.sequences[liveSeq]}
-                      onClick={() => seqPlayer.playing ? seqPlayer.stop() : seqPlayer.start(seqPlayer.sequences[liveSeq])}
+                      disabled={!seqPlayer.playing && !seqPlayer.sequences[liveIdx]}
+                      onClick={() => seqPlayer.playing ? seqPlayer.stop() : seqPlayer.start(seqPlayer.sequences[liveIdx])}
                       title={seqPlayer.playing ? 'Ferma la scaletta' : 'Avvia la scaletta (spegne l\'Auto VJ)'}
                     >
                       {seqPlayer.playing && seqPlayer.playingSeq ? `Ferma · ${seqPlayer.stepIndex + 1}/${seqPlayer.playingSeq.steps.length}` : 'Avvia'}
