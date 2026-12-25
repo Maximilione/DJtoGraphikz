@@ -1461,16 +1461,16 @@ export function App() {
       } else if (cmd.type === 'blackout') {
         // the same undo as the B key: back to what was on before the press
         const prev = blackoutRef.current
-        momentary.press(`remote:${cmd.hold}`, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) })
+        momentary.press(key, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) })
       } else if (cmd.type === 'freeze') {
         const prev = frozenRef.current
-        momentary.press(`remote:${cmd.hold}`, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
+        momentary.press(key, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
       } else if (cmd.type === 'intensityHit') {
         const prev = engine.getIntensity()
-        momentary.press(`remote:${cmd.hold}`, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+        momentary.press(key, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
       } else if (cmd.type === 'beatRoll') {
         const prev = engine.getBeatRoll() as 0 | 4 | 8 | 16
-        momentary.press(`remote:${cmd.hold}`, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
+        momentary.press(key, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
       }
     }
 

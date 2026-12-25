@@ -199,6 +199,78 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   for (const i of [16, -1, 1.5, '3', null]) assert.equal(S('lookSave', i), null, String(i))
 })
 
+// ---- a hold from the phone, press and release, through App's own dispatchCmd ----
+// The press and the release live in different branches and must name the same
+// key: four of the six used to differ as soon as the server added `session`.
+{
+  const { transform } = await import('esbuild')
+  const app = readFileSync(join(REPO, 'src/renderer/App.tsx'), 'utf8')
+  const from = app.indexOf('const dispatchCmd = useCallback(')
+  const to = app.indexOf('\n  }, [engine, pushPhoneExt', from)
+  assert.ok(from > 0 && to > from, 'dispatchCmd non trovata in App.tsx')
+  const js = (await transform(`function make() {${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
+  const mBundle = join(out, 'momentary.cjs')
+  execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/momentary.ts'),
+    '--bundle', '--format=cjs', '--platform=node', `--outfile=${mBundle}`], { cwd: REPO, stdio: 'pipe' })
+  const { momentary } = createRequire(import.meta.url)(mBundle)
+  const noop = () => {}
+
+  /** App's dispatchCmd over a fake engine; anything it does not need is a no-op */
+  const rig = () => {
+    const s = { blackout: false, freeze: false, intensity: 0.2, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
+    const timers = []
+    const engine = {
+      isBlackout: () => s.blackout, setBlackout: x => { s.blackout = x },
+      setFreeze: x => { s.freeze = x },
+      getIntensity: () => s.intensity, setIntensity: x => { s.intensity = x },
+      getBeatRoll: () => s.roll, setBeatRoll: x => { s.roll = x },
+      isPostActive: id => s.posts.has(id), togglePost: id => { s.posts.has(id) ? s.posts.delete(id) : s.posts.add(id) },
+      createPreset: () => s.look, applyPreset: p => { s.look = p },
+    }
+    const known = {
+      engine, sanitizeCmd, remoteHoldKey, momentary, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
+      blackoutRef: { current: false }, frozenRef: { current: false }, intensityRef: { current: 0.2 },
+      vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
+      toggleVJ: on => { s.vj = on; if (!on) s.held = false }, toggleVJHold: h => { s.held = h },
+      getLook: () => ({ preset: 'richiamato' }), useCallback: f => f,
+      EXT_STABLE: new Set(), cmdToastLabel: () => '',
+      setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
+    }
+    // `with` over a proxy: every other App identifier resolves to a no-op
+    const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : k in t ? t[k] : noop })
+    const dispatch = new Function('scope', `with (scope) { ${js}\nreturn make() }`)(scope)
+    const snap = () => JSON.stringify({ ...s, posts: [...s.posts] })
+    return { s, dispatch, snap, timers }
+  }
+  const HOLDS = [['blackout', true, 'blackout'], ['freeze', true, 'freeze'], ['intensityHit', undefined, 'int'],
+    ['beatRoll', 8, 'roll:8'], ['post', 'bloom', 'post:bloom'], ['look', 1, 'look:1']]
+  for (const session of [undefined, 's1']) for (const [type, value, hold] of HOLDS) {
+    check(`${type} tenuto ${session ? 'con sessione' : 'senza sessione'}: torna indietro al rilascio`, () => {
+      const r = rig(), before = r.snap()
+      r.dispatch({ type, value, hold, session })
+      assert.notEqual(r.snap(), before, 'la pressione non ha fatto nulla')
+      r.dispatch({ type: 'release', value: hold, heldMs: 400, session })
+      assert.equal(r.snap(), before)
+    })
+    check(`${type} ${session ? 'con sessione' : 'senza sessione'}: un tocco resta`, () => {
+      const r = rig(), before = r.snap()
+      r.dispatch({ type, value, hold, session })
+      r.dispatch({ type: 'release', value: hold, heldMs: 80, session })
+      assert.notEqual(r.snap(), before)
+    })
+  }
+  check('il rilascio di sicurezza (telefono spento a meta\') trova la stessa chiave', () => {
+    const now = performance.now.bind(performance)
+    for (const [type, value, hold] of HOLDS) {
+      const r = rig(), before = r.snap()
+      r.dispatch({ type, value, hold, session: 's1' })
+      performance.now = () => now() + 60_000
+      try { r.timers.forEach(fn => fn()) } finally { performance.now = now }
+      assert.equal(r.snap(), before, type)
+    }
+  })
+}
+
 // ---- what the phone is allowed to read of the engine snapshot ----
 const { build } = await import('esbuild')
 const rsBundle = join(out, 'remote-server.cjs')
