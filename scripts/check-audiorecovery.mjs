@@ -466,4 +466,24 @@ reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
 const taps = []; for (let i = 0; i < 8; i++) { clock += i === 4 ? 1500 : 400; taps.push(a.tap()) }
 assert.deepEqual(taps, [0, 150, 150, 150, 0, 150, 150, 150]); assert.equal(a.getManualBpm(), 150)
 clock += 5000; a.tap(); clock += 1000; assert.equal(a.tap(), 60, 'il minimo, 60 BPM, si batte ancora')
+
+// 25. the card drops with Auto locked on 150.4: the tempo survives the automatic restart (it used
+// to fall on the manual 128 for the 5.5 s the estimate takes), and only that one
+const locked = async () => {
+  reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList; await a.start('c'); a.update()
+  a.tracker.acfBpm = a.tracker.heldBpm = 150.4; a.tracker.acfConfidence = 0.9
+}
+const near150 = m => assert.ok(Math.abs(a.update().bpm - 150.4) < 0.5, `${m}: ${a.getData().bpm}`)
+await locked(); near150('agganciato')
+streams.at(-1).t.onended(); await timers.shift()(); await tick(); near150('dopo la caduta della scheda')
+assert.equal(a.tracker.acfConfidence, 0, 'le prove della stima ripartono comunque')
+streams.at(-1).t.onended(); gumImpl = async () => { throw err('NotReadableError') }
+await timers.shift()(); await tick(); gumImpl = byList; assert.equal(a.isRunning, false)
+await timers.shift()(); await tick(); assert.equal(a.isRunning, true); near150('dopo un tentativo fallito e una seconda caduta')
+await a.start('c'); assert.equal(a.update().bpm, 128, 'start() dell\'operatore riparte da capo')
+// in Manual the number is the operator's, not an estimate to carry over
+await locked(); a.setBpmMode('manual'); a.setManualBpm(100); a.update()
+streams.at(-1).t.onended(); await timers.shift()(); await tick()
+a.setBpmMode('auto'); a.setManualBpm(128); assert.equal(a.update().bpm, 128, 'il tempo manuale non passa per stimato')
+a.stop()
 console.log('audio recovery ok')

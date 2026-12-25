@@ -596,7 +596,7 @@ export class AudioAnalyzer {
     this.noteInput(stream, ins)
 
     this.source = context.createMediaStreamSource(stream)
-    this.wireGraph()
+    this.wireGraph(auto)
 
     console.log('[AudioAnalyzer] Started, sample rate:', context.sampleRate,
       'bins:', this.analyser?.frequencyBinCount)
@@ -709,8 +709,9 @@ export class AudioAnalyzer {
    * worklet in the background and joins the graph when it is ready — waiting
    * for that addModule used to hold the whole analysis back on every start and
    * every recovery, and a hung load left the audio dead.
+   * `auto` = the app recovering an input, not the operator choosing one.
    */
-  private wireGraph(): void {
+  private wireGraph(auto = false): void {
     const gen = this.gen
     const ctx = this.context!
     // Add gain node for input amplification (useful for weak mic signals)
@@ -724,8 +725,10 @@ export class AudioAnalyzer {
     this.gateBuf = new Float32Array(this.analyser!.fftSize)
     this.specBuf = new Float32Array(this.analyser!.frequencyBinCount)
 
-    // Reset detection state
-    this.tracker.reset()
+    // Reset detection state. A card that dropped mid-set did not change the track:
+    // the estimated tempo stays until the new one is sure (5.5 s, once spent on the
+    // manual BPM). Only an estimate: in the other modes bpm() is somebody's number.
+    this.tracker.reset(auto && this.bpmMode === 'auto' && this.tracker.externalIsGuess ? this.tracker.bpm() : 0)
     this.bandHits.reset()
     this.keyDetector.reset()
     this.data.key = null
