@@ -122,6 +122,21 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.transitionProgress > 0.2 && eng.transitionProgress < 0.7, 'durata letta dal vivo: progress ' + eng.transitionProgress)
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
 
+    // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
+    eng.setBlackout(true); eng.setTransitionDuration(0.3)
+    eng.setEffect('rings')
+    await sleep(700)
+    ok(eng.transitionProgress === -1 && !eng.transitionOldMaterial, 'transizione ferma sotto blackout: progress ' + eng.transitionProgress)
+    ok(!last.transition, 'fine della transizione sotto blackout non comunicata')
+    // under freeze it waits instead: the fade starts from the frame on show
+    eng.setBlackout(false); eng.setFreeze(true)
+    await sleep(100)
+    eng.setEffect('tunnel')
+    await sleep(500)
+    ok(eng.transitionProgress === 0 && eng.transitionOldMaterial, 'la transizione avanza sotto freeze: ' + eng.transitionProgress)
+    eng.setFreeze(false); eng.setTransitionDuration(0)
+    await sleep(500)
+
     // --- the render scale changes (perfScale does it on its own, mid-song): the
     // targets are emptied, so rgb-delay must refill its history instead of
     // reading black for green and blue. Feedback and motion blur restart too.

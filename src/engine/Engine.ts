@@ -3668,6 +3668,21 @@ export class Engine {
   /** Frames rendered so far; two reads a second apart give the real fps */
   get frames(): number { return this.frameCounter }
 
+  /** Step the running transition; true while there is still an outgoing effect to blend */
+  private advanceTransition(dt: number): boolean {
+    if (this.transitionProgress < 0 || !this.transitionOldMaterial) return false
+    this.transitionProgress += dt / Math.max(this.transitionLive.duration, 0.01)
+    if (this.transitionProgress < 1) return true
+    // Transition complete
+    this.disposeEffectMaterial(this.transitionOldMaterial)
+    this.transitionOldMaterial = null
+    this.transitionProgress = -1
+    this.perfEmaMs = this.framePeriodMs
+    this.perfCooldown = Math.max(this.perfCooldown, 20)
+    this.emitState()
+    return false
+  }
+
   private renderFrame() {
     this.frameCounter++
     this.lastFrameAt = performance.now()
@@ -3822,6 +3837,10 @@ export class Engine {
     // Blackout: paint black, skip the whole pipeline — the GPU idles while
     // the room is dark instead of rendering frames multiplied by zero
     if (this.blackout && !this.freezeRequested) {
+      // an effect picked in the dark must be fully on when the light returns,
+      // not start fading from the old one on the drop. (Frozen, the fade waits:
+      // it leaves from the frame the room is looking at.)
+      if (!this.frozen) this.advanceTransition(dt)
       this.renderMaster(this.rtA.texture) // masterMaterial outputs black when blackout
       this.syncAudioToOutput(bpm, beatDetected)
       return
@@ -3862,31 +3881,19 @@ export class Engine {
       this.renderEffect(this.mainMaterial, this.rtA)
 
       // Effect transition blending
-      if (this.transitionProgress >= 0 && this.transitionOldMaterial) {
-        this.transitionProgress += dt / Math.max(this.transitionLive.duration, 0.01)
+      if (this.advanceTransition(dt)) {
+        // Render old effect → rtTransition
+        this.applyEffectUniforms(this.transitionOldMaterial!, time)
+        this.renderEffect(this.transitionOldMaterial!, this.rtTransition)
 
-        if (this.transitionProgress >= 1) {
-          // Transition complete
-          this.disposeEffectMaterial(this.transitionOldMaterial)
-          this.transitionOldMaterial = null
-          this.transitionProgress = -1
-          this.perfEmaMs = this.framePeriodMs
-          this.perfCooldown = Math.max(this.perfCooldown, 20)
-          this.emitState()
-        } else {
-          // Render old effect → rtTransition
-          this.applyEffectUniforms(this.transitionOldMaterial, time)
-          this.renderEffect(this.transitionOldMaterial, this.rtTransition)
-
-          // Blend old + new → the free target
-          const tu = this.transitionMaterial.uniforms
-          tu.tOld.value = this.rtTransition.texture
-          tu.tNew.value = cur.texture
-          tu.uProgress.value = this.transitionProgress
-          tu.uType.value = TRANSITION_TYPE_INDEX[this.transitionLive.type] ?? 0
-          this.renderPass(this.transitionMaterial, alt)
-          swap()
-        }
+        // Blend old + new → the free target
+        const tu = this.transitionMaterial.uniforms
+        tu.tOld.value = this.rtTransition.texture
+        tu.tNew.value = cur.texture
+        tu.uProgress.value = this.transitionProgress
+        tu.uType.value = TRANSITION_TYPE_INDEX[this.transitionLive.type] ?? 0
+        this.renderPass(this.transitionMaterial, alt)
+        swap()
       }
     }
 
