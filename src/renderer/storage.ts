@@ -27,6 +27,9 @@ const VERSION_KEY = 'djtographikz-schema'
 let quotaReportedAt = -Infinity
 const QUOTA_TOAST_EVERY_MS = 60_000
 
+/** Keys already reported as unreadable: several are read again at every panel mount. */
+const quarantineReported = new Set<string>()
+
 /**
  * `quarantine: false` for caches. Keeping a corrupt copy is only worth it for
  * values the user made; for a regenerable one it just parks the fattest string
@@ -44,8 +47,15 @@ export function readJson<T>(key: string, fallback: T, quarantine = true): T {
     // Keep the bytes. They are the user's presets or looks, and the next write
     // would erase them.
     if (quarantine) {
-      try { localStorage.setItem(`${key}.rotto`, raw) } catch { /* no room to even quarantine */ }
-      console.error(`[storage] ${key} illeggibile — spostato in ${key}.rotto`)
+      let kept = true
+      try { localStorage.setItem(`${key}.rotto`, raw) } catch { kept = false /* no room to even quarantine */ }
+      console.error(`[storage] ${key} illeggibile — ${kept ? `spostato in ${key}.rotto` : 'copia non riuscita, spazio esaurito'}`)
+      // an empty panel says nothing about why it is empty
+      if (!quarantineReported.has(key)) {
+        quarantineReported.add(key)
+        pushToast(kept ? 'Dati salvati illeggibili: copia tenuta da parte' : 'Dati salvati illeggibili: copia non riuscita, spazio esaurito',
+          `storage-rotto-${key}`, undefined, 'err')
+      }
     } else {
       try { localStorage.removeItem(key) } catch { /* nothing to do */ }
       console.error(`[storage] ${key} illeggibile — buttato via`)

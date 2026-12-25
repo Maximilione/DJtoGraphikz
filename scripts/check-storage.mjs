@@ -21,7 +21,7 @@ const stubToasts = {
   setup(b) {
     b.onResolve({ filter: /Toasts$/ }, () => ({ path: 'toasts-stub', namespace: 'stub' }))
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-      contents: 'export const toasts = []\nexport function pushToast(msg, key, action, level) { toasts.push({ msg, level }) }',
+      contents: 'export const toasts = globalThis.__toasts ??= []\nexport function pushToast(msg, key, action, level) { toasts.push({ msg, key, level }) }',
       loader: 'js',
     }))
   },
@@ -96,6 +96,22 @@ check('a corrupt value is moved aside, not overwritten', () => {
   globalThis.localStorage = ls
   assert.deepEqual(storage.readJson('djtographikz-looks', []), [])
   assert.equal(ls.getItem('djtographikz-looks.rotto'), '{not json')
+})
+
+check('a quarantined key is reported once, and only promises the copy it made', () => {
+  const seen = globalThis.__toasts
+  seen.length = 0
+  const ls = fakeStorage({ a: '{x', b: '{x', cache: '{x' })
+  globalThis.localStorage = ls
+  storage.readJson('a', null)
+  storage.readJson('a', null)
+  storage.readJson('cache', null, false)
+  assert.deepEqual(seen.map(t => [t.key, t.level]), [['storage-rotto-a', 'err']])
+  assert.match(seen[0].msg, /copia tenuta da parte/)
+  ls.full = true
+  storage.readJson('b', null)
+  assert.equal(seen.length, 2)
+  assert.doesNotMatch(seen[1].msg, /tenuta da parte/)
 })
 
 check('a failed write says so instead of pretending', () => {
