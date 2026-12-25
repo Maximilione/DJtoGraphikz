@@ -3,6 +3,8 @@ import type { Engine, OverlayItem, GifSyncMode } from '@engine/Engine'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
+import { readJson } from '../../storage'
+import { migrateAll, sequencesUsing, STORAGE_KEY_PLAYLISTS } from '../PresetPanel/sequences'
 import { IMAGE_RE, MODEL_RE, imageMime } from '../../../shared/mediaFormats'
 import { SEQ_DEFAULT_FPS, SEQ_BEAT_CHOICES } from '../../../shared/imageSequence'
 import { useVisibleInterval } from '../useVisibleInterval'
@@ -214,9 +216,11 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
       return
     }
     loadLibrary()
+    const n = sequencesUsing(migrateAll(readJson<unknown[]>(STORAGE_KEY_PLAYLISTS, [])), item.path)
+    const used = n ? `, usato da ${n} ${n === 1 ? 'scaletta' : 'scalette'}` : ''
     if (dataUrl) {
       const saved = dataUrl
-      pushToast(`"${item.name}" rimosso dalla libreria`, `lib-del-${item.name}`, {
+      pushToast(`"${item.name}" rimosso dalla libreria${used}`, `lib-del-${item.name}`, {
         label: 'Annulla',
         fn: async () => {
           await window.api?.librarySave(item.name, saved).catch(() => {})
@@ -224,7 +228,7 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
         },
       })
     } else {
-      pushToast(`"${item.name}" cancellato dal disco`, `lib-del-${item.name}`, undefined, 'err')
+      pushToast(`"${item.name}" cancellato dal disco${used}`, `lib-del-${item.name}`, undefined, 'err')
     }
   }, [loadLibrary])
 

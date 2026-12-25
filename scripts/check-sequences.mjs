@@ -29,7 +29,7 @@ for (const [src, dst] of [['sequences.ts', bundle], ['sequencePlayer.ts', player
     { cwd: REPO, stdio: 'pipe' })
 }
 
-const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, indexAfterInsert, usesHold,
+const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, indexAfterInsert, sequencesUsing, usesHold,
   packSequences, unpackSequences, readBundle, localizeSequences, usedMedia, isImageDataUrl, freeName, dataUrlBytes, BUNDLE_FORMAT } =
   await import('file://' + bundle)
 // main's side of the same door; `electron` is only touched inside setupIpcHandlers
@@ -198,7 +198,7 @@ assert.equal(seqIds(host3).length, 0, 'immagine arrivata in ritardo: tolta subit
 const host5 = fakeHost()
 let alive5 = true
 const slow5 = enterStep(host5, { overlays: [stepA.overlays[0], stepA.overlays[2]] },
-  () => new Promise((_, rej) => setTimeout(() => rej(new Error('ENOENT')), 10)), () => alive5)
+  () => new Promise((_, rej) => setTimeout(() => rej(new Error('ENOENT')), 10)), () => alive5, n => assert.fail(`passo lasciato, avviso su ${n}`))
 alive5 = false
 await slow5
 assert.equal(seqIds(host5).length, 0, 'passo lasciato: niente testo aggiunto dopo un’immagine fallita')
@@ -215,9 +215,14 @@ assert.equal(maxInFlight, 2, 'le immagini del passo si leggono insieme, non una 
 assert.deepEqual(host6.items.filter(o => o.id.startsWith(SEQ_PREFIX)).map(o => o.name), ['logo.png', 'loop.gif', 'DROP'], 'aggiunte nell’ordine del passo anche se la seconda arriva prima')
 
 // a missing file skips that graphic, the rest of the step still comes up
-const host4 = fakeHost()
-await enterStep(host4, { overlays: [stepA.overlays[0], stepA.overlays[2]] }, async () => { throw new Error('ENOENT') })
+const host4 = fakeHost(), missing = []
+await enterStep(host4, { overlays: [stepA.overlays[0], stepA.overlays[2]] }, async () => { throw new Error('ENOENT') }, undefined, n => missing.push(n))
 assert.equal(seqIds(host4).length, 1, 'file mancante: le altre grafiche del passo escono lo stesso')
+assert.deepEqual(missing, ['logo.png'], 'e chi la guarda viene a saperlo, una volta')
+// a picture that reads but does not decode is just as missing
+missing.length = 0
+await enterStep({ ...fakeHost(), addOverlay: async () => { throw new Error('decode') } }, { overlays: [stepA.overlays[0]] }, readPath, undefined, n => missing.push(n))
+assert.deepEqual(missing, ['logo.png'])
 
 // stop = clear
 clearStepOverlays(host2)
@@ -229,6 +234,14 @@ assert.deepEqual(paramsFromScreen([{ name: 'logo.png', opacity: 0.4, scale: 1.2,
   { opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' })
 assert.deepEqual(paramsFromScreen([], 'logo.png'), { opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }, 'non a schermo: default centrati')
 console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/escono, overlay utente intatti')
+
+{
+  const uses = (name, steps) => migrate({ name, steps: steps.map(s => ({ hold: 1, ...s, preset: { ...look('p'), ...s.preset } })) })
+  const lists = [uses('a', [{ overlays: [stepA.overlays[0]] }, { overlays: [stepA.overlays[0]] }]),
+    uses('b', [{ preset: { customImagePaths: { tex: '/lib/logo.png' } } }]), uses('c', [{ overlays: [stepA.overlays[2]] }])]
+  assert.equal(sequencesUsing(lists, '/lib/logo.png'), 2, 'grafica di passo o immagine dello shader; una scaletta conta una volta')
+  assert.equal(sequencesUsing(lists, '/lib/altro.png'), 0)
+}
 
 // --- S12: an exported setlist carries its images, and gets them back elsewhere ---
 {

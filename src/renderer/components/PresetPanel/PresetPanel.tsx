@@ -9,7 +9,7 @@ import {
   packSequences, readBundle, usedMedia, localizeSequences, nextTask, MEDIA_CAP_BYTES, BUNDLE_FILE_CAP_BYTES, type LibraryFile,
   usesHold, HOLD_LIMITS, MODE_LABELS, type Sequence, type SequenceStep, type SequenceMode, type StepOverlay,
 } from './sequences'
-import { readStepImage, type SequencePlayer } from './useSequencePlayer'
+import { readStepImage, reportMissingGraphic, type SequencePlayer } from './useSequencePlayer'
 import { PluginPanel } from './PluginPanel'
 import { enterStep, clearStepOverlays, paramsFromScreen } from './sequencePlayer'
 import { IMAGE_RE, type LibraryItem } from '../OverlayPanel/OverlayPanel'
@@ -307,7 +307,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
     try {
       if (st.transition) engine.setTransitionType(st.transition)
       engine.applyPreset(st.preset)
-      enterStep(engine, st, readStepImage)
+      enterStep(engine, st, readStepImage, undefined, reportMissingGraphic)
     } catch (e) {
       pushToast(`Passo non applicabile: ${(e as Error).message}`, 'step-try', undefined, 'err')
       return

@@ -11,6 +11,8 @@ import { presetShapeOk } from '@engine/EffectParams'
 import { imageMime, IMAGE_RE } from '../../../shared/mediaFormats'
 import { OVERLAY_DEFAULTS } from './sequencePlayer'
 
+export const STORAGE_KEY_PLAYLISTS = 'djtographikz-playlists'
+
 /**
  * A graphic that comes up with a step: image, GIF (an image with gifSync) or
  * text. Images point at the media library (`path`) so the sequence stays small
@@ -265,6 +267,12 @@ export function indexAfterRemoval(editing: number, removed: number): number {
  */
 export function indexAfterInsert(editing: number, at: number): number {
   return editing >= at ? editing + 1 : editing
+}
+
+/** How many sequences use this library file, as a step graphic or as a shader picture of a step's look */
+export function sequencesUsing(list: Sequence[], path: string): number {
+  return list.filter(s => s.steps.some(st =>
+    st.overlays?.some(o => o.path === path) || Object.values(st.preset.customImagePaths ?? {}).includes(path))).length
 }
 
 /** Total run time, in seconds for 'timer' or beats for 'beats' */
