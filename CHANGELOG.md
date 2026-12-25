@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.98.1-beta] — 2026-12-26
+
+### Fixed
+- La CI non fallisce più quando Chrome sta ancora scrivendo il suo profilo temporaneo a prove finite (bf42994).
+
 ## [0.98.0-beta] — 2026-12-26
 
 Revisione completa del codice, con controlli indipendenti su ogni pacchetto di modifiche.

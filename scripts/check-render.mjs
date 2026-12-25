@@ -302,7 +302,7 @@ try {
   console.error('check:render — la finestra non ha dato un risultato (DEBUG=1 per i log)')
   process.exit(1)
 } finally {
-  rmSync(T, { recursive: true, force: true })
+  rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
 if (res.fails.length) {
   for (const f of res.fails) console.error('  FAIL', f)
