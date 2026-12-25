@@ -296,11 +296,14 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     } finally { Object.defineProperty(HTMLMediaElement.prototype, 'src', srcOf) }
 
     // --- timing on a clock moved by hand: 60 Hz, no awaits, so the real rAF cannot slip a frame in
+    // The time run through stays added to the clock afterwards: it never goes back.
     const realNow = performance.now.bind(performance)
+    let skew = 0
     const run = (seconds: number, step: () => void) => {
-      let t = realNow()
+      let t = performance.now()
       performance.now = () => t
-      try { for (let i = 0; i < seconds * 60; i++) { t += 1000 / 60; step() } } finally { performance.now = realNow }
+      try { for (let i = 0; i < seconds * 60; i++) { t += 1000 / 60; step() } }
+      finally { skew = t - realNow(); performance.now = () => realNow() + skew }
     }
     eng.perfCooldown = 1e9
     const cell = document.createElement('canvas'); cell.width = cell.height = 2
@@ -331,6 +334,19 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     run(0.5, tickHap)
     ok(shows === 30, 'HAP in onda: una richiesta a fotogramma, ' + shows + ' su 30')
     eng.setCrossfade(0)
+
+    // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
+    const off2 = (eng.beatClock + 0.3) % 1
+    let beats = 0
+    run(10, () => { beats += 128 / 3600; d.beatPhase = (off2 + beats) % 1; eng.renderFrame() })
+    const drift = eng.beatClock - d.beatPhase
+    ok(Math.abs(drift - Math.round(drift)) < 0.02, 'uBeatClock fuori dalla griglia di ' + (drift - Math.round(drift)))
+    const still = eng.beatClock
+    run(5, () => eng.renderFrame())
+    ok(Math.abs(eng.beatClock - still - 5 * 128 / 60) < 0.05, 'fase ferma: uBeatClock avanza di ' + (eng.beatClock - still) + ' battiti, attesi ' + 5 * 128 / 60)
+    d.bpm = 140.4
+    ok(eng.stateSnapshot().bpm === 140, 'BPM con i decimali nello snapshot: ' + eng.stateSnapshot().bpm)
+    d.bpm = 128
 
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)

@@ -15,6 +15,7 @@ import { SequencePlayer } from './SequencePlayer'
 import { imageMime } from '../shared/mediaFormats'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
 import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, playbackRate, barWrapped, onBar, clipTime, loopDrift, clampClip } from './videoDeck'
+import { stepBeatClock } from './beatClock'
 import { HapPlayer } from './hapContainer'
 import type { HapFormat } from './hap'
 import hapBlitFrag from './shaders/hapblit.frag?raw'
@@ -3443,7 +3444,8 @@ export class Engine {
       colors: this.targetColors.map(c => '#' + c.getHexString()) as [string, string, string],
       beatPulse: this.beatPulse,
       energy: this.smoothEnergy,
-      bpm: this.audioAnalyzer.getData().bpm,
+      // whole: this one is for showing (panels, phone). The clocks run on the exact value.
+      bpm: Math.round(this.audioAnalyzer.getData().bpm),
       deckBEffect: this.deckBEffect,
       crossfade: this.crossfade,
       blendMode: this.blendMode,
@@ -3753,6 +3755,7 @@ export class Engine {
 
     let beatDetected: boolean
     let bpm: number
+    let gridPhase: number | null = null   // the beat grid, when it is turning (see stepBeatClock)
 
     if (this.remote) {
       // Audio pushed over IPC; latched beat is consumed once
@@ -3763,6 +3766,8 @@ export class Engine {
       const audio = this.audioAnalyzer.update()
       beatDetected = audio.beatDetected
       bpm = audio.bpm
+      // a phase that stands still is a closed gate or a tempo nobody knows yet, not a grid
+      if (audio.beatPhase !== this.beatPhase && this.rollDivision === 0) gridPhase = audio.beatPhase
       this.beatPhase = audio.beatPhase
       this.barPhase = audio.barPhase
 
@@ -3802,7 +3807,7 @@ export class Engine {
     this.bassTime += dt * this.smoothBass
     this.highTime += dt * this.smoothHigh
     // Beat clock for tempo-synced LFOs (works in remote mode too — bpm over IPC)
-    this.beatClock += dt * ((bpm || 128) / 60)
+    this.beatClock = stepBeatClock(this.beatClock, dt * ((bpm || 128) / 60), gridPhase)
 
     // Deck B video: change clip on the bar, every N bars (control decides, output mirrors)
     if (!this.remote && this.videoDeck.enabled && barWrapped(this.prevBarPhase, this.barPhase)) {

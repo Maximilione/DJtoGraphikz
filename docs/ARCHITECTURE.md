@@ -148,7 +148,7 @@ All effect shaders receive these uniforms:
 | `uBassHit` / `uMidHit` / `uHighHit` | float | Per-band onset pulse 0–1 |
 | `uBeatPhase` | float | 0–1 position inside the current beat |
 | `uBarPhase` | float | 0–1 position inside the current 4-beat bar |
-| `uBeatClock` | float | Continuous beat counter — the clock to use for anything tempo-locked |
+| `uBeatClock` | float | Continuous beat counter, kept on the detected beat (`fract` is 0 on the kick; `beatClock.ts`) — the clock to use for anything tempo-locked |
 | `uBassTime` / `uHighTime` | float | Gated clocks: advance only while that band plays |
 | `<key>Clock` | float | Integral of the rate param `<key>` (only for params declared with `clock`), see below |
 | `uSpectrum` | sampler2D | 512×1 audio texture, see below |
