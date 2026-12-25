@@ -44,6 +44,8 @@ const api: Feed = window.api ?? sseFeed()
 const canvas = document.getElementById('output-canvas') as HTMLCanvasElement
 const engine = new Engine(canvas, { remote: true })
 engine.start()
+// Main's liveness ping reads this. Quoted: the packaged renderer is obfuscated
+;(window as any)['djgContextLost'] = () => engine.isContextLost()
 
 // Release gate: hand back the real projector frame on request
 window.api?.onSelfTestShot?.(() => {
@@ -122,31 +124,44 @@ api.onAudioData((data: any) => engine.setAudioData(data))
 // deduplicate: a replay after a reconnect used to add every overlay again —
 // textures and decoded GIFs doubled on each one, the picture visibly stacked,
 // and the ones removed while the link was down stayed.
-const live = new Map<string, object>()
+// The value is the add's own data: identity tells a stale add from the current
+// one, and updates that arrive while it decodes are merged into it.
+const live = new Map<string, any>()
 function feedReconnected() {
   for (const id of live.keys()) engine.removeOverlay(id)
   live.clear()
 }
 
+// The order of the adds is the z-order of the console, and an image or a GIF
+// lands only once decoded: whatever is added meanwhile waits for it. Videos and
+// webcams wait too but are not waited for, a camera can take seconds to open.
+let decoding: Promise<unknown> = Promise.resolve()
+
 api.onOverlayAdd((data: any) => {
-  const tok = {}
-  if (typeof data?.id === 'string') {
+  const hasId = typeof data?.id === 'string'
+  if (hasId) {
     if (live.has(data.id)) engine.removeOverlay(data.id)   // an add for an id we have is a replace
-    live.set(data.id, tok)
+    live.set(data.id, data)
   }
-  const added = data.source?.kind === 'text'
-    ? Promise.resolve(engine.addTextOverlay(data.source.text, data.source, data.id))
-    : data.source?.kind === 'sequence'
-      ? engine.addSequenceOverlay(data.name, data.source, data.id)
-    : data.source
-      ? engine.addVideoOverlay(data.name, data.source, data.id)
-      : engine.addOverlay(data.name, data.dataUrl, data.id)
+  const added = decoding.then(() => {
+    if (hasId && live.get(data.id) !== data) return null   // removed or replaced before its turn
+    return data.source?.kind === 'text'
+      ? engine.addTextOverlay(data.source.text, data.source, data.id)
+      : data.source?.kind === 'sequence'
+        ? engine.addSequenceOverlay(data.name, data.source, data.id)
+      : data.source
+        ? engine.addVideoOverlay(data.name, data.source, data.id)
+        : engine.addOverlay(data.name, data.dataUrl, data.id)
+  })
+  if (!data?.source) decoding = added.catch(() => { /* reported below */ })
   added.then(overlay => {
+    if (!overlay) return
     // an add that finished after its remove or a reconnect is stale
     // shortcut: removeOverlay drops the first copy with this id, which may be the newer one; remove by object in Engine if params ever differ
-    if (typeof data?.id === 'string' && live.get(data.id) !== tok) {
+    if (hasId && live.get(data.id) !== data) {
       engine.removeOverlay(overlay.id)
       if (!live.has(data.id)) return
+      data = live.get(data.id)
     }
     engine.updateOverlay(overlay.id, {
       opacity: data.opacity, scale: data.scale,
@@ -158,7 +173,11 @@ api.onOverlayAdd((data: any) => {
   }).catch(err => console.error('[Output] overlay add failed:', err))
 })
 api.onOverlayRemove((id: string) => { live.delete(id); engine.removeOverlay(id) })
-api.onOverlayUpdate((id: string, updates: any) => engine.updateOverlay(id, updates))
+api.onOverlayUpdate((id: string, updates: any) => {
+  const data = live.get(id)
+  if (data) Object.assign(data, updates)
+  engine.updateOverlay(id, updates)
+})
 
 // Release gate: present only this rectangle, so the shot proves the crop runs
 // instead of the log claiming it does.

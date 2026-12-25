@@ -127,6 +127,24 @@ export function hangVerdict(stuckMs: number, showRev: number, killedAtRev: numbe
   return killedAtRev === showRev ? 'warn' : 'kill'
 }
 
+/** Pings in a row (one every 4 s) with the GPU context lost: Chromium gives it back in about 1 s when it can. */
+export const LOST_PINGS = 2
+export const LOST_KILL_MAX = 3
+/** An output still painting this long after its last kill starts from zero */
+export const LOST_KILL_FORGET_MS = 10 * 60_000
+
+/**
+ * Same question for an output that answers but has lost its GPU context for
+ * good. Once per show like a hang, plus a ceiling on the `kills` so far: the show
+ * changes on its own under the Auto VJ, so with a shader that brings the GPU
+ * down "once per show" alone would restart the wall every few seconds.
+ */
+export function lostVerdict(
+  lostPings: number, showRev: number, killedAtRev: number | undefined, kills: number,
+): 'wait' | 'kill' | 'warn' {
+  if (lostPings < LOST_PINGS) return 'wait'
+  return killedAtRev === showRev || kills >= LOST_KILL_MAX ? 'warn' : 'kill'
+}
 
 /** What `pickDisplay` needs to know about a screen (an Electron `Display`, flattened). */
 export interface DisplayInfo { id: number; internal: boolean; x: number; y: number }
@@ -162,4 +180,26 @@ export function pickDisplay(
   if (configured && !fallback) return null
   const free = displays.filter(d => !owned.includes(d.id) && !avoid.includes(d.id))
   return (free.find(d => !d.internal) ?? free.find(d => d.x !== 0 || d.y !== 0))?.id ?? null
+}
+
+/**
+ * Whether the projector should take the screen `added` that was just plugged
+ * in: same cable, another port or adapter, and the id is a new one.
+ *
+ * Only a projector without a wall of its own: its screen was unplugged and is
+ * still missing (`lostDisplayId`), or it never had one. A window the operator
+ * took out of full screen keeps its display id and is not touched. Only the
+ * screen that just arrived, never one that was already there unused.
+ */
+export function adoptsPlugged(
+  added: number,
+  displays: DisplayInfo[],
+  projector: { displayId: number | null; lostDisplayId?: number; fullscreen: boolean },
+  owned: (number | null | undefined)[],
+  avoid: (number | null | undefined)[],
+): boolean {
+  const { displayId, lostDisplayId, fullscreen } = projector
+  if (fullscreen || (displayId !== null && lostDisplayId === undefined)) return false
+  if (displays.some(d => d.id === lostDisplayId)) return false
+  return displays.some(d => d.id === added && !d.internal) && !owned.includes(added) && !avoid.includes(added)
 }
