@@ -3334,7 +3334,16 @@ export class Engine {
     // an effect still queued for the beat belongs to the choice before this look:
     // when the look keeps the effect on air nothing else would cancel it
     this.transitionPending = null
-    // Batch: update post and colors without emitting state individually
+    // One emit for the whole look, always: App sends the first one at once and
+    // holds the rest for 33 ms, so the projector showed the new posts and grade
+    // over the old effect. Always, because a shader that does not compile, an
+    // effect id this build doesn't have (an older look) or one only queued for
+    // the beat emit nothing themselves, and post and colours changed anyway.
+    this.batch(() => { this.recallPreset(preset); this.emitState() })
+  }
+
+  /** applyPreset's body: whoever calls it does the emit */
+  private recallPreset(preset: Preset) {
     this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
       .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
@@ -3355,31 +3364,14 @@ export class Engine {
 
     if (preset.customShader) {
       if (!this.usingCustom || preset.customShader !== this.customShaderSource) {
-        // a shader that does not compile emits nothing, but post, colours and
-        // params above already changed: the output window must hear of them
-        if (!this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)) this.emitState()
-      } else {
-        this.emitState()
+        this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)
       }
       this.loadPresetImages(preset)
       return
     }
 
-    // setEffect handles its own emitState (with transition info)
-    // If same effect, just emit state for the post/color changes
-    // (unless a custom shader is active — setEffect must exit custom mode)
-    if (!this.usingCustom && preset.effect === this.currentEffect && this.transitionProgress < 0) {
-      this.emitState()
-    } else {
-      this.setEffect(preset.effect)
-      // An id this build doesn't have (preset from an older version, effect
-      // since removed) makes setEffect a no-op — but the post chain and the
-      // colours above already changed, and without this nobody hears about it:
-      // the projector would keep the old post FX.
-      // Same with beat-sync on: the effect is only queued, and the emit comes
-      // with the transition a beat (or 2 s) later.
-      if (!Object.hasOwn(EFFECT_SHADERS, preset.effect) || this.transitionPending) this.emitState()
-    }
+    // same effect: a no-op, unless a custom shader is active — setEffect must exit custom mode
+    this.setEffect(preset.effect)
   }
 
   getCurrentEffect(): EffectId { return this.currentEffect }

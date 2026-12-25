@@ -103,6 +103,17 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setTransitionBeatSync(false)
     eng.setEffect('tunnel')
 
+    // --- a look is one state change: an intermediate emit is the new look's posts on the old effect
+    eng.setTransitionDuration(0.3)
+    const seen: string[] = []
+    const off = eng.onState((s: any) => seen.push(s.activeEffect + ' ' + s.crossfade + ' ' + s.grade.contrast))
+    eng.applyPreset(look({ effect: 'rings', post: ['invert'], grade: { contrast: 1.3 }, deckBEffect: 'plasma', crossfade: 0.3 }))
+    ok(String(seen) === 'rings 0.3 1.3', 'un look, emit: ' + seen.join(' | '))
+    seen.length = 0
+    eng.applyPreset(look({ effect: 'rings', crossfade: 0 }))
+    ok(seen.length === 1, 'look richiamato a transizione in corso: ' + seen.length + ' emit')
+    off(); eng.setTransitionDuration(0); eng.setEffect('tunnel')
+
     // --- an effect queued for the beat, then a look that keeps the one on air: the look wins
     eng.setTransitionBeatSync(true)
     eng.setEffect('plasma')
