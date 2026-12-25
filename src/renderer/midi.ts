@@ -1,5 +1,5 @@
 import type { Engine } from '@engine/Engine'
-import { MIDI_CLOCK } from '@engine/audio/MidiClock'
+import { MIDI_CLOCK, MIDI_CONTINUE, MIDI_SONG_POSITION, MIDI_START, MIDI_STOP } from '@engine/audio/MidiClock'
 import { readJson, writeJson } from './storage'
 import { pushToast } from './components/Toasts/Toasts'
 import { momentary } from './momentary'
@@ -72,6 +72,10 @@ export const MIDI_TARGETS: MidiTarget[] = [
 
 const STORAGE_KEY = 'djtographikz-midi'
 const TRIGGER_GROUPS = new Set(['Trigger', 'Look Bank'])
+/** What the clock parser reads: only these are filtered by port. */
+const TRANSPORT = new Set([MIDI_CLOCK, MIDI_START, MIDI_CONTINUE, MIDI_STOP, MIDI_SONG_POSITION])
+/** The clock's port quiet for this long: another one may take over. */
+const CLOCK_PORT_MS = 1500
 const isTrigger = (t: MidiTarget) => TRIGGER_GROUPS.has(t.group)
 
 class MidiEngine {
@@ -86,6 +90,9 @@ class MidiEngine {
   private lastCcValue = new Map<string, number>()
   /** a clock has ticked at least once — notify the UI the first time only */
   private clockSeen = false
+  /** the one port the clock is read from (null: none yet), and its last F8 or Start */
+  private clockPort: string | null = null
+  private clockPortAt = 0
   private notifyQueued = false
   private warned = false
 
@@ -114,6 +121,7 @@ class MidiEngine {
             input.onmidimessage = this.onMessage
           } else {
             input.onmidimessage = null
+            if (input.id === this.clockPort) this.clockPortAt = -Infinity
           }
         })
         this.notify()
@@ -142,6 +150,27 @@ class MidiEngine {
     console.warn('[MIDI] handler error', err)
   }
 
+  /**
+   * Two ports sending clock (mixer and DJ software, one device with two ports)
+   * used to interleave their ticks: double tempo, or none. The first F8 or
+   * Start picks the source; another port gets in once that one is quiet or gone.
+   */
+  private fromClockPort(port: string, raw: number, at: number): boolean {
+    const claims = raw === MIDI_CLOCK || raw === MIDI_START
+    if (port !== this.clockPort) {
+      // nobody followed yet: a song position ahead of the first tick still counts
+      if (!claims) return this.clockPort === null
+      if (this.clockPort !== null) {
+        if (at - this.clockPortAt < CLOCK_PORT_MS) return false
+        // only here: the same port after a pause keeps the tempo it last sent
+        this.engine!.audioAnalyzer.midiClock.reset()
+      }
+      this.clockPort = port
+    }
+    if (claims) this.clockPortAt = at
+    return true
+  }
+
   private handle(e: MIDIMessageEvent) {
     const data = e.data
     if (!data || data.length < 1) return
@@ -156,6 +185,7 @@ class MidiEngine {
         // The port's own timestamp is measured closer to the wire than the
         // moment this callback got scheduled; fall back when it is absent.
         const at = e.timeStamp || performance.now()
+        if (TRANSPORT.has(raw) && !this.fromClockPort((e.target as MIDIInput | null)?.id ?? '', raw, at)) return
         this.engine.audioAnalyzer.midiClock.onByte(raw, at, data[1] ?? 0, data[2] ?? 0)
         if (raw === MIDI_CLOCK && !this.clockSeen) {
           this.clockSeen = true

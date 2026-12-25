@@ -296,4 +296,80 @@ check('Continue conserva la posizione, i tick arrivati da fermo la tolgono', () 
   assert.equal(c.read(t).positioned, false, 'i tick da fermo hanno spostato il conteggio')
 })
 
+// --- src/renderer/midi.ts: which port the clock is read from ---
+// A fake MIDIAccess; the engine is only the clock the messages end up in.
+const ports = new Map()
+const port = (id, state = 'connected') => { const p = { id, name: id, state, onmidimessage: null }; ports.set(id, p); return p }
+const access = { inputs: ports, onstatechange: null }
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { requestMIDIAccess: async () => access } })
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
+globalThis.window = globalThis
+const midiOut = await build({
+  entryPoints: [join(REPO, 'src/renderer/midi.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral',
+  alias: { '@engine': join(REPO, 'src/engine') },
+  plugins: [{ name: 'no-react', setup(b) {
+    b.onResolve({ filter: /Toasts\/Toasts$/ }, () => ({ path: 't', namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export function pushToast() {}' }))
+  } }],
+})
+const { midi } = await import('data:text/javascript;base64,' + Buffer.from(midiOut.outputFiles[0].text).toString('base64'))
+const A = port('a'), B = port('b')
+const wall = { frozen: false }, sent = []
+const fake = { audioAnalyzer: { midiClock: new MidiClock() }, isFrozen: () => wall.frozen }
+await midi.start(fake, cmd => { sent.push(cmd.type); if (cmd.type === 'freeze') wall.frozen = cmd.value })
+const say = (p, timeStamp, ...bytes) => p.onmidimessage({ data: Uint8Array.from(bytes), timeStamp, target: p })
+/** Interleaved ticks from `trains` [port, bpm, offset in ticks], from t0 for `ms`. */
+const trains = (t0, ms, ...list) => {
+  const ev = list.flatMap(([p, bpm, off]) => {
+    const tick = 60000 / (bpm * 24)
+    return Array.from({ length: Math.floor(ms / tick) }, (_, i) => [t0 + (i + off) * tick, p])
+  }).sort((x, y) => x[0] - y[0])
+  for (const [t, p] of ev) say(p, t, MIDI_CLOCK)
+  return t0 + ms
+}
+const clk = () => fake.audioAnalyzer.midiClock
+
+check('due porte col clock: il tempo e\' quello di una sola', () => {
+  for (const [bpm, off] of [[140, 0.5], [140, 0.25], [175, 0.5]]) {
+    clk().reset()
+    const t0 = 1e5 * off + bpm * 1e6    // each case well after the previous one's silence
+    say(A, t0, MIDI_START)
+    const t = trains(t0, 3000, [A, bpm, 0], [B, bpm, off])
+    const s = clk().read(t)
+    assert.ok(s.running && Math.abs(s.bpm - bpm) < 0.5, `${bpm} BPM sfasato di ${off}: letto ${s.bpm}`)
+  }
+})
+
+check('il trasporto dell\'altra porta non tocca il clock seguito', () => {
+  let t = 3e8
+  say(A, t, MIDI_START); t = trains(t, 2000, [A, 140, 0])
+  say(B, t, MIDI_STOP); say(B, t, MIDI_SONG_POSITION, 4, 0)
+  t = trains(t, 1000, [A, 140, 0])
+  assert.equal(clk().read(t).running, true); assert.equal(clk().read(t).positioned, true)
+  say(B, t, 0xfe); say(B, t, 0xf0, 1, 0xf7)     // Active Sensing, SysEx: nothing to do with the clock
+})
+
+check('la sorgente tace: resta il suo tempo, poi subentra l\'altra porta', () => {
+  let t = 4e8
+  say(A, t, MIDI_START); t = trains(t, 2000, [A, 140, 0])
+  say(A, t + 1400, 0xfe)                         // Active Sensing does not keep the source alive
+  trains(t + 100, 1000, [B, 100, 0])
+  assert.ok(Math.abs(clk().read(t + 1100).bpm - 140) < 0.5, 'entro 1,5 s la seconda porta e\' ignorata')
+  // the same port after a long pause: its last tempo is still there at the first tick
+  t += 10000; say(A, t, MIDI_CLOCK)
+  assert.ok(Math.abs(clk().read(t).bpm - 140) < 0.5, 'la stessa porta che riprende non azzera il tempo')
+  t = trains(t + 1600, 2000, [B, 100, 0])
+  assert.ok(Math.abs(clk().read(t).bpm - 100) < 0.5, `cambio di sorgente: ${clk().read(t).bpm}`)
+  assert.equal(clk().read(t).positioned, false, 'la posizione era dell\'altra porta')
+})
+
+check('la porta scollegata lascia subito il posto', () => {
+  let t = 5e8
+  say(A, t, MIDI_START); t = trains(t, 2000, [A, 140, 0])
+  A.state = 'disconnected'; access.onstatechange()
+  t = trains(t + 100, 1000, [B, 100, 0])
+  assert.ok(Math.abs(clk().read(t).bpm - 100) < 0.5, `letto ${clk().read(t).bpm}`)
+  A.state = 'connected'; access.onstatechange()
+})
+
 console.log(`\n${checks} controlli passati`)
