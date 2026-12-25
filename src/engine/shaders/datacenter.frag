@@ -98,7 +98,7 @@ vec4 ledPanel(vec3 p, float t) {
   float dot = smoothstep(0.24, 0.1, length(cellF));
   float green = step(0.5, hash21(seed + 3.3));
   float rate = mix(2.0, 9.0, hash21(seed + 7.7));
-  float bucket = floor(uTime * rate);
+  float bucket = mod(floor(uTime * rate), 997.0);
   float on = step(0.4, hash21(vec2(bucket, seed.x + seed.y * 13.0)));
   vec3 rest = mix(vec3(1.0, 1.0, 0.95), vec3(0.6, 1.0, 0.78), green) * (0.25 + 0.75 * on);
 

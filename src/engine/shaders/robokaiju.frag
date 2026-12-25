@@ -188,7 +188,7 @@ vec3 tapeLook(vec3 c0, vec3 cl, vec2 fc, float amt, float sm) {
   c *= 1.0 - 0.1 * sm * mod(line + floor(uTime * 30.0), 2.0);                   // interlace
   c += (h21(fc + fract(uTime) * 91.0) - 0.5) * 0.07 * sm;                     // tape noise
   float sw = step(fc.y / uResolution.y, 0.02) * sm;                            // head-switching band
-  c = mix(c, vec3(h21(vec2(floor(fc.x / 5.0), floor(uTime * 60.0) + line))) * 0.8, 0.6 * sw * step(0.35, h11(line + floor(uTime * 60.0))));
+  c = mix(c, vec3(h21(vec2(floor(fc.x / 5.0), mod(floor(uTime * 60.0), 997.0) + line))) * 0.8, 0.6 * sw * step(0.35, h11(line + mod(floor(uTime * 60.0), 997.0))));
   c = mix(vec3(dot(c, W)), c, 1.0 + 0.25 * amt);                              // tape oversaturates
   c = c * (1.0 - 0.04 * amt) + 0.022 * amt;                                    // lifted blacks
   return c;
@@ -370,7 +370,7 @@ void beam(vec2 q, vec2 a, vec2 b, float w, vec3 hue) {
   vec2 ba = b - a;
   float h = clamp(dot(q - a, ba) / dot(ba, ba), 0.0, 1.0);
   float t12 = floor(uTime * 12.0);
-  float ww = w * (0.8 + 0.2 * h11(t12 * 1.3)) * (1.0 + 0.35 * sin(h * length(ba) * 0.35 - t12 * 2.1)) * smoothstep(0.0, 0.06, h + 0.02);
+  float ww = w * (0.8 + 0.2 * h11(mod(t12, 997.0) * 1.3)) * (1.0 + 0.35 * sin(h * length(ba) * 0.35 - t12 * 2.1)) * smoothstep(0.0, 0.06, h + 0.02);
   float d = length(q - a - ba * h) / ww;
   if (d > 1.0) return;
   gCol = d < 0.3 ? vec3(1.0) : d < 0.55 ? mix(hue, vec3(1.0), 0.65) : d < 0.8 ? hue * 1.2 : hue * 0.7;
@@ -475,7 +475,7 @@ vec3 render(vec2 fc) {
     beam(q, b, c, 9.0, eK);
     float t12 = floor(uTime * 12.0);
     vec2 e = q - c;
-    float r = length(e) / (13.0 + 4.0 * h11(t12) + 5.0 * cos(atan(e.y, e.x) * 6.0 + t12));
+    float r = length(e) / (13.0 + 4.0 * h11(mod(t12, 997.0)) + 5.0 * cos(atan(e.y, e.x) * 6.0 + t12));
     if (r < 1.0) gCol = r < 0.45 ? vec3(1.0) : r < 0.75 ? mix(mix(eR, eK, step(0.0, e.x)), vec3(1.0), 0.6) : mix(eR, eK, step(0.0, e.x)) * 1.2;
   }
   // ---- the blow: star of impact, sparks, masonry; a charge goes off on the big ones ----
@@ -565,7 +565,7 @@ void main() {
   // the upper half of the dial is the worn tape (line jitter, colour smear: a second render);
   // below it every screen pixel stays a whole virtual pixel
   float sm = smoothstep(0.5, 1.0, tp);
-  fc.x += sm * uResolution.y * 0.0012 * (h11(line + floor(uTime * 30.0) * 3.1) - 0.5);
+  fc.x += sm * uResolution.y * 0.0012 * (h11(line + mod(floor(uTime * 30.0), 997.0) * 3.1) - 0.5);
   // the frame is computed once per virtual pixel, in flat tones: nothing is filtered after
   vec3 c0 = render(fc);
   vec3 col = tp > 0.01 ? tapeLook(c0, sm > 0.0 ? render(fc - vec2(2.0 * scl, 0.0)) : c0, gl_FragCoord.xy, tp, sm) : c0;
