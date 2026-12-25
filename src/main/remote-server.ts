@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'http'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import { networkInterfaces } from 'os'
 import { readFile } from 'fs/promises'
-import { readFileSync, writeFileSync } from 'fs'
+import { readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { AUDIO_SOURCES } from '../engine/EffectParams'
 import { encodeEvent, feedStalled, tokenFromRequest, type FeedMark } from '../shared/obsWire'
@@ -133,11 +133,16 @@ export class Sessions {
    */
   constructor(private onPair: () => void = () => {}, private onChange: () => void = () => {}) {}
 
-  /** A new token for `ip`; past MAX_SESSIONS the oldest phone is dropped */
+  /** A new token for `ip`; past MAX_SESSIONS the oldest is dropped, a stale pairing of the same phone first */
   add(ip: string): string {
     const token = randomBytes(24).toString('hex')
     this.list.push({ hash: tokenHash(token), ip, sid: 's' + ++this.seq })
-    if (this.list.length > MAX_SESSIONS) this.forget(this.list.shift()!.hash, 'replaced')
+    if (this.list.length > MAX_SESSIONS) {
+      // the new one is last: finding only that means no older pairing from this address
+      const same = this.list.findIndex(s => s.ip === ip)
+      const [old] = this.list.splice(same < this.list.length - 1 ? same : 0, 1)
+      this.forget(old.hash, 'replaced')
+    }
     this.onPair()
     this.onChange()
     return token
@@ -250,6 +255,13 @@ function engineState(): unknown {
   if (strippedEngineState === null) strippedEngineState = phoneState(rawEngineState)
   return strippedEngineState
 }
+// The engine sends audio:data ~30 times a second whatever is on, black and
+// freeze included: silence means the control window is hung or gone, the walls
+// hold their last state and commands reach nobody. The phone says so, and
+// nothing is refused: BLACK is still handed over. 5 s clears a heavy shader compile.
+const CONSOLE_STOPPED_MS = 5000
+let lastAudioAt = 0
+const consoleStopped = () => Date.now() - lastAudioAt > CONSOLE_STOPPED_MS
 let lastAudio: { bpm: number; energy: number; beatPulse: number } | null = null
 let lastVj: { enabled: boolean; genre: string } | null = null
 let lastSeq: unknown = null
@@ -275,7 +287,19 @@ export const getLastEngineState = () => engineState()
 // a Browser Source in OBS, or in a browser on another computer on the LAN.
 // Honest limit: it is a second render — the GPU of whoever opens the page pays
 // for it. For capturing on this machine, OBS window-capture stays free.
+// On disk in clear (0600), unlike the phones' hashes: the Remote window has to
+// show it. It only reads pictures, and a new one at every start left the OBS
+// source on a 401 after each restart. Never in the log.
 let outputToken = randomBytes(24).toString('hex')
+let outputTokenFile = ''
+function saveOutputToken() {
+  try { writeFileSync(outputTokenFile, outputToken, { mode: 0o600 }) }
+  catch (e) {
+    console.warn('[Remote] indirizzo OBS non salvato:', (e as Error).message)
+    // a revoked token left on disk would be valid again at the next start
+    try { unlinkSync(outputTokenFile) } catch { /* not there, or a read-only disk */ }
+  }
+}
 /** Per client: bytes handed to it so far, and its last sign of reading (see feedStalled) */
 const feedClients = new Map<ServerResponse, { queued: number; mark: FeedMark }>()
 // Audio and state are "latest wins": a client this far behind gets the next
@@ -339,9 +363,9 @@ let audioSentAt = 0
 let beats = 0
 
 function stateBody() {
-  return { engine: engineState(), looksRev, thumbsRev, defsRev, audio: lastAudio, vj: lastVj, seq: lastSeq, ext: lastExt }
+  return { engine: engineState(), looksRev, thumbsRev, defsRev, audio: lastAudio, vj: lastVj, seq: lastSeq, ext: lastExt, stopped: consoleStopped() }
 }
-const audioFrame = () => `event: audio\ndata: ${JSON.stringify({ ...(lastAudio ?? { bpm: 0, energy: 0, beatPulse: 0 }), beats })}\n\n`
+const audioFrame = () => `event: audio\ndata: ${JSON.stringify({ ...(lastAudio ?? { bpm: 0, energy: 0, beatPulse: 0 }), beats, stopped: consoleStopped() })}\n\n`
 
 /** The one way a frame reaches a phone stream; false when the phone was cut instead */
 function liveWrite(res: ServerResponse, frame: string): boolean {
@@ -377,19 +401,24 @@ const ASSET_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml',
 }
 
-function lanIp(): string {
-  // 169.254.x is the link-local of a Mac wired to the CDJs (Pro DJ Link): the
-  // phone is not there. Only when nothing else is up.
-  let linkLocal = ''
-  for (const addrs of Object.values(networkInterfaces())) {
+// Virtual adapters go last, never away: bridge100 is the Mac's Internet Sharing, and the phone may be on it
+const VIRTUAL_IF = /^(vEthernet|VirtualBox|VMware|vmnet|vboxnet|docker|veth|br-|virbr|bridge|utun|tun|tap|wg|tailscale|zt|awdl|llw)/i
+/**
+ * This computer's IPv4 addresses, the likeliest for a phone on the wifi first.
+ * 169.254.x is the link-local of a Mac wired to the CDJs (Pro DJ Link): the
+ * phone is not there, so it closes the list. Pure: check-pairing.mjs.
+ */
+export function lanIps(ifs: ReturnType<typeof networkInterfaces>): string[] {
+  const found: { ip: string; rank: number }[] = []
+  for (const [name, addrs] of Object.entries(ifs)) {
     for (const a of addrs ?? []) {
       if (a.family !== 'IPv4' || a.internal) continue
-      if (a.address.startsWith('169.254.')) { linkLocal ||= a.address; continue }
-      return a.address
+      found.push({ ip: a.address, rank: a.address.startsWith('169.254.') ? 2 : VIRTUAL_IF.test(name) ? 1 : 0 })
     }
   }
-  return linkLocal || '127.0.0.1'
+  return found.length ? found.sort((x, y) => x.rank - y.rank).map(f => f.ip) : ['127.0.0.1']
 }
+const lanIp = () => lanIps(networkInterfaces())[0]
 
 /**
  * A browser POSTing /pair from another site (a page the DJ opened on the
@@ -449,8 +478,14 @@ export function setupRemoteServer(
   replayOutput: (send: (channel: string, ...args: unknown[]) => void) => void = () => {},
 ) {
   pairingCode = newPairingCode()
+  lastAudioAt = Date.now()
   sessionsFile = join(app.getPath('userData'), 'remote-sessions.json')
   try { sessions.restore(JSON.parse(readFileSync(sessionsFile, 'utf8'))) } catch { /* first run or unreadable: no phones */ }
+  outputTokenFile = join(app.getPath('userData'), 'obs-token')
+  let saved = ''
+  try { saved = readFileSync(outputTokenFile, 'utf8').trim() } catch { /* first run or unreadable: the new one is written */ }
+  if (/^[0-9a-f]{48}$/.test(saved)) outputToken = saved
+  else saveOutputToken()
 
   // The handler is async: a throw in it was an unhandledRejection in main and
   // a client (OBS) left hanging. One catch here closes the request instead.
@@ -545,8 +580,12 @@ export function setupRemoteServer(
       const token = tokenFromRequest(url)
       const ip = req.socket.remoteAddress ?? ''
       if (!sessions.has(token, ip)) { json(res, 401, { error: 'unauthorized', reason: sessions.why(token) }); return }
-      // A phone reconnecting after a wifi drop may leave its old stream half-open: oldest out
-      if (liveClients.size >= LIVE_MAX) { const old = liveClients.keys().next().value!; liveClients.delete(old); old.destroy() }
+      // A phone reconnecting after a wifi drop may leave its old stream half-open: oldest out,
+      // its own first, or one phone on bad wifi cut the healthy stream of another
+      if (liveClients.size >= LIVE_MAX) {
+        const old = [...liveClients].find(([, c]) => c.token === token)?.[0] ?? liveClients.keys().next().value!
+        liveClients.delete(old); old.destroy()
+      }
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' })
       liveClients.set(res, { token, ip })
       liveWrite(res, `event: state\ndata: ${JSON.stringify(stateBody())}\n\n` + audioFrame())
@@ -684,6 +723,7 @@ export function setupRemoteServer(
   // bits so /state stays fresh even when the user isn't touching anything
   ipcMain.on('audio:data', (_e, d) => {
     if (d && typeof d === 'object') {
+      lastAudioAt = Date.now()
       lastAudio = { bpm: d.bpm ?? 0, energy: d.energy ?? 0, beatPulse: d.beatPulse ?? 0 }
       if (d.beatDetected) beats++
       audioDirty = true
@@ -728,12 +768,16 @@ export function setupRemoteServer(
     liveDirty = true
   })
 
-  ipcMain.handle('remote:info', () => ({
-    url: `http://${lanIp()}:${port}/`,
-    code: pairingCode,
-    obsUrl: `http://${lanIp()}:${port}/output?token=${outputToken}`,
-    phones: sessions.count,
-  }))
+  ipcMain.handle('remote:info', () => {
+    const urls = lanIps(networkInterfaces()).map(ip => `http://${ip}:${port}/`)
+    return {
+      url: urls[0],
+      urls,
+      code: pairingCode,
+      obsUrl: `${urls[0]}output?token=${outputToken}`,
+      phones: sessions.count,
+    }
+  })
 
   // Invalidate all sessions and rotate the pairing code and the output token
   ipcMain.handle('remote:reset', () => {
@@ -741,6 +785,7 @@ export function setupRemoteServer(
     pairingCode = newPairingCode()
     pairGuard.forgive()
     outputToken = randomBytes(24).toString('hex')
+    saveOutputToken()
     for (const res of feedClients.keys()) res.destroy()
     feedClients.clear()
     return { code: pairingCode, obsUrl: `http://${lanIp()}:${port}/output?token=${outputToken}` }

@@ -137,7 +137,7 @@ void main() {
   // index lines mod K or the per-line phase/shimmer breaks along a ray per pole
   float lk = mod(lineId, K);
   float lh = hash11(lk);
-  float shim = hash11(lk * 1.7 + floor(uTime * 12.0));
+  float shim = hash11(lk * 1.7 + mod(floor(uTime * 12.0), 997.0));
   // drawn widths scale with the output so 4K lines match 1080p on the wall
   float pxl = px * max(1.0, uResolution.y / 1080.0);
   float lb = (1.0 + 2.5 * uLineBoost) / 2.25;

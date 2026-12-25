@@ -10,5 +10,7 @@ void main() {
   vec4 curr = texture2D(tDiffuse, vUv);
   vec4 prev = texture2D(tPrev, vUv);
   // uAmount maps to how much of the history survives each frame
-  gl_FragColor = mix(curr, max(prev, curr), uAmount);
+  // 8-bit target: a dim trail rounds back to itself and never clears, so the
+  // history loses a step every frame, as in feedback.frag
+  gl_FragColor = mix(curr, max(prev - 1.5 / 255.0, curr), uAmount);
 }

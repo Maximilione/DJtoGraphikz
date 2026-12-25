@@ -21,7 +21,7 @@ const stubToasts = {
   setup(b) {
     b.onResolve({ filter: /Toasts$/ }, () => ({ path: 'toasts-stub', namespace: 'stub' }))
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-      contents: 'export const toasts = []\nexport function pushToast(msg, key, action, level) { toasts.push({ msg, level }) }',
+      contents: 'export const toasts = globalThis.__toasts ??= []\nexport function pushToast(msg, key, action, level) { toasts.push({ msg, key, level }) }',
       loader: 'js',
     }))
   },
@@ -98,6 +98,22 @@ check('a corrupt value is moved aside, not overwritten', () => {
   assert.equal(ls.getItem('djtographikz-looks.rotto'), '{not json')
 })
 
+check('a quarantined key is reported once, and only promises the copy it made', () => {
+  const seen = globalThis.__toasts
+  seen.length = 0
+  const ls = fakeStorage({ a: '{x', b: '{x', cache: '{x' })
+  globalThis.localStorage = ls
+  storage.readJson('a', null)
+  storage.readJson('a', null)
+  storage.readJson('cache', null, false)
+  assert.deepEqual(seen.map(t => [t.key, t.level]), [['storage-rotto-a', 'err']])
+  assert.match(seen[0].msg, /copia tenuta da parte/)
+  ls.full = true
+  storage.readJson('b', null)
+  assert.equal(seen.length, 2)
+  assert.doesNotMatch(seen[1].msg, /tenuta da parte/)
+})
+
 check('a failed write says so instead of pretending', () => {
   const ls = fakeStorage()
   ls.full = true
@@ -114,6 +130,28 @@ check('a corrupt cache is thrown away, not parked forever', () => {
   assert.equal(ls.getItem('djtographikz-fx-thumbs.rotto'), null)
   assert.equal(ls.getItem('djtographikz-fx-thumbs'), null)
 })
+
+// ---- to disk, not just to Chromium's memory ----
+{
+  let flushes = 0
+  const settle = () => new Promise(r => setTimeout(r, 650))
+  globalThis.localStorage = fakeStorage()
+  globalThis.window = { api: { flushStorage: () => { flushes++ } } }
+  await settle() // whatever the checks above left pending
+  flushes = 0
+  storage.writeJsonText('djtographikz-settings', '{}')
+  await settle()
+  check('the session snapshot does not flush', () => assert.equal(flushes, 0))
+  for (let i = 0; i < 5; i++) storage.writeJson('djtographikz-looks', [i])
+  assert.equal(flushes, 0)
+  await settle()
+  check('a burst of saves flushes once', () => assert.equal(flushes, 1))
+  localStorage.full = true
+  storage.writeJson('djtographikz-looks', [1])
+  await settle()
+  check('a failed save does not flush', () => assert.equal(flushes, 1))
+  delete globalThis.window
+}
 
 // ---- slots ----
 check('more slots than SLOTS are padded, never truncated', () => {

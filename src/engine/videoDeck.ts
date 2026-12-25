@@ -89,10 +89,25 @@ export function clipTime(beatClock: number, clipStartBeat: number, nativeBpm: nu
   return t % duration
 }
 
-/** Distance between two positions on a looping clip (the wrap is not a drift). */
+/** Seconds from `current` to `want` on a looping clip, negative when the clip is ahead (the wrap is not a drift). */
 export function loopDrift(current: number, want: number, duration: number): number {
-  const d = Math.abs(current - want)
-  return duration > 0 ? Math.min(d, duration - d) : d
+  const d = want - current
+  if (!(duration > 0)) return d
+  return d > duration / 2 ? d - duration : d < -duration / 2 ? d + duration : d
+}
+
+/**
+ * One frame of a playing <video>: hold it on `want` by its speed, and seek only
+ * when told to or when it is more than a quarter second off. The beat clock does
+ * not run at exactly the shown BPM (stepBeatClock pulls it onto the kick), so a
+ * rate pinned to the BPM alone piles up drift and ends in a visible jump.
+ */
+export function followClip(v: { currentTime: number; playbackRate: number; duration: number }, want: number, bpm: number, nativeBpm: number, seek: boolean): void {
+  let drift = loopDrift(v.currentTime, want, v.duration)
+  if (seek || Math.abs(drift) > 0.25) { v.currentTime = want; drift = 0 }
+  // up to 10%: more than the 8% the clock itself can be pulled by
+  const rate = playbackRate((bpm || 128) * (1 + Math.max(-0.1, Math.min(0.1, drift * 0.4))), nativeBpm)
+  if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate
 }
 
 /** Keep `clip` meaningful after the list changes (removals, clears). */

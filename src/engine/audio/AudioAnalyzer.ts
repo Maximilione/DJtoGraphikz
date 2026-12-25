@@ -596,7 +596,7 @@ export class AudioAnalyzer {
     this.noteInput(stream, ins)
 
     this.source = context.createMediaStreamSource(stream)
-    this.wireGraph()
+    this.wireGraph(auto)
 
     console.log('[AudioAnalyzer] Started, sample rate:', context.sampleRate,
       'bins:', this.analyser?.frequencyBinCount)
@@ -709,8 +709,9 @@ export class AudioAnalyzer {
    * worklet in the background and joins the graph when it is ready — waiting
    * for that addModule used to hold the whole analysis back on every start and
    * every recovery, and a hung load left the audio dead.
+   * `auto` = the app recovering an input, not the operator choosing one.
    */
-  private wireGraph(): void {
+  private wireGraph(auto = false): void {
     const gen = this.gen
     const ctx = this.context!
     // Add gain node for input amplification (useful for weak mic signals)
@@ -724,8 +725,10 @@ export class AudioAnalyzer {
     this.gateBuf = new Float32Array(this.analyser!.fftSize)
     this.specBuf = new Float32Array(this.analyser!.frequencyBinCount)
 
-    // Reset detection state
-    this.tracker.reset()
+    // Reset detection state. A card that dropped mid-set did not change the track:
+    // the estimated tempo stays until the new one is sure (5.5 s, once spent on the
+    // manual BPM). Only an estimate: in the other modes bpm() is somebody's number.
+    this.tracker.reset(auto && this.bpmMode === 'auto' && this.tracker.externalIsGuess ? this.tracker.bpm() : 0)
     this.bandHits.reset()
     this.keyDetector.reset()
     this.data.key = null
@@ -930,6 +933,9 @@ export class AudioAnalyzer {
 
   tap(): number {
     const now = performance.now()
+    // Over a second between hits is under 60 BPM, which is refused below: a pause,
+    // so a new count. Averaged in, it left the tempo way off (108 on a 150).
+    if (now - this.tapTimes[this.tapTimes.length - 1] > 1100) this.tapTimes = []
     this.tapTimes.push(now)
     while (this.tapTimes.length > 1 && now - this.tapTimes[0] > 4000) {
       this.tapTimes.shift()
@@ -1140,12 +1146,19 @@ export class AudioAnalyzer {
     const c = clock.read(performance.now())
     // Same rule as getEffectiveBpm, from the read we already have: a stopped
     // transport keeps the tempo it last sent.
-    this.data.bpm = c.bpm > 0 ? Math.round(c.bpm) : this.manualBpm
+    this.data.bpm = c.bpm > 0 ? c.bpm : this.manualBpm
     if (!c.running) {
       // Clock gone mid-set: keep the last tempo and stop claiming beats rather
       // than snapping the visuals back to whatever the microphone thinks.
       this.data.beatDetected = false
       return false
+    }
+    // A tempo without a position (no Start heard, ticks lost on the cable) is half
+    // a clock: the tracker, already running on this tempo, knows where the beat is.
+    // With no input analysed there is nothing better than the clock's own count.
+    if (c.positioned === false && this.analyser && this.running) {
+      clock.clearBeat()   // or it would fire stale once the position is known
+      return true
     }
     this.data.beatPhase = c.beatPhase
     this.data.barPhase = c.barPhase
@@ -1156,6 +1169,7 @@ export class AudioAnalyzer {
     return true
   }
 
+  /** With its decimals: rounding is the reader's, a grid run on 140 under a 140.4 track drifts a beat every 2.5 min. */
   getEffectiveBpm(): number {
     switch (this.bpmMode) {
       case 'midi':
@@ -1163,7 +1177,7 @@ export class AudioAnalyzer {
         const c = this.externalClock()!.read(performance.now())
         // A stopped transport keeps the tempo it last sent: a DJ who hits stop
         // between tracks should not watch the visuals fall back to 128.
-        return c.bpm > 0 ? Math.round(c.bpm) : this.manualBpm
+        return c.bpm > 0 ? c.bpm : this.manualBpm
       }
       case 'manual':
       case 'tap':
@@ -1173,7 +1187,7 @@ export class AudioAnalyzer {
         // the tempo the beat grid itself runs on (stable library and our ACF, reconciled
         // in BeatTracker.bpm()): the number on show and the grid cannot disagree.
         // Then whatever the library has so far, then the manual tempo.
-        const t = this.tracker.externalIsGuess ? Math.round(this.tracker.bpm()) : 0
+        const t = this.tracker.externalIsGuess ? this.tracker.bpm() : 0
         if (t > 0) return t
         return this.libraryBpm > 0 ? this.libraryBpm : this.manualBpm
       }

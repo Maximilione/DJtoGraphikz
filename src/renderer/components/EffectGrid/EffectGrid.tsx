@@ -147,7 +147,12 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
             open={!!q || !folded.has(cat.name)}
             onToggle={e => {
               if (q) return // a search forces every match open: not the user's choice
-              if ((e.currentTarget as HTMLDetailsElement).open) folded.delete(cat.name); else folded.add(cat.name)
+              const open = (e.currentTarget as HTMLDetailsElement).open
+              if (open !== folded.has(cat.name)) return // already so: the toggle fired at mount, or by our own render
+              if (open) folded.delete(cat.name); else folded.add(cat.name)
+              // the browser folded it, React still believes `open`: without a
+              // render the jump buttons and the search could not open it again
+              force(n => n + 1)
             }}
           >
             <summary>

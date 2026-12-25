@@ -10,7 +10,9 @@ on the wall clock with a pixel read-back forcing the GPU to finish.
       (args: effect w h [t=6.0] [frames=60]; audio as shader-preview's default)
 
 Buffer passes run once per frame (DJG_ITERS to change), point clouds are not
-supported. Opens no window (Chrome headless).
+supported. Effects that Engine.ts draws at a reduced scale (today mandelbulb,
+scale: 0.5) are drawn here at the size you ask: pass half the output's width
+and half its height. Their upscale is not measured. Opens no window (Chrome headless).
 """
 import importlib.util
 import os

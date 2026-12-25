@@ -61,7 +61,7 @@ void main() {
   float r = max(length(uv), 1e-4);
   float nArms = floor(arms + 0.5);            // integer, or the ±π cut shows
   // slow continuous spin: uBeatClock counts beats and never wraps
-  float a = atan(uv.y, uv.x) + uBeatClock * 0.08;
+  float a = atan(uv.y, uv.x + 1e-6) + uBeatClock * 0.08;
 
   // inflow: a constant phase line drifts to smaller r as flow grows. The bass
   // clock adds drive while the track plays, the kick yanks the spiral one

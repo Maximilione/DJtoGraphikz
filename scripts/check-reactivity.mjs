@@ -54,6 +54,17 @@ check('energy chaser: peak hotter than break', () => {
   const amp = ph => Math.max(...run(IMPACT_DEFAULT, 400, i => ({ beat: i % 30 === 0, phase: ph })).slice(300).map(x => Math.abs(x.zoom - 1)))
   assert.ok(amp('peak') > amp('break'))
 })
+check('spring stays stable on a GPU down to 10 fps, and one step at 60', () => {
+  for (const fps of [5, 10, 11, 60]) {
+    const o = run(IMPACT_DEFAULT, 300 * fps, i => ({ dt: 1 / fps, beat: i % Math.max(1, Math.round(fps * 0.4)) === 0 }))
+    const mx = Math.max(...o.map(x => Math.abs(x.zoom - 1)))   // NaN if any frame is
+    assert.ok(mx > 0 && mx < IMPACT_LIMITS.zoom / 2, `${fps} fps: zoom ${mx}`)
+  }
+  // vsync jitter must not add steps: 20 ms is still the single step it always was
+  const rt = newImpactRuntime(); rt.punchPos = 0.01
+  stepImpact(rt, IMPACT_DEFAULT, { ...quiet, dt: 0.02 })
+  assert.ok(Math.abs(rt.punchVel - -180 * 0.01 * 0.02) < 1e-12)
+})
 check('sanitize clamps garbage', () => {
   const s = sanitizeImpact({ intensity: 9, shake: NaN, on: undefined })
   assert.equal(s.intensity, 1); assert.equal(s.shake, IMPACT_DEFAULT.shake); assert.equal(s.on, false)

@@ -85,3 +85,90 @@ await check('tempi: fps, ritardo, battute', () => {
   assert.equal(barsSeconds(2, 120), 4)
   assert.equal(barsSeconds(1, 128), 1.875)
 })
+
+const dec = await build({ entryPoints: [join(REPO, 'src/engine/GifDecoder.ts')], bundle: true, format: 'esm', write: false, platform: 'node' })
+const { gifFramesToDecode, GifDecoder } = await import('data:text/javascript;base64,' + Buffer.from(dec.outputFiles[0].text).toString('base64'))
+
+await check('una GIF troncata prima del primo frame e\' un errore, non un overlay 0x0', async () => {
+  const whole = await encodeGif([mk(0)], { width: W, height: H, delayCs: 7 })
+  assert.equal(gifFramesToDecode(parseGIF(whole.slice().buffer)).length, 1)
+  // header, logical screen 10x10, trailer: 14 bytes
+  const empty = Uint8Array.from([...Buffer.from('GIF89a'), 10, 0, 10, 0, 0, 0, 0, 0x3b])
+  assert.throws(() => gifFramesToDecode(parseGIF(empty.buffer)), /GIF senza frame leggibili/)
+  await assert.rejects(new GifDecoder().decode('data:image/gif;base64,' + Buffer.from(empty).toString('base64')), /GIF senza frame leggibili/)
+})
+
+// The decoder yields, so messages reach the output window in the middle of a
+// decode. The real output-main, with an Engine whose images land on command.
+const om = await build({
+  entryPoints: [join(REPO, 'src/renderer/output-main.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral',
+  plugins: [{
+    name: 'engine', setup(b) {
+      b.onResolve({ filter: /^@engine\/Engine$/ }, () => ({ path: 'engine', namespace: 'stub' }))
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const Engine = globalThis.FakeEngine' }))
+    },
+  }],
+})
+const list = [], started = [], land = {}, on = {}
+const put = id => { const o = { id }; list.push(o); return o }
+const slow = id => { started.push(id); return new Promise((ok, ko) => { land[id] = err => err ? ko(new Error('rotta')) : ok(put(id)) }) }
+globalThis.FakeEngine = class {
+  start() {}
+  addOverlay(_n, _d, id) { return slow(id) }
+  addVideoOverlay(_n, _s, id) { return slow(id) }
+  addTextOverlay(_t, _s, id) { return put(id) }
+  updateOverlay(id, u) { const o = list.find(x => x.id === id); if (o) Object.assign(o, u) }
+  removeOverlay(id) { const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1) }
+}
+globalThis.window = { api: Object.fromEntries(['EngineState', 'AudioData', 'OverlayAdd', 'OverlayRemove', 'OverlayUpdate', 'OutputSlice', 'OutputResolution'].map(k => ['on' + k, cb => { on[k] = cb }])) }
+globalThis.document = { getElementById: () => null }
+const realInterval = globalThis.setInterval
+globalThis.setInterval = () => 0
+await import('data:text/javascript;base64,' + Buffer.from(om.outputFiles[0].text).toString('base64'))
+globalThis.setInterval = realInterval
+
+const settle = () => new Promise(r => setTimeout(r, 0))
+const add = (id, kind, extra) => on.OverlayAdd({ id, name: id, scale: 0.3, opacity: 1, ...(kind ? { source: { kind, text: id } } : { dataUrl: 'x' }), ...extra })
+const ids = () => list.map(o => o.id).join()
+
+await check('uscita: un update arrivato durante la decodifica non va perso', async () => {
+  add('gif'); await settle()
+  on.OverlayUpdate('gif', { scale: 0.9 })
+  on.OverlayUpdate('gif', { offsetX: 0.5 })
+  land.gif(); await settle()
+  assert.deepEqual([list[0].scale, list[0].offsetX, list[0].opacity], [0.9, 0.5, 1])
+  on.OverlayUpdate('gif', { scale: 0.2 })
+  assert.equal(list[0].scale, 0.2)
+  on.OverlayRemove('gif')
+})
+
+await check('uscita: GIF, poi PNG e testo: l\'ordine resta quello della console', async () => {
+  add('gif'); add('png'); add('testo', 'text'); await settle()
+  assert.equal(ids(), '')
+  land.gif(); await settle()
+  land.png(); await settle()
+  assert.equal(ids(), 'gif,png,testo')
+  for (const id of ['gif', 'png', 'testo']) on.OverlayRemove(id)
+})
+
+await check('uscita: tolta o sostituita durante la decodifica, un file rotto, una webcam lenta', async () => {
+  started.length = 0
+  add('a'); add('b'); add('c'); await settle()
+  on.OverlayRemove('a')
+  on.OverlayRemove('b')
+  land.a(); await settle()
+  assert.deepEqual(started, ['a', 'c'], 'b tolta prima del suo turno: non si decodifica')
+  assert.equal(ids(), '')
+  add('c', 'text'); add('d', 'text')       // c sostituita mentre si decodifica
+  land.c(); await settle()
+  assert.equal(ids(), 'c,d')
+  assert.equal(list[0].scale, 0.3)
+  const err = console.error
+  console.error = () => {}
+  add('rotta'); add('e', 'text'); await settle()
+  land.rotta(true); await settle()
+  console.error = err
+  assert.equal(ids(), 'c,d,e')
+  add('cam', 'webcam'); add('f', 'text'); await settle()
+  assert.equal(ids(), 'c,d,e,f', 'la webcam che si apre piano non ferma le altre')
+})

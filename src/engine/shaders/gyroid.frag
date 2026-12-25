@@ -25,10 +25,18 @@ uniform float travelClock;
 
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 
-vec2 path(float z) { return vec2(sin(z * 0.21) * 0.7, cos(z * 0.17) * 0.7); }
+const float TAU = 6.2831853;
+
+// The camera marches in local z (it starts at 0) and its advance lives in these
+// phases: added to p.z it eats the float bits the normals need after hours.
+float gPh;   // of the gyroid, along z
+vec2 gPa;    // of the two sines of the path
+
+vec2 path(float z) { return vec2(sin(z * 0.21 + gPa.x) * 0.7, cos(z * 0.17 + gPa.y) * 0.7); }
 
 float map(vec3 p, float k, float th) {
   vec3 q = p * k;
+  q.z += gPh;
   float g = dot(sin(q), cos(q.yzx));
   // the bare function is not a distance; scaling by 1/k keeps the march stable
   float shell = (abs(g) - th) / (k * 1.7);
@@ -50,7 +58,9 @@ void main() {
   float th = 0.04 + shell * 0.55 + uBass * 0.12;
 
   float z = uTime * 0.35 + travelClock * 0.9 + uBassTime * 0.6;
-  vec3 ro = vec3(path(z), z);
+  gPh = mod(z * k, TAU);
+  gPa = mod(z * vec2(0.21, 0.17), TAU);
+  vec3 ro = vec3(path(0.0), 0.0);
   vec3 rd = normalize(vec3(uv, 1.5));
   rd.xy *= rot(sin(uTime * 0.13) * 0.5);
 
@@ -84,7 +94,7 @@ void main() {
     float sp = pow(max(dot(reflect(rd, nrm), l), 0.0), 24.0);
     c += mix(uColor3, vec3(1.0), 0.5) * sp * (0.4 + 1.0 * uHigh) * fog;
     // light bands travelling down the tunnel, locked to depth, fired by the beat
-    float band = exp(-abs(fract(p.z * 0.12 - uBassTime * 0.35) - 0.5) * 14.0);
+    float band = exp(-abs(fract(p.z * 0.12 + fract(z * 0.12) - uBassTime * 0.35) - 0.5) * 14.0);
     c += uColor3 * band * (0.10 + 0.9 * uBeat) * fog;
   }
   c += mix(uColor2, uColor3, 0.5) * glow * (0.04 + 0.08 * uEnergy + 0.10 * uBeat);

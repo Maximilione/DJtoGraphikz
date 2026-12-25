@@ -91,7 +91,7 @@ void main() {
   uv *= 1.0 - 0.07 * uBassHit - 0.03 * uBass;
 
   float r = length(uv);
-  float a = atan(uv.y, uv.x);
+  float a = atan(uv.y, uv.x + 1e-6);
 
   float folds = max(floor(symmetry), 3.0);
 
@@ -130,9 +130,11 @@ void main() {
   color += uColor3 * exp(-er * er) * (0.3 + 0.7 * uBassHit);
 
   // Dark but never black: faint palette haze
-  color += mix(uColor1, uColor3, r) * (0.035 + 0.03 * uEnergy) * (1.2 - r);
+  // (clamped: past r = 1 the mix extrapolates and past 1.2 the haze turns negative)
+  color += mix(uColor1, uColor3, min(r, 1.0)) * (0.035 + 0.03 * uEnergy) * max(1.2 - r, 0.0);
 
-  color *= smoothstep(1.05, 0.3, r);
+  // on outputs wider than 16:9 the vignette stretches with the screen: the sides stay lit
+  color *= smoothstep(1.05, 0.3, r / max(1.0, uResolution.x / uResolution.y / 1.7778));
 
   color = vec3(1.0) - exp(-color * 1.35);
   gl_FragColor = vec4(color, 1.0);

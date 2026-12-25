@@ -35,12 +35,15 @@ export function clearStepOverlays(host: OverlayHost) {
  * Put a step's graphics on screen, replacing whatever the previous step had.
  * `alive` is polled after every await: images decode asynchronously, and a
  * step that was already left must not land its picture on the next one.
+ * `onMissing` hears of each picture that could not be read or shown, for a
+ * step still on: the rest of the step goes up without it.
  */
 export async function enterStep(
   host: OverlayHost,
   step: Pick<SequenceStep, 'overlays'> | undefined,
   readPath: (path: string, name: string) => Promise<string>,
   alive: () => boolean = () => true,
+  onMissing?: (name: string) => void,
 ) {
   clearStepOverlays(host)
   // ids are unique per entry, not per slot: a slow image from a step already
@@ -63,11 +66,15 @@ export async function enterStep(
         host.addTextOverlay(ov.text ?? ov.name, { color: ov.color }, id)
       } else {
         const dataUrl = ov.dataUrl ?? (urls[j] ? await urls[j] : '')
-        if (!dataUrl) continue
+        if (!dataUrl) {
+          if (alive()) onMissing?.(ov.name)
+          continue
+        }
         await host.addOverlay(ov.name, dataUrl, id)
       }
     } catch {
       if (!alive()) return
+      onMissing?.(ov.name)
       continue   // a missing file must not take the rest of the step down
     }
     if (!alive()) { host.removeOverlay(id); return }

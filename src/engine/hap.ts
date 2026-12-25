@@ -79,12 +79,17 @@ export function dxtBufferSize(format: HapFormat | Tex, width: number, height: nu
  */
 export function bc4ToDxt5(bc4: Uint8Array): Uint8Array {
   const n = bc4.length >> 3
-  const out = new Uint8Array(n * 16)
+  // 32-bit words: a subarray per block was 130k objects per Full HD frame, 12 ms
+  // on the render thread. An uncompressed section starts anywhere in the file: align it.
+  const src = bc4.byteOffset % 4 ? bc4.slice() : bc4
+  const s = new Uint32Array(src.buffer, src.byteOffset, n * 2)
+  const out = new Uint32Array(n * 4)
   for (let i = 0; i < n; i++) {
-    out.set(bc4.subarray(i * 8, i * 8 + 8), i * 16)
-    out[i * 16 + 8] = 0xff; out[i * 16 + 9] = 0xff; out[i * 16 + 10] = 0xff; out[i * 16 + 11] = 0xff   // color0 = color1 = white, indices 0
+    out[i * 4] = s[i * 2]
+    out[i * 4 + 1] = s[i * 2 + 1]
+    out[i * 4 + 2] = 0xffffffff   // color0 = color1 = white, indices 0
   }
-  return out
+  return new Uint8Array(out.buffer)
 }
 
 function uncompressSnappy(data: Uint8Array, maxLength: number): Uint8Array {

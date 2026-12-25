@@ -58,7 +58,7 @@ void main() {
   float mo = smoothstep(0.3, 0.7, morph);
 
   float rad = length(uv);
-  float ang0 = atan(uv.y, uv.x);
+  float ang0 = atan(uv.y, uv.x + 1e-6);
 
   for (float i = 0.0; i < 8.0; i++) {
     if (i >= layers) break;

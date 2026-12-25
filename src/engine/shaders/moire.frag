@@ -93,7 +93,8 @@ void main() {
   color += mix(uColor1, uColor3, r0) * 0.04 * smoothstep(0.9, 0.2, r0);
 
   color *= 1.0 + 0.3 * uBeat;
-  color *= smoothstep(1.35, 0.55, r0);
+  // on outputs wider than 16:9 the vignette stretches with the screen: the sides stay lit
+  color *= smoothstep(1.35, 0.55, r0 / max(1.0, uResolution.x / uResolution.y / 1.7778));
   color = vec3(1.0) - exp(-color * 1.4);
   color += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
   gl_FragColor = vec4(color, 1.0);

@@ -121,9 +121,13 @@ export function stepImpact(rt: ImpactRuntime, st: ImpactState, inp: ImpactInput)
   // keeps a fullscreen camera pass alive in a silent room.
   if (rt.shakeEnv < 1e-4) rt.shakeEnv = 0
   // underdamped spring (zeta ~0.5): overshoots, then settles back elastically
-  const acc = -180 * rt.punchPos - 14 * rt.punchVel
-  rt.punchVel += acc * dt
-  rt.punchPos += rt.punchVel * dt
+  // in ~1/60 s steps: one step over 0.09 s (11 fps) diverges, up to NaN for good
+  const n = Math.max(1, Math.ceil(dt * 60 - 0.5)), h = dt / n
+  for (let i = 0; i < n; i++) {
+    const acc = -180 * rt.punchPos - 14 * rt.punchVel
+    rt.punchVel += acc * h
+    rt.punchPos += rt.punchVel * h
+  }
   if (Math.abs(rt.punchPos) < 1e-5 && Math.abs(rt.punchVel) < 1e-4) { rt.punchPos = 0; rt.punchVel = 0 }
 
   // Flash: highs rising edge (soft) and the drop (build/break -> peak)

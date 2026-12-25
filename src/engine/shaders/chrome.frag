@@ -62,6 +62,7 @@ float gKick;  // kick envelope
 vec3 gC[5];   // satellite centres: uniform-only, so computed once per pixel
 float gCore;  // core radius
 float gRip;   // ripple amplitude
+vec3 gRph;    // ripple phases, wrapped: a clock hours old would eat the bits of p
 
 // map() runs up to 60 times per pixel (march + normal); its 15 trig per call
 // depend on gT/gKick alone, and a driver cannot be trusted to hoist them out
@@ -70,6 +71,7 @@ void setupBlobs() {
   float spread = 0.85 + 0.55 * gKick;
   gCore = 0.78 * (1.0 + 0.28 * gKick);
   gRip = morph * 0.1 * (0.4 + uBass);
+  gRph = mod(gT * vec3(2.0, 1.7, 1.3), TAU);
   for (int i = 0; i < 5; i++) {
     float fi = float(i);
     gC[i] = vec3(sin(gT * (0.7 + 0.13 * fi) + fi * 2.1),
@@ -86,7 +88,7 @@ float map(vec3 p) {
   }
   // ripple only near the surface (gRip <= 0.14, so far steps stay safe)
   if (d < 0.5) {
-    float w = sin(p.x * 3.5 + gT * 2.0) * sin(p.y * 3.1 - gT * 1.7) * sin(p.z * 3.8 + gT * 1.3);
+    float w = sin(p.x * 3.5 + gRph.x) * sin(p.y * 3.1 - gRph.y) * sin(p.z * 3.8 + gRph.z);
     d += gRip * w;
   }
   return d * 0.72; // the ripple breaks the distance bound: shorter steps
