@@ -103,6 +103,14 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setTransitionBeatSync(false)
     eng.setEffect('tunnel')
 
+    // --- an effect queued for the beat, then a look that keeps the one on air: the look wins
+    eng.setTransitionBeatSync(true)
+    eng.setEffect('plasma')
+    eng.applyPreset(look({ effect: 'tunnel' }))
+    await sleep(2300)
+    ok(eng.getCurrentEffect() === 'tunnel', 'l\\'effetto in coda ha scavalcato il look: ' + eng.getCurrentEffect())
+    eng.setTransitionBeatSync(false)
+
     // --- applyPreset whose custom shader does not compile still emits
     e0 = emits
     eng.applyPreset(look({ post: ['invert'], customShader: 'void main() { questo non compila ', customParams: [] }))

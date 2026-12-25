@@ -3331,6 +3331,9 @@ export class Engine {
   }
 
   applyPreset(preset: Preset) {
+    // an effect still queued for the beat belongs to the choice before this look:
+    // when the look keeps the effect on air nothing else would cancel it
+    this.transitionPending = null
     // Batch: update post and colors without emitting state individually
     this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
