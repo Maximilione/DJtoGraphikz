@@ -28,7 +28,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
-import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, hangVerdict, lostVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
+import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, adoptsPlugged, hangVerdict, lostVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 import { stat } from 'fs/promises'
 import { mediaResponse } from './mediaRange'
 
@@ -102,6 +102,8 @@ const outputs = new Map<number, Output>()
 let wantedCfgs: OutputCfg[] = [DEFAULT_CFG]
 /** Outputs on the list with no display to go on (unplugged, or another output is on it): the chip names them */
 const waiting = new Set<number>()
+/** Screens just plugged in that the projector may take in a moment: no other output picks them on its own */
+const reserved = new Set<number>()
 
 function primaryOutput(): Output | null {
   const o = outputs.get(PRIMARY)
@@ -144,18 +146,32 @@ function replayShow(send: (channel: string, ...args: unknown[]) => void, cfg: Ou
 const controlDisplayId = () => controlWindow && !controlWindow.isDestroyed()
   ? screen.getDisplayMatching(controlWindow.getBounds()).id : null
 
+const flatDisplays = () => screen.getAllDisplays().map(d => ({ id: d.id, internal: d.internal, x: d.bounds.x, y: d.bounds.y }))
+/** Displays another live output is on */
+const ownedByOthers = (id: number) => liveOutputs().filter(o => o.id !== id).map(o => o.displayId)
+/** The console's display and the ones configured for another output: never picked automatically */
+const avoidFor = (id: number) => [controlDisplayId(), ...wantedCfgs.map((c, i) => i + 1 === id ? null : c.displayId)]
+
 function pickOutputDisplay(id: number, wantedIds: (number | null)[]): Electron.Display | undefined {
-  const all = screen.getAllDisplays()
-  const control = controlDisplayId()
   const picked = pickDisplay(
-    all.map(d => ({ id: d.id, internal: d.internal, x: d.bounds.x, y: d.bounds.y })),
+    flatDisplays(),
     wantedIds,
-    liveOutputs().filter(o => o.id !== id).map(o => o.displayId),
-    [control, ...wantedCfgs.map((c, i) => i + 1 === id ? null : c.displayId)],
+    ownedByOthers(id),
+    id === PRIMARY ? avoidFor(id) : [...avoidFor(id), ...reserved],
     id === PRIMARY,
   )
-  return all.find(d => d.id === picked)
+  return screen.getAllDisplays().find(d => d.id === picked)
 }
+
+function projectorAdopts(added: number): boolean {
+  const o = primaryOutput()
+  return !!o && adoptsPlugged(added, flatDisplays(),
+    { displayId: o.displayId, lostDisplayId: o.lostDisplayId, fullscreen: o.win.isAlwaysOnTop() },
+    ownedByOthers(PRIMARY), avoidFor(PRIMARY))
+}
+
+/** A returning screen may come back after another one: its own output gets it first */
+const ADOPT_DELAY_MS = 3000
 
 function targetDisplay(o: Output) {
   return pickOutputDisplay(o.id, [o.displayId, o.cfg.displayId])
@@ -865,6 +881,21 @@ app.whenReady().then(async () => {
       o.lostDisplayId = undefined
       o.displayId = added.id
       setOutputFullscreen(o, true)
+    }
+    if (projectorAdopts(added.id)) {
+      reserved.add(added.id)
+      setTimeout(() => {
+        reserved.delete(added.id)
+        if (quitting || !controlWindow) return
+        const o = primaryOutput()
+        // asked again: in the meantime the lost screen may be back, or the operator may have chosen
+        if (o && projectorAdopts(added.id)) {
+          logLine('output', `uscita ${o.id}: il suo schermo non c'e', passo a quello appena collegato (${added.id})`)
+          o.displayId = added.id   // the saved list is untouched: the chosen screen wins when it returns
+          setOutputFullscreen(o, true)
+        }
+        reconcileOutputs(wantedCfgs)   // whoever was kept off this screen; notifies the console too
+      }, ADOPT_DELAY_MS)
     }
     // an output that was waiting for this screen opens now
     reconcileOutputs(wantedCfgs)

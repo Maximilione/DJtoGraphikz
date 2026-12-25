@@ -181,3 +181,25 @@ export function pickDisplay(
   const free = displays.filter(d => !owned.includes(d.id) && !avoid.includes(d.id))
   return (free.find(d => !d.internal) ?? free.find(d => d.x !== 0 || d.y !== 0))?.id ?? null
 }
+
+/**
+ * Whether the projector should take the screen `added` that was just plugged
+ * in: same cable, another port or adapter, and the id is a new one.
+ *
+ * Only a projector without a wall of its own: its screen was unplugged and is
+ * still missing (`lostDisplayId`), or it never had one. A window the operator
+ * took out of full screen keeps its display id and is not touched. Only the
+ * screen that just arrived, never one that was already there unused.
+ */
+export function adoptsPlugged(
+  added: number,
+  displays: DisplayInfo[],
+  projector: { displayId: number | null; lostDisplayId?: number; fullscreen: boolean },
+  owned: (number | null | undefined)[],
+  avoid: (number | null | undefined)[],
+): boolean {
+  const { displayId, lostDisplayId, fullscreen } = projector
+  if (fullscreen || (displayId !== null && lostDisplayId === undefined)) return false
+  if (displays.some(d => d.id === lostDisplayId)) return false
+  return displays.some(d => d.id === added && !d.internal) && !owned.includes(added) && !avoid.includes(added)
+}
