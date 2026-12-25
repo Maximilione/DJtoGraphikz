@@ -83,7 +83,9 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
   useEffect(() => {
     const onSave = (e: Event) => {
       const i = (e as CustomEvent<number>).detail
-      if (Number.isInteger(i) && i >= 0 && i < looksRef.current.length && !looksRef.current[i]) void saveLook(i)
+      if (!Number.isInteger(i) || i < 0 || i >= looksRef.current.length) return
+      if (looksRef.current[i]) pushToast(`Look ${i + 1} già occupato: non salvato`, `look-save-${i}`, undefined, 'err')
+      else void saveLook(i)
     }
     window.addEventListener(SAVE_LOOK_EVENT, onSave)
     return () => window.removeEventListener(SAVE_LOOK_EVENT, onSave)

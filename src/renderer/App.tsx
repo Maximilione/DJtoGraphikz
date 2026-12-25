@@ -142,7 +142,6 @@ function cmdToastLabel(type: string, v: any): string {
     case 'colorSpeed': return 'Velocità cambio colore'
     case 'impact': return 'Impatto'
     case 'sensitivity': return `Sensibilità audio ${Math.round(v * 100)}%`
-    case 'lookSave': return `Look ${Number(v) + 1} salvato`
     default: return type
   }
 }
@@ -1598,7 +1597,11 @@ export function App() {
         case 'saveScene': {
           const vj = vjRef.current
           const list = [...loadUserScenes(), sceneFromLook(engine, vj.getGenre(), vj.getPhase())]
-          if (!saveUserScenes(list)) break   // not on disk = not a scene: the toast already said why
+          if (!saveUserScenes(list)) {
+            // not on disk = not a scene; the quota toast speaks once a minute, this one every time
+            pushToast('Scena non salvata: spazio esaurito', 'save-scene', undefined, 'err')
+            return
+          }
           vj.setUserScenes(userScenesByGenre(list), getOnlyMine())
           window.dispatchEvent(new Event(USER_SCENES_EVENT))
           break
@@ -1624,7 +1627,8 @@ export function App() {
     // U1.4 — toast for external surfaces (phone/OSC). MIDI cmds arrive without
     // source and stay silent: MIDI is the operator's own hands.
     // Keyed on cmd.type so a slider stream collapses into one updating toast.
-    if (cmd.source) pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
+    // lookSave has no word here: LookBank saves later, and says itself how it went
+    if (cmd.source && cmd.type !== 'lookSave') pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
     if (!EXT_STABLE.has(cmd.type)) pushPhoneExt()
     return restoreVj
   }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, changeVJGenre, panic, tapBpm])
