@@ -3687,7 +3687,11 @@ export class Engine {
     this.frameCounter++
     this.lastFrameAt = performance.now()
     if (this.remote) this.ensureRemoteSize()
-    this.updatePerfScale()
+    // blackout and freeze skip the pipeline: their empty frames read as headroom
+    // and the scale climbed for a load that is not there. Clearing perfLastNow
+    // keeps the first real frame from measuring the pause.
+    if ((this.blackout || this.frozen) && !this.freezeRequested) this.perfLastNow = 0
+    else this.updatePerfScale()
     const time = this.clock.getElapsedTime()
     // Frame delta from elapsed time — clock.getDelta() is consumed by getElapsedTime()
     const dt = Math.min(time - this.lastFrameTime, 0.25)

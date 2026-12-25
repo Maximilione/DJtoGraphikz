@@ -137,6 +137,18 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setFreeze(false); eng.setTransitionDuration(0)
     await sleep(500)
 
+    // --- dynamic resolution: the empty frames of blackout and freeze are not headroom
+    for (const [name, set] of [['blackout', (on: boolean) => eng.setBlackout(on)], ['freeze', (on: boolean) => eng.setFreeze(on)]] as const) {
+      set(true)
+      await sleep(100)
+      eng.perfScale = 0.5; eng.perfCeil = 1; eng.perfEmaMs = eng.framePeriodMs; eng.perfCooldown = 1
+      await sleep(300)
+      ok(eng.perfScale === 0.5, name + ': la scala di rendering sale a vuoto, ' + eng.perfScale)
+      eng.perfCooldown = 1e9
+      set(false)
+      await sleep(100)
+    }
+
     // --- the render scale changes (perfScale does it on its own, mid-song): the
     // targets are emptied, so rgb-delay must refill its history instead of
     // reading black for green and blue. Feedback and motion blur restart too.
