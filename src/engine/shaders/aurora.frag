@@ -101,7 +101,8 @@ vec3 sky(vec3 d, int steps) {
   float base = 2.0, top = 2.0 + 3.2 * gH;
   float n = float(steps);
   float az = atan(d.x, d.z);
-  float ws = 0.3 * gCurt * abs(d.z) * (top - base) / (n * dy);
+  // the d.x term: looking along the curtains only q.x moves w, through the folds
+  float ws = (0.3 * gCurt * abs(d.z) + 0.3 * abs(d.x)) * (top - base) / (n * dy);
   // exp(-k*2.1) and exp(-k*14) run incrementally: k steps by 1/n
   float e1 = exp(-1.05 / n), e2 = exp(-7.0 / n), p1 = e1, p2 = e2;
   e1 *= e1; e2 *= e2;
