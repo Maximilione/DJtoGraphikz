@@ -83,7 +83,9 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
   useEffect(() => {
     const onSave = (e: Event) => {
       const i = (e as CustomEvent<number>).detail
-      if (Number.isInteger(i) && i >= 0 && i < looksRef.current.length && !looksRef.current[i]) void saveLook(i)
+      if (!Number.isInteger(i) || i < 0 || i >= looksRef.current.length) return
+      if (looksRef.current[i]) pushToast(`Look ${i + 1} già occupato: non salvato`, `look-save-${i}`, undefined, 'err')
+      else void saveLook(i)
     }
     window.addEventListener(SAVE_LOOK_EVENT, onSave)
     return () => window.removeEventListener(SAVE_LOOK_EVENT, onSave)
@@ -98,7 +100,14 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
       // U3.4 — undo: put the captured look back in its slot
       pushToast(`Look ${i + 1} eliminato`, `look-del-${i}`, {
         label: 'Annulla',
-        fn: () => { const back = [...looksRef.current]; back[i] = removed; commit(back) },
+        fn: () => {
+          // the slot may have been filled meanwhile: that look is not ours to erase
+          const back = [...looksRef.current]
+          const at = back[i] ? back.findIndex(l => !l) : i
+          if (at < 0) { pushToast('Look Bank pieno: look non ripristinato', 'look-back', undefined, 'err'); return }
+          back[at] = removed
+          if (commit(back) && at !== i) pushToast(`Look ripristinato nello slot ${at + 1}`, 'look-back', undefined, 'ok')
+        },
       })
     }
   }, [commit])

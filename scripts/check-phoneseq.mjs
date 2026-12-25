@@ -4,6 +4,9 @@
  * so an index must be validated before it reaches the player, and the manual
  * step must behave exactly like N / Shift+N.
  *
+ * And what comes back after the window reloads (sessionResume.ts): the shader
+ * pictures of the snapshot, and who was driving the wall.
+ *
  *   node scripts/check-phoneseq.mjs
  */
 import { execFileSync } from 'child_process'
@@ -20,6 +23,10 @@ const bundle = join(out, 'sequences.cjs')
 execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/components/PresetPanel/sequences.ts'),
   '--bundle', '--format=cjs', '--platform=node', `--outfile=${bundle}`], { cwd: REPO, stdio: 'pipe' })
 const { validSeqIndex, manualStep } = createRequire(import.meta.url)(bundle)
+const resumeBundle = join(out, 'resume.cjs')
+execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/sessionResume.ts'),
+  '--bundle', '--format=cjs', '--platform=node', `--outfile=${resumeBundle}`], { cwd: REPO, stdio: 'pipe' })
+const { sessionImages, missingImages, parseResume, takeResume, saveResume } = createRequire(import.meta.url)(resumeBundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -56,6 +63,64 @@ check('50 avanti di fila fanno un giro completo', () => {
   let i = 0
   for (let k = 0; k < 50; k++) i = manualStep(i, 50, false, 1)
   assert.equal(i, 0)
+})
+
+// ---- the snapshot's shader pictures ----
+const disk = o => JSON.parse(JSON.stringify(o))   // what localStorage gives back
+check('foto con percorso in libreria: nello snapshot resta il percorso, non il base64', () => {
+  const s = { customShader: 'S', customImageInputs: ['tex', 'mask'], customImages: { tex: 'data:A', mask: 'data:B', vecchio: 'data:C' }, customImagePaths: { tex: '/lib/a.png' } }
+  assert.deepEqual(disk(sessionImages(s, null)), { customImages: { mask: 'data:B' }, customImagePaths: { tex: '/lib/a.png' } })
+  assert.deepEqual(Object.keys(s.customImages), ['tex', 'mask', 'vecchio'], 'la mappa del motore, che va alle uscite, resta intera')
+  assert.deepEqual(disk(sessionImages({ customShader: undefined }, null)), {})
+})
+check('riavvio: i percorsi ancora in lettura non si perdono, salvo scelta nuova o altro shader', () => {
+  const saved = { customShader: 'S', customImageInputs: ['tex', 'mask'], customImagePaths: { tex: '/lib/a.png', mask: '/lib/b.png' } }
+  const pending = missingImages(saved)
+  assert.deepEqual(pending, { shader: 'S', paths: saved.customImagePaths })
+  const now = { customShader: 'S', customImageInputs: ['tex', 'mask'], customImages: {} }
+  assert.deepEqual(disk(sessionImages(now, pending)), { customImagePaths: saved.customImagePaths })
+  // tex read, mask still on its way
+  assert.deepEqual(disk(sessionImages({ ...now, customImages: { tex: 'data:A' }, customImagePaths: { tex: '/lib/a.png' } }, pending)), { customImagePaths: saved.customImagePaths })
+  // a new picture, never saved to the library, wins over the path of the old one
+  assert.deepEqual(disk(sessionImages({ ...now, customImages: { tex: 'data:N' } }, pending)), { customImages: { tex: 'data:N' }, customImagePaths: { mask: '/lib/b.png' } })
+  assert.deepEqual(disk(sessionImages({ ...now, customShader: 'T' }, pending)), {})
+})
+check('snapshot vecchio con le foto in base64: niente da rileggere', () => {
+  assert.equal(missingImages({ customShader: 'S', customImages: { tex: 'data:A' }, customImagePaths: { tex: '/lib/a.png' } }), null)
+  for (const bad of [{}, { customShader: 'S' }, { customShader: 'S', customImagePaths: 'x' }, { customShader: 'S', customImagePaths: { a: 7, b: '' } }, { customImagePaths: { a: '/x' } }])
+    assert.equal(missingImages(bad), null, JSON.stringify(bad))
+})
+
+// ---- the console reloaded after a crash ----
+const G = new Set(['techno', 'hard-tekno']), SEQS = [{ name: 'A', steps: [1] }, { name: 'B', steps: [1, 2, 3] }]
+const P = (o, seqs = SEQS) => parseResume(typeof o === 'string' || o === null ? o : JSON.stringify(o), G, seqs)
+const VJ = { genre: 'techno', held: true, pre: { intensity: 0.1, push: 0 } }
+check('ripresa: Auto VJ, scaletta e blackout come erano', () => {
+  assert.deepEqual(P({ vj: VJ, seq: null, blackout: true }), { vj: VJ, seq: null, blackout: true })
+  assert.deepEqual(P({ vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false }), { vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false })
+})
+check('ripresa: mai Auto VJ e scaletta insieme, vince la scaletta', () => {
+  const both = { vj: VJ, seq: { index: 1, name: 'B', step: 0 } }
+  assert.equal(P(both).vj, null)
+  assert.deepEqual(P(both, []).vj, VJ, 'scaletta sparita: resta l\'Auto VJ')
+})
+check('ripresa: record assente, vuoto o storto = avvio normale', () => {
+  for (const bad of [null, '', '{', 'null', '7', '[]', '{}', { vj: null, seq: null, blackout: false }, { blackout: 'si' }, { vj: true }, { vj: { genre: 'constructor' } },
+    { seq: { index: 9, name: 'B', step: 0 } }, { seq: { index: 1, name: 'A', step: 0 } }, { seq: { index: 1, name: 'B', step: 3 } },
+    { seq: { index: 1, name: 'B', step: -1 } }, { seq: { index: '1', name: 'B', step: 0 } }, { seq: { index: 1, name: 'B', step: 0.5 } }])
+    assert.equal(P(bad), null, JSON.stringify(bad))
+  assert.deepEqual(P({ vj: { genre: 'techno', held: 1, pre: { intensity: 'x', push: 0 } } }).vj, { genre: 'techno', held: false, pre: null })
+})
+check('ripresa: il record si legge una volta sola', () => {
+  const store = new Map()
+  globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) }
+  assert.equal(takeResume(), null)
+  saveResume({ vj: VJ, seq: null, blackout: false })
+  assert.deepEqual(P(takeResume()).vj, VJ)
+  assert.equal(takeResume(), null)
+  globalThis.sessionStorage = { getItem() { throw new Error('SecurityError') }, setItem() { throw new Error('SecurityError') } }
+  assert.equal(takeResume(), null); saveResume({ vj: null, seq: null, blackout: true })
+  delete globalThis.sessionStorage
 })
 
 rmSync(out, { recursive: true, force: true })

@@ -1,0 +1,85 @@
+import type { EngineState } from '@engine/Engine'
+
+/**
+ * What the session snapshot leaves out or must not carry whole. Pure, so
+ * check-phoneseq.mjs can walk it.
+ */
+
+/** Shader pictures of the restored session, still being read back from the library */
+export interface PendingImages { shader: string; paths: Record<string, string> }
+
+type ImageState = Pick<EngineState, 'customShader' | 'customImages' | 'customImageInputs' | 'customImagePaths'>
+
+/**
+ * The shader pictures as the snapshot keeps them: by path when they are in the
+ * library, in base64 only when they are nowhere else, and only for the inputs
+ * the shader on the wall has. A 3 MB photo used to take most of the storage
+ * quota, and every other save then failed. A path still being read back stays:
+ * a write in that moment must not forget the picture.
+ */
+export function sessionImages(s: ImageState, pending: PendingImages | null): Pick<ImageState, 'customImages' | 'customImagePaths'> {
+  const inputs = s.customImageInputs ?? [], images = s.customImages ?? {}
+  const paths: Record<string, string> = { ...s.customImagePaths }
+  if (pending && pending.shader === s.customShader) {
+    for (const [n, p] of Object.entries(pending.paths)) if (inputs.includes(n) && !images[n]) paths[n] = p
+  }
+  const inline = Object.entries(images).filter(([n]) => inputs.includes(n) && !paths[n])
+  return {
+    customImages: inline.length ? Object.fromEntries(inline) : undefined,
+    customImagePaths: Object.keys(paths).length ? paths : undefined,
+  }
+}
+
+/** The pictures a snapshot names by path without carrying them; null when there is nothing to read */
+export function missingImages(saved: Partial<ImageState>): PendingImages | null {
+  if (!saved.customShader || !saved.customImagePaths || typeof saved.customImagePaths !== 'object') return null
+  const missing = Object.entries(saved.customImagePaths).filter(([n, p]) => typeof p === 'string' && p && !saved.customImages?.[n])
+  return missing.length ? { shader: saved.customShader, paths: Object.fromEntries(missing) } : null
+}
+
+// ---- the console reloaded after a crash ----
+// The look comes back from the settings; who was driving the wall did not. The
+// record lives in sessionStorage, which survives a crash and its reload and is
+// empty at a normal start: finding one IS the crash.
+const RESUME_KEY = 'djtographikz-resume'
+
+export interface Resume {
+  /** pre: the user's Intensity and camera push from before the Auto VJ took over */
+  vj: { genre: string; held: boolean; pre: { intensity: number; push: number } | null } | null
+  /** the setlist in progress: its place in the list, its name as a check, its step */
+  seq: { index: number; name: string; step: number } | null
+  blackout: boolean
+}
+
+const whole = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0
+
+/** Anything malformed is dropped, field by field; null when nothing is left to resume */
+export function parseResume(raw: string | null, genres: ReadonlySet<string>, sequences: readonly { name: string; steps: readonly unknown[] }[]): Resume | null {
+  let r: any
+  try { r = JSON.parse(raw ?? 'null') } catch { return null }
+  if (!r || typeof r !== 'object') return null
+  const list = whole(r.seq?.index) ? sequences[r.seq.index] : undefined
+  const seq = list && list.name === r.seq.name && whole(r.seq.step) && r.seq.step < list.steps.length
+    ? { index: r.seq.index, name: list.name, step: r.seq.step } : null
+  // never both: the setlist wins, as it does when it starts
+  const pre = r.vj?.pre
+  const vj = !seq && genres.has(r.vj?.genre) ? {
+    genre: r.vj.genre as string, held: r.vj.held === true,
+    pre: Number.isFinite(pre?.intensity) && Number.isFinite(pre?.push) ? { intensity: pre.intensity, push: pre.push } : null,
+  } : null
+  const blackout = r.blackout === true
+  return seq || vj || blackout ? { vj, seq, blackout } : null
+}
+
+/** Read once and gone: a second crash right after starts clean instead of looping */
+export function takeResume(): string | null {
+  try {
+    const raw = sessionStorage.getItem(RESUME_KEY)
+    sessionStorage.removeItem(RESUME_KEY)
+    return raw
+  } catch { return null }
+}
+
+export function saveResume(r: Resume): void {
+  try { sessionStorage.setItem(RESUME_KEY, JSON.stringify(r)) } catch { /* storage blocked: no resume */ }
+}

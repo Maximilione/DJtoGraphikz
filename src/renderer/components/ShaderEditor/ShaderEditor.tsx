@@ -9,6 +9,8 @@ import { saveBlob } from '../../download'
 
 interface ShaderEditorProps {
   engine: Engine | null
+  /** a pick by hand takes the wall from the Auto VJ; called only once a shader is really up */
+  onManual?: () => void
 }
 
 /** A shader source is kilobytes; anything bigger is the wrong file. */
@@ -316,7 +318,7 @@ const TEMPLATE_CATEGORIES = TEMPLATES.reduce((acc, t, i) => {
 // survives the unmount when the mode leaves Pro; session only, not saved to disk
 let kept: { code: string; meta: { params: EffectParam[]; imageInputs: string[] } | null } | null = null
 
-function ShaderEditorImpl({ engine }: ShaderEditorProps) {
+function ShaderEditorImpl({ engine, onManual }: ShaderEditorProps) {
   const [code, setCode] = useState(() => kept?.code ?? TEMPLATES[TEMPLATES.length - 1].code)
   const [error, setError] = useState<string | null>(null)
   const [liveMode, setLiveMode] = useState(false)
@@ -345,11 +347,12 @@ function ShaderEditorImpl({ engine }: ShaderEditorProps) {
     setError(null)
     const ok = engine.setCustomShader(code, meta.current?.params ?? [], meta.current?.imageInputs ?? [])
     if (ok) {
+      onManual?.()
       setLastApplied(code)
     } else {
       setError(engine.getLastShaderError() || 'Compilazione shader fallita — dettagli in console')
     }
-  }, [engine, code])
+  }, [engine, code, onManual])
 
   // Live mode: auto-apply on code change with debounce
   useEffect(() => {
@@ -359,13 +362,14 @@ function ShaderEditorImpl({ engine }: ShaderEditorProps) {
       setError(null)
       const ok = engine.setCustomShader(code, meta.current?.params ?? [], meta.current?.imageInputs ?? [])
       if (ok) {
+        onManual?.()
         setLastApplied(code)
       } else {
         setError(engine.getLastShaderError() || 'Errore di compilazione')
       }
     }, 500)
     return () => clearTimeout(debounceRef.current)
-  }, [code, liveMode, engine, lastApplied])
+  }, [code, liveMode, engine, lastApplied, onManual])
 
   // Load template
   const loadTemplate = useCallback((idx: number) => {
@@ -385,6 +389,7 @@ function ShaderEditorImpl({ engine }: ShaderEditorProps) {
       // imageInputs passed too: omitted, the engine inherits the previous shader's
       const ok = engine.setCustomShader(res.fragment, res.params, res.imageInputs)
       if (ok) {
+        onManual?.()
         meta.current = { params: res.params, imageInputs: res.imageInputs }
         setCode(res.fragment)
         setLastApplied(res.fragment)
@@ -392,7 +397,7 @@ function ShaderEditorImpl({ engine }: ShaderEditorProps) {
         setError(`ISF: ${engine.getLastShaderError() || 'compilazione fallita'}`)
       }
     })
-  }, [engine])
+  }, [engine, onManual])
 
   // Import a Shadertoy shader: raw GLSL (one pass) or the API JSON (Buffer A-D)
   const importShadertoy = useCallback(() => {
@@ -405,6 +410,7 @@ function ShaderEditorImpl({ engine }: ShaderEditorProps) {
       }
       setError(res.warnings.length ? `Shadertoy: ${res.warnings.join(', ')}` : null)
       if (engine.setCustomShader(res.fragment, res.params, res.imageInputs)) {
+        onManual?.()
         meta.current = { params: res.params, imageInputs: res.imageInputs }
         setCode(res.fragment)
         setLastApplied(res.fragment)
@@ -412,7 +418,7 @@ function ShaderEditorImpl({ engine }: ShaderEditorProps) {
         setError(`Shadertoy: ${engine.getLastShaderError() || 'compilazione fallita'}`)
       }
     })
-  }, [engine])
+  }, [engine, onManual])
 
   // Handle tab key in textarea
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {

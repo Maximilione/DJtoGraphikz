@@ -3,6 +3,9 @@ import type { Engine, OverlayItem, GifSyncMode } from '@engine/Engine'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
+import { GifStill } from './GifStill'
+import { readJson } from '../../storage'
+import { migrateAll, sequencesUsing, STORAGE_KEY_PLAYLISTS } from '../PresetPanel/sequences'
 import { IMAGE_RE, MODEL_RE, imageMime } from '../../../shared/mediaFormats'
 import { SEQ_DEFAULT_FPS, SEQ_BEAT_CHOICES } from '../../../shared/imageSequence'
 import { useVisibleInterval } from '../useVisibleInterval'
@@ -10,6 +13,8 @@ import { IconClose, IconCube, IconFrames, IconImage, IconVideo, IconWebcam } fro
 
 interface OverlayPanelProps {
   engine: Engine | null
+  /** a pick by hand takes the wall from the Auto VJ */
+  onManual?: () => void
 }
 
 const SYNC_MODES: { id: GifSyncMode; label: string }[] = [
@@ -57,9 +62,15 @@ export interface LibraryItem { name: string; path: string }
  */
 const thumbUrl = (path: string) => `djg-media://f/?p=${encodeURIComponent(path)}`
 
-const sameList = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i])
+/**
+ * What a card shows. The engine edits an overlay in place, so comparing the
+ * items missed a change made on the phone: the switch stayed on for a layer
+ * already hidden, and the click to hide it showed it again.
+ */
+const cardSig = (list: OverlayItem[]) => list.map(o =>
+  [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats].join('|')).join('\n')
 
-function OverlayPanelImpl({ engine }: OverlayPanelProps) {
+function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
   const [overlays, setOverlays] = useState<OverlayItem[]>([])
   // When multiple cameras exist we show an inline picker instead of adding blindly
   // A big GIF or a long video takes seconds to decode: say so instead of
@@ -71,18 +82,20 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
   const [textValue, setTextValue] = useState('')
   const [textColor, setTextColor] = useState('#ffffff')
 
+  const shownSig = useRef('')
   const refresh = useCallback(() => {
-    if (engine) setOverlays([...engine.getOverlays()])
+    if (!engine) return
+    const cur = engine.getOverlays()
+    shownSig.current = cardSig(cur)
+    setOverlays([...cur])
   }, [engine])
   // The list used to start empty and change only after this panel's own
   // actions: overlays added by a preset, the phone or a playlist step before
-  // the mount never showed. Synced at mount, then a light poll by identity —
-  // the engine mutates the items in place, so unchanged lists cost no render.
+  // the mount never showed. Synced at mount, then a light poll on what
+  // the cards show, so unchanged lists cost no render.
   useEffect(() => { refresh() }, [refresh])
   useVisibleInterval(() => {
-    if (!engine) return
-    const cur = engine.getOverlays()
-    setOverlays(p => (sameList(p, cur) ? p : [...cur]))
+    if (engine && cardSig(engine.getOverlays()) !== shownSig.current) refresh()
   }, engine ? 1000 : null)
 
   const loadLibrary = useCallback(async () => {
@@ -177,6 +190,7 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
         await engine.addOverlay(item.name, await readLibraryImage(item.path, item.name))
       } else if (MODEL_RE.test(item.name)) {
         // a 3D model is not an overlay: it becomes the `mesh` effect's model
+        onManual?.()
         engine.setMeshModelFile({ name: item.name, path: item.path })
         engine.setEffect('mesh')
         pushToast(`Effetto Mesh: ${item.name}`, 'mesh-model')
@@ -190,7 +204,7 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
     } finally {
       setBusy(null)
     }
-  }, [engine, refresh])
+  }, [engine, refresh, onManual])
 
   const deleteFromLibrary = useCallback(async (item: LibraryItem) => {
     // Removes from the library only — active overlays stay on screen.
@@ -214,9 +228,11 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
       return
     }
     loadLibrary()
+    const n = sequencesUsing(migrateAll(readJson<unknown[]>(STORAGE_KEY_PLAYLISTS, [])), item.path)
+    const used = n ? `, usato da ${n} ${n === 1 ? 'scaletta' : 'scalette'}` : ''
     if (dataUrl) {
       const saved = dataUrl
-      pushToast(`"${item.name}" rimosso dalla libreria`, `lib-del-${item.name}`, {
+      pushToast(`"${item.name}" rimosso dalla libreria${used}`, `lib-del-${item.name}`, {
         label: 'Annulla',
         fn: async () => {
           await window.api?.librarySave(item.name, saved).catch(() => {})
@@ -224,7 +240,7 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
         },
       })
     } else {
-      pushToast(`"${item.name}" cancellato dal disco`, `lib-del-${item.name}`, undefined, 'err')
+      pushToast(`"${item.name}" cancellato dal disco${used}`, `lib-del-${item.name}`, undefined, 'err')
     }
   }, [loadLibrary])
 
@@ -376,7 +392,9 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
             </div>
 
             {overlay.dataUrl ? (
-              <img className="media-thumb" src={overlay.dataUrl} />
+              overlay._isGif
+                ? <GifStill className="media-thumb" src={overlay.dataUrl} />
+                : <img className="media-thumb" src={overlay.dataUrl} />
             ) : overlay._video ? (
               <VideoThumb video={overlay._video} />
             ) : null}
@@ -496,7 +514,9 @@ function LibraryRow({ item, disabled, onAdd, onDelete }: {
       <button type="button" className="btn media-lib-item" onClick={onAdd} disabled={disabled}
         title={isModel ? "Usa come modello dell'effetto Mesh (cambia l'effetto in onda)" : 'Aggiungi come overlay'}>
         {isImage && !broken
-          ? <img className="media-lib-thumb" src={thumbUrl(item.path)} loading="lazy" decoding="async" alt="" onError={() => setBroken(true)} />
+          ? /\.gif$/i.test(item.name)
+            ? <GifStill className="media-lib-thumb" src={thumbUrl(item.path)} onError={() => setBroken(true)} />
+            : <img className="media-lib-thumb" src={thumbUrl(item.path)} loading="lazy" decoding="async" alt="" onError={() => setBroken(true)} />
           : <span className="media-lib-icon" aria-hidden="true">{isImage ? <IconImage size={18} /> : isModel ? <IconCube size={18} /> : <IconVideo size={18} />}</span>}
         <span className="media-lib-name">{item.name}</span>
         <span className="media-badge">{isImage ? (/\.gif$/i.test(item.name) ? 'GIF' : 'IMG') : isModel ? '3D' : 'VIDEO'}</span>

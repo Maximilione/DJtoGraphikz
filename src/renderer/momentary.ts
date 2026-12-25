@@ -39,6 +39,9 @@ export class Momentary {
   /** Is this key down already? Keyboard auto-repeat must not re-press. */
   isDown(key: string): boolean { return this.held.has(key) }
 
+  /** Is anything held right now? What is on the wall may be about to go back. */
+  anyDown(): boolean { return this.held.size > 0 }
+
   /**
    * Record a press. `revert` is called on release only if the key was held —
    * so callers apply their change first, then hand over the way back.

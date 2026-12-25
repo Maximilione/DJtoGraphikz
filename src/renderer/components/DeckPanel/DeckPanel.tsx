@@ -17,6 +17,9 @@ interface DeckPanelProps {
   engine: Engine | null
 }
 
+// each removal has its own toast and its own undo
+let removals = 0
+
 function DeckPanelImpl({ engine }: DeckPanelProps) {
   const [deckB, setDeckB] = useState<EffectId>('plasma')
   const [crossfade, setCrossfade] = useState(0)
@@ -100,7 +103,7 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
     // the index did not follow the list: removing a clip before the current one
     // jumped the wall to the next clip. clipStartBeat passed so bars is kept.
     engine.setVideoDeck({ clips: video.clips.filter((_, j) => j !== i), clip: i < video.clip ? video.clip - 1 : video.clip, clipStartBeat: video.clipStartBeat })
-    pushToast(`Clip ${removed.name} tolta`, `clip-del-${i}`, { label: 'Annulla', fn: () => {
+    pushToast(`Clip ${removed.name} tolta`, `clip-del-${++removals}`, { label: 'Annulla', fn: () => {
       const d = engine.getVideoDeck()   // the list now, not as it was: a clip added meanwhile stays
       const at = Math.min(i, d.clips.length)
       engine.setVideoDeck({ clips: [...d.clips.slice(0, at), removed, ...d.clips.slice(at)], clip: d.clip >= at ? d.clip + 1 : d.clip, clipStartBeat: d.clipStartBeat })
