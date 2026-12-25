@@ -766,6 +766,7 @@ export class Engine {
   private deckHapTex: THREE.CompressedTexture | null = null
   private deckHapAlphaTex: THREE.CompressedTexture | null = null   // HapM's BC4 alpha plane (as DXT5)
   private hapBlitMaterial: THREE.ShaderMaterial | null = null      // created on the first HAP frame
+  private deckHapShownAt = 0       // last hap.show() call, for the slow refresh while the fader is on A
   private deckHapTexTime = -1      // clip time already uploaded to deckHapTex (dedupe re-uploads)
   private hapExtOk = new Map<string, boolean>()   // GL extension -> present? checked once each, lazily
   private prevBarPhase = 0
@@ -2658,7 +2659,11 @@ export class Engine {
     void bpm // HAP has no native playback clock to rate-lock; clipTime() alone places it on the beat grid
     if (!(hap.durationSec > 0) || !this.hapTextureSupported(hap)) return null
     const want = clipTime(this.beatClock, this.videoDeck.clipStartBeat, clip.bpm, hap.durationSec)
-    hap.show(want)
+    // Fader on A: nobody sees the clip, and every new sample is a fetch, a Snappy
+    // decode and an upload in both windows. Keep a slow refresh, never none: a hard
+    // cut to B shows for a frame or two a picture at most 250 ms old.
+    const now = performance.now()
+    if (this.crossfade > 0.001 || !hap.frame || now - this.deckHapShownAt >= 250) { this.deckHapShownAt = now; hap.show(want) }
     this.uploadHapTexture(hap)
     return this.deckHapTex
   }

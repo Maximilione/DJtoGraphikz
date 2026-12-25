@@ -279,6 +279,22 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(gif._gifFrameIndex === Math.floor(eng.beatClock) && gif._gifFrameIndex - g0 >= 62, 'GIF sul BPM: ' + (gif._gifFrameIndex - g0) + ' fotogrammi in ' + (eng.beatClock - c0).toFixed(1) + ' battiti')
     eng.removeOverlay(gif.id)
 
+    // --- HAP clip with the fader on A: a slow refresh, not a decode per frame; first frame at once
+    let shows = 0, withFrame = 0
+    eng.hapExtOk.set('WEBGL_compressed_texture_s3tc', true)
+    const hap: any = { fourcc: 'Hap1', durationSec: 1000, frame: null, bufferTime: -1, show() { shows++; if (this.frame) withFrame++ } }
+    const tickHap = () => eng.tickDeckHapFrame(hap, 128, { path: '/x.mov', name: 'x', bpm: 128 })
+    eng.setCrossfade(0)
+    run(0.5, tickHap)
+    ok(shows === 30, 'HAP: il primo fotogramma va chiesto subito, richieste ' + shows)
+    hap.frame = { format: 'dxt1', data: new Uint8Array(8) }
+    run(2, tickHap)
+    ok(withFrame >= 6 && withFrame <= 9, 'HAP col fader su A: ' + withFrame + ' richieste in 2 s, attese circa 8')
+    eng.setCrossfade(0.5); shows = 0
+    run(0.5, tickHap)
+    ok(shows === 30, 'HAP in onda: una richiesta a fotogramma, ' + shows + ' su 30')
+    eng.setCrossfade(0)
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
