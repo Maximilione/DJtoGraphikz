@@ -1442,7 +1442,8 @@ export function App() {
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
-  const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }) => {
+  // A look returns what puts the Auto VJ back, for a pad (MIDI, gamepad) that holds it.
+  const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }): (() => void) | undefined => {
     if (!engine) return
     // phone, OSC and MIDI can send anything: nothing unvalidated reaches the engine
     const cmd = sanitizeCmd(raw, KNOWN)
@@ -1491,6 +1492,7 @@ export function App() {
       }
     }
 
+    let restoreVj: (() => void) | undefined
     switch (cmd.type) {
         case 'panic': panic(); break
         case 'panicUndo': panicUndoFn.current(); break
@@ -1533,7 +1535,11 @@ export function App() {
           // hand, so a change to the key or the shape broke the phone and MIDI
           // triggers in silence.
           const slot = getLook(v)
-          if (slot?.preset) { toggleVJ(false); engine.applyPreset(slot.preset) }
+          if (!slot?.preset) break
+          const heldWas = vjRef.current.isHeld()
+          if (vjRef.current.isEnabled()) restoreVj = () => { toggleVJ(true); if (heldWas) toggleVJHold(true) }
+          toggleVJ(false)
+          engine.applyPreset(slot.preset)
           break
         }
         case 'seqStart': case 'seqNext': case 'seqPrev': case 'seqStop': seqCommand(cmd.type, v); break
@@ -1608,6 +1614,7 @@ export function App() {
     // Keyed on cmd.type so a slider stream collapses into one updating toast.
     if (cmd.source) pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
     if (!EXT_STABLE.has(cmd.type)) pushPhoneExt()
+    return restoreVj
   }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, changeVJGenre, panic, tapBpm])
 
   // The Auto VJ and a playlist would fight for the wall: the playlist wins,

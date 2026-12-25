@@ -259,6 +259,16 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       assert.notEqual(r.snap(), before)
     })
   }
+  check('look da un pad: dispatchCmd restituisce il ritorno dell\'Auto VJ, solo se era acceso', () => {
+    const r = rig()
+    const back = r.dispatch({ type: 'look', value: 1 })
+    assert.deepEqual([r.s.vj, r.s.held, typeof back], [false, false, 'function'])
+    back()
+    assert.deepEqual([r.s.vj, r.s.held], [true, true])
+    r.s.vj = false
+    assert.equal(r.dispatch({ type: 'look', value: 1 }), undefined)
+    assert.equal(r.dispatch({ type: 'post', value: 'bloom' }), undefined)
+  })
   check('il rilascio di sicurezza (telefono spento a meta\') trova la stessa chiave', () => {
     const now = performance.now.bind(performance)
     for (const [type, value, hold] of HOLDS) {
