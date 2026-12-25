@@ -367,7 +367,8 @@ document.getElementById('out').textContent = JSON.stringify(out)
         res[fourcc].forEach((c, i) => assert.ok(Math.abs(c - want[i]) <= 4, `${fourcc} letto ${res[fourcc]}, atteso ${want}`))
       })
     }
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  // Chrome's children may still be writing the profile when the parent is gone
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }
 }
 
 console.log(`[check-hap] ${checks} check passati`)

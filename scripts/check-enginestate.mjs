@@ -450,7 +450,7 @@ try {
   console.error('check:enginestate — la finestra non ha dato un risultato (DEBUG=1 per i log)')
   process.exit(1)
 } finally {
-  rmSync(T, { recursive: true, force: true })
+  rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
 if (!res.sim) console.warn('  nota: nessuna simulazione multi-pass trovata, ripartenza di uFrame non verificata')
 if (res.hapSkipped) console.warn('  nota: la GPU non ha le texture S3TC, caso HAP saltato')
