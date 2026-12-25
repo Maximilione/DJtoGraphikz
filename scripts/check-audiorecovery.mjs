@@ -2,8 +2,14 @@
 // permission denied is not retried, devicechange does not storm (src/engine/audio/AudioAnalyzer.ts)
 import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
-await build({ entryPoints: ['src/engine/audio/AudioAnalyzer.ts'], bundle: true, format: 'esm', outfile: '/tmp/djg-aa.mjs', logLevel: 'error',
+// private dir: two worktrees running this at once used to overwrite each other's bundle
+const BUNDLE = join(mkdtempSync(join(tmpdir(), 'djg-aa-')), 'aa.mjs')
+process.on('exit', () => rmSync(dirname(BUNDLE), { recursive: true, force: true }))
+await build({ entryPoints: ['src/engine/audio/AudioAnalyzer.ts'], bundle: true, format: 'esm', outfile: BUNDLE, logLevel: 'error',
   alias: { 'realtime-bpm-analyzer': new URL('./stub-bpm.mjs', import.meta.url).pathname } })
 const realST = globalThis.setTimeout
 const tick = (ms = 0) => new Promise(r => realST(r, ms))
@@ -38,7 +44,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { me
   enumerateDevices: async () => devices,
   getUserMedia: c => { gum.push(c); return gumImpl(c) },
 } } })
-const { AudioAnalyzer } = await import(pathToFileURL('/tmp/djg-aa.mjs').href)
+const { AudioAnalyzer } = await import(pathToFileURL(BUNDLE).href)
 const reset = () => { listeners.devicechange = []; ctxs = []; streams = []; gum = []; timers.length = 0; devices = []; gumImpl = async () => mkStream('USB Audio CODEC') }
 const err = name => Object.assign(new Error(name), { name })
 const open = () => ctxs.filter(c => c.state !== 'closed').length
@@ -348,7 +354,7 @@ assert.equal(ph1.bpm, 140)
 // taken off that average in dB: shut on every quiet input with gain above 1).
 // The rule: where main opened on an input from -50 to -60 dBFS, this one opens.
 {
-  const { gateStep, NOISE_GATE } = await import(pathToFileURL('/tmp/djg-aa.mjs').href)
+  const { gateStep, NOISE_GATE } = await import(pathToFileURL(BUNDLE).href)
   const N = 2048, HALF = N / 2, SR = 48000, FPS = 60
   const win = Float64Array.from({ length: N }, (_, i) => 0.42 - 0.5 * Math.cos(2 * Math.PI * i / N) + 0.08 * Math.cos(4 * Math.PI * i / N))
   const re = new Float64Array(N), im = new Float64Array(N)
