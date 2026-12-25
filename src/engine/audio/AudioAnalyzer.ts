@@ -1146,7 +1146,7 @@ export class AudioAnalyzer {
     const c = clock.read(performance.now())
     // Same rule as getEffectiveBpm, from the read we already have: a stopped
     // transport keeps the tempo it last sent.
-    this.data.bpm = c.bpm > 0 ? Math.round(c.bpm) : this.manualBpm
+    this.data.bpm = c.bpm > 0 ? c.bpm : this.manualBpm
     if (!c.running) {
       // Clock gone mid-set: keep the last tempo and stop claiming beats rather
       // than snapping the visuals back to whatever the microphone thinks.
@@ -1169,6 +1169,7 @@ export class AudioAnalyzer {
     return true
   }
 
+  /** With its decimals: rounding is the reader's, a grid run on 140 under a 140.4 track drifts a beat every 2.5 min. */
   getEffectiveBpm(): number {
     switch (this.bpmMode) {
       case 'midi':
@@ -1176,7 +1177,7 @@ export class AudioAnalyzer {
         const c = this.externalClock()!.read(performance.now())
         // A stopped transport keeps the tempo it last sent: a DJ who hits stop
         // between tracks should not watch the visuals fall back to 128.
-        return c.bpm > 0 ? Math.round(c.bpm) : this.manualBpm
+        return c.bpm > 0 ? c.bpm : this.manualBpm
       }
       case 'manual':
       case 'tap':
@@ -1186,7 +1187,7 @@ export class AudioAnalyzer {
         // the tempo the beat grid itself runs on (stable library and our ACF, reconciled
         // in BeatTracker.bpm()): the number on show and the grid cannot disagree.
         // Then whatever the library has so far, then the manual tempo.
-        const t = this.tracker.externalIsGuess ? Math.round(this.tracker.bpm()) : 0
+        const t = this.tracker.externalIsGuess ? this.tracker.bpm() : 0
         if (t > 0) return t
         return this.libraryBpm > 0 ? this.libraryBpm : this.manualBpm
       }

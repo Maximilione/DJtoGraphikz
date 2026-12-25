@@ -342,10 +342,10 @@ assert.equal(beats20, 0, 'auto with no input claims no beats')
 // a MIDI clock that stops leaves ITS tempo to the phase, not the manual one
 a.setBpmMode('midi'); a.setManualBpm(128)
 for (let i = 0; i < 96; i++) { clock += 60000 / (140 * 24); a.midiClock.onByte(0xf8, clock) }
-assert.equal(a.update().bpm, 140); clock += 2000   // silence: the clock is gone
+assert.ok(Math.abs(a.update().bpm - 140) < 1e-6); clock += 2000   // silence: the clock is gone
 const ph0 = a.update().barPhase; let ph1; for (let i = 0; i < 30; i++) { clock += 60000 / 140 / 30; ph1 = a.update() }
 assert.ok(Math.abs(((ph1.barPhase - ph0 + 1) % 1) - 0.25) < 0.01, 'one beat at 140 later the bar moved a quarter'); assert.equal(ph1.beatDetected, false, 'a stopped clock claims no beats')
-assert.equal(ph1.bpm, 140)
+assert.ok(Math.abs(ph1.bpm - 140) < 1e-6)
 
 // 21. the noise gate against the one it replaced. Pink noise through a model of
 // the AnalyserNode (Blackman, 2048-point FFT, 0.4 smoothing, -90..-10 dB bytes),
@@ -473,7 +473,7 @@ const locked = async () => {
   reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList; await a.start('c'); a.update()
   a.tracker.acfBpm = a.tracker.heldBpm = 150.4; a.tracker.acfConfidence = 0.9
 }
-const near150 = m => assert.ok(Math.abs(a.update().bpm - 150.4) < 0.5, `${m}: ${a.getData().bpm}`)
+const near150 = m => assert.ok(Math.abs(a.update().bpm - 150.4) < 1e-6, `${m}: ${a.getData().bpm}`)
 await locked(); near150('agganciato')
 streams.at(-1).t.onended(); await timers.shift()(); await tick(); near150('dopo la caduta della scheda')
 assert.equal(a.tracker.acfConfidence, 0, 'le prove della stima ripartono comunque')
