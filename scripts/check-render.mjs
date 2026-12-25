@@ -173,7 +173,19 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     ok(far(out.getCurrentColors(), want) <= 4, 'output: palette non arrivata ' + out.getCurrentColors())
     eng.setColorTransitionSpeed(0)
 
-    // 7. very wide output (48:9): the vignette, tuned on 16:9, must not black out the sides
+    // 7. a long motion blur over a bright scene must clear to black once the scene goes dark:
+    // on the 8-bit history the last ~10/255 of the trail used to stay on screen for good (2: the effect's own dither)
+    eng.setMotionBlur(0.95)
+    eng.setColors('#ffffff', '#ffffff', '#ffffff'); await sleep(600)
+    const lit = await both()
+    ok(lit.C && lit.C.max > 100, 'motion blur: la scena chiara non e\\' chiara (max ' + lit.C?.max + ')')
+    eng.setColors('#000000', '#000000', '#000000'); await sleep(3000)
+    const trail = await both()
+    ok(trail.C && trail.C.max <= 2, 'controllo: il motion blur lascia un residuo, max ' + trail.C?.max)
+    ok(trail.R && trail.R.max <= 2, 'output: il motion blur lascia un residuo, max ' + trail.R?.max)
+    eng.setMotionBlur(0)
+
+    // 8. very wide output (48:9): the vignette, tuned on 16:9, must not black out the sides
     eng.setColors('#ff3010', '#10ff60', '#2040ff')
     out.setRenderSize(960, 180)
     for (const fx of ['snowride', 'sacred', 'truchet', 'moire', 'mandala']) {
