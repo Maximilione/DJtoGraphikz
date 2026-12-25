@@ -23,6 +23,8 @@ import { IconArrowDown, IconArrowUp, IconClose, IconDuplicate, IconEdit, IconPla
 interface PresetPanelProps {
   engine: Engine | null
   player: SequencePlayer
+  /** a pick by hand takes the wall from the Auto VJ */
+  onManual?: () => void
 }
 
 
@@ -81,7 +83,7 @@ let kept: { draft: Sequence; index: number } | null = null
 // the pointer, and a key made of the index merged two deletions into one
 let removals = 0
 
-function PresetPanelImpl({ engine, player }: PresetPanelProps) {
+function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   const { sequences, persist, playingSeq, stepIndex, playing, step, stop: stopSequence, next: seqNext, prev: seqPrev } = player
   const [tab, setTab] = useState<'presets' | 'playlist' | 'plugin'>('presets')
 
@@ -135,9 +137,10 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
   // refused by the engine: that is a toast, not a dead panel
   const applyPreset = useCallback((preset: Preset) => {
     if (!engine) return
+    onManual?.()   // before: letting go puts back the user's Intensity and camera push
     try { engine.applyPreset(preset) }
     catch (e) { pushToast(`Preset non applicabile: ${(e as Error).message}`, 'preset-apply', undefined, 'err') }
-  }, [engine])
+  }, [engine, onManual])
 
   // Delete preset
   const deletePreset = useCallback((index: number) => {
@@ -507,7 +510,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
           </button>
         </div>
 
-        {tab === 'plugin' && <PluginPanel engine={engine} sequences={sequences} persist={persist} />}
+        {tab === 'plugin' && <PluginPanel engine={engine} onManual={onManual} sequences={sequences} persist={persist} />}
 
         {tab === 'presets' && (
           <div className="u-col">

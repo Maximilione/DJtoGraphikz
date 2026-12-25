@@ -13,6 +13,8 @@ import { IconClose, IconCube, IconFrames, IconImage, IconVideo, IconWebcam } fro
 
 interface OverlayPanelProps {
   engine: Engine | null
+  /** a pick by hand takes the wall from the Auto VJ */
+  onManual?: () => void
 }
 
 const SYNC_MODES: { id: GifSyncMode; label: string }[] = [
@@ -68,7 +70,7 @@ const thumbUrl = (path: string) => `djg-media://f/?p=${encodeURIComponent(path)}
 const cardSig = (list: OverlayItem[]) => list.map(o =>
   [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats].join('|')).join('\n')
 
-function OverlayPanelImpl({ engine }: OverlayPanelProps) {
+function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
   const [overlays, setOverlays] = useState<OverlayItem[]>([])
   // When multiple cameras exist we show an inline picker instead of adding blindly
   // A big GIF or a long video takes seconds to decode: say so instead of
@@ -188,6 +190,7 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
         await engine.addOverlay(item.name, await readLibraryImage(item.path, item.name))
       } else if (MODEL_RE.test(item.name)) {
         // a 3D model is not an overlay: it becomes the `mesh` effect's model
+        onManual?.()
         engine.setMeshModelFile({ name: item.name, path: item.path })
         engine.setEffect('mesh')
         pushToast(`Effetto Mesh: ${item.name}`, 'mesh-model')
@@ -201,7 +204,7 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
     } finally {
       setBusy(null)
     }
-  }, [engine, refresh])
+  }, [engine, refresh, onManual])
 
   const deleteFromLibrary = useCallback(async (item: LibraryItem) => {
     // Removes from the library only — active overlays stay on screen.

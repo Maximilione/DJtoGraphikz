@@ -2271,9 +2271,9 @@ export function App() {
             label="Larghezza del pannello di destra" className="splitter-drawer" />
           <div className="sidebar-right">
             <div className="rail-label">Scena</div>
-            <PanelBoundary name="Overlay"><OverlayPanel engine={engine} /></PanelBoundary>
-            <PanelBoundary name="Scalette"><PresetPanel engine={engine} player={seqPlayer} /></PanelBoundary>
-            <PanelBoundary name="Shader"><ShaderEditor engine={engine} /></PanelBoundary>
+            <PanelBoundary name="Overlay"><OverlayPanel engine={engine} onManual={onManual} /></PanelBoundary>
+            <PanelBoundary name="Scalette"><PresetPanel engine={engine} player={seqPlayer} onManual={onManual} /></PanelBoundary>
+            <PanelBoundary name="Shader"><ShaderEditor engine={engine} onManual={onManual} /></PanelBoundary>
             <div className="rail-label">Reazione</div>
             <PanelBoundary name="Impatto"><ImpactPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="Camera"><CameraPanel engine={engine} /></PanelBoundary>
