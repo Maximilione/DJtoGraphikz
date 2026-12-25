@@ -39,7 +39,8 @@ await build({
 const { setupRemoteServer } = createRequire(import.meta.url)(bundle)
 const origLog = console.log
 console.log = () => {}
-setupRemoteServer({ webContents: { send() {} } })
+const cmds = []
+setupRemoteServer({ webContents: { send: (_ch, c) => cmds.push(c) } })
 await new Promise(r => setTimeout(r, 300))
 console.log = origLog
 const base = handle['remote:info']().url.replace(/\/$/, '').replace(/\/\/[^:]+:/, '//127.0.0.1:')
@@ -154,6 +155,24 @@ await check('/looks: solo il banco, senza cataloghi; 401 senza token', async () 
   assert.equal(s.frames.filter(f => f.event === 'state').at(-1).data.looksRev, r.body.looksRev)
 })
 
+await check('console muta da 5 s: avviso su stream e /state, comandi sempre inoltrati; via appena riparte', async () => {
+  const last = () => s.frames.filter(f => f.event === 'audio').at(-1).data
+  emit('audio:data', { bpm: 128, energy: 0.5, beatPulse: 0 })
+  await sleep(200)
+  assert.equal(last().stopped, false)
+  await sleep(4000)
+  assert.equal(last().stopped, false, 'una pausa di 4 s (shader pesante) non e\' un allarme')
+  await sleep(2100)
+  assert.equal(last().stopped, true)
+  assert.equal((await getJson('/state', token)).body.stopped, true)
+  const r = await fetch(base + '/cmd', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify({ type: 'blackout', value: true }) })
+  assert.equal(r.status, 200)
+  assert.equal(cmds.at(-1)?.type, 'blackout', 'BLACK passa comunque')
+  emit('audio:data', { bpm: 128, energy: 0.5, beatPulse: 0 })
+  await sleep(250)
+  assert.equal(last().stopped, false)
+})
+
 await check('troppi stream: escono prima quelli del telefono che riconnette, non quello sano di un altro', async () => {
   const r = await fetch(base + '/pair', { method: 'POST', body: JSON.stringify({ code: handle['remote:info']().code }) })
   const other = (await r.json()).token, mine = []
@@ -240,6 +259,18 @@ await check('miniature: prima subito, poi 30 s di pausa, anche dopo un errore; a
   now += 29999; await p.refreshThumbs(2); assert.equal(asked, 3, 'dopo un errore non riparte subito')
   now += 1; map = { a: 'x' }; await p.refreshThumbs(2); assert.equal(asked, 4); assert.equal(p.thumbsRev, 2)
   assert.equal(limit, 20000)
+})
+
+await check('CONSOLE FERMA e COLLEGAMENTO PERSO: una riga sola, vince il collegamento', async () => {
+  const nodes = {}
+  const $ = id => nodes[id] ??= { hidden: true, textContent: '', cls: {}, classList: { toggle: (c, v) => { nodes[id].cls[c] = v } } }
+  const p = page(['conn', 'setStopped', 'lostLine', 'setText'], { $, connFails: 0, stopped: false })
+  const line = () => $('lost').hidden ? '' : $('lostt').textContent
+  p.conn(true); p.setStopped(false); assert.equal(line(), '')
+  p.setStopped(true); assert.equal(line(), 'CONSOLE FERMA'); assert.equal(nodes.wall.cls.lost, true)
+  p.conn(false); assert.equal(line(), 'CONSOLE FERMA'); p.conn(false); assert.equal(line(), 'COLLEGAMENTO PERSO')
+  p.conn(true); assert.equal(line(), 'CONSOLE FERMA')
+  p.setStopped(undefined); assert.equal(line(), ''); assert.equal(nodes.wall.cls.lost, false)
 })
 
 rmSync(out, { recursive: true, force: true })

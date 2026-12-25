@@ -255,6 +255,13 @@ function engineState(): unknown {
   if (strippedEngineState === null) strippedEngineState = phoneState(rawEngineState)
   return strippedEngineState
 }
+// The engine sends audio:data ~30 times a second whatever is on, black and
+// freeze included: silence means the control window is hung or gone, the walls
+// hold their last state and commands reach nobody. The phone says so, and
+// nothing is refused: BLACK is still handed over. 5 s clears a heavy shader compile.
+const CONSOLE_STOPPED_MS = 5000
+let lastAudioAt = 0
+const consoleStopped = () => Date.now() - lastAudioAt > CONSOLE_STOPPED_MS
 let lastAudio: { bpm: number; energy: number; beatPulse: number } | null = null
 let lastVj: { enabled: boolean; genre: string } | null = null
 let lastSeq: unknown = null
@@ -356,9 +363,9 @@ let audioSentAt = 0
 let beats = 0
 
 function stateBody() {
-  return { engine: engineState(), looksRev, thumbsRev, defsRev, audio: lastAudio, vj: lastVj, seq: lastSeq, ext: lastExt }
+  return { engine: engineState(), looksRev, thumbsRev, defsRev, audio: lastAudio, vj: lastVj, seq: lastSeq, ext: lastExt, stopped: consoleStopped() }
 }
-const audioFrame = () => `event: audio\ndata: ${JSON.stringify({ ...(lastAudio ?? { bpm: 0, energy: 0, beatPulse: 0 }), beats })}\n\n`
+const audioFrame = () => `event: audio\ndata: ${JSON.stringify({ ...(lastAudio ?? { bpm: 0, energy: 0, beatPulse: 0 }), beats, stopped: consoleStopped() })}\n\n`
 
 /** The one way a frame reaches a phone stream; false when the phone was cut instead */
 function liveWrite(res: ServerResponse, frame: string): boolean {
@@ -466,6 +473,7 @@ export function setupRemoteServer(
   replayOutput: (send: (channel: string, ...args: unknown[]) => void) => void = () => {},
 ) {
   pairingCode = newPairingCode()
+  lastAudioAt = Date.now()
   sessionsFile = join(app.getPath('userData'), 'remote-sessions.json')
   try { sessions.restore(JSON.parse(readFileSync(sessionsFile, 'utf8'))) } catch { /* first run or unreadable: no phones */ }
   outputTokenFile = join(app.getPath('userData'), 'obs-token')
@@ -710,6 +718,7 @@ export function setupRemoteServer(
   // bits so /state stays fresh even when the user isn't touching anything
   ipcMain.on('audio:data', (_e, d) => {
     if (d && typeof d === 'object') {
+      lastAudioAt = Date.now()
       lastAudio = { bpm: d.bpm ?? 0, energy: d.energy ?? 0, beatPulse: d.beatPulse ?? 0 }
       if (d.beatDetected) beats++
       audioDirty = true

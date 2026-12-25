@@ -395,7 +395,7 @@
       <span id="master_v" class="pval"></span>
     </div>
     <div id="nrg" aria-hidden="true"><i></i></div>
-    <div id="lost" hidden><i class="dot"></i><div class="big">COLLEGAMENTO PERSO</div></div>
+    <div id="lost" hidden><i class="dot"></i><div id="lostt" class="big">COLLEGAMENTO PERSO</div></div>
   </header>
 
   <main>
@@ -520,6 +520,7 @@
       <div class="setuprow"><span class="micro">Versione app</span><span id="sver" class="mono"></span></div>
       <div class="setuprow"><span class="micro">Stato</span><span><i id="conn" class="dot"></i><span id="connt">—</span></span></div>
       <div class="hint">Se in alto compare COLLEGAMENTO PERSO: DJtoGraphikz &egrave; chiusa o il wifi &egrave; caduto. Il telefono riprova da solo; riapri l'app o controlla la rete. Da quel momento BLACK dal telefono non arriva.</div>
+      <div class="hint">CONSOLE FERMA: la finestra di controllo non risponde e le uscite restano sull'ultima immagine. Vai al computer.</div>
       <div class="hint">Prima di suonare imposta il blocco automatico del telefono su Mai: lo schermo spento ferma il remote.</div>
       <button id="unpair">SCOLLEGA</button>
     </section>
@@ -1359,7 +1360,7 @@ function live(){
   })
   es.addEventListener('audio', function(ev){
     esAt = Date.now()
-    try { renderAudio(JSON.parse(ev.data)) } catch (_) {}
+    try { const a = JSON.parse(ev.data); setStopped(a.stopped); renderAudio(a) } catch (_) {}
   })
   es.onerror = function(){
     dropLive()
@@ -1395,6 +1396,7 @@ async function pollOnce(){
 }
 
 function applyState(j){
+  setStopped(j.stopped)
   if (typeof j.defsRev === 'number' && j.defsRev !== defsRev && !holding) refreshDefs(j.defsRev)
   try { renderAudio(j.audio) } catch (_) {}
   // not under a held look: the rebuild would destroy the node carrying the release listeners
@@ -1542,8 +1544,17 @@ function conn(ok){
   setText($('connt'), ok ? 'Connesso' : 'Offline')
   connFails = ok ? 0 : connFails + 1
   // one missed poll can be wifi hiccup; two means the app is gone
-  $('lost').hidden = connFails < 2
-  $('wall').classList.toggle('lost', connFails >= 2)
+  lostLine()
+}
+// The app answers but its console does not (hung, or closed after repeated crashes):
+// a line only, every button stays live. A lost connection is the one to name first.
+let stopped = false
+function setStopped(v){ stopped = !!v; lostLine() }
+function lostLine(){
+  const lost = connFails >= 2
+  setText($('lostt'), lost ? 'COLLEGAMENTO PERSO' : 'CONSOLE FERMA')
+  $('lost').hidden = !lost && !stopped
+  $('wall').classList.toggle('lost', lost || stopped)
 }
 
 // ---- static wiring ----
