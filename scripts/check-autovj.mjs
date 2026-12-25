@@ -212,6 +212,7 @@ function run(genre, script) {
   // spikes — that is what the detector has to see.
   for (const step of script) {
     const end = clock + step.ms
+    if (step.enabled !== undefined) vj.setEnabled(step.enabled)
     while (clock < end) {
       const beat = step.beats !== false && clock >= nextBeat
       if (beat) { nextBeat += beatMs; beats++ }
@@ -465,6 +466,29 @@ check('una pausa vera di un minuto non azzera la media: il picco dopo il drop re
     { ms: 30000, energy: 0.9, bass: 0.95, energyRaw: 0.5 },
   ])
   assert.deepEqual(events.filter(e => e.to && e.t >= 180000 - 20).map(e => e.to), ['peak'])
+})
+
+// A look held from the phone turns the Auto VJ off; released before the drop,
+// it has to know it is still in the break it was following while off.
+check('spento e riacceso in pausa: la scena di pausa arriva e il drop taglia sul primo kick', () => {
+  const beatMs = 60000 / GENRE_CONFIGS['hard-tekno'].preferredBpm
+  const quiet = { energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.12 }
+  for (const before of [1000, 3000, 5000, 20000]) {
+    const dropAt = 256 * beatMs
+    const { events } = run('hard-tekno', [
+      { ms: 160 * beatMs, energy: 0.5, bass: 0.6 },
+      { ms: 96 * beatMs - before, ...quiet, enabled: false },
+      { ms: before, ...quiet, enabled: true },
+      { ms: 4000, energy: 0.9, bass: 0.95 },
+    ])
+    const sc = scenes(events).filter(e => e.t >= dropAt - before - 1)
+    const drop = sc.filter(e => e.t >= dropAt - 1 && (e.phase !== 'break' || e.t > dropAt + 100))   // same frame of grace as above
+    assert.ok(drop.length === 1 && drop[0].phase === 'peak' && drop[0].t - dropAt < 250,
+      `riacceso ${before} ms prima: ${drop.map(e => `${e.phase} a ${(e.t - dropAt) | 0} ms`).join(', ') || 'nessun taglio'}`)
+    assert.deepEqual(drop[0].cut, DROP_CUT)
+    // the held look is not the break's: two bars and the break scene is on, as after a fresh start
+    if (before >= 5000) assert.ok(sc[0].phase === 'break' && sc[0].t - (dropAt - before) < 8 * beatMs + 50, `riacceso ${before} ms prima: nessuna scena di pausa entro due battute`)
+  }
 })
 
 console.log(`\n${checks} controlli passati`)

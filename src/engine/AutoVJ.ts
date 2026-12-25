@@ -1088,7 +1088,15 @@ export class AutoVJ {
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled
-    if (enabled) { this.reset(); this.drive() }
+    if (!enabled) return
+    // the phase is tracked while off too: in a break a full reset() needed 7 s
+    // to find the break again, and a drop inside them went by without its cut
+    if (this.phase === 'break' || this.phase === 'build') {
+      this.resetScheduling()
+      this.armed = true   // the break's scene on the next downbeat, not a whole phrase later
+      this.armedAt = this.lastFrameAt
+    } else this.reset()
+    this.drive()
   }
   isEnabled(): boolean { return this.enabled }
   setHeld(held: boolean) {
