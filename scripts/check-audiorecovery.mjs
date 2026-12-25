@@ -2,8 +2,14 @@
 // permission denied is not retried, devicechange does not storm (src/engine/audio/AudioAnalyzer.ts)
 import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
-await build({ entryPoints: ['src/engine/audio/AudioAnalyzer.ts'], bundle: true, format: 'esm', outfile: '/tmp/djg-aa.mjs', logLevel: 'error',
+// private dir: two worktrees running this at once used to overwrite each other's bundle
+const BUNDLE = join(mkdtempSync(join(tmpdir(), 'djg-aa-')), 'aa.mjs')
+process.on('exit', () => rmSync(dirname(BUNDLE), { recursive: true, force: true }))
+await build({ entryPoints: ['src/engine/audio/AudioAnalyzer.ts'], bundle: true, format: 'esm', outfile: BUNDLE, logLevel: 'error',
   alias: { 'realtime-bpm-analyzer': new URL('./stub-bpm.mjs', import.meta.url).pathname } })
 const realST = globalThis.setTimeout
 const tick = (ms = 0) => new Promise(r => realST(r, ms))
@@ -38,7 +44,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { me
   enumerateDevices: async () => devices,
   getUserMedia: c => { gum.push(c); return gumImpl(c) },
 } } })
-const { AudioAnalyzer } = await import(pathToFileURL('/tmp/djg-aa.mjs').href)
+const { AudioAnalyzer } = await import(pathToFileURL(BUNDLE).href)
 const reset = () => { listeners.devicechange = []; ctxs = []; streams = []; gum = []; timers.length = 0; devices = []; gumImpl = async () => mkStream('USB Audio CODEC') }
 const err = name => Object.assign(new Error(name), { name })
 const open = () => ctxs.filter(c => c.state !== 'closed').length
@@ -336,10 +342,10 @@ assert.equal(beats20, 0, 'auto with no input claims no beats')
 // a MIDI clock that stops leaves ITS tempo to the phase, not the manual one
 a.setBpmMode('midi'); a.setManualBpm(128)
 for (let i = 0; i < 96; i++) { clock += 60000 / (140 * 24); a.midiClock.onByte(0xf8, clock) }
-assert.equal(a.update().bpm, 140); clock += 2000   // silence: the clock is gone
+assert.ok(Math.abs(a.update().bpm - 140) < 1e-6); clock += 2000   // silence: the clock is gone
 const ph0 = a.update().barPhase; let ph1; for (let i = 0; i < 30; i++) { clock += 60000 / 140 / 30; ph1 = a.update() }
 assert.ok(Math.abs(((ph1.barPhase - ph0 + 1) % 1) - 0.25) < 0.01, 'one beat at 140 later the bar moved a quarter'); assert.equal(ph1.beatDetected, false, 'a stopped clock claims no beats')
-assert.equal(ph1.bpm, 140)
+assert.ok(Math.abs(ph1.bpm - 140) < 1e-6)
 
 // 21. the noise gate against the one it replaced. Pink noise through a model of
 // the AnalyserNode (Blackman, 2048-point FFT, 0.4 smoothing, -90..-10 dB bytes),
@@ -348,7 +354,7 @@ assert.equal(ph1.bpm, 140)
 // taken off that average in dB: shut on every quiet input with gain above 1).
 // The rule: where main opened on an input from -50 to -60 dBFS, this one opens.
 {
-  const { gateStep, NOISE_GATE } = await import(pathToFileURL('/tmp/djg-aa.mjs').href)
+  const { gateStep, NOISE_GATE } = await import(pathToFileURL(BUNDLE).href)
   const N = 2048, HALF = N / 2, SR = 48000, FPS = 60
   const win = Float64Array.from({ length: N }, (_, i) => 0.42 - 0.5 * Math.cos(2 * Math.PI * i / N) + 0.08 * Math.cos(4 * Math.PI * i / N))
   const re = new Float64Array(N), im = new Float64Array(N)
@@ -416,4 +422,68 @@ assert.equal(ph1.bpm, 140)
   // gain at 0 is the operator muting the input: shut, and no division by zero
   assert.equal(gateStep(false, 0, 0, 0), false)
 }
+
+// 22. gate shut (channel muted, cable out) with the input open: the operator's tempo keeps
+// turning as it does with no input at all; Auto has no tempo of its own and stays still
+for (const [mode, bpm, min, max] of [['manual', 150, 24, 26], ['tap', 150, 24, 26], ['auto', 150, 0, 0]]) {
+  reset(); level = 0; a = new AudioAnalyzer(); await a.start(undefined); a.setBpmMode(mode); a.setManualBpm(bpm)
+  let beats = 0, still = true, wraps = 0, last = 0
+  for (let i = 0; i < 600; i++) {
+    clock += 1000 / 60; const d = a.update()
+    if (d.beatDetected) beats++
+    if (d.barPhase !== 0) still = false
+    if (d.barPhase < last) wraps++
+    last = d.barPhase
+  }
+  assert.ok(beats >= min && beats <= max, `${mode}, ingresso muto per 10 s: ${beats} battiti, attesi ${min}-${max}`)
+  assert.equal(still, mode === 'auto', `${mode}, ingresso muto: fase ${still ? 'ferma' : 'in moto'}`)
+  if (mode !== 'auto') assert.equal(wraps, 6, 'una battuta ogni quattro battiti')
+  a.stop()
+}
+level = 0.5
+
+// 23. a MIDI clock that never sent Start: its tempo, but not its beat, once the input is analysed.
+// Muted input, so the grid free-runs from where it is: any jump would be the clock's phase
+reset(); level = 0; a = new AudioAnalyzer(); await a.start(undefined); a.setBpmMode('midi')
+const tick23 = 60000 / (140 * 24), ticks23 = n => { let d; for (let i = 0; i < n; i++) { clock += tick23; a.midiClock.onByte(0xf8, clock); d = a.update() } return d }
+ticks23(24)
+let prev23 = a.data.barPhase, d23
+for (let i = 0; i < 96; i++) {
+  d23 = ticks23(1)
+  assert.ok(Math.abs(((d23.barPhase - prev23 + 1) % 1) - 1 / 96) < 1e-3, 'la griglia del tracker non viene sovrascritta')
+  prev23 = d23.barPhase
+}
+assert.ok(Math.abs(d23.bpm - 140) < 0.5); assert.equal(a.midiClock.read(clock).beatDetected, false, 'nessun battito del clock tenuto in sospeso')
+assert.ok(Math.abs(a.midiClock.read(clock).barPhase - d23.barPhase) > 0.001, 'il caso distingue le due fasi')
+a.midiClock.onByte(0xfa, clock); d23 = ticks23(7)
+assert.ok(Math.abs(d23.barPhase - 6 / 96) < 1e-6, 'dopo Start la fase e\' quella del clock')
+// no input: the clock is all there is, positioned or not
+a.stop(); a.midiClock.reset(); d23 = ticks23(31)
+assert.ok(Math.abs(d23.barPhase - 30 / 96) < 1e-6, 'senza ingresso audio la fase resta quella del clock'); level = 0.5
+
+// 24. tap: four hits, a pause to listen, four more. The pause is not an interval of the tempo
+reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
+const taps = []; for (let i = 0; i < 8; i++) { clock += i === 4 ? 1500 : 400; taps.push(a.tap()) }
+assert.deepEqual(taps, [0, 150, 150, 150, 0, 150, 150, 150]); assert.equal(a.getManualBpm(), 150)
+clock += 5000; a.tap(); clock += 1000; assert.equal(a.tap(), 60, 'il minimo, 60 BPM, si batte ancora')
+
+// 25. the card drops with Auto locked on 150.4: the tempo survives the automatic restart (it used
+// to fall on the manual 128 for the 5.5 s the estimate takes), and only that one
+const locked = async () => {
+  reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList; await a.start('c'); a.update()
+  a.tracker.acfBpm = a.tracker.heldBpm = 150.4; a.tracker.acfConfidence = 0.9
+}
+const near150 = m => assert.ok(Math.abs(a.update().bpm - 150.4) < 1e-6, `${m}: ${a.getData().bpm}`)
+await locked(); near150('agganciato')
+streams.at(-1).t.onended(); await timers.shift()(); await tick(); near150('dopo la caduta della scheda')
+assert.equal(a.tracker.acfConfidence, 0, 'le prove della stima ripartono comunque')
+streams.at(-1).t.onended(); gumImpl = async () => { throw err('NotReadableError') }
+await timers.shift()(); await tick(); gumImpl = byList; assert.equal(a.isRunning, false)
+await timers.shift()(); await tick(); assert.equal(a.isRunning, true); near150('dopo un tentativo fallito e una seconda caduta')
+await a.start('c'); assert.equal(a.update().bpm, 128, 'start() dell\'operatore riparte da capo')
+// in Manual the number is the operator's, not an estimate to carry over
+await locked(); a.setBpmMode('manual'); a.setManualBpm(100); a.update()
+streams.at(-1).t.onended(); await timers.shift()(); await tick()
+a.setBpmMode('auto'); a.setManualBpm(128); assert.equal(a.update().bpm, 128, 'il tempo manuale non passa per stimato')
+a.stop()
 console.log('audio recovery ok')

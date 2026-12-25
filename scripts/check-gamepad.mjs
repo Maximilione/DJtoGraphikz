@@ -69,3 +69,47 @@ check('learn: pulsante, asse lontano dalla base, non il rumore', () => {
   assert.deepEqual(t.learnCandidate(0, f, e), { kind: 'btn', num: 0 })
   assert.equal(bindingKey({ kind: 'btn', num: 3 }), 'btn:3')
 })
+
+// --- a look held on a pad: letting go gives back the look AND what the command itself
+// switched off (the Auto VJ). dispatch returns that way back; without one, only the look.
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+  getGamepads: () => [{ index: 0, id: 'pad', axes: [], buttons: [{ value: pad }] }],
+  requestMIDIAccess: async () => ({ inputs: new Map([['m', midiIn]]) }),
+} })
+const midiIn = { id: 'm', name: 'm', state: 'connected', onmidimessage: null }
+let pad = 0, clock = 1000, frame = null
+performance.now = () => clock
+globalThis.window = globalThis
+globalThis.addEventListener = () => {}
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
+globalThis.requestAnimationFrame = fn => { frame = fn; return 1 }
+const appOut = await build({
+  stdin: { contents: "export { gamepad } from './gamepad'; export { midi } from './midi'", resolveDir: join(REPO, 'src/renderer') },
+  bundle: true, format: 'esm', write: false, platform: 'neutral', alias: { '@engine': join(REPO, 'src/engine') },
+  plugins: [{ name: 'no-react', setup(b) {
+    b.onResolve({ filter: /Toasts\/Toasts$/ }, () => ({ path: 't', namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export function pushToast() {}' }))
+  } }],
+})
+const { gamepad, midi } = await import('data:text/javascript;base64,' + Buffer.from(appOut.outputFiles[0].text).toString('base64'))
+let log = [], back = () => { log.push('vj') }
+const engine = { createPreset: () => 'prima', applyPreset: p => log.push(p) }
+const dispatch = cmd => { log.push(cmd.type); return back }
+gamepad.setBinding('look:0', { kind: 'btn', num: 0 }); gamepad.start(engine, dispatch)
+midi.setBinding('look:0', { kind: 'note', ch: 0, num: 60 }); await midi.start(engine, dispatch)
+frame()   // baseline
+const sources = {
+  gamepad: on => { pad = on ? 1 : 0; frame() },
+  MIDI: on => midiIn.onmidimessage({ data: Uint8Array.from([on ? 0x90 : 0x80, 60, 100]), timeStamp: clock, target: midiIn }),
+}
+for (const [name, set] of Object.entries(sources)) {
+  const hold = ms => { log = []; set(true); clock += ms; set(false); return log }
+  check(`${name}: look tenuto e rilasciato ripristina look e Auto VJ`, () => assert.deepEqual(hold(500), ['look', 'prima', 'vj']))
+  check(`${name}: tocco breve non ripristina nulla`, () => assert.deepEqual(hold(100), ['look']))
+  check(`${name}: niente limite di tempo sul pad tenuto`, () => assert.deepEqual(hold(90_000), ['look', 'prima', 'vj']))
+  check(`${name}: dispatch senza ripristino, torna solo il look`, () => {
+    back = undefined
+    assert.deepEqual(hold(500), ['look', 'prima'])
+    back = () => { log.push('vj') }
+  })
+}

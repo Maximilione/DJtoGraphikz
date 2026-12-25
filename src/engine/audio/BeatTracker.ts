@@ -110,7 +110,8 @@ export class BeatTracker {
   lastThreshold = 0
   sensitivity = 1.4
 
-  reset() {
+  /** `keepBpm`: a tempo to go on with until the estimate is back (see `heldBpm` in bpm()) */
+  reset(keepBpm = 0) {
     this.histN = this.histHead = 0
     this.f1 = this.f2 = 0
     this.prevLogSpec = new Float32Array(0)
@@ -126,7 +127,7 @@ export class BeatTracker {
     this.beatsSinceRotate = 0
     this.acfBpm = 0
     this.acfConfidence = 0
-    this.heldBpm = 0
+    this.heldBpm = keepBpm
     this.tempoCandidates = []
     this.phase = 0
     this.beatIndex = 0
@@ -216,7 +217,18 @@ export class BeatTracker {
     if (!active) {
       this.f2 = this.f1
       this.f1 = flux
-      return { flux, beat: false, beatPhase: this.phase, barPhase: (this.beatIndex + this.phase) / 4, acfBpm: this.acfBpm, acfConfidence: this.acfConfidence }
+      // the operator's tempo (or a clock's) needs no signal: the grid keeps turning.
+      // lastBeatAt stays put, so the first strong onset back can still re-anchor it.
+      let beat = false
+      if (this.externalBpm > 0 && !this.externalIsGuess) {
+        this.phase += (dt / 1000) * (this.externalBpm / 60)
+        while (this.phase >= 1) {
+          this.phase -= 1
+          this.beatIndex = (this.beatIndex + 1) % 4
+          beat = true
+        }
+      }
+      return { flux, beat, beatPhase: this.phase, barPhase: (this.beatIndex + this.phase) / 4, acfBpm: this.acfBpm, acfConfidence: this.acfConfidence }
     }
 
     // --- onset envelopes on the fixed grid (timestamp-accurate) ---

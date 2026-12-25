@@ -1,5 +1,5 @@
 import type { Engine } from '@engine/Engine'
-import { MIDI_CLOCK } from '@engine/audio/MidiClock'
+import { MIDI_CLOCK, MIDI_CONTINUE, MIDI_SONG_POSITION, MIDI_START, MIDI_STOP } from '@engine/audio/MidiClock'
 import { readJson, writeJson } from './storage'
 import { pushToast } from './components/Toasts/Toasts'
 import { momentary } from './momentary'
@@ -10,6 +10,8 @@ import { POST_CATEGORIES } from './catalog'
 
 export interface MidiBinding { kind: 'cc' | 'note'; ch: number; num: number }
 type Cmd = { type: string; value?: unknown }
+/** What comes back undoes the command's side effects (a look switches the Auto VJ off), for a pad let go. */
+export type Dispatch = (cmd: Cmd) => void | (() => void)
 
 export interface MidiTarget {
   id: string
@@ -72,6 +74,10 @@ export const MIDI_TARGETS: MidiTarget[] = [
 
 const STORAGE_KEY = 'djtographikz-midi'
 const TRIGGER_GROUPS = new Set(['Trigger', 'Look Bank'])
+/** What the clock parser reads: only these are filtered by port. */
+const TRANSPORT = new Set([MIDI_CLOCK, MIDI_START, MIDI_CONTINUE, MIDI_STOP, MIDI_SONG_POSITION])
+/** The clock's port quiet for this long: another one may take over. */
+const CLOCK_PORT_MS = 1500
 const isTrigger = (t: MidiTarget) => TRIGGER_GROUPS.has(t.group)
 
 class MidiEngine {
@@ -80,12 +86,15 @@ class MidiEngine {
   private reverse = new Map<string, MidiTarget>()
   private learnTarget: string | null = null
   private listeners = new Set<() => void>()
-  private dispatch: ((cmd: Cmd) => void) | null = null
+  private dispatch: Dispatch | null = null
   private engine: Engine | null = null
   /** last value per trigger binding, for CC-as-button edge detection */
   private lastCcValue = new Map<string, number>()
   /** a clock has ticked at least once — notify the UI the first time only */
   private clockSeen = false
+  /** the one port the clock is read from (null: none yet), and its last F8 or Start */
+  private clockPort: string | null = null
+  private clockPortAt = 0
   private notifyQueued = false
   private warned = false
 
@@ -98,7 +107,7 @@ class MidiEngine {
     this.rebuildReverse()
   }
 
-  async start(engine: Engine, dispatch: (cmd: Cmd) => void) {
+  async start(engine: Engine, dispatch: Dispatch) {
     this.engine = engine
     this.dispatch = dispatch
     if (!this.supported || this.access) { this.notify(); return }
@@ -112,8 +121,14 @@ class MidiEngine {
           if (input.state === 'connected') {
             this.deviceNames.push(input.name || 'MIDI in')
             input.onmidimessage = this.onMessage
-          } else {
+          } else if (input.onmidimessage) {
+            // Only as it goes: a gone port stays in the map, and this runs on every
+            // event of the others. The note-off of a pad held on it never comes, and
+            // a CC left "pressed" would swallow the first press after the replug.
             input.onmidimessage = null
+            momentary.releaseWhere('midi:')
+            this.lastCcValue.clear()
+            if (input.id === this.clockPort) this.clockPortAt = -Infinity
           }
         })
         this.notify()
@@ -142,6 +157,27 @@ class MidiEngine {
     console.warn('[MIDI] handler error', err)
   }
 
+  /**
+   * Two ports sending clock (mixer and DJ software, one device with two ports)
+   * used to interleave their ticks: double tempo, or none. The first F8 or
+   * Start picks the source; another port gets in once that one is quiet or gone.
+   */
+  private fromClockPort(port: string, raw: number, at: number): boolean {
+    const claims = raw === MIDI_CLOCK || raw === MIDI_START
+    if (port !== this.clockPort) {
+      // nobody followed yet: a song position ahead of the first tick still counts
+      if (!claims) return this.clockPort === null
+      if (this.clockPort !== null) {
+        if (at - this.clockPortAt < CLOCK_PORT_MS) return false
+        // only here: the same port after a pause keeps the tempo it last sent
+        this.engine!.audioAnalyzer.midiClock.reset()
+      }
+      this.clockPort = port
+    }
+    if (claims) this.clockPortAt = at
+    return true
+  }
+
   private handle(e: MIDIMessageEvent) {
     const data = e.data
     if (!data || data.length < 1) return
@@ -156,6 +192,7 @@ class MidiEngine {
         // The port's own timestamp is measured closer to the wire than the
         // moment this callback got scheduled; fall back when it is absent.
         const at = e.timeStamp || performance.now()
+        if (TRANSPORT.has(raw) && !this.fromClockPort((e.target as MIDIInput | null)?.id ?? '', raw, at)) return
         this.engine.audioAnalyzer.midiClock.onByte(raw, at, data[1] ?? 0, data[2] ?? 0)
         if (raw === MIDI_CLOCK && !this.clockSeen) {
           this.clockSeen = true
@@ -214,11 +251,12 @@ class MidiEngine {
 
       const cmd = target.toCmd(1, this.engine)
       if (!cmd) return
+      let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = this.engine.createPreset('prima del richiamo')
         const engine = this.engine
         momentary.press(`midi:${bkey}`, () => {
-          try { engine.applyPreset(before) } catch (err) { this.warnOnce(err) }
+          try { engine.applyPreset(before); restoreVj?.() } catch (err) { this.warnOnce(err) }
         })
       } else if (target.hold === 'toggle') {
         const engine = this.engine
@@ -232,7 +270,7 @@ class MidiEngine {
           } catch (err) { this.warnOnce(err) }
         })
       }
-      this.dispatch(cmd)
+      restoreVj = this.dispatch(cmd)
     } else {
       // Faders: notes act as 0/1 switches, CC passes through. A sweep is
       // hundreds of messages a second and every one rebuilt the engine

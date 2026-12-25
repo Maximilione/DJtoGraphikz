@@ -1,14 +1,13 @@
 import type { Engine } from '@engine/Engine'
 import { readJson, writeJson } from './storage'
 import { momentary } from './momentary'
-import { MIDI_TARGETS, type MidiTarget } from './midi'
+import { MIDI_TARGETS, type Dispatch, type MidiTarget } from './midi'
 import { GamepadTracker, bindingKey, type GpBinding, type GpEvent, type GpFrame } from './gamepadLogic'
 
 // Gamepad as a VJ pad: same targets, same hold = momentary as MIDI. Bindings
 // are by button/axis index, whichever pad sends them. The rAF loop runs only
 // while at least one pad is connected.
 
-type Cmd = { type: string; value?: unknown }
 const STORAGE_KEY = 'djtographikz-gamepad'
 const TRIGGER_GROUPS = new Set(['Trigger', 'Look Bank'])
 const isTrigger = (t: MidiTarget) => TRIGGER_GROUPS.has(t.group)
@@ -18,7 +17,7 @@ class GamepadEngine {
   private reverse = new Map<string, MidiTarget>()
   private learnTarget: string | null = null
   private listeners = new Set<() => void>()
-  private dispatch: ((cmd: Cmd) => void) | null = null
+  private dispatch: Dispatch | null = null
   private engine: Engine | null = null
   private tracker = new GamepadTracker()
   private raf = 0
@@ -33,7 +32,7 @@ class GamepadEngine {
     this.rebuildReverse()
   }
 
-  start(engine: Engine, dispatch: (cmd: Cmd) => void) {
+  start(engine: Engine, dispatch: Dispatch) {
     this.engine = engine
     this.dispatch = dispatch
     if (!this.supported || this.started) { this.notify(); return }
@@ -115,13 +114,14 @@ class GamepadEngine {
       if (!e.pressed) return
       const cmd = target.toCmd(1, engine)
       if (!cmd) return
+      let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = engine.createPreset('prima del richiamo')
-        momentary.press(`pad:${key}`, () => engine.applyPreset(before))
+        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() })
       } else if (target.hold === 'toggle') {
         momentary.press(`pad:${key}`, () => { const back = target.toCmd(1, engine); if (back) dispatch(back) })
       }
-      dispatch(cmd)
+      restoreVj = dispatch(cmd)
     } else {
       const cmd = target.toCmd(e.value, engine)
       if (cmd) dispatch(cmd)
