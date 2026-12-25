@@ -77,6 +77,10 @@ function savePresetsToStorage(presets: Preset[]): boolean {
 // shortcut: lost on restart, by design (quota); persist to disk if asked for.
 let kept: { draft: Sequence; index: number } | null = null
 
+// each removal has its own toast and its own undo: the row below slides under
+// the pointer, and a key made of the index merged two deletions into one
+let removals = 0
+
 function PresetPanelImpl({ engine, player }: PresetPanelProps) {
   const { sequences, persist, playingSeq, stepIndex, playing, step, stop: stopSequence, next: seqNext, prev: seqPrev } = player
   const [tab, setTab] = useState<'presets' | 'playlist' | 'plugin'>('presets')
@@ -143,13 +147,13 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
     setPresets(next)
     // A preset carries the whole engine state, custom shader included, and it
     // used to vanish with no confirmation and no way back.
-    pushToast(`Preset "${removed?.name ?? ''}" eliminato`, `preset-del-${index}`, {
+    pushToast(`Preset "${removed?.name ?? ''}" eliminato`, `preset-del-${++removals}`, {
       label: 'Annulla',
       fn: () => {
         const cur = presetsRef.current
         const at = Math.min(index, cur.length)
         const back = [...cur.slice(0, at), removed, ...cur.slice(at)]
-        if (savePresetsToStorage(back)) setPresets(back)
+        if (savePresetsToStorage(back)) { presetsRef.current = back; setPresets(back) }
       },
     })
   }, [presets])
@@ -371,7 +375,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
     if (!persist(next)) return
     setEditingIndex(indexAfterRemoval(editingIndex, i))   // only now: a refused write removed nothing
     pushToast(`Scaletta "${removed?.name ?? ''}" eliminata (${removed?.steps.length ?? 0} passi)`,
-      `seq-del-${i}`, {
+      `seq-del-${++removals}`, {
         label: 'Annulla',
         fn: () => {
           const cur = sequencesRef.current
