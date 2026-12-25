@@ -14,6 +14,7 @@ import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import http from 'http'
+import vm from 'vm'
 import assert from 'assert'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -38,7 +39,8 @@ await build({
 const { setupRemoteServer } = createRequire(import.meta.url)(bundle)
 const origLog = console.log
 console.log = () => {}
-setupRemoteServer({ webContents: { send() {} } })
+const cmds = []
+setupRemoteServer({ webContents: { send: (_ch, c) => cmds.push(c) } })
 await new Promise(r => setTimeout(r, 300))
 console.log = origLog
 const base = handle['remote:info']().url.replace(/\/$/, '').replace(/\/\/[^:]+:/, '//127.0.0.1:')
@@ -153,12 +155,122 @@ await check('/looks: solo il banco, senza cataloghi; 401 senza token', async () 
   assert.equal(s.frames.filter(f => f.event === 'state').at(-1).data.looksRev, r.body.looksRev)
 })
 
+await check('console muta da 5 s: avviso su stream e /state, comandi sempre inoltrati; via appena riparte', async () => {
+  const last = () => s.frames.filter(f => f.event === 'audio').at(-1).data
+  emit('audio:data', { bpm: 128, energy: 0.5, beatPulse: 0 })
+  await sleep(200)
+  assert.equal(last().stopped, false)
+  await sleep(4000)
+  assert.equal(last().stopped, false, 'una pausa di 4 s (shader pesante) non e\' un allarme')
+  await sleep(2100)
+  assert.equal(last().stopped, true)
+  assert.equal((await getJson('/state', token)).body.stopped, true)
+  const r = await fetch(base + '/cmd', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify({ type: 'blackout', value: true }) })
+  assert.equal(r.status, 200)
+  assert.equal(cmds.at(-1)?.type, 'blackout', 'BLACK passa comunque')
+  emit('audio:data', { bpm: 128, energy: 0.5, beatPulse: 0 })
+  await sleep(250)
+  assert.equal(last().stopped, false)
+})
+
+await check('troppi stream: escono prima quelli del telefono che riconnette, non quello sano di un altro', async () => {
+  const r = await fetch(base + '/pair', { method: 'POST', body: JSON.stringify({ code: handle['remote:info']().code }) })
+  const other = (await r.json()).token, mine = []
+  for (let i = 0; i < 10; i++) mine.push(await stream('/live?token=' + other))
+  await sleep(50)
+  assert.ok(!s.closed, 'chiuso lo stream sano dell\'altro telefono')
+  assert.ok(mine[0].closed && mine[2].closed && !mine[3].closed, 'usciti i tre piu\' vecchi dei suoi')
+  for (const m of mine) m.req.destroy()
+})
+
 await check('telefono scollegato dal computer: lo stream si chiude entro un secondo', async () => {
   handle['remote:reset']()
   await sleep(1300)
   assert.ok(s.closed, 'stream ancora aperto dopo il reset')
   const r = await stream('/live?token=' + token)
   assert.equal(r.status, 401); r.req.destroy()
+})
+
+// ---- the page's own logic, taken from the file and run on a stub DOM ----
+const PAGE = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+/** A top-level function of the page, as written there */
+const fn = name => {
+  const m = new RegExp(`^(async )?function ${name}\\((.*}|[\\s\\S]*?\\n})$`, 'm').exec(PAGE)
+  assert.ok(m, `${name} non trovata nella pagina`)
+  return m[0]
+}
+const page = (names, globals) => {
+  const ctx = vm.createContext({ setTimeout, clearTimeout, Date, ...globals })
+  vm.runInContext(names.map(fn).join('\n'), ctx)
+  return ctx
+}
+
+await check('schermata del codice: senza token il poll non chiede nulla (un 401 ricarica la pagina)', async () => {
+  let asked = 0
+  const p = page(['poll'], { polling: false, wantPoll: false, token: '', document: { hidden: false }, es: null, liveOk: () => false, pollOnce: async () => { asked++ } })
+  await p.poll(); assert.equal(asked, 0)
+  p.token = 'x'; await p.poll(); assert.equal(asked, 1)
+})
+
+await check('slider: il valore del rilascio non sorpassa quello ancora in volo', async () => {
+  let inFlight = 0, most = 0, ok = true
+  const got = []
+  const p = page(['slide', 'flush', 'fire'], {
+    timers: {}, pending: {}, flying: {}, rush: {},
+    // 0.4 is the packet the wifi had to retransmit
+    send: async c => { most = Math.max(most, ++inFlight); await sleep(c === 0.4 ? 300 : 5); got.push(c); inFlight--; return ok },
+  })
+  p.slide('m', 0.4); await sleep(120)
+  p.flush('m', 1); p.slide('m', 0.6); p.flush('m', 0.9)
+  await sleep(400)
+  assert.deepEqual(got, [0.4, 0.9], 'in ordine, e solo l\'ultimo rilascio')
+  got.length = 0; ok = false
+  p.flush('m', 0.4); p.slide('m', 0.5); await sleep(150); p.flush('m', 1)
+  await sleep(300)
+  assert.deepEqual(got, [0.4, 1], 'anche l\'invio del rilascio conta come in volo, e uno fallito non blocca il successivo')
+  assert.equal(most, 1, 'mai due richieste insieme per lo stesso slider')
+  got.length = 0
+  p.flush('m', 0.7); assert.equal(inFlight, 1, 'senza nulla in volo il rilascio parte subito')
+  await sleep(50); assert.deepEqual(got, [0.7])
+})
+
+await check('stream muto da 3 s: conta come primo errore, uno sano no', async () => {
+  const log = []
+  const p = page(['poll', 'liveOk'], {
+    polling: false, wantPoll: false, token: 'x', document: { hidden: false }, es: { readyState: 1 }, esAt: Date.now() - 3100,
+    dropLive: () => log.push('drop'), live: () => log.push('live'), conn: ok => log.push(ok), pollOnce: async () => { log.push('state') },
+  })
+  await p.poll(); assert.deepEqual(log, ['drop', false, 'live', 'state'])
+  log.length = 0; p.esAt = Date.now(); await p.poll(); assert.deepEqual(log, [])
+  p.es = null; await p.poll(); assert.deepEqual(log, ['state'], 'senza stream (pagina appena tornata visibile) nessun errore')
+})
+
+await check('miniature: prima subito, poi 30 s di pausa, anche dopo un errore; a mappa vuota nessuna pausa', async () => {
+  let now = 1e12, asked = 0, map = {}, limit = 0
+  const p = page(['refreshThumbs'], {
+    Date: { now: () => now }, THUMBS_EVERY_MS: Number(/THUMBS_EVERY_MS = (\d+)/.exec(PAGE)?.[1]),
+    thumbsFetching: false, thumbsAt: 0, thumbs: {}, thumbsRev: -1, auth: () => ({}), paintThumbs() {},
+    tfetch: async (_u, _o, ms) => { asked++; limit = ms; if (!map) throw new Error('rete'); return { status: 200, json: async () => ({ thumbs: map }) } },
+  })
+  await p.refreshThumbs(0); assert.equal(asked, 1)
+  map = { a: 'x' }; await p.refreshThumbs(1); assert.equal(asked, 2, 'app appena avviata: la mappa vera arriva subito')
+  await p.refreshThumbs(2); assert.equal(asked, 2); assert.equal(p.thumbsRev, 1, 'resta indietro, quindi si recupera')
+  now += 30000; map = null; await p.refreshThumbs(2); assert.equal(asked, 3)
+  now += 29999; await p.refreshThumbs(2); assert.equal(asked, 3, 'dopo un errore non riparte subito')
+  now += 1; map = { a: 'x' }; await p.refreshThumbs(2); assert.equal(asked, 4); assert.equal(p.thumbsRev, 2)
+  assert.equal(limit, 20000)
+})
+
+await check('CONSOLE FERMA e COLLEGAMENTO PERSO: una riga sola, vince il collegamento', async () => {
+  const nodes = {}
+  const $ = id => nodes[id] ??= { hidden: true, textContent: '', cls: {}, classList: { toggle: (c, v) => { nodes[id].cls[c] = v } } }
+  const p = page(['conn', 'setStopped', 'lostLine', 'setText'], { $, connFails: 0, stopped: false })
+  const line = () => $('lost').hidden ? '' : $('lostt').textContent
+  p.conn(true); p.setStopped(false); assert.equal(line(), '')
+  p.setStopped(true); assert.equal(line(), 'CONSOLE FERMA'); assert.equal(nodes.wall.cls.lost, true)
+  p.conn(false); assert.equal(line(), 'CONSOLE FERMA'); p.conn(false); assert.equal(line(), 'COLLEGAMENTO PERSO')
+  p.conn(true); assert.equal(line(), 'CONSOLE FERMA')
+  p.setStopped(undefined); assert.equal(line(), ''); assert.equal(nodes.wall.cls.lost, false)
 })
 
 rmSync(out, { recursive: true, force: true })

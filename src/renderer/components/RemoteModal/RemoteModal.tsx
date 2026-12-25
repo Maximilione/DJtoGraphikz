@@ -9,37 +9,49 @@ interface RemoteModalProps {
 
 /** QR + pairing code for the phone remote. Server runs in the main process. */
 export function RemoteModal({ onClose }: RemoteModalProps) {
-  type Info = { url: string; code: string; obsUrl: string; phones?: number }
+  type Info = { url: string; urls?: string[]; code: string; obsUrl: string; phones?: number }
   const [info, setInfo] = useState<Info | null>(null)
   const [qr, setQr] = useState('')
   const [copied, setCopied] = useState(false)
+  // More than one network up: the address picked by hand, kept across the 3 s
+  // refresh and a new code, dropped only while that network is gone
+  const [picked, setPicked] = useState('')
+  const url = info?.urls?.includes(picked) ? picked : info?.url ?? ''
+  const obsUrl = info?.obsUrl.replace(info.url, url) ?? ''
 
   const shown = useRef<Info | null>(null)
   const load = async (i?: Info) => {
     const data = i ?? await window.api.getRemoteInfo()
     shown.current = data
     setInfo(data)
+  }
+  const drawQr = async (to: string) => {
     // the encoder is loaded here and not with the app: a modal opened once a
     // night does not belong in the chunk every start parses
     const QRCode = (await import('qrcode')).default
     // dark on light with the standard 4-module quiet zone: inverted QRs with
     // a 1-module margin are what the picky phone cameras refuse
-    setQr(await QRCode.toDataURL(data.url, {
+    return QRCode.toDataURL(to, {
       width: 260, margin: 4,
       color: { dark: '#000000', light: '#ffffff' },
-    }))
+    })
   }
 
   const [err, setErr] = useState('')
   useEffect(() => { load().catch(e => setErr((e as Error).message)) }, [])
+  useEffect(() => {
+    if (!url) return
+    let stale = false
+    drawQr(url).then(d => { if (!stale) setQr(d) }).catch(e => setErr((e as Error).message))
+    return () => { stale = true }
+  }, [url])
   // Main changes the code by itself after too many wrong ones: a code read
   // once at mount would be a stale one on screen.
   useEffect(() => {
     const t = setInterval(() => {
       window.api.getRemoteInfo().then(d => {
         const s = shown.current
-        if (!s || s.url !== d.url) { load(d).catch(() => { /* next tick */ }); return }
-        if (s.code !== d.code || s.obsUrl !== d.obsUrl || s.phones !== d.phones) { shown.current = d; setInfo(d) }
+        if (JSON.stringify(s) !== JSON.stringify(d)) { shown.current = d; setInfo(d) }
       }).catch(() => { /* next tick */ })
     }, 3000)
     return () => clearInterval(t)
@@ -74,8 +86,21 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
         {info && (
           <>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text-secondary)' }}>
-              {info.url}
+              {url}
             </div>
+            {info.urls && info.urls.length > 1 && (
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                Il telefono non apre la pagina? Questo computer è su più reti, prova un altro indirizzo:
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'center', marginTop: '6px' }}>
+                  {info.urls.filter(u => u !== url).map(u => (
+                    <button key={u} className="btn btn-secondary btn-sm" style={{ fontFamily: 'var(--font-mono)' }}
+                      title="Rifà il QR e l'indirizzo per OBS su questa rete" onClick={() => setPicked(u)}>
+                      {new URL(u).hostname}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div style={{
               fontFamily: 'var(--font-mono)', fontSize: '34px', fontWeight: 700,
               letterSpacing: '8px', color: 'var(--accent)',
@@ -90,16 +115,16 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
             <div style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', gap: '6px', alignItems: 'center', maxWidth: '100%' }}>
               <span style={{ whiteSpace: 'nowrap' }}>OBS / browser:</span>
               <span
-                title={info.obsUrl}
+                title={obsUrl}
                 style={{ fontFamily: 'var(--font-mono)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
               >
-                {info.obsUrl}
+                {obsUrl}
               </span>
               <button
                 className="btn btn-secondary btn-sm"
                 title="Copia l'indirizzo da incollare in OBS come Browser Source"
                 onClick={() => {
-                  navigator.clipboard.writeText(info.obsUrl).then(() => {
+                  navigator.clipboard.writeText(obsUrl).then(() => {
                     setCopied(true)
                     setTimeout(() => setCopied(false), 1500)
                   }).catch(console.error)
