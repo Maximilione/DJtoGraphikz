@@ -416,4 +416,23 @@ assert.equal(ph1.bpm, 140)
   // gain at 0 is the operator muting the input: shut, and no division by zero
   assert.equal(gateStep(false, 0, 0, 0), false)
 }
+
+// 22. gate shut (channel muted, cable out) with the input open: the operator's tempo keeps
+// turning as it does with no input at all; Auto has no tempo of its own and stays still
+for (const [mode, bpm, min, max] of [['manual', 150, 24, 26], ['tap', 150, 24, 26], ['auto', 150, 0, 0]]) {
+  reset(); level = 0; a = new AudioAnalyzer(); await a.start(undefined); a.setBpmMode(mode); a.setManualBpm(bpm)
+  let beats = 0, still = true, wraps = 0, last = 0
+  for (let i = 0; i < 600; i++) {
+    clock += 1000 / 60; const d = a.update()
+    if (d.beatDetected) beats++
+    if (d.barPhase !== 0) still = false
+    if (d.barPhase < last) wraps++
+    last = d.barPhase
+  }
+  assert.ok(beats >= min && beats <= max, `${mode}, ingresso muto per 10 s: ${beats} battiti, attesi ${min}-${max}`)
+  assert.equal(still, mode === 'auto', `${mode}, ingresso muto: fase ${still ? 'ferma' : 'in moto'}`)
+  if (mode !== 'auto') assert.equal(wraps, 6, 'una battuta ogni quattro battiti')
+  a.stop()
+}
+level = 0.5
 console.log('audio recovery ok')

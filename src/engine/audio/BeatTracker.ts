@@ -216,7 +216,18 @@ export class BeatTracker {
     if (!active) {
       this.f2 = this.f1
       this.f1 = flux
-      return { flux, beat: false, beatPhase: this.phase, barPhase: (this.beatIndex + this.phase) / 4, acfBpm: this.acfBpm, acfConfidence: this.acfConfidence }
+      // the operator's tempo (or a clock's) needs no signal: the grid keeps turning.
+      // lastBeatAt stays put, so the first strong onset back can still re-anchor it.
+      let beat = false
+      if (this.externalBpm > 0 && !this.externalIsGuess) {
+        this.phase += (dt / 1000) * (this.externalBpm / 60)
+        while (this.phase >= 1) {
+          this.phase -= 1
+          this.beatIndex = (this.beatIndex + 1) % 4
+          beat = true
+        }
+      }
+      return { flux, beat, beatPhase: this.phase, barPhase: (this.beatIndex + this.phase) / 4, acfBpm: this.acfBpm, acfConfidence: this.acfConfidence }
     }
 
     // --- onset envelopes on the fixed grid (timestamp-accurate) ---
