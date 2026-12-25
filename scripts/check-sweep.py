@@ -29,6 +29,20 @@ def session_text(log) -> str:
 
 WHITE_MEAN, BLACK_MEAN, FLAT_STD = 0.92, 0.015, 0.006
 SETTLE_MS = 1200000
+SLOW_FPS = 30   # a warning only: the GPU changes from machine to machine
+ROW = re.compile(r"\[Sweep\] kind=(\w+) id=(\S+) mean=([\d.]+) std=([\d.]+) bright=([\d.]+) fps=(\d+)(?:.*? now=([^/\s]+))?")
+
+
+def verdict(kind: str, ident: str, mean: float, std: float, fps: int, now: str) -> str:
+    """Why this measure fails, or an empty string"""
+    if kind == "effect" and now and now != ident:
+        return "ALTRO"    # setEffect was ignored or queued: these are another effect's pixels
+    if fps == 0:
+        return "FERMO"
+    # black = dark AND no structure; a thin-line effect at rest is dark
+    # with structure (std 0.05 on a 0.01 mean) and reads fine on a wall
+    return ("BIANCO" if mean > WHITE_MEAN else "NERO" if mean < BLACK_MEAN and std < 0.02
+            else "PIATTO" if std < FLAT_STD else "")
 
 
 def main() -> int:
@@ -56,7 +70,7 @@ def main() -> int:
     # the newest log only: two runs back to back must not be read as one
     logs = sorted((p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.stat().st_mtime >= started), key=lambda p: p.stat().st_mtime)
     text = (session_text(logs[-1]) if logs else "") + proc.stdout
-    rows = re.findall(r"\[Sweep\] kind=(\w+) id=(\S+) mean=([\d.]+) std=([\d.]+) bright=([\d.]+) fps=(\d+)", text)
+    rows = ROW.findall(text)
     noprobe = re.findall(r"\[Sweep\] kind=(\w+) id=(\S+) NOPROBE", text)
     done = "[Sweep] done" in text
     # the sweep itself threw: say what, instead of a generic 'INTERROTTO'
@@ -72,21 +86,23 @@ def main() -> int:
         return 1
     bad = []
     dark = []
-    for kind, ident, mean, std, bright, fps in rows:
-        mean, std, bright = float(mean), float(std), float(bright)
-        # black = dark AND no structure; a thin-line effect at rest is dark
-        # with structure (std 0.05 on a 0.01 mean) and reads fine on a wall
-        flag = ("BIANCO" if mean > WHITE_MEAN else "NERO" if mean < BLACK_MEAN and std < 0.02
-                else "PIATTO" if std < FLAT_STD else "")
+    slow = []
+    for kind, ident, mean, std, bright, fps, now in rows:
+        mean, std, bright, fps = float(mean), float(std), float(bright), int(fps)
+        flag = verdict(kind, ident, mean, std, fps, now)
         if flag:
-            bad.append((flag, kind, ident, mean, std))
+            bad.append((flag, kind, ident, mean, std, f"  in onda: {now}" if flag == "ALTRO" else ""))
         elif mean < BLACK_MEAN:
             dark.append((kind, ident, mean, std))
+        if 0 < fps < SLOW_FPS:
+            slow.append((kind, ident, fps))
     print(f"{len(rows)} misure, sweep {'completo' if done else 'INTERROTTO'}, {len(noprobe)} senza risposta")
-    for flag, kind, ident, mean, std in bad:
-        print(f"  {flag:7} {kind:6} {ident:40} media={mean:.3f} std={std:.3f}")
+    for flag, kind, ident, mean, std, why in bad:
+        print(f"  {flag:7} {kind:6} {ident:40} media={mean:.3f} std={std:.3f}{why}")
     for kind, ident, mean, std in dark:
         print(f"  scuro   {kind:6} {ident:40} media={mean:.3f} std={std:.3f}  (struttura visibile, non fallisce)")
+    for kind, ident, fps in slow:
+        print(f"  lento   {kind:6} {ident:40} {fps} fps  (non fallisce)")
     worst = max(rows, key=lambda r: float(r[2]))
     print(f"  piu' chiaro: {worst[0]} {worst[1]} media={worst[2]}  ·  piu' scuro: " +
           "{0} {1} media={2}".format(*min(rows, key=lambda r: float(r[2]))))
