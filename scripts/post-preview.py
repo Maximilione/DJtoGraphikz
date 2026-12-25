@@ -13,13 +13,19 @@ same as shader-preview.py does for effects.
 A '_card.png' is written alongside the first time, as the undistorted
 reference to compare every post screenshot against.
 """
+import atexit
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+# one folder per process, as in shader-preview.py: two runs at once must not share a page
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="djg-post-preview-"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 # post id -> .frag basename (all live in src/engine/shaders/)
@@ -259,7 +265,7 @@ if (!CFG.post) {
 gl.finish();
 </script></body></html>"""
     html = html.replace("__CFG__", json.dumps(cfg))
-    page = pathlib.Path(f"/tmp/djg-post-preview-{post_id or 'card'}.html")
+    page = TMP / f"{post_id or 'card'}.html"
     page.write_text(html)
     return page
 
