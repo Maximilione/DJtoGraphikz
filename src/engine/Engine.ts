@@ -261,6 +261,8 @@ export interface OverlayItem {
   _isGif?: boolean
   _isVideo?: boolean
   _video?: HTMLVideoElement
+  /** Stops listening for the source going away (console only, see watchVideoOverlay) */
+  _unwatch?: () => void
   _gifFrames?: GifFrame[]
   _gifFrameIndex?: number
   _gifLastAdvance?: number
@@ -3136,9 +3138,29 @@ export class Engine {
           gifSync: overlay.gifSync, displace: overlay.displace, source,
         })
       } catch (_) {}
+      this.watchVideoOverlay(overlay, video, source.kind)
     }
 
     return overlay
+  }
+
+  /**
+   * Webcam unplugged, or a file gone after it started: the overlay stayed on the
+   * wall frozen on its last frame, with no word in the UI. Hide it (the outputs
+   * follow) and let App say so — it listens for `djg:overlay-lost`.
+   */
+  private watchVideoOverlay(overlay: OverlayItem, video: HTMLVideoElement, kind: 'webcam' | 'video') {
+    const track = kind === 'webcam' ? (video.srcObject as MediaStream).getVideoTracks()[0] : undefined
+    const target: EventTarget = track ?? video
+    const type = kind === 'webcam' ? 'ended' : 'error'
+    const lost = () => {
+      overlay._unwatch?.()
+      this.updateOverlay(overlay.id, { visible: false })
+      window.dispatchEvent(new CustomEvent('djg:overlay-lost', { detail: { name: overlay.name, kind } }))
+    }
+    overlay._unwatch = () => { target.removeEventListener(type, lost); overlay._unwatch = undefined }
+    target.addEventListener(type, lost)
+    if (track?.readyState === 'ended' || video.error) lost()   // already gone while it was starting
   }
 
   /**
@@ -3236,6 +3258,7 @@ export class Engine {
 
   /** Full media teardown — leaked webcam tracks keep the camera hot all night */
   private teardownOverlay(overlay: OverlayItem) {
+    overlay._unwatch?.()   // first: stopping the source below is not losing it
     const video = overlay._video
     if (video) {
       video.pause()

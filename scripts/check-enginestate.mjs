@@ -6,7 +6,7 @@
  * projector: malformed effectParams, an effect id off the prototype, a scene
  * whose params landed on the outgoing effect, a transition read live, a look
  * that changed post/colours without telling the output, a lost GL context.
- * ~10 s.
+ * ~30 s.
  *
  *     yarn check:enginestate
  */
@@ -268,6 +268,33 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.removeOverlay(o.id)
     }
 
+    // --- webcam unplugged / video file gone while on air: hidden and announced once, by the console only
+    const streamOf = () => { const c = document.createElement('canvas'); c.width = c.height = 16; c.getContext('2d')!.fillRect(0, 0, 16, 16); return c.captureStream(30) }
+    if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {} })
+    navigator.mediaDevices.getUserMedia = async () => streamOf()
+    const srcOf = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
+    const lost: any[] = []
+    window.addEventListener('djg:overlay-lost', (e: any) => lost.push(e.detail))
+    const end = (o: any) => o.source.kind === 'webcam' ? o._video.srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended')) : o._video.dispatchEvent(new Event('error'))
+    // no file protocol here: a src that "loads" is a stream
+    Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...srcOf, set(this: HTMLMediaElement) { this.srcObject = streamOf() } })
+    try {
+      for (const source of [{ kind: 'webcam' }, { kind: 'video', path: '/x/a.mp4' }]) {
+        const o = await eng.addVideoOverlay('sorgente', source)
+        end(o); end(o)
+        ok(o.visible === false && lost.length === 1 && lost[0].name === 'sorgente' && lost[0].kind === source.kind, source.kind + ' persa: visibile ' + o.visible + ', avvisi ' + JSON.stringify(lost))
+        lost.length = 0
+        eng.removeOverlay(o.id)
+        const p = await eng.addVideoOverlay('tolta', source), track = p._video.srcObject.getVideoTracks()[0], video = p._video
+        eng.removeOverlay(p.id)
+        track.dispatchEvent(new Event('ended')); video.dispatchEvent(new Event('error'))
+        const r = await out.addVideoOverlay('uscita', source, 'r' + source.kind)
+        end(r)
+        ok(!lost.length && r.visible, source.kind + ': avviso per un overlay tolto o dalla finestra di uscita ' + JSON.stringify(lost))
+        out.removeOverlay(r.id)
+      }
+    } finally { Object.defineProperty(HTMLMediaElement.prototype, 'src', srcOf) }
+
     // --- timing on a clock moved by hand: 60 Hz, no awaits, so the real rAF cannot slip a frame in
     const realNow = performance.now.bind(performance)
     const run = (seconds: number, step: () => void) => {
@@ -357,7 +384,7 @@ app.whenReady().then(async () => {
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })
   })
-  setTimeout(() => app.quit(), 60000)
+  setTimeout(() => app.quit(), 120000)
   await win.loadFile(path.join(__dirname, 'index.html'))
 })
 `)
