@@ -115,6 +115,28 @@ check('a corrupt cache is thrown away, not parked forever', () => {
   assert.equal(ls.getItem('djtographikz-fx-thumbs'), null)
 })
 
+// ---- to disk, not just to Chromium's memory ----
+{
+  let flushes = 0
+  const settle = () => new Promise(r => setTimeout(r, 650))
+  globalThis.localStorage = fakeStorage()
+  globalThis.window = { api: { flushStorage: () => { flushes++ } } }
+  await settle() // whatever the checks above left pending
+  flushes = 0
+  storage.writeJsonText('djtographikz-settings', '{}')
+  await settle()
+  check('the session snapshot does not flush', () => assert.equal(flushes, 0))
+  for (let i = 0; i < 5; i++) storage.writeJson('djtographikz-looks', [i])
+  assert.equal(flushes, 0)
+  await settle()
+  check('a burst of saves flushes once', () => assert.equal(flushes, 1))
+  localStorage.full = true
+  storage.writeJson('djtographikz-looks', [1])
+  await settle()
+  check('a failed save does not flush', () => assert.equal(flushes, 1))
+  delete globalThis.window
+}
+
 // ---- slots ----
 check('more slots than SLOTS are padded, never truncated', () => {
   const twenty = Array.from({ length: 20 }, (_, i) => look(i))

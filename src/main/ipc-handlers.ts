@@ -295,6 +295,9 @@ export function setupIpcHandlers(
   ensureDirs()
   void sweepTmp()
 
+  // What the user just saved, on disk now: Chromium batches localStorage for minutes
+  ipcMain.on('storage:flush', e => e.sender.session.flushStorageData())
+
   // Soundcheck (P3): free bytes on the volume that holds the user data
   ipcMain.handle('disk:free', async () => {
     const s = await statfs(USER_DATA_DIR)

@@ -54,12 +54,28 @@ export function readJson<T>(key: string, fallback: T, quarantine = true): T {
   }
 }
 
-/** false = nothing was written. Callers must not show what they did not save. */
-export function writeJson(key: string, value: unknown): boolean {
-  return writeJsonText(key, JSON.stringify(value))
+/**
+ * setItem only reaches Chromium's memory: the commit to disk is rate limited,
+ * and the session snapshot spends that budget for every other key too. A look
+ * saved in the middle of a set was still not on disk 20 s later, and a power
+ * cut took it away after the "salvato" toast. One flush per burst of saves.
+ */
+const FLUSH_AFTER_MS = 500
+let flushTimer: ReturnType<typeof setTimeout> | undefined
+function flushSoon() {
+  clearTimeout(flushTimer)
+  // globalThis: the offline suites run without a window
+  flushTimer = setTimeout(() => globalThis.window?.api?.flushStorage?.(), FLUSH_AFTER_MS)
 }
 
-/** writeJson for a caller that already has the string (the session snapshot compares it first). */
+/** false = nothing was written. Callers must not show what they did not save. */
+export function writeJson(key: string, value: unknown): boolean {
+  if (!writeJsonText(key, JSON.stringify(value))) return false
+  flushSoon()
+  return true
+}
+
+/** writeJson for a caller that already has the string (the session snapshot compares it first). No flush to disk: see flushSoon. */
 export function writeJsonText(key: string, json: string): boolean {
   try {
     localStorage.setItem(key, json)

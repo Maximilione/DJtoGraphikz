@@ -37,6 +37,9 @@ const api = {
   },
   openReleasesPage: () => ipcRenderer.send('update:open'),
 
+  /** localStorage to disk now, instead of when Chromium gets round to it */
+  flushStorage: () => ipcRenderer.send('storage:flush'),
+
   // Session log (bug reports without a terminal)
   getLogPath: (): Promise<string> => ipcRenderer.invoke('log:path'),
   openLogFolder: () => ipcRenderer.send('log:open'),
