@@ -15,15 +15,22 @@ simulation pass and ping-ponged into a half-float buffer for t*60 frames
 before the visible pass is drawn, the same way the Engine runs it.
 Override iterations-per-frame and buffer scale with DJG_ITERS / DJG_SCALE.
 """
+import atexit
 import base64
 import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+# one folder per process: two runs at once (worktrees, agents) used to overwrite
+# each other's page and shoot the wrong shader. Kept until exit, main() rereads it
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="djg-preview-"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 ATLAS = {"Hero0": "toku-hero-0.png", "Hero1": "toku-hero-1.png", "Hero2": "toku-hero-2.png",
          "Foot": "toku-foot.png", "Hand": "toku-hand.png", "Robo": "toku-robo.png", "Kaiju": "toku-kaiju.png",
          "Tube": "toku-tube.png", "Teeth": "toku-teeth.png"}
@@ -67,7 +74,7 @@ def pipes_texture(t: float) -> list[float] | None:
     """pipes reads its pipework from a float texture the Engine builds once a
     frame (src/engine/pipesWalk.ts): run the same module through node so the
     preview draws the same pipes the app would at this time."""
-    js = pathlib.Path("/tmp/djg-pipesWalk.cjs")
+    js = TMP / "pipesWalk.cjs"
     subprocess.run([str(REPO / "node_modules/.bin/esbuild"), str(REPO / "src/engine/pipesWalk.ts"),
                     "--format=cjs", f"--outfile={js}", "--log-level=error"], check=True, timeout=60)
     out = subprocess.run(["node", "-e", f"const w=require('{js}');const a=new Float32Array(w.PIPES_TEX_WIDTH*4);"
@@ -394,7 +401,7 @@ gl.finish();
 </script></body></html>"""
     html = html.replace("__IMGS__", "".join(f'<img id="atlas{n}" src="{u}" style="display:none">' for n, u in cfg["atlas"].items()))
     html = html.replace("__CFG__", json.dumps(cfg)).replace("__PARAMS__", effect_params(effect))
-    page = pathlib.Path(f"/tmp/djg-preview-{effect}.html")
+    page = TMP / f"{effect}.html"
     page.write_text(html)
     return page
 

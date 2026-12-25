@@ -2,6 +2,8 @@ name: Release
 
 # Ogni tag v* compila gli installer per macOS/Windows/Linux e li pubblica
 # nella release GitHub corrispondente. Avviabile anche a mano.
+# Il push su main lancia solo `verify`: un guasto si vede prima del tag, e
+# nessun installer viene costruito.
 #
 # `verify` gira prima delle tre build: tipi e suite offline (niente GPU,
 # niente app avviata — check:output resta locale, come da CLAUDE.md), piu' il
@@ -9,6 +11,7 @@ name: Release
 # prendono il nome gli installer. Un tag con i tipi rotti non produce release.
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -39,22 +42,27 @@ jobs:
 
       - run: yarn typecheck
 
-      # suite pure (node, nessun hardware, niente app, GPU, ffmpeg o file audio):
-      # tutte le check:* di package.json tranne quelle che avviano l'app, Electron o Chrome
-      # (output, sweep, ui, dryrun, palette-use, shaders, posts, deckmix), glsl
-      # (vuole glslangValidator) e phases (vuole tracce audio)
+      # tutte le check:* di package.json tranne l'elenco, con i motivi, in cima a
+      # scripts/check-offline.mjs (app, Electron, GPU, tracce audio): una suite
+      # nuova entra da sola. Una alla volta: il runner e' piccolo e alcune
+      # suite misurano tempi
       - name: Suite offline
-        shell: bash
+        run: yarn -s check:offline
+        env:
+          DJG_CHECK_JOBS: 1
+
+      # tsc e build non leggono il GLSL: senza questo uno shader rotto arriva
+      # all'installer. Se la versione di Ubuntu rifiuta shader validi si toglie
+      # solo questo passo, check:glsl resta in locale
+      - name: Shader compilati con glslang
         run: |
-          for s in beat midiclock prodjlink storage loaders sequenza sequences autovj gif obs pixelmap \
-                   audiorecovery colorsync audiodevice gamepad plugins momentary intensity presence \
-                   lineboost pipes fxpicks simpleflow mappings phone phoneseq venues outputs reactivity \
-                   key idle palette soundcheck reel contrast buttons videodeck trackchange hap hotkeys log rateclock pairing; do
-            echo "== check:$s"; yarn -s "check:$s" || exit 1
-          done
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          yarn -s check:glsl
 
   build:
     needs: verify
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
