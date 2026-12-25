@@ -15,6 +15,7 @@
     "package:win": "electron-builder --win",
     "package:linux": "electron-builder --linux",
     "check:offline": "node scripts/check-offline.mjs",
+    "check:gates": "python3 scripts/check-gates.py",
     "check:output": "python3 scripts/check-output.py",
     "check:audiorecovery": "node scripts/check-audiorecovery.mjs",
     "check:glsl": "sh scripts/check-glsl.sh",

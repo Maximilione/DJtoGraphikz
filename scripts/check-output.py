@@ -12,6 +12,7 @@ nothing, so this looks at the pixels.
 """
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -27,7 +28,7 @@ LOG_DIR = pathlib.Path.home() / ".djtographikz" / "logs"
 def session_text(log) -> str:
     """Every file of the session `log` belongs to, in order: a full log file
     is continued in <name>-2.log, <name>-3.log (src/main/debug-log.ts)."""
-    import re  # a stray <session>-copy.log in the folder is not a file of the session
+    # a stray <session>-copy.log in the folder is not a file of the session
     parts = sorted((p for p in LOG_DIR.glob(log.name[:15] + "*.log") if re.fullmatch(r"\d{8}-\d{6}(-\d+)?\.log", p.name)),
                    key=lambda p: int(p.stem[16:] or 1))
     return "".join(p.read_text(errors="replace") for p in parts)
@@ -38,19 +39,37 @@ def newest_log(after: float):
     return max(logs, key=lambda p: p.stat().st_mtime, default=None)
 
 
+def beat_problems(beat: str, effect: str = "", custom: bool = False) -> list[str]:
+    """What the last heartbeat (Engine.health()) says is wrong: a frame full
+    of pixels proves nothing if it is another effect's."""
+    problems = []
+    m = re.search(r"\beffect=(\S+)", beat)
+    shown = m.group(1) if m else "?"
+    if effect and shown != effect:
+        problems.append(f"in onda c'e' {shown}, non {effect}")
+    if custom and not shown.endswith("(custom)"):
+        problems.append(f"in onda c'e' {shown}, non lo shader richiesto")
+    if "ctxLost=true" in beat:
+        problems.append("contesto GPU perso")
+    return problems
+
+
 def main() -> int:
     SHOT.unlink(missing_ok=True)
     started = time.time() - 1
 
     env = {**os.environ, "DJG_SELFTEST": str(SHOT)}
+    effect, custom = "", False
     if len(sys.argv) > 1:
         arg = sys.argv[1]
         if arg.endswith(".frag") or arg.endswith(".glsl"):
+            custom = True
             # the shader's SOURCE travels in the variable: the renderer cannot
             # read files, and sending it over IPC raced React mounting
             env["DJG_SELFTEST_SHADER"] = pathlib.Path(arg).read_text()
             print("shader richiesto:", arg)
         else:
+            effect = arg
             env["DJG_SELFTEST_EFFECT"] = arg
             print("effetto richiesto:", arg)
     env.pop("ELECTRON_RUN_AS_NODE", None)   # silently kills Electron
@@ -92,6 +111,7 @@ def main() -> int:
             problems.append("nessun battito dal proiettore nel log")
         else:
             print("ultimo battito:", beats[-1].split("output/health]")[-1].strip())
+            problems += beat_problems(beats[-1], effect, custom)
             if "NOSIGNAL" in beats[-1]:
                 problems.append("il proiettore segnala IN ATTESA DI SEGNALE")
             frames = [int(l.split("frames=")[1].split()[0]) for l in beats if "frames=" in l]
