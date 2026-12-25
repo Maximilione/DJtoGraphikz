@@ -10,6 +10,15 @@ app.setName('DJtoGraphikz')
 // — which reads exactly like "the beat detection is broken". Nothing here is a
 // web page that should be quiet until asked: the projector is the product.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
+// After a second crash of the GPU process (driver, heavy shader) Chromium blocks
+// WebGL for the page: the context is lost and never restored, on the console and
+// on every wall, until the app restarts. That guards a browser from hostile
+// pages; here the content is ours. The switch lifts the separate cap on GPU
+// crashes, after which there is no GPU process at all. The trade: a driver that
+// always crashes may never get Chromium's software fallback.
+app.disableDomainBlockingFor3DAPIs()
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit')
 import { join } from 'path'
 import { setupIpcHandlers } from './ipc-handlers'
 import { publishOutput, setupRemoteServer } from './remote-server'
@@ -672,6 +681,12 @@ const AUDIO_EXT = /\.(wav|mp3|m4a|aac|ogg|flac)$/i
 app.whenReady().then(async () => {
   if (!primaryInstance) return
   setupDebugLog()
+
+  // Without this a GPU crash leaves only "context LOST" in the session log, never the cause
+  app.on('child-process-gone', (_e, d) => {
+    if (quitting || d.reason === 'clean-exit') return
+    logLine('main/error', `processo ${d.type} terminato: ${d.reason} (codice ${d.exitCode})`)
+  })
 
   // A file dropped outside a drop zone navigates the window to file://...: the
   // console (engine, audio, MIDI, DMX) is gone with no crash to recover from.
