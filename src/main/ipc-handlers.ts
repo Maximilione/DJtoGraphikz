@@ -276,8 +276,8 @@ export async function readCapped(res: Response, max: number): Promise<string> {
 
 /**
  * A shader into `dir` as `name.fs`, never over a different one: two shaders
- * of the online library share a title more often than not ("Plasma"), and
- * the second import replaced the first on disk with no word. Same source:
+ * of the online library share a title more often than not ("Plasma"), two
+ * folders of one zip a file name, and the second import replaced the first on disk with no word. Same source:
  * already here. Other source: `name-2.fs`. Returns the name it got.
  */
 export async function writeIsfFile(dir: string, name: string, source: string): Promise<string> {
@@ -438,16 +438,13 @@ export function setupIpcHandlers(
           // stat first: readFile on a multi-GB "zip" filled main's heap before anything looked at it
           if (await regularFileSize(fp) > ISF_ZIP_MAX) throw new Error('ZIP troppo grande')
           for (const ent of unzipEntries(await readFile(fp), isShader)) {
-            const name = stripIsfExt(ent.name)
-            await writeFile(join(ISF_DIR, name + '.fs'), ent.data)
-            imported.push({ name, source: ent.data.toString('utf-8') })
+            const source = ent.data.toString('utf-8')
+            imported.push({ name: await writeIsfFile(ISF_DIR, stripIsfExt(ent.name), source), source })
           }
         } else {
-          const name = stripIsfExt(fp)
           if (await regularFileSize(fp) > UNZIP_MAX_ENTRY) throw new Error('shader troppo grande')
           const source = await readFile(fp, 'utf-8')
-          await writeFile(join(ISF_DIR, name + '.fs'), source)
-          imported.push({ name, source })
+          imported.push({ name: await writeIsfFile(ISF_DIR, stripIsfExt(fp), source), source })
         }
       } catch (e) {
         console.error('[ISF] import saltato', fp, (e as Error)?.message)

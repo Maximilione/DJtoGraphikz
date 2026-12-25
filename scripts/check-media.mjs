@@ -419,6 +419,25 @@ await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le carte
   assert.ok(paths[0].startsWith(seqDir) && existsSync(paths[0]), paths[0])
 })
 
+await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo stesso zip', async () => {
+  const isf = join(HOME, '.djtographikz', 'isf')
+  mkdirSync(isf, { recursive: true })
+  writeFileSync(join(isf, 'plasma.fs'), 'ritoccato a mano')
+  const file = join(TMP, 'plasma.fs')
+  writeFileSync(file, 'dal pacchetto')
+  const pack = join(TMP, 'pacco.zip')
+  writeFileSync(pack, zip([{ name: 'a/plasma.fs', data: Buffer.from('uno è') }, { name: 'b/plasma.fs', data: Buffer.from('due') }]))
+  picked = [file, pack, file]
+  assert.deepEqual(await ipc['isf:import-file'](), [
+    { name: 'plasma-2', source: 'dal pacchetto' },
+    { name: 'plasma-3', source: 'uno è' },
+    { name: 'plasma-4', source: 'due' },
+    { name: 'plasma-2', source: 'dal pacchetto' },
+  ])
+  assert.equal(readFileSync(join(isf, 'plasma.fs'), 'utf8'), 'ritoccato a mano')
+  assert.equal(readFileSync(join(isf, 'plasma-3.fs'), 'utf8'), 'uno è')
+})
+
 await check('isf online: stesso titolo, altro sorgente → un secondo file; risposta oltre il tetto rifiutata', async () => {
   const dir = mkdtempSync(join(TMP, 'isf-'))
   assert.equal(await writeIsfFile(dir, 'Plasma', 'A'), 'Plasma')
