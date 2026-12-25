@@ -197,6 +197,16 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.rtFreeze.width === eng.rtA.width, 'secondo freeze sgranato: ' + eng.rtFreeze.width + ' su ' + eng.rtA.width)
     eng.setFreeze(false); await sleep(100)
 
+    // --- fader on A, then the video deck switched off: the clip must stop decoding
+    let paused = 0, disposed = 0
+    eng.setCrossfade(0)
+    eng.setVideoDeck({ enabled: false, clips: [] })
+    eng.deckVideo = { pause: () => paused++, removeAttribute: () => {} }; eng.deckVideoPath = '/x.webm'
+    eng.deckSeq = { dispose: () => disposed++ }; eng.deckHap = { dispose: () => disposed++ }
+    await sleep(150)
+    ok(paused === 1 && disposed === 2 && !eng.deckVideoPath && !eng.deckSeq && !eng.deckHap, 'deck video spento ma la clip resta viva: pause ' + paused + ', dispose ' + disposed)
+    eng.deckVideo = null; eng.deckVideoPath = ''; eng.deckSeq = eng.deckHap = null
+
     // --- a grid fixed in rows keeps its width at every render scale (one texel off restarts the simulation)
     const [ow, oh] = [eng.outputWidth, eng.outputHeight]
     for (const [w, h] of [[1920, 1080], [1536, 256], [3840, 2160]]) {

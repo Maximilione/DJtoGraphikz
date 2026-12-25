@@ -3919,7 +3919,9 @@ export class Engine {
     // target, so blends and masks see no difference between effect and video.
     // ponytail: the blit stretches to the deck's aspect; a 9:16 clip on a 16:9
     // output gets squashed — add a cover-fit UV in passthrough if it matters.
-    const deckVideoTex = (this.crossfade > 0.001 || videoMode) ? this.tickDeckVideo(bpm) : null
+    // Out of video mode it also runs while a clip is still loaded, fader on A
+    // included: tickDeckVideo is what stops it, or it decodes unseen for hours.
+    const deckVideoTex = (this.crossfade > 0.001 || videoMode || this.deckVideoPath || this.deckSeq || this.deckHap) ? this.tickDeckVideo(bpm) : null
     if (!bOnly && this.crossfade > 0.001 && (this.deckBMaterial || videoMode)) {
       // HAP goes through hapblit.frag: YCoCg/alpha-only frames aren't RGB as stored
       if (deckVideoTex && deckVideoTex === this.deckHapTex && this.hapBlitMaterial) this.renderPass(this.hapBlitMaterial, this.rtDeckB)
