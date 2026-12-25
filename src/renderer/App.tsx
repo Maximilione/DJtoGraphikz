@@ -677,6 +677,18 @@ export function App() {
     }
   }, [])
 
+  // A webcam unplugged or a video gone mid-show: the engine says so, the wall just loses the layer
+  useEffect(() => {
+    const onOverlayLost = (e: Event) => {
+      const { name, kind } = (e as CustomEvent<{ name: string; kind: 'webcam' | 'video' }>).detail
+      pushToast(kind === 'webcam'
+        ? `Webcam scollegata: ${name}. Ricollegala e aggiungi di nuovo l'overlay`
+        : `Video non più leggibile: ${name}`, `overlay-lost-${name}`, undefined, 'err')
+    }
+    window.addEventListener('djg:overlay-lost', onOverlayLost)
+    return () => window.removeEventListener('djg:overlay-lost', onOverlayLost)
+  }, [])
+
   // Effect thumbnails to the phone grid: once now, then on every capture
   // (debounced — a fresh session captures one per effect change)
   useEffect(() => {
