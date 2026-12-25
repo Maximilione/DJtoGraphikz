@@ -30,7 +30,7 @@ await build({
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
   } }],
 })
-const { PairGuard, Sessions, pairOriginOk, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
+const { lanIps, PairGuard, Sessions, pairOriginOk, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -259,6 +259,16 @@ check('/pair: Origin estraneo rifiutato, assente o stesso host ammesso', () => {
   assert.equal(pairOriginOk('http://192.168.1.5:9667', '192.168.1.5:9666'), false)
   assert.equal(pairOriginOk('null', '192.168.1.5:9666'), false, 'iframe sandbox / file://')
   assert.equal(pairOriginOk('http://192.168.1.5:9666', undefined), false)
+})
+
+check('indirizzi: normali, poi virtuali, poi 169.254; nessuno nascosto', () => {
+  const v4 = address => [{ family: 'IPv6', address: 'fe80::1', internal: false }, { family: 'IPv4', address, internal: false }]
+  assert.deepEqual(lanIps({ 'vEthernet (Default Switch)': v4('172.28.16.1'), 'Wi-Fi': v4('192.168.1.5') }), ['192.168.1.5', '172.28.16.1'])
+  assert.deepEqual(lanIps({ 'VirtualBox Host-Only Network': v4('192.168.56.1'), Ethernet: v4('10.0.0.5'), 'Wi-Fi': v4('192.168.1.5') }), ['10.0.0.5', '192.168.1.5', '192.168.56.1'])
+  assert.deepEqual(lanIps({ en7: v4('169.254.3.4'), bridge100: v4('192.168.2.1') }), ['192.168.2.1', '169.254.3.4'], 'la condivisione internet del Mac resta')
+  assert.deepEqual(lanIps({ en0: v4('192.168.1.5') }), ['192.168.1.5'])
+  assert.deepEqual(lanIps({ en7: v4('169.254.3.4') }), ['169.254.3.4'])
+  assert.deepEqual(lanIps({ lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }] }), ['127.0.0.1'])
 })
 
 rmSync(out, { recursive: true, force: true })

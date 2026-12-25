@@ -401,19 +401,24 @@ const ASSET_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml',
 }
 
-function lanIp(): string {
-  // 169.254.x is the link-local of a Mac wired to the CDJs (Pro DJ Link): the
-  // phone is not there. Only when nothing else is up.
-  let linkLocal = ''
-  for (const addrs of Object.values(networkInterfaces())) {
+// Virtual adapters go last, never away: bridge100 is the Mac's Internet Sharing, and the phone may be on it
+const VIRTUAL_IF = /^(vEthernet|VirtualBox|VMware|vmnet|vboxnet|docker|veth|br-|virbr|bridge|utun|tun|tap|wg|tailscale|zt|awdl|llw)/i
+/**
+ * This computer's IPv4 addresses, the likeliest for a phone on the wifi first.
+ * 169.254.x is the link-local of a Mac wired to the CDJs (Pro DJ Link): the
+ * phone is not there, so it closes the list. Pure: check-pairing.mjs.
+ */
+export function lanIps(ifs: ReturnType<typeof networkInterfaces>): string[] {
+  const found: { ip: string; rank: number }[] = []
+  for (const [name, addrs] of Object.entries(ifs)) {
     for (const a of addrs ?? []) {
       if (a.family !== 'IPv4' || a.internal) continue
-      if (a.address.startsWith('169.254.')) { linkLocal ||= a.address; continue }
-      return a.address
+      found.push({ ip: a.address, rank: a.address.startsWith('169.254.') ? 2 : VIRTUAL_IF.test(name) ? 1 : 0 })
     }
   }
-  return linkLocal || '127.0.0.1'
+  return found.length ? found.sort((x, y) => x.rank - y.rank).map(f => f.ip) : ['127.0.0.1']
 }
+const lanIp = () => lanIps(networkInterfaces())[0]
 
 /**
  * A browser POSTing /pair from another site (a page the DJ opened on the
@@ -763,12 +768,16 @@ export function setupRemoteServer(
     liveDirty = true
   })
 
-  ipcMain.handle('remote:info', () => ({
-    url: `http://${lanIp()}:${port}/`,
-    code: pairingCode,
-    obsUrl: `http://${lanIp()}:${port}/output?token=${outputToken}`,
-    phones: sessions.count,
-  }))
+  ipcMain.handle('remote:info', () => {
+    const urls = lanIps(networkInterfaces()).map(ip => `http://${ip}:${port}/`)
+    return {
+      url: urls[0],
+      urls,
+      code: pairingCode,
+      obsUrl: `${urls[0]}output?token=${outputToken}`,
+      phones: sessions.count,
+    }
+  })
 
   // Invalidate all sessions and rotate the pairing code and the output token
   ipcMain.handle('remote:reset', () => {
