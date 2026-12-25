@@ -1323,7 +1323,7 @@ let polling = false
 async function poll(){
   if (polling || document.hidden || !token) return   // on the code screen a 401 would reload the page and wipe digits and reason
   if (liveOk()) return
-  if (es && Date.now() - esAt >= 3000) { dropLive(); live() }   // silent: the wifi took it without a word
+  if (es && Date.now() - esAt >= 3000) { dropLive(); conn(false); live() }   // silent: the wifi took it without a word. Counts as the first miss: 8.5 s to say it was too long
   polling = true
   try { await pollOnce() } finally { polling = false; if (wantPoll) { wantPoll = false; poll() } }
 }

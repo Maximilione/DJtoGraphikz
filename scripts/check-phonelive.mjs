@@ -205,6 +205,17 @@ await check('slider: il valore del rilascio non sorpassa quello ancora in volo',
   await sleep(50); assert.deepEqual(got, [0.7])
 })
 
+await check('stream muto da 3 s: conta come primo errore, uno sano no', async () => {
+  const log = []
+  const p = page(['poll', 'liveOk'], {
+    polling: false, wantPoll: false, token: 'x', document: { hidden: false }, es: { readyState: 1 }, esAt: Date.now() - 3100,
+    dropLive: () => log.push('drop'), live: () => log.push('live'), conn: ok => log.push(ok), pollOnce: async () => { log.push('state') },
+  })
+  await p.poll(); assert.deepEqual(log, ['drop', false, 'live', 'state'])
+  log.length = 0; p.esAt = Date.now(); await p.poll(); assert.deepEqual(log, [])
+  p.es = null; await p.poll(); assert.deepEqual(log, ['state'], 'senza stream (pagina appena tornata visibile) nessun errore')
+})
+
 rmSync(out, { recursive: true, force: true })
 if (failed) { console.log(`\n${failed} fallite`); process.exit(1) }
 console.log('\ncheck-phonelive: tutto ok')
