@@ -172,6 +172,15 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setActivePosts(['rgb-delay']); eng.setMotionBlur(0)
     eng.perfCooldown = 0
 
+    // --- a grid fixed in rows keeps its width at every render scale (one texel off restarts the simulation)
+    const [ow, oh] = [eng.outputWidth, eng.outputHeight]
+    for (const [w, h] of [[1920, 1080], [1536, 256], [3840, 2160]]) {
+      const widths = new Set<number>()
+      for (let s = 30; s <= 100; s++) { eng.perfScale = s / 100; eng.setRenderSize(w, h); widths.add(eng.simSize(1, 360, 0)[0]); widths.add(-eng.simSize(1, 320, 0)[0]) }
+      ok(widths.size === 2, w + 'x' + h + ': la griglia delle simulazioni cambia con la scala, larghezze ' + [...widths])
+    }
+    eng.perfScale = 1; eng.setRenderSize(ow, oh)
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)

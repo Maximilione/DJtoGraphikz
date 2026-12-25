@@ -1262,8 +1262,10 @@ export class Engine {
     this.bloomResolution.set(bw >> 1, bh >> 1)
 
     // Simulation buffers follow the render size. Resizing discards them, so a
-    // running simulation restarts — better than sampling a stale aspect ratio,
-    // and a resize only happens on an output/display change.
+    // running simulation restarts — better than sampling a stale aspect ratio.
+    // This also runs at every perfScale step, not only on an output/display
+    // change: fixed grids (rows, cols) come through it intact, buffers sized by
+    // `scale` (imported multi-pass shaders) start over each time.
     for (const chain of this.chains.values()) {
       let changed = false
       for (const buf of chain.buffers.values()) {
@@ -1467,7 +1469,9 @@ export class Engine {
     if (rows > 0 && cols > 0) return [Math.max(2, cols), Math.max(2, rows)]
     if (rows > 0 && cols < 0) return [Math.max(2, this.resolution.x), Math.max(2, rows)]
     if (rows > 0) {
-      const aspect = this.resolution.x / Math.max(1, this.resolution.y)
+      // the output's aspect, not resolution's: that one is rounded at every render
+      // scale, and one texel of difference restarts the simulation
+      const aspect = this.outputWidth / Math.max(1, this.outputHeight)
       return [Math.max(2, Math.round(rows * aspect)), Math.max(2, Math.round(rows))]
     }
     return [Math.max(2, Math.round(this.resolution.x * scale)),
