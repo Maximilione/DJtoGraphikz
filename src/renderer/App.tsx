@@ -1168,6 +1168,9 @@ export function App() {
       }
     }
     const u = panicUndo.current
+    // whatever is held right now is forgotten, not undone: its release (or the
+    // phone's 60 s timer) would put the dirty picture back after the PANIC
+    momentary.clear()
     toggleVJ(false)   // first: letting go puts back the pre-Auto-VJ Intensity, the reset below must win
     engine.setActivePosts([])
     engine.setCrossfade(0)
