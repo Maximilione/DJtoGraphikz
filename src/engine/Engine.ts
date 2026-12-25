@@ -29,6 +29,7 @@ import voronoiFrag from './shaders/voronoi.frag?raw'
 import sacredFrag from './shaders/sacred.frag?raw'
 import fractalFrag from './shaders/fractal.frag?raw'
 import particlesFrag from './shaders/particles.frag?raw'
+import particlesSimFrag from './shaders/particles.sim.frag?raw'
 import starfieldFrag from './shaders/starfield.frag?raw'
 import metaballsFrag from './shaders/metaballs.frag?raw'
 import mandalaFrag from './shaders/mandala.frag?raw'
@@ -521,7 +522,9 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   voronoi: voronoiFrag,
   sacred: sacredFrag,
   fractal: fractalFrag,
-  particles: particlesFrag,
+  // position, colour and life are the particle's, not the pixel's: a table once a
+  // frame instead of ~6 hashes per particle on every pixel (60 -> 12 ms at 4K, count 40)
+  particles: { passes: [{ frag: particlesSimFrag, buffer: 'P', rows: 4, cols: -1, nearest: true }], main: particlesFrag },
   starfield: starfieldFrag,
   metaballs: metaballsFrag,
   mandala: mandalaFrag,
