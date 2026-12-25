@@ -83,6 +83,7 @@ export function Toasts() {
   const [list, setList] = useState<Toast[]>(toasts)
   useEffect(() => {
     listener = setList
+    setList(toasts) // one pushed between the first render and this effect had no listener
     return () => { if (listener === setList) listener = null }
   }, [])
   return (

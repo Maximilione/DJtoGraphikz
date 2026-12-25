@@ -27,6 +27,9 @@ const VERSION_KEY = 'djtographikz-schema'
 let quotaReportedAt = -Infinity
 const QUOTA_TOAST_EVERY_MS = 60_000
 
+/** Keys already reported as unreadable: several are read again at every panel mount. */
+const quarantineReported = new Set<string>()
+
 /**
  * `quarantine: false` for caches. Keeping a corrupt copy is only worth it for
  * values the user made; for a regenerable one it just parks the fattest string
@@ -44,8 +47,15 @@ export function readJson<T>(key: string, fallback: T, quarantine = true): T {
     // Keep the bytes. They are the user's presets or looks, and the next write
     // would erase them.
     if (quarantine) {
-      try { localStorage.setItem(`${key}.rotto`, raw) } catch { /* no room to even quarantine */ }
-      console.error(`[storage] ${key} illeggibile — spostato in ${key}.rotto`)
+      let kept = true
+      try { localStorage.setItem(`${key}.rotto`, raw) } catch { kept = false /* no room to even quarantine */ }
+      console.error(`[storage] ${key} illeggibile — ${kept ? `spostato in ${key}.rotto` : 'copia non riuscita, spazio esaurito'}`)
+      // an empty panel says nothing about why it is empty
+      if (!quarantineReported.has(key)) {
+        quarantineReported.add(key)
+        pushToast(kept ? 'Dati salvati illeggibili: copia tenuta da parte' : 'Dati salvati illeggibili: copia non riuscita, spazio esaurito',
+          `storage-rotto-${key}`, undefined, 'err')
+      }
     } else {
       try { localStorage.removeItem(key) } catch { /* nothing to do */ }
       console.error(`[storage] ${key} illeggibile — buttato via`)
@@ -54,12 +64,28 @@ export function readJson<T>(key: string, fallback: T, quarantine = true): T {
   }
 }
 
-/** false = nothing was written. Callers must not show what they did not save. */
-export function writeJson(key: string, value: unknown): boolean {
-  return writeJsonText(key, JSON.stringify(value))
+/**
+ * setItem only reaches Chromium's memory: the commit to disk is rate limited,
+ * and the session snapshot spends that budget for every other key too. A look
+ * saved in the middle of a set was still not on disk 20 s later, and a power
+ * cut took it away after the "salvato" toast. One flush per burst of saves.
+ */
+const FLUSH_AFTER_MS = 500
+let flushTimer: ReturnType<typeof setTimeout> | undefined
+function flushSoon() {
+  clearTimeout(flushTimer)
+  // globalThis: the offline suites run without a window
+  flushTimer = setTimeout(() => globalThis.window?.api?.flushStorage?.(), FLUSH_AFTER_MS)
 }
 
-/** writeJson for a caller that already has the string (the session snapshot compares it first). */
+/** false = nothing was written. Callers must not show what they did not save. */
+export function writeJson(key: string, value: unknown): boolean {
+  if (!writeJsonText(key, JSON.stringify(value))) return false
+  flushSoon()
+  return true
+}
+
+/** writeJson for a caller that already has the string (the session snapshot compares it first). No flush to disk: see flushSoon. */
 export function writeJsonText(key: string, json: string): boolean {
   try {
     localStorage.setItem(key, json)
