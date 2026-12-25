@@ -3,6 +3,7 @@ import type { Engine, OverlayItem, GifSyncMode } from '@engine/Engine'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
+import { GifStill } from './GifStill'
 import { readJson } from '../../storage'
 import { migrateAll, sequencesUsing, STORAGE_KEY_PLAYLISTS } from '../PresetPanel/sequences'
 import { IMAGE_RE, MODEL_RE, imageMime } from '../../../shared/mediaFormats'
@@ -380,7 +381,9 @@ function OverlayPanelImpl({ engine }: OverlayPanelProps) {
             </div>
 
             {overlay.dataUrl ? (
-              <img className="media-thumb" src={overlay.dataUrl} />
+              overlay._isGif
+                ? <GifStill className="media-thumb" src={overlay.dataUrl} />
+                : <img className="media-thumb" src={overlay.dataUrl} />
             ) : overlay._video ? (
               <VideoThumb video={overlay._video} />
             ) : null}
@@ -500,7 +503,9 @@ function LibraryRow({ item, disabled, onAdd, onDelete }: {
       <button type="button" className="btn media-lib-item" onClick={onAdd} disabled={disabled}
         title={isModel ? "Usa come modello dell'effetto Mesh (cambia l'effetto in onda)" : 'Aggiungi come overlay'}>
         {isImage && !broken
-          ? <img className="media-lib-thumb" src={thumbUrl(item.path)} loading="lazy" decoding="async" alt="" onError={() => setBroken(true)} />
+          ? /\.gif$/i.test(item.name)
+            ? <GifStill className="media-lib-thumb" src={thumbUrl(item.path)} onError={() => setBroken(true)} />
+            : <img className="media-lib-thumb" src={thumbUrl(item.path)} loading="lazy" decoding="async" alt="" onError={() => setBroken(true)} />
           : <span className="media-lib-icon" aria-hidden="true">{isImage ? <IconImage size={18} /> : isModel ? <IconCube size={18} /> : <IconVideo size={18} />}</span>}
         <span className="media-lib-name">{item.name}</span>
         <span className="media-badge">{isImage ? (/\.gif$/i.test(item.name) ? 'GIF' : 'IMG') : isModel ? '3D' : 'VIDEO'}</span>
