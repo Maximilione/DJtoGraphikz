@@ -76,6 +76,19 @@ async function grab(e: any) {
   const n = px.length / 4, mean = s / n
   return { mean, std: Math.sqrt(Math.max(0, s2 / n - mean * mean)), max, chroma: chroma / n }
 }
+/** Mean brightest channel over the outer 8% of each side. */
+async function sides(e: any) {
+  const bmp = await createImageBitmap(await e.screenshot())
+  const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d')!
+  x.drawImage(bmp, 0, 0)
+  const b = Math.round(bmp.width * 0.08)
+  let s = 0, n = 0
+  for (const x0 of [0, bmp.width - b]) {
+    const px = x.getImageData(x0, 0, b, bmp.height).data
+    for (let i = 0; i < px.length; i += 4) { s += Math.max(px[i], px[i + 1], px[i + 2]); n++ }
+  }
+  return s / n
+}
 /** Mean over a few frames: the effect moves, one frame alone is noise. */
 async function avg(e: any, k = 4) {
   const r = { mean: 0, std: 0, max: 0, chroma: 0 }
@@ -186,7 +199,29 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     ok(far(out.getCurrentColors(), want) <= 4, 'output: palette non arrivata ' + out.getCurrentColors())
     eng.setColorTransitionSpeed(0)
 
-    // 7. custom shader on air, then the fader hard on deck B: flat green, then an image
+    // 7. a long motion blur over a bright scene must clear to black once the scene goes dark:
+    // on the 8-bit history the last ~10/255 of the trail used to stay on screen for good (2: the effect's own dither)
+    eng.setMotionBlur(0.95)
+    eng.setColors('#ffffff', '#ffffff', '#ffffff'); await sleep(600)
+    const lit = await both()
+    ok(lit.C && lit.C.max > 100, 'motion blur: la scena chiara non e\\' chiara (max ' + lit.C?.max + ')')
+    eng.setColors('#000000', '#000000', '#000000'); await sleep(3000)
+    const trail = await both()
+    ok(trail.C && trail.C.max <= 2, 'controllo: il motion blur lascia un residuo, max ' + trail.C?.max)
+    ok(trail.R && trail.R.max <= 2, 'output: il motion blur lascia un residuo, max ' + trail.R?.max)
+    eng.setMotionBlur(0)
+
+    // 8. very wide output (48:9): the vignette, tuned on 16:9, must not black out the sides
+    eng.setColors('#ff3010', '#10ff60', '#2040ff')
+    out.setRenderSize(960, 180)
+    for (const fx of ['snowride', 'sacred', 'truchet', 'moire', 'mandala']) {
+      eng.setEffect(fx, { immediate: true }); await sleep(500)
+      const side = await sides(out)
+      ok(side > 2, 'output 48:9: ' + fx + ' nero ai lati (media ' + f1(side) + ')')
+    }
+    out.setRenderSize(320, 180)
+
+    // 9. custom shader on air, then the fader hard on deck B: flat green, then an image
     eng.setDeckBEffect('plasma')
     ok(eng.setCustomShader('void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }', []), 'shader custom rifiutato')
     await sleep(300)
@@ -199,7 +234,7 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       ok(b && b.std > 6, w + ': crossfader su B ma non si vede il deck B ' + JSON.stringify(b))
     }
 
-    // 8. snapshot parity, stock effect first: every mirrored field off the value it had
+    // 10. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
     eng.setEffect('rings', { immediate: true })
     eng.setActivePosts(['bloom', 'mirror']); eng.setPostAmount('mirror', 0.35)

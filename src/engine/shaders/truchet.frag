@@ -114,7 +114,8 @@ void main() {
   // where they cross is what bleached the strokes
   cFar *= 1.0 - clamp(max(cNear.r, max(cNear.g, cNear.b)) * 1.5, 0.0, 1.0);
   vec3 c = cFar + cNear + haze + uColor3 * 0.02;
-  c *= smoothstep(1.25, 0.25, r);
+  // on outputs wider than 16:9 the vignette stretches with the screen: the sides stay lit
+  c *= smoothstep(1.25, 0.25, r / max(1.0, aspect / 1.7778));
 
   // soft shoulder: the strokes peak near 0.9, clean for the bloom
   c = 1.0 - exp(-max(c, 0.0) * 1.6);

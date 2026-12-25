@@ -153,7 +153,8 @@ void main() {
   color += mix(uColor1, uColor3, 0.5) * 0.02 * (1.0 - 0.3 * Ls);
 
   // Vignette
-  color *= 1.0 - abs(Ls) * 0.5;
+  // floored: on very wide outputs it reached 0 and the sides went black
+  color *= max(1.0 - abs(Ls) * 0.5, 0.3);
 
   color = vec3(1.0) - exp(-color * 1.3);
   gl_FragColor = vec4(color, 1.0);

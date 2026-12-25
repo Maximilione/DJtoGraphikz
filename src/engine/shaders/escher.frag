@@ -267,8 +267,10 @@ void main() {
     ivec3 sd[4];
     sd[0] = tu; sd[1] = -tu; sd[2] = tv; sd[3] = -tv;
     for (int k = 0; k < 4; k++) {
+      // past 0.55 the crease shadow is 0, past ew the edge line is: no neighbour to read
+      if (dd[k] >= max(0.55, ew)) continue;
       bool front = solid(fc + sd[k]);
-      bool inpl = solid(c + sd[k]);
+      bool inpl = dd[k] < ew && !front && solid(c + sd[k]);
       if (front) ao *= 1.0 - 0.32 * (1.0 - smoothstep(0.0, 0.55, dd[k]));
       if (!inpl || front) eg = max(eg, 1.0 - smoothstep(ew - aa * 1.5, ew, dd[k]));
     }
