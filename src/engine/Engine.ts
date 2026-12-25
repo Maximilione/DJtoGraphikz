@@ -14,7 +14,7 @@ import { splitCustomPasses } from './customPasses'
 import { SequencePlayer } from './SequencePlayer'
 import { imageMime } from '../shared/mediaFormats'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
-import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, playbackRate, barWrapped, onBar, clipTime, loopDrift, clampClip } from './videoDeck'
+import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip } from './videoDeck'
 import { stepBeatClock } from './beatClock'
 import { HapPlayer } from './hapContainer'
 import type { HapFormat } from './hap'
@@ -2678,8 +2678,8 @@ export class Engine {
   }
 
   /**
-   * Per frame: load the clip the deck wants, pin playbackRate to the BPM and
-   * keep currentTime on the beat grid. Both windows run this on their own
+   * Per frame: load the clip the deck wants, run it at the BPM and keep
+   * currentTime on the beat grid (followClip). Both windows run this on their own
    * <video>; the output's beatClock arrives over IPC a frame late, and seeks
    * land on a keyframe, so a drift of a few frames between control and
    * projector is expected — anything past a quarter second gets re-seeked.
@@ -2726,14 +2726,10 @@ export class Engine {
     // status === 'not-hap': the clip decodes natively — same <video> path as before
     if (clip.path !== this.deckVideoPath) this.loadDeckClip(clip.path)
     const v = this.deckVideo!
-    const rate = playbackRate(bpm, clip.bpm)
-    if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate
     if (v.readyState >= 1 && v.duration > 0) {
       const want = clipTime(this.beatClock, d.clipStartBeat, clip.bpm, v.duration)
-      if (this.deckVideoSeek || loopDrift(v.currentTime, want, v.duration) > 0.25) {
-        v.currentTime = want
-        this.deckVideoSeek = false
-      }
+      followClip(v, want, bpm, clip.bpm, this.deckVideoSeek)
+      this.deckVideoSeek = false
       if (v.paused) v.play().catch(() => {})
     }
     return v.readyState >= 2 ? this.deckVideoTex : null

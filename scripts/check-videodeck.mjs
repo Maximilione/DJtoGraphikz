@@ -7,7 +7,9 @@
  * playbackRate follows the BPM ratio inside Chromium's 0.0625..16 window, the
  * bar wrap is detected on the 1 → 0 drop only, clips advance on the Nth bar
  * and wrap to the first, and clipTime puts both windows on the same media
- * second from beatClock alone (the live BPM cancels out).
+ * second from beatClock alone (the live BPM cancels out). Last, the real
+ * BeatTracker, stepBeatClock and followClip together on a synthetic kick: a
+ * playing clip stays on the grid by its speed, without seeks.
  *
  *   node scripts/check-videodeck.mjs      # exit 0 = all green
  */
@@ -22,12 +24,11 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = mkdtempSync(join(tmpdir(), 'djg-videodeck-'))
 const bundle = join(out, 'videodeck.cjs')
 
-execFileSync('npx', ['esbuild', join(REPO, 'src/engine/videoDeck.ts'),
-  '--bundle', '--format=cjs', '--platform=node', `--outfile=${bundle}`],
-  { cwd: REPO, stdio: 'pipe' })
+execFileSync('npx', ['esbuild', '--bundle', '--format=cjs', '--platform=node', `--outfile=${bundle}`],
+  { cwd: REPO, stdio: 'pipe', input: ['videoDeck', 'beatClock', 'audio/BeatTracker'].map(f => `export * from './src/engine/${f}'`).join('\n') })
 
 const vd = await import('file://' + bundle)
-const { playbackRate, barWrapped, onBar, clipTime, loopDrift, clampClip, acceptsVideo, VIDEO_DECK_DEFAULT } = vd
+const { playbackRate, barWrapped, onBar, clipTime, loopDrift, followClip, clampClip, acceptsVideo, VIDEO_DECK_DEFAULT, stepBeatClock, BeatTracker } = vd
 
 try {
   // playbackRate: BPM ratio, clamped to what Chromium accepts
@@ -72,6 +73,53 @@ try {
   // loopDrift: the wrap is not a drift
   assert.ok(Math.abs(loopDrift(29.9, 0.1, 30) - 0.2) < 1e-9)
   assert.ok(Math.abs(loopDrift(5, 6, 30) - 1) < 1e-9)
+  assert.ok(Math.abs(loopDrift(0.1, 29.9, 30) + 0.2) < 1e-9, 'ahead across the wrap')
+  assert.strictEqual(loopDrift(5, 6, Infinity), 1, 'webm without a duration')
+
+  // followClip: small drift by speed, large or requested by seek, never a rate Chromium refuses
+  const step = (currentTime, want, bpm, native, seek = false) => {
+    const v = { currentTime, playbackRate: 1, duration: 30 }
+    followClip(v, want, bpm, native, seek)
+    return v
+  }
+  assert.deepStrictEqual(step(5, 5.2, 128, 128), { currentTime: 5, playbackRate: 1.08, duration: 30 }, 'behind: faster')
+  assert.ok(step(5.2, 5, 128, 128).playbackRate < 1, 'ahead: slower')
+  assert.deepStrictEqual(step(5, 6, 128, 128), { currentTime: 6, playbackRate: 1, duration: 30 }, 'far: seek')
+  assert.strictEqual(step(5, 5.1, 128, 128, true).currentTime, 5.1, 'new clip: seek at once')
+  assert.strictEqual(step(5, 5.2, 300, 10).playbackRate, 16)
+  assert.strictEqual(step(5.2, 5, 10, 300).playbackRate, 0.0625)
+
+  // The deck on a live track: 5 minutes at 60 fps, a 20 s clip cut at 128. After the lock, no seeks.
+  const playDeck = (bpm, manual) => {
+    const tracker = new BeatTracker(), spec = new Float32Array(256), period = 60 / bpm
+    if (manual) tracker.externalBpm = Math.round(bpm)
+    else tracker.externalIsGuess = true
+    let time = 0, seeks = 0, rate = 1, clock = 0.37, shown = 0, seed = 12345
+    const v = {
+      duration: 20,
+      get currentTime() { return time }, set currentTime(t) { time = t; seeks++ },
+      get playbackRate() { return rate }, set playbackRate(r) { rate = r },
+    }
+    for (let f = 1; f < 300 * 60; f++) {
+      const t = f / 60, kick = Math.exp(-(t % period) / 0.08)
+      for (let i = 0; i < spec.length; i++) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff
+        spec[i] = (i < 2 ? 0.7 * kick : 0) + 0.05 + 0.03 * seed / 0x7fffffff
+      }
+      const r = tracker.update(spec, 86, t * 1000)
+      const live = manual ? Math.round(bpm) : tracker.bpm()
+      clock = stepBeatClock(clock, (live || 128) / 3600, r.beatPhase !== shown ? r.beatPhase : null)
+      shown = r.beatPhase
+      time = (time + rate / 60) % v.duration
+      if (f === 20 * 60) seeks = 0
+      followClip(v, clipTime(clock, 0, 128, v.duration), live, 128, false)
+    }
+    return seeks
+  }
+  for (const bpm of [140.4, 150.5, 160.2]) for (const manual of [true, false]) {
+    const seeks = playDeck(bpm, manual)
+    assert.strictEqual(seeks, 0, `${bpm} BPM ${manual ? 'manual' : 'auto'}: the clip jumped ${seeks} times`)
+  }
 
   // clampClip after removals
   assert.strictEqual(clampClip({ ...VIDEO_DECK_DEFAULT, clips: clips.slice(0, 2), clip: 5 }).clip, 1)
@@ -81,7 +129,7 @@ try {
   assert.ok(acceptsVideo('loop.MP4') && acceptsVideo('x.webm') && acceptsVideo('y.mov') && acceptsVideo('z.m4v'))
   assert.ok(!acceptsVideo('pack.mkv') && !acceptsVideo('hap.avi') && !acceptsVideo('still.png'))
 
-  console.log('check:videodeck OK — rate, bar wrap, N-bar advance, clipTime, drift, extensions')
+  console.log('check:videodeck OK — rate, bar wrap, N-bar advance, clipTime, drift, extensions, no seeks on a live track')
 } finally {
   rmSync(out, { recursive: true, force: true })
 }
