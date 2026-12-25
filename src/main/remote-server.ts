@@ -133,11 +133,16 @@ export class Sessions {
    */
   constructor(private onPair: () => void = () => {}, private onChange: () => void = () => {}) {}
 
-  /** A new token for `ip`; past MAX_SESSIONS the oldest phone is dropped */
+  /** A new token for `ip`; past MAX_SESSIONS the oldest is dropped, a stale pairing of the same phone first */
   add(ip: string): string {
     const token = randomBytes(24).toString('hex')
     this.list.push({ hash: tokenHash(token), ip, sid: 's' + ++this.seq })
-    if (this.list.length > MAX_SESSIONS) this.forget(this.list.shift()!.hash, 'replaced')
+    if (this.list.length > MAX_SESSIONS) {
+      // the new one is last: finding only that means no older pairing from this address
+      const same = this.list.findIndex(s => s.ip === ip)
+      const [old] = this.list.splice(same < this.list.length - 1 ? same : 0, 1)
+      this.forget(old.hash, 'replaced')
+    }
     this.onPair()
     this.onChange()
     return token

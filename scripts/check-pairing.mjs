@@ -203,6 +203,17 @@ check('oltre il massimo esce il telefono piu\' vecchio; clear li toglie tutti', 
   assert.equal(s.count, 0)
 })
 
+check('lo stesso telefono riabbinato riusa il suo posto e non scollega gli altri', () => {
+  const s = new Sessions()
+  const tablet = s.add('10.0.0.2'), other = s.add('10.0.0.3')
+  const mine = Array.from({ length: 6 }, () => s.add('10.0.0.9'))
+  assert.ok(s.has(tablet, '10.0.0.2') && s.has(other, '10.0.0.3'), 'tablet e secondo telefono restano')
+  assert.deepEqual(mine.map(t => s.has(t, '10.0.0.9')), [false, false, false, false, true, true])
+  assert.equal(s.count, MAX_SESSIONS)
+  const fifth = s.add('10.0.0.4')
+  assert.ok(s.has(fifth, '10.0.0.4') && !s.has(tablet, '10.0.0.2'), 'un telefono nuovo toglie il piu\' vecchio, come prima')
+})
+
 check('abbinamenti salvati su disco: sopravvivono al riavvio, senza mai scrivere un token', () => {
   let saves = 0
   const a = new Sessions(() => {}, () => saves++)
