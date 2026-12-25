@@ -43,7 +43,7 @@ export class SequencePlayer {
     this.texture = new THREE.CanvasTexture(this.canvas)
     this.texture.minFilter = THREE.LinearFilter
     this.texture.magFilter = THREE.LinearFilter
-    this.draw(0)
+    this.draw(0, first)
   }
 
   /** Per frame: point the player at frame `idx`. Cheap when nothing changed. */
@@ -56,12 +56,19 @@ export class SequencePlayer {
       for (const [i, bmp] of this.cache) if (!this.keepSet.has(i)) { bmp.close(); this.cache.delete(i) }
       this.pump()
     }
-    if (this.shown !== idx && this.cache.has(idx)) this.draw(idx)
+    const bmp = this.cache.get(idx)
+    if (bmp && this.shown !== idx) this.draw(idx, bmp)
   }
 
-  private draw(idx: number) {
-    const bmp = this.cache.get(idx)
-    if (!bmp || !this.texture) return
+  /** `i` is newer than the picture on screen and not past the one due, around the loop. */
+  private isProgress(i: number): boolean {
+    const n = this.paths.length
+    const ahead = (i - this.shown + n) % n
+    return ahead > 0 && ahead <= (this.want - this.shown + n) % n
+  }
+
+  private draw(idx: number, bmp: ImageBitmap) {
+    if (!this.texture) return
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
     this.ctx.drawImage(bmp, 0, 0, this.canvas.width, this.canvas.height)
     this.texture.needsUpdate = true
@@ -82,6 +89,9 @@ export class SequencePlayer {
       this.pending.add(i)
       this.decode(i).then(bmp => {
         this.pending.delete(i)
+        // decoding slower than the fps: every frame lands late, and dropping
+        // them all froze the picture. A late frame still beats the one on screen.
+        if (!this.dead && this.isProgress(i)) this.draw(i, bmp)
         if (this.dead || !this.keepSet.has(i)) bmp.close()
         else this.cache.set(i, bmp)
         this.pump()

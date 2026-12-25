@@ -85,5 +85,66 @@ assert.ok(f.SEQ_RE.test('frame_0001.PNG') && f.SEQ_RE.test('a.webp') && f.SEQ_RE
 assert.ok(!f.SEQ_RE.test('a.exr') && !f.SEQ_RE.test('a.dpx'))
 assert.ok(f.SEQ_CONVERT_RE.test('a.exr') && f.SEQ_CONVERT_RE.test('a.DPX') && f.SEQ_CONVERT_RE.test('a.tif'))
 
+// The player itself, on a virtual clock: 4K frames that take longer to decode
+// than their turn lasts. Each one used to land outside the window and be thrown
+// away, so the wall stayed on frame 0 for the whole sequence.
+const bundlePlayer = join(out, 'player.cjs')
+execFileSync('npx', ['esbuild', join(REPO, 'src/engine/SequencePlayer.ts'),
+  '--bundle', '--format=cjs', '--platform=node', `--outfile=${bundlePlayer}`], { cwd: REPO, stdio: 'pipe' })
+const flush = () => new Promise(r => setImmediate(r))
+async function play(count, latencyMs, seconds, fps = 30) {
+  let clock = 0, jobs = []
+  const drawn = [], open = new Set()
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({
+    clearRect() {}, drawImage(b) { assert.ok(!b.closed, `disegnato il fotogramma ${b.i} gia' chiuso`); drawn.push({ t: clock, i: b.i }) },
+  }) }) }
+  globalThis.fetch = async (url) => ({ ok: true, blob: async () => Number(decodeURIComponent(url.split('p=')[1])) })
+  globalThis.createImageBitmap = (i) => new Promise(done => jobs.push({ due: clock + latencyMs * (0.95 + 0.1 * ((i * 7) % 10) / 10), done: () => {
+    const b = { i, width: 3840, height: 2160, closed: false, close() { this.closed = true; open.delete(this) } }
+    open.add(b); done(b)
+  } }))
+  const tick = async (t) => {
+    clock = t
+    const due = jobs.filter(j => j.due <= t); jobs = jobs.filter(j => j.due > t)
+    for (const j of due) j.done()
+    await flush()
+  }
+  const { SequencePlayer } = await import('file://' + bundlePlayer).then(m => m.default ?? m)
+  const p = new SequencePlayer(Array.from({ length: count }, (_, i) => String(i)))
+  const ready = p.ready()
+  await flush(); await tick(latencyMs * 1.1); await ready
+  const t0 = clock
+  drawn.length = 0
+  let last = 0, still = 0, prev = 0
+  const ahead = (a, b) => ((b - a) % count + count) % count
+  for (let f = 0; f < seconds * 60; f++) {
+    const want = Math.floor(f / 60 * fps) % count
+    const before = drawn.length
+    await tick(t0 + f * 1000 / 60)
+    p.show(want)
+    for (const d of drawn.slice(before)) {
+      // forward only, and never past the frame that is due
+      assert.ok(ahead(prev, d.i) > 0 && ahead(prev, d.i) <= ahead(prev, want), `fotogramma ${d.i} dopo ${prev}, atteso ${want}`)
+      prev = d.i; last = f
+    }
+    still = Math.max(still, (f - last) / 60)
+  }
+  assert.ok(open.size <= cacheCap(3840, 2160), `${open.size} bitmap aperti`)
+  p.dispose()
+  assert.strictEqual(open.size, 0, 'bitmap mai chiusi')
+  return { fps: drawn.length / seconds, still }
+}
+for (const [count, latency, minFps] of [
+  [600, 100, 28],   // decoding keeps up: every frame, as before
+  [600, 150, 15],   // it does not: frames are skipped, the picture moves
+  [600, 300, 6],
+  [50, 150, 15],    // longer than the window and turning: the loop point is not a step back
+  [20, 150, 25],    // a short loop is kept whole
+]) {
+  const r = await play(count, latency, 20)
+  console.log(`  ${count} fotogrammi 4K, decodifica ${latency} ms: ${r.fps.toFixed(1)} fps, fermo massimo ${r.still.toFixed(2)} s`)
+  assert.ok(r.fps >= minFps && r.still <= 0.7, `${count} fotogrammi a ${latency} ms: ${r.fps.toFixed(1)} fps, fermo ${r.still.toFixed(1)} s`)
+}
+
 rmSync(out, { recursive: true, force: true })
 console.log('check-sequenza: OK')
