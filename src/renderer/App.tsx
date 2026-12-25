@@ -1150,6 +1150,8 @@ export function App() {
     at: number; preset: Preset; vj: boolean; held: boolean; intensity: number; roll: number
     brightness: number; blackout: boolean; frozen: boolean
     seq: { list: Sequence; step: number } | null
+    /** Intensity and push the user had before the Auto VJ: toggleVJ(false) spends them */
+    preDrive: { intensity: number; push: number } | null
   } | null>(null)
   const panicUndoFn = useRef<() => void>(() => {})
   const seqNow = useRef(seqPlayer)
@@ -1165,6 +1167,7 @@ export function App() {
         intensity: intensityRef.current, roll: engine.getBeatRoll() as 0 | 4 | 8 | 16,
         brightness: engine.getBrightness(), blackout: engine.isBlackout(), frozen: engine.isFrozen(),
         seq: s.playing && s.playingSeq ? { list: s.playingSeq, step: s.stepIndex } : null,
+        preDrive: preDriveRef.current,
       }
     }
     const u = panicUndo.current
@@ -1192,7 +1195,12 @@ export function App() {
         engine.setBrightness(u.brightness); setBrightness(u.brightness)
         engine.setBlackout(u.blackout); setBlackout(u.blackout)
         engine.setFreeze(u.frozen); setFrozen(u.frozen)
-        if (u.vj) { toggleVJ(true); if (u.held) toggleVJHold(true) }
+        if (u.vj) {
+          toggleVJ(true)
+          // it has just taken the Auto VJ's own Intensity for the user's
+          if (u.preDrive) preDriveRef.current = u.preDrive
+          if (u.held) toggleVJHold(true)
+        }
         if (u.seq) seqNow.current.start(u.seq.list, u.seq.step)
         panicUndo.current = null   // spent: a later P must snapshot afresh
     }
