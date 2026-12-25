@@ -60,6 +60,14 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
 ;(async () => {
   try {
     await sleep(300)
+    // --- a library file deleted while its picture is on air: kept by content, not by a dead path
+    eng.customImagePaths = { a: '/lib/x.png', b: '/lib/y.png' }
+    { const e0 = emits
+      eng.forgetImagePath('/lib/z.png')
+      ok(emits === e0, 'forgetImagePath: file estraneo, stato emesso lo stesso')
+      eng.forgetImagePath('/lib/x.png')
+      ok(emits > e0 && JSON.stringify(eng.customImagePaths) === '{"b":"/lib/y.png"}', 'forgetImagePath: percorso cancellato ancora in uso') }
+    eng.customImagePaths = {}
     // --- A4: malformed effectParams through the three doors, frames keep coming
     const bad = { tunnel: 'rotto', plasma: { speed: { value: 1 }, reactivity: { value: 1, source: 7, depth: 'x' }, zoom: null }, __custom__: [1] }
     eng.applyPreset(look({ effectParams: bad }))

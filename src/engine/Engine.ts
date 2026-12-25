@@ -3349,6 +3349,14 @@ export class Engine {
     }
   }
 
+  /** A library file is gone: the picture on air is kept by content, so the session still brings it back */
+  forgetImagePath(path: string) {
+    const names = Object.keys(this.customImagePaths).filter(n => this.customImagePaths[n] === path)
+    if (!names.length) return
+    for (const n of names) delete this.customImagePaths[n]
+    this.emitState()
+  }
+
   /** The library files behind the active shader's inputs, or undefined when none came from the library */
   private currentImagePaths(): Record<string, string> | undefined {
     const entries = this.customImageInputs.filter(n => this.customImagePaths[n]).map(n => [n, this.customImagePaths[n]])

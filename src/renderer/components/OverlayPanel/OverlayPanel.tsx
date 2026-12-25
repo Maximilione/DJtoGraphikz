@@ -227,6 +227,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
       pushToast(`Non riesco a cancellare ${item.name}: ${(err as Error).message}`, `lib-del-${item.name}`, undefined, 'err')
       return
     }
+    engine?.forgetImagePath(item.path)
     loadLibrary()
     const n = sequencesUsing(migrateAll(readJson<unknown[]>(STORAGE_KEY_PLAYLISTS, [])), item.path)
     const used = n ? `, usato da ${n} ${n === 1 ? 'scaletta' : 'scalette'}` : ''
@@ -242,7 +243,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     } else {
       pushToast(`"${item.name}" cancellato dal disco${used}`, `lib-del-${item.name}`, undefined, 'err')
     }
-  }, [loadLibrary])
+  }, [engine, loadLibrary])
 
   const addText = useCallback(() => {
     if (!engine) return
