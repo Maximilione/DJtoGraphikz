@@ -14,6 +14,7 @@ import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import http from 'http'
+import vm from 'vm'
 import assert from 'assert'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -159,6 +160,27 @@ await check('telefono scollegato dal computer: lo stream si chiude entro un seco
   assert.ok(s.closed, 'stream ancora aperto dopo il reset')
   const r = await stream('/live?token=' + token)
   assert.equal(r.status, 401); r.req.destroy()
+})
+
+// ---- the page's own logic, taken from the file and run on a stub DOM ----
+const PAGE = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+/** A top-level function of the page, as written there */
+const fn = name => {
+  const m = new RegExp(`^(async )?function ${name}\\((.*}|[\\s\\S]*?\\n})$`, 'm').exec(PAGE)
+  assert.ok(m, `${name} non trovata nella pagina`)
+  return m[0]
+}
+const page = (names, globals) => {
+  const ctx = vm.createContext({ setTimeout, clearTimeout, Date, ...globals })
+  vm.runInContext(names.map(fn).join('\n'), ctx)
+  return ctx
+}
+
+await check('schermata del codice: senza token il poll non chiede nulla (un 401 ricarica la pagina)', async () => {
+  let asked = 0
+  const p = page(['poll'], { polling: false, wantPoll: false, token: '', document: { hidden: false }, es: null, liveOk: () => false, pollOnce: async () => { asked++ } })
+  await p.poll(); assert.equal(asked, 0)
+  p.token = 'x'; await p.poll(); assert.equal(asked, 1)
 })
 
 rmSync(out, { recursive: true, force: true })
