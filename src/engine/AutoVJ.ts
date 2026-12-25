@@ -1301,6 +1301,7 @@ export class AutoVJ {
     const scene = this.pick(config, phase)
     if (!scene) return
     this.beatsSinceSwitch = 0
+    this.armed = false   // this switch is the one that was waiting for a downbeat
     this.recent = [scene.effect, ...this.recent].slice(0, 3)
     this.recentFamilies = [FAMILY[scene.effect], ...this.recentFamilies].slice(0, 3)
     this.safe(() => this.onSceneChange?.(scene, cut, phase))

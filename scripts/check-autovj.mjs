@@ -404,4 +404,21 @@ check('il silenzio e\' una pausa: nessun cambio ogni cinque secondi', () => {
   for (const e of sc) assert.equal(e.scene.phase, 'break')
 })
 
+// The phrase can run out just before the drop: the switch left armed for the
+// downbeat used to fire right after the cut and throw the drop's scene away.
+check('il drop consuma il cambio in attesa: nessuna seconda scena subito dopo il taglio', () => {
+  const beatMs = 60000 / GENRE_CONFIGS['hard-tekno'].preferredBpm
+  for (let n = 60; n <= 90; n++) {   // 75 beats is the reported case
+    const at = (64 + n) * beatMs
+    const { events } = run('hard-tekno', [
+      { ms: 64 * beatMs, energy: 0.5, bass: 0.6 },
+      { ms: n * beatMs, energy: 0.3, bass: 0.08, beats: false },
+      { ms: 3000, energy: 0.9, bass: 0.95 },
+    ])
+    // from the cut on: a break scene in the frame before it is covered by the cut itself
+    const sc = scenes(events).filter(e => e.t >= at - 1 && (e.phase !== 'break' || e.t > at + 100))
+    assert.ok(sc.length === 1 && sc[0].phase === 'peak', `pausa di ${n} battiti: ${sc.map(e => `${e.phase} a ${(e.t - at) | 0} ms`).join(', ')}`)
+  }
+})
+
 console.log(`\n${checks} controlli passati`)
