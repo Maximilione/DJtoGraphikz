@@ -52,6 +52,7 @@ import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
+import { sessionImages, missingImages, type PendingImages } from './sessionResume'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
@@ -401,6 +402,7 @@ export function App() {
     // string (a slider back where it was, applyRemoteState): the synchronous MB
     // setItem is skipped for those.
     let latest: EngineState | null = null
+    let pendingImages: PendingImages | null = null
     let lastWrite = performance.now()
     let idleQueued = false
     const flush = () => {
@@ -412,7 +414,7 @@ export function App() {
       // with `energy` in it no two snapshots were ever the same string
       const { paramDefs, energy, beatPulse, bpm, transition, ...persist } = latest
       void paramDefs; void energy; void beatPulse; void bpm; void transition
-      const snap = JSON.stringify(persist)
+      const snap = JSON.stringify({ ...persist, ...sessionImages(latest, pendingImages) })
       latest = null
       lastWrite = performance.now()
       if (snap === lastSnap) return
@@ -420,6 +422,12 @@ export function App() {
     }
     eng.onStateChange = (state) => {
       pending = state
+      // another shader came up, or the input got a picture from elsewhere: the
+      // restored one is not wanted any more
+      if (pendingImages) {
+        if (state.customShader !== pendingImages.shader) pendingImages = null
+        else for (const n of Object.keys(pendingImages.paths)) if (state.customImages?.[n]) delete pendingImages.paths[n]
+      }
       const wait = 33 - (performance.now() - lastSent)
       if (wait <= 0) {
         if (ipcTimer) clearTimeout(ipcTimer)
@@ -457,6 +465,17 @@ export function App() {
     if (saved) {
       try {
         eng.applySettings(saved)
+        // The snapshot names the shader's pictures by path: read them back. One
+        // that cannot be read stays pending, so its path is still in the next snapshot.
+        const images = missingImages(saved)
+        if (images && eng.getCustomShaderSource() === images.shader) {
+          pendingImages = images
+          for (const [name, path] of Object.entries(images.paths)) {
+            readStepImage(path, name)
+              .then(url => { if (!disposed && pendingImages === images && images.paths[name]) eng.setCustomImage(name, url, path) })
+              .catch(e => console.warn('[Settings] immagine dello shader non riletta:', name, e))
+          }
+        }
         if (typeof saved.brightness === 'number') setBrightness(saved.brightness)
         setIntensity(eng.getIntensity())   // the engine restores it; the fader started at 0 and the I key read that
       } catch (err) {

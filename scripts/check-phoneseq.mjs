@@ -4,6 +4,9 @@
  * so an index must be validated before it reaches the player, and the manual
  * step must behave exactly like N / Shift+N.
  *
+ * And what comes back after the window reloads (sessionResume.ts): the shader
+ * pictures of the snapshot.
+ *
  *   node scripts/check-phoneseq.mjs
  */
 import { execFileSync } from 'child_process'
@@ -20,6 +23,10 @@ const bundle = join(out, 'sequences.cjs')
 execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/components/PresetPanel/sequences.ts'),
   '--bundle', '--format=cjs', '--platform=node', `--outfile=${bundle}`], { cwd: REPO, stdio: 'pipe' })
 const { validSeqIndex, manualStep } = createRequire(import.meta.url)(bundle)
+const resumeBundle = join(out, 'resume.cjs')
+execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/sessionResume.ts'),
+  '--bundle', '--format=cjs', '--platform=node', `--outfile=${resumeBundle}`], { cwd: REPO, stdio: 'pipe' })
+const { sessionImages, missingImages } = createRequire(import.meta.url)(resumeBundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -56,6 +63,32 @@ check('50 avanti di fila fanno un giro completo', () => {
   let i = 0
   for (let k = 0; k < 50; k++) i = manualStep(i, 50, false, 1)
   assert.equal(i, 0)
+})
+
+// ---- the snapshot's shader pictures ----
+const disk = o => JSON.parse(JSON.stringify(o))   // what localStorage gives back
+check('foto con percorso in libreria: nello snapshot resta il percorso, non il base64', () => {
+  const s = { customShader: 'S', customImageInputs: ['tex', 'mask'], customImages: { tex: 'data:A', mask: 'data:B', vecchio: 'data:C' }, customImagePaths: { tex: '/lib/a.png' } }
+  assert.deepEqual(disk(sessionImages(s, null)), { customImages: { mask: 'data:B' }, customImagePaths: { tex: '/lib/a.png' } })
+  assert.deepEqual(Object.keys(s.customImages), ['tex', 'mask', 'vecchio'], 'la mappa del motore, che va alle uscite, resta intera')
+  assert.deepEqual(disk(sessionImages({ customShader: undefined }, null)), {})
+})
+check('riavvio: i percorsi ancora in lettura non si perdono, salvo scelta nuova o altro shader', () => {
+  const saved = { customShader: 'S', customImageInputs: ['tex', 'mask'], customImagePaths: { tex: '/lib/a.png', mask: '/lib/b.png' } }
+  const pending = missingImages(saved)
+  assert.deepEqual(pending, { shader: 'S', paths: saved.customImagePaths })
+  const now = { customShader: 'S', customImageInputs: ['tex', 'mask'], customImages: {} }
+  assert.deepEqual(disk(sessionImages(now, pending)), { customImagePaths: saved.customImagePaths })
+  // tex read, mask still on its way
+  assert.deepEqual(disk(sessionImages({ ...now, customImages: { tex: 'data:A' }, customImagePaths: { tex: '/lib/a.png' } }, pending)), { customImagePaths: saved.customImagePaths })
+  // a new picture, never saved to the library, wins over the path of the old one
+  assert.deepEqual(disk(sessionImages({ ...now, customImages: { tex: 'data:N' } }, pending)), { customImages: { tex: 'data:N' }, customImagePaths: { mask: '/lib/b.png' } })
+  assert.deepEqual(disk(sessionImages({ ...now, customShader: 'T' }, pending)), {})
+})
+check('snapshot vecchio con le foto in base64: niente da rileggere', () => {
+  assert.equal(missingImages({ customShader: 'S', customImages: { tex: 'data:A' }, customImagePaths: { tex: '/lib/a.png' } }), null)
+  for (const bad of [{}, { customShader: 'S' }, { customShader: 'S', customImagePaths: 'x' }, { customShader: 'S', customImagePaths: { a: 7, b: '' } }, { customImagePaths: { a: '/x' } }])
+    assert.equal(missingImages(bad), null, JSON.stringify(bad))
 })
 
 rmSync(out, { recursive: true, force: true })
