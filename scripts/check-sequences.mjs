@@ -29,7 +29,7 @@ for (const [src, dst] of [['sequences.ts', bundle], ['sequencePlayer.ts', player
     { cwd: REPO, stdio: 'pipe' })
 }
 
-const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, usesHold,
+const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, indexAfterInsert, usesHold,
   packSequences, unpackSequences, readBundle, localizeSequences, usedMedia, isImageDataUrl, freeName, dataUrlBytes, BUNDLE_FORMAT } =
   await import('file://' + bundle)
 // main's side of the same door; `electron` is only touched inside setupIpcHandlers
@@ -109,6 +109,10 @@ assert.equal(indexAfterRemoval(3, 1), 2, 'cancellandone una prima, quella aperta
 assert.equal(indexAfterRemoval(1, 3), 1, 'cancellandone una dopo, l’indice non cambia')
 assert.equal(indexAfterRemoval(2, 2), -1, 'cancellata proprio quella aperta')
 assert.equal(indexAfterRemoval(-1, 0), -1, 'nessuna scaletta aperta')
+// delete + Annulla + Salva: the draft must land on the sequence it came from
+for (const [open, gone] of [[2, 0], [0, 2], [1, 1], [1, 0], [-1, 0]]) {
+  assert.equal(indexAfterInsert(indexAfterRemoval(open, gone), gone), open === gone ? -1 : open, `aperta ${open}, eliminata e ripristinata ${gone}`)
+}
 
 // --- sequences saved before step graphics existed: no `overlays`, still load ---
 assert.equal(m2.steps[0].overlays, undefined, 'niente grafica inventata su un passo vecchio')

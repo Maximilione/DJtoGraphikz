@@ -259,6 +259,14 @@ export function indexAfterRemoval(editing: number, removed: number): number {
   return editing > removed ? editing - 1 : editing
 }
 
+/**
+ * The way back of indexAfterRemoval: a sequence put in at `at` (the undo of a
+ * deletion) shifts every later index up by one. -1, nothing open, stays -1.
+ */
+export function indexAfterInsert(editing: number, at: number): number {
+  return editing >= at ? editing + 1 : editing
+}
+
 /** Total run time, in seconds for 'timer' or beats for 'beats' */
 export function totalHold(seq: Sequence): number {
   return seq.steps.reduce((n, s) => n + s.hold, 0)

@@ -5,7 +5,7 @@ import type { Engine, Preset, EffectId, TransitionType } from '@engine/Engine'
 import { presetShapeOk } from '@engine/EffectParams'
 import { loadLooks, makeThumb, type SavedLook } from '../../looks'
 import {
-  migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval,
+  migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval, indexAfterInsert,
   packSequences, readBundle, usedMedia, localizeSequences, nextTask, MEDIA_CAP_BYTES, BUNDLE_FILE_CAP_BYTES, type LibraryFile,
   usesHold, HOLD_LIMITS, MODE_LABELS, type Sequence, type SequenceStep, type SequenceMode, type StepOverlay,
 } from './sequences'
@@ -367,16 +367,22 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
   const deleteSequence = useCallback((i: number) => {
     const removed = sequences[i]
     if (playingSeq === sequences[i]) stopSequence()
-    setEditingIndex(indexAfterRemoval(editingIndex, i))
     const next = sequences.filter((_, j) => j !== i)
     if (!persist(next)) return
+    setEditingIndex(indexAfterRemoval(editingIndex, i))   // only now: a refused write removed nothing
     pushToast(`Scaletta "${removed?.name ?? ''}" eliminata (${removed?.steps.length ?? 0} passi)`,
       `seq-del-${i}`, {
         label: 'Annulla',
         fn: () => {
           const cur = sequencesRef.current
           const at = Math.min(i, cur.length)
-          persist([...cur.slice(0, at), removed, ...cur.slice(at)])
+          const back = [...cur.slice(0, at), removed, ...cur.slice(at)]
+          if (!persist(back)) return
+          sequencesRef.current = back   // two undos in a row, from Live: this panel no longer renders
+          // the open one shifts back too, or Salva would write over its neighbour;
+          // `kept` as well, the toast outlives the panel when the mode changes
+          setEditingIndex(e => indexAfterInsert(e, at))
+          if (kept) kept = { ...kept, index: indexAfterInsert(kept.index, at) }
         },
       })
   }, [sequences, playingSeq, editingIndex, stopSequence, persist])
