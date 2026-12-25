@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'http'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto'
 import { networkInterfaces } from 'os'
 import { readFile } from 'fs/promises'
-import { readFileSync, writeFileSync } from 'fs'
+import { readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { AUDIO_SOURCES } from '../engine/EffectParams'
 import { encodeEvent, feedStalled, tokenFromRequest, type FeedMark } from '../shared/obsWire'
@@ -280,7 +280,19 @@ export const getLastEngineState = () => engineState()
 // a Browser Source in OBS, or in a browser on another computer on the LAN.
 // Honest limit: it is a second render — the GPU of whoever opens the page pays
 // for it. For capturing on this machine, OBS window-capture stays free.
+// On disk in clear (0600), unlike the phones' hashes: the Remote window has to
+// show it. It only reads pictures, and a new one at every start left the OBS
+// source on a 401 after each restart. Never in the log.
 let outputToken = randomBytes(24).toString('hex')
+let outputTokenFile = ''
+function saveOutputToken() {
+  try { writeFileSync(outputTokenFile, outputToken, { mode: 0o600 }) }
+  catch (e) {
+    console.warn('[Remote] indirizzo OBS non salvato:', (e as Error).message)
+    // a revoked token left on disk would be valid again at the next start
+    try { unlinkSync(outputTokenFile) } catch { /* not there, or a read-only disk */ }
+  }
+}
 /** Per client: bytes handed to it so far, and its last sign of reading (see feedStalled) */
 const feedClients = new Map<ServerResponse, { queued: number; mark: FeedMark }>()
 // Audio and state are "latest wins": a client this far behind gets the next
@@ -456,6 +468,11 @@ export function setupRemoteServer(
   pairingCode = newPairingCode()
   sessionsFile = join(app.getPath('userData'), 'remote-sessions.json')
   try { sessions.restore(JSON.parse(readFileSync(sessionsFile, 'utf8'))) } catch { /* first run or unreadable: no phones */ }
+  outputTokenFile = join(app.getPath('userData'), 'obs-token')
+  let saved = ''
+  try { saved = readFileSync(outputTokenFile, 'utf8').trim() } catch { /* first run or unreadable: the new one is written */ }
+  if (/^[0-9a-f]{48}$/.test(saved)) outputToken = saved
+  else saveOutputToken()
 
   // The handler is async: a throw in it was an unhandledRejection in main and
   // a client (OBS) left hanging. One catch here closes the request instead.
@@ -750,6 +767,7 @@ export function setupRemoteServer(
     pairingCode = newPairingCode()
     pairGuard.forgive()
     outputToken = randomBytes(24).toString('hex')
+    saveOutputToken()
     for (const res of feedClients.keys()) res.destroy()
     feedClients.clear()
     return { code: pairingCode, obsUrl: `http://${lanIp()}:${port}/output?token=${outputToken}` }

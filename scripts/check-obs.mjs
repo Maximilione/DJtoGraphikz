@@ -11,6 +11,9 @@ import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const out = await build({ entryPoints: [join(REPO, 'src/shared/obsWire.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
@@ -142,4 +145,68 @@ await check('feed: lettore lento su socket vero (localhost), nessuna espulsione'
   assert.ok(received > 3 << 20, `il primo stato e\' arrivato intero (${received} B)`)
 })
 
+// ---- the address pasted in OBS across restarts of the app ----
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'djg-obs-')))   // require.cache is keyed on the real path
+process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
+const bundle = join(dir, 'remote-server.cjs')
+await build({
+  entryPoints: [join(REPO, 'src/main/remote-server.ts')], bundle: true, format: 'cjs', platform: 'node', outfile: bundle, logLevel: 'silent',
+  plugins: [{ name: 'electron-stub', setup(b) {
+    b.onResolve({ filter: /\?raw$/ }, a => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: 'raw' }))
+    b.onLoad({ filter: /.*/, namespace: 'raw' }, a => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' }))
+    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = globalThis.__electron' }))
+  } }],
+})
+const require = createRequire(import.meta.url)
+const file = join(dir, 'obs-token')
+/** The app starting again: a fresh module over the same userData. Gives its token, its reset and what it logged */
+async function start() {
+  const handle = {}, log = []
+  globalThis.__electron = { app: { getVersion: () => 't', getPath: () => dir }, ipcMain: { on() {}, handle: (ch, f) => { handle[ch] = f } } }
+  delete require.cache[bundle]
+  const real = { log: console.log, warn: console.warn }
+  console.log = console.warn = (...a) => log.push(a.join(' '))
+  try { require(bundle).setupRemoteServer({ webContents: { send() {} } }); await new Promise(r => setTimeout(r, 200)) }
+  finally { Object.assign(console, real) }
+  const token = u => new URL(u).searchParams.get('token')
+  const reset = () => { console.warn = (...a) => log.push(a.join(' ')); try { return token(handle['remote:reset']().obsUrl) } finally { console.warn = real.warn } }
+  return { url: handle['remote:info']().obsUrl, token: token(handle['remote:info']().obsUrl), reset, log }
+}
+
+await check('indirizzo OBS: lo stesso dopo un riavvio, diverso dopo Nuovo codice, file 0600, mai nel log', async () => {
+  const a = await start()
+  assert.match(a.token, /^[0-9a-f]{48}$/)
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
+  const b = await start()
+  assert.equal(b.token, a.token, 'dopo il riavvio OBS resta collegato')
+  // /events, not /output: the page itself is not built here
+  const ev = t => fetch(new URL('/events?token=' + t, b.url.replace(/\/\/[^:]+/, '//127.0.0.1')), { signal: AbortSignal.timeout(2000) }).then(async r => { await r.body?.cancel(); return r.status })
+  assert.equal(await ev(a.token), 200)
+  const next = b.reset()
+  assert.notEqual(next, a.token)
+  assert.equal(await ev(a.token), 401, 'il vecchio indirizzo non vale piu\'')
+  const c = await start()
+  assert.equal(c.token, next)
+  assert.ok(![...a.log, ...b.log, ...c.log].some(l => /[0-9a-f]{48}/.test(l)), 'token nel log')
+})
+
+await check('indirizzo OBS: file rovinato rifatto; scrittura fallita non ferma nulla e il token revocato non torna', async () => {
+  writeFileSync(file, 'x'.repeat(48))
+  const a = await start()
+  assert.match(a.token, /^[0-9a-f]{48}$/)
+  assert.equal(readFileSync(file, 'utf8'), a.token)
+  if (process.platform !== 'win32' && process.getuid() !== 0) {
+    chmodSync(file, 0o400)
+    const next = a.reset()
+    assert.ok(!existsSync(file), 'il token revocato e\' rimasto sul disco')
+    assert.ok(!a.log.some(l => l.includes(next)))
+  }
+  rmSync(file, { force: true }); mkdirSync(file)   // unreadable, unwritable, undeletable
+  const b = await start()
+  assert.match(b.token, /^[0-9a-f]{48}$/)
+  assert.match(b.reset(), /^[0-9a-f]{48}$/)
+})
+
 console.log(`check-obs: ${checks} controlli ok`)
+process.exit(0)   // the servers above are still listening
