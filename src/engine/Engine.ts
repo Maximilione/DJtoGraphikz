@@ -2999,6 +2999,7 @@ export class Engine {
     const canvas = document.createElement('canvas')
     let texture: THREE.CanvasTexture
     let gifFrames: GifFrame[] | undefined
+    let aspect = 0
 
     if (isGif) {
       const decoder = new GifDecoder()
@@ -3006,6 +3007,7 @@ export class Engine {
       gifFrames = decoder.frames
       canvas.width = decoder.width
       canvas.height = decoder.height
+      aspect = canvas.width / canvas.height
 
       // Draw first frame
       if (gifFrames.length > 0) {
@@ -3023,10 +3025,15 @@ export class Engine {
         img.onload = () => resolve()
         img.onerror = () => reject(new Error('immagine non valida: ' + name))
       })
-      canvas.width = img.naturalWidth
-      canvas.height = img.naturalHeight
+      // 4096 covers a full-screen 4K output. A 48 MP photo cost ~200 MB of canvas
+      // plus as much of texture, per window; past the canvas limit nothing was drawn.
+      const nw = img.naturalWidth, nh = img.naturalHeight
+      const s = Math.min(1, 4096 / Math.max(nw, nh))
+      canvas.width = nw && Math.max(1, Math.round(nw * s))
+      canvas.height = nh && Math.max(1, Math.round(nh * s))
+      aspect = nw / nh
       const ctx = canvas.getContext('2d')!
-      ctx.drawImage(img, 0, 0)
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
       texture = new THREE.CanvasTexture(canvas)
       texture.minFilter = THREE.LinearFilter
       texture.magFilter = THREE.LinearFilter
@@ -3043,7 +3050,7 @@ export class Engine {
       visible: true,
       gifSync: 'beat',
       displace: 0,
-      _aspect: canvas.width / canvas.height,
+      _aspect: aspect,
       _texture: texture,
       _canvas: canvas,
       _isGif: isGif,

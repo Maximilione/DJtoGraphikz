@@ -258,6 +258,16 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
     ok(await frames() > 3, 'frame fermi dopo il ripristino')
 
+    // --- picture overlays: capped at 4096, shape kept, small ones untouched
+    for (const [w, h, cw, ch] of [[100, 50, 100, 50], [8192, 200, 4096, 100], [9000, 1, 4096, 1]]) {
+      const c = document.createElement('canvas'); c.width = w; c.height = h
+      const x = c.getContext('2d')!; x.fillStyle = '#0f0'; x.fillRect(0, 0, w, h)
+      const o = await eng.addOverlay('foto', c.toDataURL())
+      const px = o._canvas.getContext('2d').getImageData(cw - 2, ch - 1, 1, 1).data
+      ok(o._canvas.width === cw && o._canvas.height === ch && o._aspect === w / h && px[1] > 250 && px[3] > 250, 'immagine ' + w + 'x' + h + ': canvas ' + o._canvas.width + 'x' + o._canvas.height + ', proporzioni ' + o._aspect + ', angolo ' + [...px])
+      eng.removeOverlay(o.id)
+    }
+
     // --- timing on a clock moved by hand: 60 Hz, no awaits, so the real rAF cannot slip a frame in
     const realNow = performance.now.bind(performance)
     const run = (seconds: number, step: () => void) => {
