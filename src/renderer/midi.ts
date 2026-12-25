@@ -10,6 +10,8 @@ import { POST_CATEGORIES } from './catalog'
 
 export interface MidiBinding { kind: 'cc' | 'note'; ch: number; num: number }
 type Cmd = { type: string; value?: unknown }
+/** What comes back undoes the command's side effects (a look switches the Auto VJ off), for a pad let go. */
+export type Dispatch = (cmd: Cmd) => void | (() => void)
 
 export interface MidiTarget {
   id: string
@@ -84,7 +86,7 @@ class MidiEngine {
   private reverse = new Map<string, MidiTarget>()
   private learnTarget: string | null = null
   private listeners = new Set<() => void>()
-  private dispatch: ((cmd: Cmd) => void) | null = null
+  private dispatch: Dispatch | null = null
   private engine: Engine | null = null
   /** last value per trigger binding, for CC-as-button edge detection */
   private lastCcValue = new Map<string, number>()
@@ -105,7 +107,7 @@ class MidiEngine {
     this.rebuildReverse()
   }
 
-  async start(engine: Engine, dispatch: (cmd: Cmd) => void) {
+  async start(engine: Engine, dispatch: Dispatch) {
     this.engine = engine
     this.dispatch = dispatch
     if (!this.supported || this.access) { this.notify(); return }
@@ -244,11 +246,12 @@ class MidiEngine {
 
       const cmd = target.toCmd(1, this.engine)
       if (!cmd) return
+      let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = this.engine.createPreset('prima del richiamo')
         const engine = this.engine
         momentary.press(`midi:${bkey}`, () => {
-          try { engine.applyPreset(before) } catch (err) { this.warnOnce(err) }
+          try { engine.applyPreset(before); restoreVj?.() } catch (err) { this.warnOnce(err) }
         })
       } else if (target.hold === 'toggle') {
         const engine = this.engine
@@ -262,7 +265,7 @@ class MidiEngine {
           } catch (err) { this.warnOnce(err) }
         })
       }
-      this.dispatch(cmd)
+      restoreVj = this.dispatch(cmd)
     } else {
       // Faders: notes act as 0/1 switches, CC passes through. A sweep is
       // hundreds of messages a second and every one rebuilt the engine
