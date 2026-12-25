@@ -258,6 +258,27 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
     ok(await frames() > 3, 'frame fermi dopo il ripristino')
 
+    // --- timing on a clock moved by hand: 60 Hz, no awaits, so the real rAF cannot slip a frame in
+    const realNow = performance.now.bind(performance)
+    const run = (seconds: number, step: () => void) => {
+      let t = realNow()
+      performance.now = () => t
+      try { for (let i = 0; i < seconds * 60; i++) { t += 1000 / 60; step() } } finally { performance.now = realNow }
+    }
+    eng.perfCooldown = 1e9
+    const cell = document.createElement('canvas'); cell.width = cell.height = 2
+    const gif = await eng.addOverlay('gif', cell.toDataURL())
+    Object.assign(gif, { _isGif: true, _gifFrameIndex: 0, _gifFrames: Array.from({ length: 1000 }, () => ({ imageData: new ImageData(2, 2), delay: 40 })) })
+    eng.updateOverlay(gif.id, { gifSync: 'free' })
+    run(10, () => eng.renderFrame())
+    ok(Math.abs(gif._gifFrameIndex - 250) <= 2, 'GIF libera a 25 fps: ' + gif._gifFrameIndex + ' fotogrammi in 10 s, attesi 250')
+    eng.updateOverlay(gif.id, { gifSync: 'bpm' })
+    run(1, () => eng.renderFrame())
+    const g0 = gif._gifFrameIndex, c0 = eng.beatClock
+    run(30, () => eng.renderFrame())
+    ok(gif._gifFrameIndex === Math.floor(eng.beatClock) && gif._gifFrameIndex - g0 >= 62, 'GIF sul BPM: ' + (gif._gifFrameIndex - g0) + ' fotogrammi in ' + (eng.beatClock - c0).toFixed(1) + ' battiti')
+    eng.removeOverlay(gif.id)
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0

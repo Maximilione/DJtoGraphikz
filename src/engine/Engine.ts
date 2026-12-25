@@ -3969,23 +3969,34 @@ export class Engine {
         // Advance GIF frames based on sync mode
         if (overlay._isGif && overlay._gifFrames && overlay._gifFrames.length > 1 && overlay._canvas) {
           const now = performance.now()
-          let advance = false
+          const n = overlay._gifFrames.length
+          const shown = overlay._gifFrameIndex || 0
+          let next = shown
 
           if (overlay.gifSync === 'beat') {
-            if (beatDetected) advance = true
+            if (beatDetected) next = (shown + 1) % n
+            overlay._gifLastAdvance = now
           } else if (overlay.gifSync === 'bpm') {
-            const beatInterval = 60000 / (bpm || 128)
-            if (now - (overlay._gifLastAdvance || 0) >= beatInterval) advance = true
+            // one frame per beat, read off the shared clock and not counted here:
+            // no drift, and the output window is on the same frame
+            next = frameAtBeat(this.beatClock, n, n)
+            overlay._gifLastAdvance = now
           } else {
-            const currentFrame = overlay._gifFrames[overlay._gifFrameIndex || 0]
-            if (now - (overlay._gifLastAdvance || 0) >= currentFrame.delay) advance = true
+            const delay = overlay._gifFrames[shown].delay
+            const due = (overlay._gifLastAdvance || 0) + delay
+            if (now >= due) {
+              next = (shown + 1) % n
+              // from when it was due, not from now: the rest of the frame was lost
+              // every time. More than one delay late (window stalled, overlay just
+              // shown again): start over from now.
+              overlay._gifLastAdvance = now - due > delay ? now : due
+            }
           }
 
-          if (advance) {
-            overlay._gifFrameIndex = ((overlay._gifFrameIndex || 0) + 1) % overlay._gifFrames.length
-            overlay._gifLastAdvance = now
+          if (next !== shown) {
+            overlay._gifFrameIndex = next
             const ctx2d = overlay._canvas.getContext('2d')!
-            ctx2d.putImageData(overlay._gifFrames[overlay._gifFrameIndex].imageData, 0, 0)
+            ctx2d.putImageData(overlay._gifFrames[next].imageData, 0, 0)
             overlay._texture!.needsUpdate = true
           }
         }
