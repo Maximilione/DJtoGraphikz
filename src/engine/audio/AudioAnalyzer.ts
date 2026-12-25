@@ -930,6 +930,9 @@ export class AudioAnalyzer {
 
   tap(): number {
     const now = performance.now()
+    // Over a second between hits is under 60 BPM, which is refused below: a pause,
+    // so a new count. Averaged in, it left the tempo way off (108 on a 150).
+    if (now - this.tapTimes[this.tapTimes.length - 1] > 1100) this.tapTimes = []
     this.tapTimes.push(now)
     while (this.tapTimes.length > 1 && now - this.tapTimes[0] > 4000) {
       this.tapTimes.shift()

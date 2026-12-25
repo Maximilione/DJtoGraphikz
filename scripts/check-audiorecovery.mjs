@@ -460,4 +460,10 @@ assert.ok(Math.abs(d23.barPhase - 6 / 96) < 1e-6, 'dopo Start la fase e\' quella
 // no input: the clock is all there is, positioned or not
 a.stop(); a.midiClock.reset(); d23 = ticks23(31)
 assert.ok(Math.abs(d23.barPhase - 30 / 96) < 1e-6, 'senza ingresso audio la fase resta quella del clock'); level = 0.5
+
+// 24. tap: four hits, a pause to listen, four more. The pause is not an interval of the tempo
+reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
+const taps = []; for (let i = 0; i < 8; i++) { clock += i === 4 ? 1500 : 400; taps.push(a.tap()) }
+assert.deepEqual(taps, [0, 150, 150, 150, 0, 150, 150, 150]); assert.equal(a.getManualBpm(), 150)
+clock += 5000; a.tap(); clock += 1000; assert.equal(a.tap(), 60, 'il minimo, 60 BPM, si batte ancora')
 console.log('audio recovery ok')
