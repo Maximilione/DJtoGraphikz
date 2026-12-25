@@ -456,6 +456,9 @@ export interface EffectPass {
    * across the whole grid a frame at a time.
    */
   nearest?: boolean
+  /** Rewritten whole every frame, reading neither tBuffer* nor uFrame: nothing is lost
+   *  if deck A is not drawn while the fader is hard on B (see bOnly). Off = has memory. */
+  stateless?: boolean
 }
 
 /**
@@ -524,7 +527,7 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   fractal: fractalFrag,
   // position, colour and life are the particle's, not the pixel's: a table once a
   // frame instead of ~6 hashes per particle on every pixel (60 -> 12 ms at 4K, count 40)
-  particles: { passes: [{ frag: particlesSimFrag, buffer: 'P', rows: 4, cols: -1, nearest: true }], main: particlesFrag },
+  particles: { passes: [{ frag: particlesSimFrag, buffer: 'P', rows: 4, cols: -1, nearest: true, stateless: true }], main: particlesFrag },
   starfield: starfieldFrag,
   metaballs: metaballsFrag,
   mandala: mandalaFrag,
@@ -555,7 +558,7 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   // height does not depend on the pixel's row, so the noise is paid once per
   // column instead of once per pixel (12-25 ms a frame at 4K)
   pulsar: {
-    passes: [{ frag: pulsarSimFrag, buffer: 'H', rows: 96, cols: -1, nearest: true }],
+    passes: [{ frag: pulsarSimFrag, buffer: 'H', rows: 96, cols: -1, nearest: true, stateless: true }],
     main: pulsarFrag,
   },
   // The simulation pass is listed 8 times: Gray-Scott at one step per frame
@@ -661,7 +664,7 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   // budget on its own (75% was still too slow on a 4K output, where the
   // buffer alone was 4.7 Mpx). Same framing (uResolution is the buffer's),
   // a quarter of the GPU work, softer — the upscale sharpens a touch.
-  mandelbulb: { passes: [{ frag: mandelbulbFrag, buffer: 'M', scale: 0.5 }], main: upscaleFrag },
+  mandelbulb: { passes: [{ frag: mandelbulbFrag, buffer: 'M', scale: 0.5, stateless: true }], main: upscaleFrag },
   // 768x768 = 589,824 points, positioned analytically in the vertex shader:
   // no simulation buffer, so the cost is vertex ALU plus additive fill. The
   // count is the ceiling on integrated GPUs; the sprites are 1.5-8 px.
@@ -3933,10 +3936,11 @@ export class Engine {
     // the last frame across a clip change. Not mid-transition either: the
     // outgoing effect blends against deck A.
     // A deck A with simulation chains keeps running: skipped, it would hold
-    // its last state and jump when the fader comes back.
+    // its last state and jump when the fader comes back. Passes without memory
+    // (stateless) have nothing to keep, and are skipped like a plain effect.
     const videoMode = this.videoDeck.enabled && this.videoDeck.clips.length > 0
     const bOnly = this.crossfade >= 0.999 && this.blendMode === 'mix' && !!this.deckBMaterial && !videoMode
-      && !(this.transitionProgress >= 0 && this.transitionOldMaterial) && !this.chains.has(this.mainMaterial)
+      && !(this.transitionProgress >= 0 && this.transitionOldMaterial) && !this.chains.get(this.mainMaterial)?.defs.some(p => !p.stateless)
 
     if (bOnly) {
       this.applyEffectUniforms(this.deckBMaterial!, time)

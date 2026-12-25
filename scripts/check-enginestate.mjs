@@ -237,6 +237,24 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.perfScale = 1; eng.setRenderSize(ow, oh)
     eng.perfCooldown = 0
 
+    // --- fader hard on B: deck A is not drawn, unless its simulation has a memory to keep alive
+    eng.setDeckBEffect('plasma'); eng.setBlendMode('mix')
+    const draw = eng.renderEffect
+    for (const [id, skipped] of [['tunnel', true], ['particles', true], ['pulsar', true], ['mandelbulb', true], ['reaction', false], ['smoke', false], ['swarm', false]]) {
+      eng.setEffect(id); eng.setCrossfade(1)
+      await sleep(100)
+      let a = 0, b = 0
+      eng.renderEffect = function (m: any, rt: any) { if (m === this.mainMaterial) a++; else if (m === this.deckBMaterial) b++; return draw.call(this, m, rt) }
+      eng.renderFrame()
+      ok(eng.getCurrentEffect() === id && a === (skipped ? 0 : 1) && b === 1, id + ', fader 1: deck A disegnato ' + a + ' volte, deck B ' + b)
+      eng.setCrossfade(0.5); a = 0
+      eng.renderFrame()
+      ok(a === 1, id + ', fader a meta\\': deck A disegnato ' + a + ' volte')
+      delete eng.renderEffect
+      for (const p of eng.chains.get(eng.mainMaterial)?.defs ?? []) ok(!p.stateless || !/tBuffer|uFrame\\b/.test(p.frag), id + ': pass segnato stateless ma legge la propria storia')
+    }
+    eng.setCrossfade(0)
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)
