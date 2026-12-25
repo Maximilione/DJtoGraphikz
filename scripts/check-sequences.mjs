@@ -334,9 +334,14 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
 
   // caps on import: per file and in total, read off the string length — nothing decoded, no regex over megabytes
   const big = 'data:image/png;base64,' + 'A'.repeat(12 * 1024 * 1024)   // 9 MB decoded
-  const t0 = performance.now()
-  const capped = unpackSequences({ sequences: [], media: { 'big.png': big, 'ok.png': png } })
-  assert.ok(performance.now() - t0 < 50, 'la validazione non scorre il file intero')
+  // the best of five: a pause of the machine hits one call, a real scan of 12 MB is slow in all of them
+  let capped, best = Infinity
+  for (let n = 0; n < 5; n++) {
+    const t0 = performance.now()
+    capped = unpackSequences({ sequences: [], media: { 'big.png': big, 'ok.png': png } })
+    best = Math.min(best, performance.now() - t0)
+  }
+  assert.ok(best < 5, `la validazione non scorre il file intero (${best.toFixed(1)} ms)`)
   assert.deepEqual([[...capped.media.keys()], capped.refused], [['ok.png'], ['big.png']], 'oltre 8 MB: rifiutata prima di arrivare a main')
   const mb3 = 'data:image/png;base64,' + 'A'.repeat(4 * 1024 * 1024)
   const sum = unpackSequences({ sequences: [], media: { '1.png': mb3, '2.png': mb3, '3.png': mb3, '4.png': png } }, 8 * 1024 * 1024, 7 * 1024 * 1024)
