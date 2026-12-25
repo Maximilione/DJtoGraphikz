@@ -1323,12 +1323,15 @@ export function App() {
         const effect = HOTKEY_EFFECTS[idx]
         if (effect) {
           const before = engine.getCurrentEffect()
+          // the effect's name does not say that a custom shader was on top of it
+          const custom = engine.isUsingCustomShader() ? engine.createPreset('prima') : null
           // "held = momentary, let go and it comes back": the Auto VJ too
           const vjWas = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
           toggleVJ(false)
           pickEffect(engine, effect)
           momentary.press(k, () => {
-            engine.setEffect(before)
+            if (custom) engine.applyPreset(custom)
+            else engine.setEffect(before)
             if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
           })
         }
