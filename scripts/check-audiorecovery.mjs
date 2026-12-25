@@ -441,4 +441,23 @@ for (const [mode, bpm, min, max] of [['manual', 150, 24, 26], ['tap', 150, 24, 2
   a.stop()
 }
 level = 0.5
+
+// 23. a MIDI clock that never sent Start: its tempo, but not its beat, once the input is analysed.
+// Muted input, so the grid free-runs from where it is: any jump would be the clock's phase
+reset(); level = 0; a = new AudioAnalyzer(); await a.start(undefined); a.setBpmMode('midi')
+const tick23 = 60000 / (140 * 24), ticks23 = n => { let d; for (let i = 0; i < n; i++) { clock += tick23; a.midiClock.onByte(0xf8, clock); d = a.update() } return d }
+ticks23(24)
+let prev23 = a.data.barPhase, d23
+for (let i = 0; i < 96; i++) {
+  d23 = ticks23(1)
+  assert.ok(Math.abs(((d23.barPhase - prev23 + 1) % 1) - 1 / 96) < 1e-3, 'la griglia del tracker non viene sovrascritta')
+  prev23 = d23.barPhase
+}
+assert.ok(Math.abs(d23.bpm - 140) < 0.5); assert.equal(a.midiClock.read(clock).beatDetected, false, 'nessun battito del clock tenuto in sospeso')
+assert.ok(Math.abs(a.midiClock.read(clock).barPhase - d23.barPhase) > 0.001, 'il caso distingue le due fasi')
+a.midiClock.onByte(0xfa, clock); d23 = ticks23(7)
+assert.ok(Math.abs(d23.barPhase - 6 / 96) < 1e-6, 'dopo Start la fase e\' quella del clock')
+// no input: the clock is all there is, positioned or not
+a.stop(); a.midiClock.reset(); d23 = ticks23(31)
+assert.ok(Math.abs(d23.barPhase - 30 / 96) < 1e-6, 'senza ingresso audio la fase resta quella del clock'); level = 0.5
 console.log('audio recovery ok')

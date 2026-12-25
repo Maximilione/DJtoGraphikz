@@ -254,4 +254,46 @@ check('un tick del battere in ritardo non fa tornare indietro la battuta', () =>
   assert.ok(last < 0.25, `battuta oltre il battito non ancora arrivato: ${last}`)
 })
 
+// `positioned`: are the ticks counted from a known point of the bar?
+check('senza Start il tempo c\'e\' ma la posizione no; Start la da\'', () => {
+  const c = new MidiClock()
+  let t = run(c, 140, 2)
+  assert.equal(c.read(t).running, true)
+  assert.equal(c.read(t).positioned, false, 'aggancio a meta battito dichiarato esatto')
+  c.onByte(MIDI_START, t)
+  t = run(c, 140, 1, t)
+  assert.equal(c.read(t).positioned, true)
+  c.reset(); t = run(c, 140, 1, t)
+  assert.equal(c.read(t).positioned, false, 'reset non ha dimenticato la posizione')
+  c.onByte(MIDI_SONG_POSITION, t, 4, 0); t = run(c, 140, 1, t)
+  assert.equal(c.read(t).positioned, true, 'il puntatore da\' la posizione')
+})
+
+check('un buco nel cavo perde la posizione, un burst USB no', () => {
+  const c = new MidiClock()
+  c.onByte(MIDI_START, 1000)
+  let t = run(c, 140, 4)
+  c.onByte(MIDI_CLOCK, t + 1)
+  t = run(c, 140, 1, t)
+  assert.equal(c.read(t).positioned, true, 'il burst ha tolto la posizione')
+  t = run(c, 140, 2, t + 100 * 60000 / (140 * 24))   // 100 ticks lost
+  assert.equal(c.read(t).running, true)
+  assert.equal(c.read(t).positioned, false, 'dopo 100 tick persi la fase e\' ancora dichiarata esatta')
+})
+
+check('Continue conserva la posizione, i tick arrivati da fermo la tolgono', () => {
+  const c = new MidiClock()
+  c.onByte(MIDI_START, 1000)
+  let t = run(c, 140, 2)
+  c.onByte(MIDI_STOP, t); c.onByte(MIDI_CONTINUE, t + 5000)
+  t = run(c, 140, 1, t + 5000)
+  assert.equal(c.read(t).positioned, true, 'Stop e Continue puliti')
+  c.onByte(MIDI_STOP, t)
+  t = run(c, 140, 0.5, t)
+  c.onByte(MIDI_SONG_POSITION, t, 0, 0)
+  t = run(c, 140, 0.5, t)             // still stopped: these move the count too
+  c.onByte(MIDI_CONTINUE, t); t = run(c, 140, 1, t)
+  assert.equal(c.read(t).positioned, false, 'i tick da fermo hanno spostato il conteggio')
+})
+
 console.log(`\n${checks} controlli passati`)

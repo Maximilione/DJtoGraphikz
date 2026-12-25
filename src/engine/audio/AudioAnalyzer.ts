@@ -1147,6 +1147,13 @@ export class AudioAnalyzer {
       this.data.beatDetected = false
       return false
     }
+    // A tempo without a position (no Start heard, ticks lost on the cable) is half
+    // a clock: the tracker, already running on this tempo, knows where the beat is.
+    // With no input analysed there is nothing better than the clock's own count.
+    if (c.positioned === false && this.analyser && this.running) {
+      clock.clearBeat()   // or it would fire stale once the position is known
+      return true
+    }
     this.data.beatPhase = c.beatPhase
     this.data.barPhase = c.barPhase
     this.data.beatDetected = c.beatDetected

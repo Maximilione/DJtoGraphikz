@@ -45,6 +45,12 @@ export interface ClockState {
   barPhase: number
   /** True on the first read after a beat boundary went past. */
   beatDetected: boolean
+  /**
+   * False when the tempo is good but the ticks are not counted from a known
+   * point: no Start was heard, or some were lost. Phase and beats are then a
+   * guess. Absent (Pro DJ Link) means positioned.
+   */
+  positioned?: boolean
 }
 
 export class MidiClock {
@@ -64,6 +70,10 @@ export class MidiClock {
   private everStarted = false
   /** Beat boundaries crossed but not yet reported to a caller. */
   private pendingBeat = false
+  /** `ticks` counts from a Start or a song position, with none missing since. */
+  private positioned = false
+  /** Between Stop and the next Start/Continue: ticks still come, but the song is not moving. */
+  private stopped = false
 
   /**
    * One MIDI status byte. `data1`/`data2` only matter for the song-position
@@ -82,6 +92,8 @@ export class MidiClock {
         }
         if (this.lastTickAt > 0) {
           const dt = nowMs - this.lastTickAt
+          // ticks went missing: how many, nobody knows
+          if (dt >= 62) this.positioned = false
           // A plausible tick sits between 300 and 40 BPM; anything else is a
           // dropped message or a stall, and averaging it in would poison the
           // tempo for a whole beat. One outlier is skipped (the median would
@@ -98,6 +110,7 @@ export class MidiClock {
             this.bpmCache = 0
           }
         }
+        if (this.stopped) this.positioned = false
         this.lastTickAt = nowMs
         // This tick is index `ticks`: the 25th one (index 24) opens beat 2.
         // Index 0 is the beat Start already announced.
@@ -107,6 +120,8 @@ export class MidiClock {
 
       case MIDI_START:
         this.ticks = 0
+        this.positioned = true
+        this.stopped = false
         this.pendingBeat = true      // Start *is* a downbeat
         this.transportRunning = true
         this.everStarted = true
@@ -115,6 +130,7 @@ export class MidiClock {
         break
 
       case MIDI_CONTINUE:
+        this.stopped = false
         this.transportRunning = true
         this.everStarted = true
         this.lastTickAt = 0
@@ -123,6 +139,7 @@ export class MidiClock {
 
       case MIDI_STOP:
         this.transportRunning = false
+        this.stopped = true
         // a beat crossed just before Stop must not fire on Continue
         this.pendingBeat = false
         break
@@ -131,6 +148,7 @@ export class MidiClock {
         // 14-bit little-endian, in sixteenth notes from the top of the song.
         const sixteenths = (data2 << 7) | data1
         this.ticks = sixteenths * TICKS_PER_SIXTEENTH
+        this.positioned = true
         this.lastTickAt = 0
         break
       }
@@ -147,6 +165,8 @@ export class MidiClock {
     this.transportRunning = false
     this.everStarted = false
     this.pendingBeat = false
+    this.positioned = false
+    this.stopped = false
   }
 
   /** Has this clock ever seen a tick? Used to offer the mode, not to trust it. */
@@ -166,7 +186,7 @@ export class MidiClock {
       && nowMs - this.lastTickAt < SILENCE_MS
 
     if (!alive) {
-      return { running: false, bpm, beatPhase: 0, barPhase: 0, beatDetected: false }
+      return { running: false, bpm, beatPhase: 0, barPhase: 0, beatDetected: false, positioned: this.positioned }
     }
 
     const tickMs = 60000 / (bpm * TICKS_PER_BEAT)
@@ -186,6 +206,7 @@ export class MidiClock {
       beatPhase,
       barPhase: (beatInBar + beatPhase) / BEATS_PER_BAR,
       beatDetected: this.pendingBeat,
+      positioned: this.positioned,
     }
   }
 
