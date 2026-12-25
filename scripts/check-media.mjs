@@ -63,6 +63,7 @@ const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
 const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
+const { isNewer } = await load('src/main/update-check.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
 const { parseGIF } = await import('gifuct-js')
@@ -455,6 +456,12 @@ await check('isf online: stesso titolo, altro sorgente → un secondo file; risp
   const endless = new ReadableStream({ pull(c) { sent++; c.enqueue(new Uint8Array(64)) } })
   await assert.rejects(readCapped(new Response(endless), 1000), /troppo grande/)
   assert.ok(sent < 100, 'lettura interrotta al tetto')
+})
+
+await check('aggiornamenti: la versione definitiva è più nuova della sua beta, non il contrario', () => {
+  assert.equal(isNewer('v1.0.0', '1.0.0-beta'), true)
+  assert.equal(isNewer('v1.0.0-beta', '1.0.0'), false)
+  assert.equal(isNewer('v1.0.0-beta', '1.0.0-beta'), false)
 })
 
 await check('loader ISF/Shadertoy: input malformato → { error }, mai un\'eccezione', () => {
