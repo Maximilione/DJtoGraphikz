@@ -193,7 +193,8 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   // LFO rate rides paramMap, only the desktop's choices
   assert.deepEqual(val('paramMap', { key: 'speed', source: 'bass', depth: 0.5, lfoRate: 8 }), { key: 'speed', source: 'bass', depth: 0.5, lfoRate: 8 })
   assert.deepEqual(val('paramMap', { key: 'speed', source: 'bass', depth: 0.5, lfoRate: 0.25 }).lfoRate, 0.25)
-  for (const r of [3, 0, 64, -4, '8', NaN]) assert.ok(!('lfoRate' in val('paramMap', { key: 'speed', source: 'bass', depth: 0.5, lfoRate: r })), String(r))
+  assert.equal(val('paramMap', { key: 'speed', source: 'bass', depth: 0.5, lfoRate: 64 }).lfoRate, 64)
+  for (const r of [3, 0, 128, -4, '8', NaN]) assert.ok(!('lfoRate' in val('paramMap', { key: 'speed', source: 'bass', depth: 0.5, lfoRate: r })), String(r))
   // save a look: a slot index like 'look'
   assert.equal(val('lookSave', 0), 0); assert.equal(val('lookSave', 15), 15)
   for (const i of [16, -1, 1.5, '3', null]) assert.equal(S('lookSave', i), null, String(i))
