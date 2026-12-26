@@ -1,3 +1,5 @@
+import { localStamp } from './reel'
+
 /**
  * The one way to hand the user a file.
  *
@@ -20,5 +22,5 @@ export function saveBlob(blob: Blob, name: string): void {
 
 /** `djtographikz-<timestamp>.<ext>` — file names that sort by time in a folder */
 export function stampedName(ext: string): string {
-  return `djtographikz-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`
+  return `djtographikz-${localStamp(new Date())}.${ext}`
 }
