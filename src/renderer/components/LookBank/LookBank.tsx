@@ -240,7 +240,8 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
               className="btn look-hit"
               title={`${look.name} — click: applica · Shift+click o Shift+Invio: sovrascrivi · trascina o Alt+frecce per riordinare${i < 10 ? ` · Shift+${(i + 1) % 10} (tieni premuto: momentaneo)` : ''}`}
               aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
-              onClick={e => e.shiftKey ? saveLook(i) : trigger(i)}
+              // detail > 1: second click of a double, it would overwrite what the first just saved
+              onClick={e => { if (!e.shiftKey) trigger(i); else if (e.detail < 2) saveLook(i) }}
               onKeyDown={e => {
                 // riordino da tastiera: il drag era l'unico modo
                 if (!e.altKey) return
@@ -298,7 +299,7 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
             <button
               className="btn btn-ghost btn-sm danger look-del"
               title="Elimina look"
-              onClick={() => deleteLook(i)}
+              onClick={e => { if (e.detail < 2) deleteLook(i) }}
              aria-label="Elimina look">
               <IconClose size={14} />
             </button>
@@ -309,7 +310,8 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
             type="button"
             className={`btn look-slot empty${dragOver === i ? ' drag-over' : ''}`}
             title="Salva il look corrente"
-            onClick={() => saveLook(i)}
+            // after 'Elimina look' this button takes the place of the X: a double click there saved into the slot
+            onClick={e => { if (e.detail < 2) saveLook(i) }}
             {...dropHandlers(i)}
           >
             <span className="look-num">{i + 1}</span>
