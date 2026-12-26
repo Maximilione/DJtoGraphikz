@@ -601,7 +601,7 @@ export function setupRemoteServer(
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // The rest of a pipelined block is still parsed after its socket is destroyed
     if (req.socket.destroyed) return
-    if (peers.get(req.socket.remoteAddress ?? '')?.gate(Date.now()) === false) { req.socket.destroy(); return }
+    if (peers.get(req.socket.remoteAddress ?? '')?.gate(performance.now()) === false) { req.socket.destroy(); return }
     const url = req.url || '/'
     const path = url.split('?')[0]
 

@@ -317,7 +317,7 @@ await check('CONSOLE FERMA e COLLEGAMENTO PERSO: una riga sola, vince il collega
 })
 
 // Last: from here on this address has used up its second
-await check('raffica di richieste senza codice: la connessione cade al tetto, un secondo dopo si riparte', async () => {
+await check('raffica di richieste senza codice: la connessione cade al tetto, un secondo dopo si riparte anche con l\'ora di sistema spostata indietro', async () => {
   await sleep(1100)
   const port = Number(new URL(base).port)
   const text = await new Promise((resolve, reject) => {
@@ -329,8 +329,12 @@ await check('raffica di richieste senza codice: la connessione cade al tetto, un
     setTimeout(() => { sock.destroy(); reject(new Error(`ancora aperta dopo ${got.split('HTTP/1.1 404').length - 1} risposte`)) }, 5000).unref()
   })
   assert.ok(text.split('HTTP/1.1 404').length - 1 <= HTTP_MAX_REQUESTS_PER_S)
-  await sleep(1100)
-  assert.equal((await fetch(base + '/')).status, 200)
+  const realNow = Date.now
+  Date.now = () => realNow() - 3_600_000
+  try {
+    await sleep(1100)
+    assert.equal((await fetch(base + '/')).status, 200)
+  } finally { Date.now = realNow }
 })
 
 await check('un indirizzo non tiene aperte piu\' di HTTP_MAX_CONNECTIONS connessioni, e chiudendole si riparte', async () => {
