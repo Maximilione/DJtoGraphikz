@@ -518,7 +518,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
 }
 
 /** An action with no undo asks with a second tap on the same button, armed for 3 s; a double click does not count. */
-function useSecondTap(action: () => void): [armed: boolean, tap: () => void] {
+export function useSecondTap(action: () => void): [armed: boolean, tap: () => void] {
   const [armed, setArmed] = useState(0)
   const armTimer = useRef(0)
   useEffect(() => () => clearTimeout(armTimer.current), [])

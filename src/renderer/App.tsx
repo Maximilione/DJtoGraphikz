@@ -59,6 +59,7 @@ import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { RecordTap } from '@engine/audio/RecordTap'
 import { NO_MUSIC, useRecording } from './useRecording'
+import { useTestCard } from './useTestCard'
 import { dropMp4, recordExt, recordOptions, withRecordType } from './recording'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
@@ -234,6 +235,7 @@ export function App() {
    */
   const [outputs, setOutputs] = useOutputs()
   const primaryOut = outputs[0]
+  const [testCard, setTestCard] = useTestCard(outputs, selfTest)
   /** Which output the Mapping panel is aligning; the preview shows its corners. */
   const [mappingOut, setMappingOut] = useState(0)
   // removing an output leaves the choice past the end of the list
@@ -1275,6 +1277,7 @@ export function App() {
     // whatever is held right now is forgotten, not undone: its release (or the
     // phone's 60 s timer) would put the dirty picture back after the PANIC
     momentary.clear()
+    setTestCard(false)   // not undone either: the walls go back to the show
     toggleVJ(false)   // first: letting go puts back the pre-Auto-VJ Intensity, the reset below must win
     engine.setActivePosts([])
     engine.setCrossfade(0)
@@ -1310,7 +1313,7 @@ export function App() {
       label: 'Annulla',
       fn: () => panicUndoFn.current(),
     })
-  }, [engine, toggleVJ, toggleVJHold, seqPlayer.stop])
+  }, [engine, toggleVJ, toggleVJHold, seqPlayer.stop, setTestCard])
 
   // One word for the state of the wall, on the preview's frame and tag. The
   // output window closed means the preview is only a preview: saying IN ONDA
@@ -2163,7 +2166,7 @@ export function App() {
                     <span style={{ color: 'var(--state-on)' }}>●</span> Salva reel
                   </button>
                 )}
-                <button className="btn btn-sm" onClick={() => { closeTools(); setShowSoundcheck(true) }} title="Soundcheck: ingresso, proiettore, fps, DMX, telefono e disco in pochi secondi">
+                <button className="btn btn-sm" onClick={() => { closeTools(); setTestCard(false); setShowSoundcheck(true) }} title="Soundcheck: ingresso, proiettore, fps, DMX, telefono e disco in pochi secondi">
                   Soundcheck
                 </button>
                 {newVersion && (
@@ -2266,9 +2269,16 @@ export function App() {
         </div>
       )}
 
+      {testCard && (
+        <div className="audio-banner" style={{ justifyContent: 'space-between' }}>
+          <span className="u-row" style={{ gap: 'var(--s2)' }}><IconWarning size={14} />Immagine di prova in onda</span>
+          <button className="btn btn-sm" onClick={() => setTestCard(false)} title="Riporta lo show su tutte le uscite">Togli</button>
+        </div>
+      )}
+
       {/* The projector must never be black without saying why: a blackout left
           on (or the master pulled down) looked exactly like a broken output. */}
-      {(blackout || brightness < 0.05) && (
+      {(blackout || brightness < 0.05) && !testCard && (   // the card is on the wall also in BLACK
         <div className="black-banner">
           <span>
             <IconMonitorOff size={16} /> <strong>PROIETTORE NERO</strong> — {blackout ? `blackout attivo (tasto B)${logoOnBlack ? ', resta visibile il logo' : ''}` : 'master a 0%'}
@@ -2504,7 +2514,8 @@ export function App() {
             <PanelBoundary name="Uscite"><OutputsPanel engine={engine} displays={displays} outputs={outputs} onChange={setOutputs} /></PanelBoundary>
             <PanelBoundary name="Mapping">
               <MappingPanel engine={engine} outputs={outputs} onChange={setOutputs}
-                selected={mappingSel} onSelect={setMappingOut} />
+                selected={mappingSel} onSelect={setMappingOut}
+                testCard={testCard} onTestCard={setTestCard} showRunning={vjEnabled || seqPlayer.playing} />
             </PanelBoundary>
             <PanelBoundary key={panelEpoch} name="DMX"><DmxPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="MIDI"><MidiPanel engine={engine} /></PanelBoundary>

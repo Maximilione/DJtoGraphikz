@@ -3,7 +3,8 @@ import type { Engine } from '@engine/Engine'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
 import type { ChangeOutputs } from '../OutputsPanel/OutputsPanel'
-import { DEFAULT_KEYSTONE, keystoneActive, type OutputCfg } from '../../outputs'
+import { useSecondTap } from '../OverlayPanel/OverlayPanel'
+import { DEFAULT_KEYSTONE, keystoneActive, keystoneOrientation, mirrorKeystone, rotateKeystone, type OutputCfg } from '../../outputs'
 
 interface MappingPanelProps {
   engine: Engine | null
@@ -13,6 +14,11 @@ interface MappingPanelProps {
   /** which output is being aligned: previewed in the control window while the panel is open */
   selected: number
   onSelect: (i: number) => void
+  /** the test card is on the outputs (all of them) */
+  testCard: boolean
+  onTestCard: (on: boolean) => void
+  /** Auto VJ or a setlist is driving the wall: covering it takes a second tap */
+  showRunning: boolean
 }
 
 const LABELS = ['TL', 'TR', 'BR', 'BL']
@@ -38,7 +44,9 @@ function KeystonePreview({ engine, corners }: { engine: Engine; corners: number[
  * fits a skewed projector. One quad per output: the corners are part of the
  * OutputCfg and reach the window with its slice, not with the show snapshot.
  */
-export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: MappingPanelProps) {
+export function MappingPanel({ engine, outputs, onChange, selected, onSelect, testCard, onTestCard, showRunning }: MappingPanelProps) {
+  const [tapped, tapCard] = useSecondTap(() => onTestCard(true))
+  const cardArmed = tapped && showRunning
   const svgRef = useRef<SVGSVGElement>(null)
   const dragRef = useRef<number>(-1)
   /** ends the drag in progress: the listeners on window must not outlive the panel */
@@ -116,6 +124,7 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
   const py = (v: number) => (v + 0.25) / 1.5 * H
   const pts = [0, 1, 2, 3].map(i => [px(corners[i * 2]), py(corners[i * 2 + 1])] as const)
   const active = keystoneActive(corners)
+  const { mirrored, flipped } = keystoneOrientation(corners)
   const anyActive = outputs.some(o => keystoneActive(o.keystone))
 
   return (
@@ -124,7 +133,15 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
       <div className="u-col" style={{ gap: 8 }}>
         <div className="u-hint">
           Trascina gli angoli per adattare l'immagine a un proiettore storto (keystone/quad-warp).
+          TL, TR, BR e BL sono gli angoli dell'immagine, non del muro: con «Specchia» e «Capovolgi» cambiano posto.
         </div>
+        <button
+          className={`btn${testCard || cardArmed ? ' is-armed' : ''}`}
+          title="Griglia, cerchio e numero su tutte le uscite, per allineare i proiettori. L'anteprima non la mostra"
+          onClick={() => testCard ? onTestCard(false) : showRunning ? tapCard() : onTestCard(true)}
+        >
+          {testCard ? 'Togli immagine di prova' : cardArmed ? 'Sostituisce lo show su tutte le uscite: tocca ancora' : 'Immagine di prova'}
+        </button>
         {outputs.length > 1 && (
           <div className="slider-row">
             <span className="label">Uscita</span>
@@ -162,6 +179,17 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
             </g>
           ))}
         </svg>
+        <div className="u-row" style={{ gap: 8 }}>
+          <button className={`btn${mirrored ? ' btn-primary' : ''}`} style={{ flex: 1 }} aria-pressed={mirrored}
+            title="Proiettore dietro al telo" onClick={() => apply(mirrorKeystone(corners))}>Specchia</button>
+          <button className={`btn${flipped ? ' btn-primary' : ''}`} style={{ flex: 1 }} aria-pressed={flipped}
+            title="Proiettore appeso a testa in giù" onClick={() => apply(rotateKeystone(corners))}>Capovolgi</button>
+        </div>
+        <div className="u-hint">
+          {mirrored || flipped
+            ? `Immagine ${[mirrored && 'specchiata', flipped && 'capovolta'].filter(Boolean).join(' e ')}`
+            : 'Specchia: proiettore dietro al telo. Capovolgi: appeso a testa in giù. Appeso e dietro al telo: tutti e due.'}
+        </div>
         <button
           className="btn"
           disabled={!active}

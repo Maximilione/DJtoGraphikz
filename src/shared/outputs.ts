@@ -44,6 +44,25 @@ export function keystoneActive(k: number[]): boolean {
   return k.some((v, i) => Math.abs(v - DEFAULT_KEYSTONE[i]) > 0.0005)
 }
 
+/** Swaps corners by index: TL, TR, BR, BL */
+const reorder = (k: number[], order: number[]) => order.flatMap(i => [k[i * 2], k[i * 2 + 1]])
+
+/** Projector behind the screen: left and right change places. Twice = as it was. */
+export const mirrorKeystone = (k: number[]): number[] => reorder(k, [1, 0, 3, 2])
+
+/**
+ * Projector hung upside down: half a turn, not a vertical flip, which would
+ * leave the lettering mirrored. Twice = as it was.
+ */
+export const rotateKeystone = (k: number[]): number[] => reorder(k, [2, 3, 0, 1])
+
+/** Read back off the corners, so nothing else is saved: a skewed quad still tells */
+export function keystoneOrientation(k: number[]): { mirrored: boolean; flipped: boolean } {
+  let area = 0
+  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; area += k[i * 2] * k[j * 2 + 1] - k[j * 2] * k[i * 2 + 1] }
+  return { mirrored: area < 0, flipped: k[1] + k[3] > k[5] + k[7] }
+}
+
 /** Size of the whole scene for a wall that shows `src` of it at width × height. */
 export function compositionSize(o: OutputCfg): { width: number; height: number } {
   return { width: Math.round(o.width / o.src[2]), height: Math.round(o.height / o.src[3]) }
