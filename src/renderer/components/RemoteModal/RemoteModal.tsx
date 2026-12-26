@@ -40,7 +40,7 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
   }
 
   const [err, setErr] = useState('')
-  useEffect(() => { load().catch(e => setErr((e as Error).message)) }, [])
+  useEffect(() => { load().catch(e => setErr((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))) }, [])
   useEffect(() => {
     if (!url) return
     let stale = false
