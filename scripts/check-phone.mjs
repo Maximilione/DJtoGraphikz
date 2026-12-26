@@ -425,6 +425,148 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
     undo[0]()
     assert.equal(btn.textContent, 'NON MOSTRARLO PIÙ')
   })
+  // ---- signs and logos from the phone: App's dispatchCmd over the real phoneOverlays and overlayLibrary ----
+  check('scritta dal telefono: ripulita, da 1 a 60 caratteri; l\'HTML resta testo', () => {
+    const t = text => val('overlayText', { text })?.text
+    assert.equal(t('  Ago \n\t e   Max '), 'Ago e Max')
+    assert.equal(t('\u202Eoga\u202C \u0000\u0007sul\u200Fmuro\u2066'), 'oga sulmuro')
+    assert.equal(t('<img src=x onerror=1>'), '<img src=x onerror=1>')
+    assert.equal(t('a'.repeat(60) + '\u0000 \u202E '), 'a'.repeat(60), 'la misura si prende dopo la pulizia')
+    assert.equal(t('👩‍🎤 È qui'), '👩‍🎤 È qui')
+    for (const bad of ['', '   ', '\u0000\u202E', '\u200B', 'a'.repeat(61), 5, null, undefined, ['a'], {}]) assert.equal(S('overlayText', { text: bad }), null, JSON.stringify(bad))
+    for (const bad of ['Ago', null, ['Ago'], 3]) assert.equal(S('overlayText', bad), null)
+    for (const type of ['overlayLibrary', 'overlayRemove']) {
+      assert.equal(val(type, 'x'.repeat(128)), 'x'.repeat(128))
+      for (const bad of ['', 'x'.repeat(129), 5, null, {}, ['a']]) assert.equal(S(type, bad), null, type)
+    }
+  })
+  {
+    const oBundle = join(out, 'phoneOverlays.cjs')
+    execFileSync('npx', ['esbuild', '--bundle', '--format=cjs', '--platform=node', `--outfile=${oBundle}`],
+      { cwd: join(REPO, 'src/renderer'), stdio: 'pipe', input: `export * from './phoneOverlays'; export { libraryPathOf } from './overlayLibrary'` })
+    const req = createRequire(import.meta.url)
+    const tick = () => new Promise(r => setTimeout(r, 5))
+    const wall = async steps => {
+      delete req.cache[req.resolve(oBundle)]
+      const heard = {}, lib = [{ name: 'logo.png', path: '/lib/logo.png' }, { name: 'giro.gif', path: '/lib/giro.gif' }, { name: 'clip.mp4', path: '/lib/clip.mp4' }]
+      const x = { lib, lists: 0, read: [], hold: null, changed: () => heard['djtographikz-library']() }
+      globalThis.window = {
+        addEventListener: (t, fn) => { heard[t] = fn },
+        api: { libraryList: async () => { x.lists++; return lib }, readFile: async f => { x.read.push(f); await x.hold; return new Uint8Array(4) } },
+      }
+      globalThis.FileReader = class { readAsDataURL() { this.result = 'data:'; this.onload() } }
+      try {
+        const mod = req(oBundle)
+        const r = rig({ addFromPhone: mod.addFromPhone, pushPhoneExt: () => { x.ext = (x.ext ?? 0) + 1 } })
+        const list = []; let n = 0
+        const add = (name, init, more) => { const o = { id: `o${++n}`, name, ...more, ...init }; list.push(o); return o }
+        Object.assign(r.engine, {
+          getOverlays: () => list, removeOverlay: id => { list.splice(list.findIndex(o => o.id === id), 1) },
+          addTextOverlay: (text, opts, _id, init) => add(text, init, opts), addOverlay: async (name, _d, _id, init) => { if (name === 'rotto.png') throw new Error('Error invoking'); return add(name, init) },
+        })
+        const send = async (type, value) => { r.dispatch({ type, value, source: 'telefono' }); await tick() }
+        await steps({ x, r, list, send, mod })
+      } finally { delete globalThis.window; delete globalThis.FileReader }
+    }
+    const acheck = async (name, fn) => { try { await fn(); console.log(`  ok   ${name}`) } catch (e) { failed++; console.log(`  FAIL ${name}: ${e.message}`) } }
+    await acheck('scritta e logo dal telefono: nascono sopra gli effetti, il file resta ricordato, un avviso a testa', () => wall(async ({ x, r, list, send, mod }) => {
+      await send('overlayText', { text: 'Ago  <b>' })
+      await send('overlayLibrary', 'logo.png')
+      await send('overlayLibrary', 'giro.gif')
+      assert.deepEqual(list.map(o => [o.name, !!o.clean, o.maxWidth]), [['Ago <b>', true, 0.9], ['logo.png', true, undefined], ['giro.gif', false, undefined]])
+      assert.deepEqual(list.map(o => mod.libraryPathOf(o.id)), [undefined, '/lib/logo.png', '/lib/giro.gif'])
+      assert.deepEqual(r.toasts, ['Scritta «Ago <b>» · telefono', 'Logo logo.png · telefono', 'Logo giro.gif · telefono'])
+      assert.equal(x.ext, 3, 'l\'elenco del telefono si aggiorna quando il logo è su')
+    }))
+    await acheck('logo dal telefono: percorsi, file che non c\'è, video o rotto rifiutati con un messaggio', () => wall(async ({ x, r, list, send }) => {
+      for (const bad of ['../logo.png', '/lib/logo.png', 'altro.png', 'clip.mp4']) await send('overlayLibrary', bad)
+      assert.deepEqual([list.length, x.read.length, r.toasts.length, new Set(r.toasts).size], [0, 0, 4, 1])
+      x.lib.push({ name: 'rotto.png', path: '/lib/rotto.png' })
+      for (let i = 0; i < 2; i++) await send('overlayLibrary', 'rotto.png')
+      assert.deepEqual(r.toasts.slice(4), Array(2).fill('Non riesco a caricare rotto.png'), 'un errore non blocca il nome')
+    }))
+    await acheck('lo stesso logo due volte mentre si carica: ne arriva uno', () => wall(async ({ x, r, list, send }) => {
+      let go; x.hold = new Promise(r => { go = r })
+      await send('overlayLibrary', 'logo.png'); await send('overlayLibrary', 'logo.png')
+      go(); await tick(); await tick()
+      assert.deepEqual([list.length, r.toasts.length], [1, 1])
+      await send('overlayLibrary', 'logo.png')
+      assert.equal(list.length, 2, 'finito il primo se ne può mettere un altro')
+    }))
+    await acheck('al massimo sei dal telefono, contando quelli in arrivo; tolto uno c\'è posto; quelli della console non contano', () => wall(async ({ x, r, list, send }) => {
+      list.push({ id: 'a mano' })
+      for (let i = 0; i < 5; i++) await send('overlayText', { text: 'S' + i })
+      let go; x.hold = new Promise(r => { go = r })
+      await send('overlayLibrary', 'logo.png'); await send('overlayText', { text: 'settima' })
+      assert.equal(list.length, 6)
+      go(); await tick(); await tick()
+      await send('overlayText', { text: 'settima' })
+      assert.equal(list.length, 7)
+      assert.match(r.toasts.at(-1), /al massimo 6/)
+      await send('overlayRemove', list[1].id); await send('overlayText', { text: 'ora sì' })
+      assert.equal(list.at(-1).name, 'ora sì')
+    }))
+    await acheck('TOGLI: solo overlay che ci sono, mai una grafica della scaletta', () => wall(async ({ r, list, send }) => {
+      list.push({ id: 'seq:1' }, { id: 'mio' })
+      await send('overlayRemove', 'seq:1'); await send('overlayRemove', 'boh')
+      assert.deepEqual([list.length, r.toasts], [2, []])
+      await send('overlayRemove', 'mio')
+      assert.deepEqual([list.map(o => o.id), r.toasts], [['seq:1'], ['Tolto · telefono']])
+    }))
+    await acheck('elenco per il telefono: solo immagini e GIF, 40 al massimo, riletto solo quando la libreria cambia', () => wall(async ({ x, mod }) => {
+      assert.deepEqual(mod.phoneLibrary(), [])
+      await tick()
+      for (let i = 0; i < 5; i++) assert.deepEqual(mod.phoneLibrary(), ['logo.png', 'giro.gif'])
+      assert.equal(x.lists, 1)
+      for (let i = 0; i < 60; i++) x.lib.push({ name: `n${i}.png`, path: '/lib/n' })
+      x.changed(); x.changed(); mod.phoneLibrary(); await tick()
+      assert.deepEqual([mod.phoneLibrary().length, x.lists], [40, 2])
+    }))
+  }
+  check('testo sul muro: carta larga 4096 px al massimo, e dal telefono dentro il 90% dello schermo; uno corto non cambia', () => {
+    const eng = readFileSync(join(REPO, 'src/engine/Engine.ts'), 'utf8')
+    const a = eng.indexOf('  addTextOverlay('), b = eng.indexOf('\n  }\n', a)
+    assert.ok(a > 0 && b > a, 'addTextOverlay non trovata in Engine.ts')
+    const Host = new Function('document', 'window', `${transformSync(`class H {${eng.slice(a, b)}\n  }}`, { loader: 'ts' }).code}; return H`)({
+      createElement: () => { const c = { getContext: () => ctx }, ctx = { measureText: t => ({ width: t.length * 70 }), scale() {}, fillText() {}, getImageData: (_x, _y, w, h) => ({ w, h }) }; return c },
+    }, {})
+    const write = (text, opts, res = [1920, 1080], gpu = 16384, init) => {
+      const h = Object.assign(new Host(), { renderer: { capabilities: { maxTextureSize: gpu } }, resolution: { x: res[0], y: res[1] }, overlays: [], remote: true, pictureTexture: p => ({ ...p }) })
+      const o = h.addTextOverlay(text, opts, undefined, init)
+      return { px: [o._texture.w, o._texture.h], aspect: o._aspect, scale: o.scale, wide: o.scale * o._aspect / (res[0] / res[1]), source: o.source }
+    }
+    const short = write('Ago')
+    assert.deepEqual([short.px, short.scale], [[270, 168], 0.3])
+    assert.deepEqual(write('Ago', { maxWidth: 0.9 }), short, 'corto dal telefono: come dalla console')
+    const long = write('x'.repeat(60), { maxWidth: 0.9 })
+    assert.equal(long.px[0], 4096)
+    assert.ok(Math.abs(long.px[0] / long.px[1] / long.aspect - 1) < 0.02)
+    assert.ok(Math.abs(long.wide - 0.9) < 1e-9, 'largo ' + long.wide)
+    assert.ok(Math.abs(write('Buonasera a tutti', { maxWidth: 0.9 }, [1080, 1920]).wide - 0.9) < 1e-9, 'schermo in verticale')
+    assert.equal(write('x'.repeat(60)).scale, 0.3, 'dalla console la scala resta quella')
+    assert.equal(write('x'.repeat(60), undefined, undefined, 2048).px[0], 2048)
+    assert.equal(write('Ago', undefined, undefined, undefined, { scale: 1.2 }).scale, 1.2)
+    assert.ok(!('maxWidth' in long.source), 'alle uscite va la scala, non il limite')
+  })
+  check('pagina: INVIA vuole due tocchi, il campo si svuota solo a comando arrivato; etichetta «BLACK + logo»', () => {
+    const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+    const cut = name => new RegExp(`^function ${name}\\((.*}|[\\s\\S]*?\\n})$`, 'm').exec(page)[0]
+    const on = {}, sent = []
+    let ok = false
+    const node = k => ({ value: '', textContent: 'INVIA', classList: { add() {}, remove() {} }, addEventListener: (t, fn) => { on[k + t] = fn } })
+    const inp = node('campo '), btn = node('')
+    const { wireSign, blackText } = new Function('cmd', 'num', 'setTimeout', `${['arm', 'wireSign', 'blackText'].map(cut).join('\n')}\nreturn { wireSign, blackText }`)(
+      c => { sent.push(c); return { then: f => f(ok) } }, (v, d) => typeof v === 'number' ? v : d, noop)
+    wireSign(inp, btn)
+    inp.value = '  '; on['campo input'](); assert.equal(btn.disabled, true)
+    inp.value = ' Ago '; on['campo input'](); assert.equal(btn.disabled, false)
+    on.click(); assert.deepEqual([sent.length, btn.textContent], [0, 'IN ONDA?'])
+    on.click(); assert.deepEqual([sent, inp.value], [[{ type: 'overlayText', value: { text: 'Ago' } }], ' Ago '])
+    ok = true; on.click(); on.click()
+    assert.deepEqual([sent.length, inp.value, btn.disabled], [2, '', true])
+    assert.equal(blackText({ brightness: 1 }, { overBlack: true }), 'BLACK + logo')
+    for (const [e, x] of [[{ brightness: 0 }, { overBlack: true }], [{ brightness: 1 }, { overBlack: false }], [{}, null]]) assert.equal(blackText(e, x), 'BLACK')
+  })
   check('look su uno slot vuoto tenuto: quello che cambia intanto resta', () => {
     const r = rig()
     r.dispatch({ type: 'look', value: 9, hold: 'look:9' })

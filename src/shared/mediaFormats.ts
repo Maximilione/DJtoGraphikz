@@ -1,3 +1,6 @@
+/** Fired by the preload on the console's window each time a file enters or leaves the media library */
+export const LIBRARY_EVENT = 'djtographikz-library'
+
 /** Every media format the overlays can load — one list for dialogs, library and renderer. */
 
 /** Decoded natively by Chromium's <img>. */
