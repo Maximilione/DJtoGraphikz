@@ -4,6 +4,20 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.99.0-beta] — 2026-12-26
+
+### Added
+- **23 effetti nuovi** (da 118 a 141), tutti disegnati in GLSL per questa app, con parametri, mappature consigliate e fino a 6 ms di media in Full HD:
+  - Club & Strobo: Domino, Conto alla rovescia, Cartelli, Omini.
+  - Industriale & Dark: Laminatoio, Crogiolo, Ingranaggi, Saldatori, Catena, Cerniera, Rotativa, Affettatrice, Elettromagnete, Bandiera, Teschio inciso.
+  - Viaggi 3D: Panottico, Clessidra. Psichedelici: Chladni. Digitali & Glitch: Tabellone.
+  - Organici & Natura: Ferrofluido, Serpente, Falena, Corona.
+  (867f2c4, 09235a6, 84831a8, 2bd1456, 37fa010, 5b1c30b, 401f7c4)
+- **122 scene Auto VJ** con gli effetti nuovi per hard tekno, gabber, dark industrial, minimal e bounce techno: 689 in tutto. Nessuna scena tolta (6542711, fd596ec).
+
+### Fixed
+- README: il numero delle scene era rimasto indietro, ora è contato dal codice.
+
 ## [0.98.1-beta] — 2026-12-26
 
 ### Fixed

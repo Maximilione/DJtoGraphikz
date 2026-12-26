@@ -595,6 +595,109 @@ export const RECOMMENDED: Record<string, Record<string, Recommendation>> = {
     stickers: { source: 'energy', depth: 0.3, value: 0.9 },
     tumble: { source: 'mid', depth: 0.3, value: 0.9 },
   },
+  rollingmill: {
+    heat: { source: 'energy', depth: 0.3, value: 0.9 },
+    wave: { source: 'mid', depth: 0.4, value: 0.8 },
+    steam: { source: 'lfo-sine', depth: 0.4, lfoRate: 32, value: 0.9 },
+  },
+  ladle: {
+    flow: { source: 'bass', depth: 0.25, value: 0.9 },
+    sparks: { source: 'high', depth: 0.4, value: 0.9 },
+    heat: { source: 'energy', depth: 0.3, value: 0.8 },
+  },
+  gearworks: {
+    backlight: { source: 'bass', depth: 0.25, value: 0.85 },
+    recoil: { source: 'energy', depth: 0.3, value: 0.7 },
+    depth: { source: 'lfo-sine', depth: 0.15, lfoRate: 32, value: 1 },
+  },
+  weldbots: {
+    sparks: { source: 'high', depth: 0.4, value: 0.9 },
+    smoke: { source: 'energy', depth: 0.3, value: 0.8 },
+  },
+  panopticon: {
+    inmates: { source: 'mid', depth: 0.35, value: 0.3 },
+    beam: { source: 'lfo-sine', depth: 0.3, lfoRate: 32, value: 0.9 },
+  },
+  hourglass: {
+    gap: { source: 'bass', depth: 0.3, value: 0.7 },
+    dust: { source: 'energy', depth: 0.35, value: 0.8 },
+    twist: { source: 'lfo-sine', depth: 0.3, lfoRate: 32, value: 1 },
+  },
+  anchorchain: {
+    drops: { source: 'high', depth: 0.4, value: 0.8 },
+    tension: { source: 'lfo-sine', depth: 0.4, lfoRate: 32, value: 0.6 },
+    tilt: { source: 'lfo-sine', depth: 0.15, lfoRate: 32, value: 12 },
+  },
+  zipper: {
+    opening: { source: 'energy', depth: 0.3, value: 0.85 },
+    fill: { source: 'bass', depth: 0.15, value: 0 },
+  },
+  splitflap: {
+    flutter: { source: 'high', depth: 0.35, value: 0.8 },
+    flaps: { source: 'lfo-square', depth: 0.15, lfoRate: 32, value: 24 },
+  },
+  rotopress: {
+    density: { source: 'energy', depth: 0.3, value: 0.6 },
+    ribbon: { source: 'lfo-sine', depth: 0.2, lfoRate: 64, value: 1 },
+  },
+  domino: {
+    backrow: { source: 'energy', depth: 0.4, value: 0.7 },
+  },
+  countdown: {
+    weight: { source: 'lfo-sine', depth: 0.3, lfoRate: 32, value: 0.95 },
+    dial: { source: 'high', depth: 0.3, value: 0.9 },
+  },
+  ferrofluid: {
+    height: { source: 'bass', depth: 0.3, value: 0.85 },
+    viscosity: { source: 'lfo-sine', depth: 0.4, lfoRate: 32, value: 0.5 },
+    orbit: { source: 'energy', depth: 0.25, value: 0.5 },
+  },
+  chladni: {
+    tilt: { source: 'lfo-sine', depth: 0.2, lfoRate: 64, value: 50 },
+  },
+  serpent: {
+    glow: { source: 'bass', depth: 0.4, value: 1 },
+    roll: { source: 'lfo-sine', depth: 0.35, lfoRate: 32, value: 0.9 },
+  },
+  moth: {
+    backlight: { source: 'bass', depth: 0.3, value: 0.8 },
+    dust: { source: 'high', depth: 0.4, value: 0.7 },
+    blot: { source: 'lfo-sine', depth: 0.25, lfoRate: 32, value: 1 },
+  },
+  // signage: shape and beats stay unmapped, a new value swaps the sign at once
+  signage: {
+    border: { source: 'bass', depth: 0.2, value: 0.9 },
+    echo: { source: 'energy', depth: 0.4, value: 0.4 },
+    tilt: { source: 'mid', depth: 0.3, value: 0.4 },
+  },
+  slicer: {
+    slip: { source: 'bass', depth: 0.3, value: 0.9 },
+  },
+  // pictocrew: crew, ranks and rebels are whole counts, moving them jumps the picture
+  pictocrew: {
+    moves: { source: 'energy', depth: 0.25, value: 0.85 },
+  },
+  blackflag: {
+    wind: { source: 'energy', depth: 0.25, value: 0.85 },
+    folds: { source: 'mid', depth: 0.3, value: 0.8 },
+    backlight: { source: 'lfo-sine', depth: 0.3, lfoRate: 32, value: 1 },
+  },
+  // scrapmagnet: scrap stays off the audio, a new count moves cubes mid-hold
+  scrapmagnet: {
+    coil: { source: 'bass', depth: 0.2, value: 0.9 },
+    dust: { source: 'energy', depth: 0.3, value: 0.8 },
+    swing: { source: 'lfo-sine', depth: 0.25, lfoRate: 32, value: 1 },
+  },
+  crownsplash: {
+    height: { source: 'energy', depth: 0.25, value: 0.85 },
+    lean: { source: 'mid', depth: 0.35, value: 0.35 },
+    points: { source: 'lfo-square', depth: 0.25, lfoRate: 32, value: 14 },
+  },
+  engraving: {
+    jaw: { source: 'bass', depth: 0.25, value: 0.8 },
+    hatch: { source: 'energy', depth: 0.3, value: 0.7 },
+    angle: { source: 'lfo-sine', depth: 0.12, lfoRate: 32, value: 18 },
+  },
   kickworks: {
     trail: { source: 'bass', depth: 0.4, value: 0.6 },
     gravity: { source: 'mid', depth: 0.5, value: 0.3 },
