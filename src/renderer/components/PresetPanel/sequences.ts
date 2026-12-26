@@ -448,15 +448,15 @@ export async function packSequences(
  * (none in an old file). `refused` names what will not go near the library:
  * not a base64 image, not an image file name, over `cap`, or past `totalCap`.
  * Sizes are read off the string length: nothing is decoded here.
+ * `badSteps`: steps whose look is not valid, left out.
  */
 export function unpackSequences(
   raw: unknown, cap = MEDIA_CAP_BYTES, totalCap = MEDIA_TOTAL_CAP_BYTES,
-): { sequences: Sequence[]; media: Map<string, string>; refused: string[] } {
+): { sequences: Sequence[]; media: Map<string, string>; refused: string[]; badSteps: number } {
   const media = new Map<string, string>()
   const refused: string[] = []
-  if (Array.isArray(raw)) return { sequences: migrateAll(raw), media, refused }
-  const b = raw as Partial<SequenceBundle> | null
-  if (!b || typeof b !== 'object') return { sequences: [], media, refused }
+  const b = (Array.isArray(raw) ? { sequences: raw } : raw) as Partial<SequenceBundle> | null
+  if (!b || typeof b !== 'object') return { sequences: [], media, refused, badSteps: 0 }
   if (b.media && typeof b.media === 'object') {
     let total = 0
     for (const [key, url] of Object.entries(b.media)) {
@@ -466,7 +466,23 @@ export function unpackSequences(
       media.set(key, url)
     }
   }
-  return { sequences: migrateAll(b.sequences), media, refused }
+  let badSteps = 0
+  const sequences = (Array.isArray(b.sequences) ? b.sequences : []).flatMap((s: StoredSequence) => {
+    const [seq] = migrateAll([s])
+    if (!seq) return []
+    const stored = Array.isArray(s.steps) && s.steps.length ? s.steps : s.presets
+    if (Array.isArray(stored)) badSteps += stored.length - seq.steps.length
+    return seq.steps.length ? [seq] : []   // the editor never saves an empty one: this is another file, e.g. the presets export
+  })
+  // The first bundles (0.85) named the picture by the graphic's own name. Only
+  // when nothing in the file uses `media`: otherwise a graphic left out of the
+  // file would take the picture of another one with the same name.
+  if (media.size && !usedMedia(sequences).size) {
+    for (const seq of sequences) for (const step of seq.steps) {
+      for (const ov of step.overlays ?? []) if (ov.kind !== 'text' && !ov.dataUrl) ov.media = ov.name
+    }
+  }
+  return { sequences, media, refused, badSteps }
 }
 
 /**
@@ -482,7 +498,7 @@ export async function readBundle(file: Blob): Promise<ReturnType<typeof unpackSe
 export function usedMedia(seqs: Sequence[]): Set<string> {
   const used = new Set<string>()
   for (const seq of seqs) for (const step of seq.steps) {
-    for (const ov of step.overlays ?? []) if (ov.kind !== 'text' && !ov.dataUrl) used.add(ov.media ?? ov.name)
+    for (const ov of step.overlays ?? []) if (ov.kind !== 'text' && !ov.dataUrl && ov.media) used.add(ov.media)
     for (const key of Object.values(step.preset.customImageMedia ?? {})) used.add(key)
   }
   return used
@@ -504,7 +520,7 @@ export function localizeSequences(
     const { path, media, dataUrl, ...rest } = ov
     if (ov.kind === 'text') return rest
     if (dataUrl && dataUrlBytes(dataUrl) <= cap) return { ...rest, dataUrl }
-    const here = saved.get(media ?? ov.name)
+    const here = media && saved.get(media)
     if (here) { repointed++; return { ...rest, path: here } }
     if (path && library.has(path)) { kept++; return { ...rest, path } }
     dropped++

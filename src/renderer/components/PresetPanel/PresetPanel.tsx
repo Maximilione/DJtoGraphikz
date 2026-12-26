@@ -443,7 +443,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
       const created: string[] = []
       try {
         pushToast('Importazione: lettura del file…', 'seq-import')
-        const { sequences: imported, media, refused } = await unpackInWorker(file)
+        const { sequences: imported, media, refused, badSteps } = await unpackInWorker(file)
         if (!imported.length) {
           pushToast('Nessuna scaletta nel file', 'seq-import', undefined, 'err')
           return
@@ -482,9 +482,10 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
           local.dropped ? `${local.dropped} grafiche scartate (non incluse nel file, o con un percorso fuori dalla libreria)` : '',
           lost ? `${lost} file rifiutati (non immagini, oltre ${MEDIA_CAP_MB} MB o non salvabili)` : '',
         ].filter(Boolean)
-        pushToast(`${imported.length} scalette importate${notes.length ? `: ${notes.join('; ')}` : ''}`, 'seq-import', undefined, local.dropped || lost ? 'err' : 'ok')
+        pushToast(`${imported.length} scalette importate${notes.length ? `: ${notes.join('; ')}` : ''}`, 'seq-import', undefined, local.dropped || badSteps || lost ? 'err' : 'ok')
       } catch {
         for (const name of created) await window.api.libraryDelete(name).catch(() => {})
+          badSteps ? `${badSteps} passi scartati (non validi)` : '',
         pushToast('File non leggibile', 'seq-import', undefined, 'err')
       } finally {
         transferRef.current = false

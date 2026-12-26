@@ -294,7 +294,7 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   const back = unpackSequences(full.bundle)
   assert.equal(back.sequences.length, 1)
   assert.deepEqual([...back.media.keys()].sort(), ['huge.gif', 'logo.png', 'loop.gif'])
-  assert.deepEqual([...usedMedia(back.sequences)].sort(), ['gone.png', 'huge.gif', 'logo.png', 'loop.gif'])
+  assert.deepEqual([...usedMedia(back.sequences)].sort(), ['huge.gif', 'logo.png', 'loop.gif'])
   const saved = new Map([['logo.png', 'C:\\lib\\logo.png'], ['loop.gif', 'C:\\lib\\loop-2.gif']])
   const there = localizeSequences(back.sequences, saved, new Set())
   const [a, b, c] = there.sequences[0].steps
@@ -317,6 +317,20 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   assert.equal(localizeSequences(old.sequences, new Map(), new Set(Object.keys(files))).kept, 4, 'un vecchio export reimportato qui ritrova i file della libreria')
   const week = unpackSequences({ format: BUNDLE_FORMAT, version: 2, sequences: JSON.parse(JSON.stringify(seqs)), media: { 'logo.png': full.bundle.media['logo.png'] } })
   assert.equal(localizeSequences(week.sequences, new Map([['logo.png', '/qui/logo.png']]), new Set()).sequences[0].steps[0].overlays[0].path, '/qui/logo.png', 'export 0.85: chiave = nome')
+
+  // two different logo.png, mine too big for the file: it must not come back as the friend's
+  const logos = { '/a/logo.png': new Uint8Array(2000), '/a/logo-2.png': Uint8Array.from([7]) }
+  const pair = [migrate({ name: 'due loghi', steps: ['/a/logo.png', '/a/logo-2.png'].map(path => ({ preset: look('p'), overlays: [g('logo.png', { path })] })) })]
+  const pack = await open(await packSequences(pair, async p => logos[p], { library: Object.keys(logos).map(path => ({ path })), cap: 1000, tick: noTick }))
+  const pathsOf = r => r.sequences[0].steps.map(s => s.overlays[0]?.path)
+  assert.deepEqual(pathsOf(localizeSequences(unpackSequences(pack.bundle).sequences, new Map([['logo.png', '/a/logo-2.png']]), new Set(Object.keys(logos)))), ['/a/logo.png', '/a/logo-2.png'], 'stesso computer: ognuno il suo')
+  const away = localizeSequences(unpackSequences(pack.bundle).sequences, new Map([['logo.png', '/b/logo.png']]), new Set())
+  assert.deepEqual([pathsOf(away), away.dropped], [[undefined, '/b/logo.png'], 1], 'altrove: quella non inclusa cade e viene contata')
+
+  // the presets export picked by mistake, and steps whose look is not valid
+  assert.deepEqual(unpackSequences([look('A'), look('B')]).sequences, [], 'i preset non diventano scalette vuote')
+  const holes = unpackSequences([{ name: 'x', steps: [{ preset: look('a') }, { preset: { name: 'senza colori' } }, null] }])
+  assert.deepEqual([holes.sequences[0].steps.length, holes.badSteps], [1, 2], 'i passi scartati si contano')
 
   // a hostile or broken file: nothing that is not a base64 image gets near the library
   const png = 'data:image/png;base64,AAAA'
