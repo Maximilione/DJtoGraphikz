@@ -523,4 +523,18 @@ check('con la tonalita\' ferma girano piu\' di due palette', () => {
   }
 })
 
+// The family rule alone brought an effect with no siblings back every four
+// switches or so: 15.6% of the trance groove against a fair 5.9%.
+check('un effetto solo nella sua famiglia non torna molto piu\' degli altri', () => {
+  const cfg = GENRE_CONFIGS.trance
+  const vj = new AutoVJ()
+  const count = {}
+  vj.onSceneChange = (sc) => { count[sc.effect] = (count[sc.effect] ?? 0) + 1 }
+  vj.setGenre('trance'); vj.setEnabled(true)
+  for (let i = 0; i < 20000; i++) vj['switchTo'](cfg, 'groove', cfg.cut)
+  const n = new Set(cfg.scenes.filter(sc => sc.phase === 'groove').map(sc => sc.effect)).size
+  const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0]
+  assert.ok(top[1] / 20000 < 2.4 / n, `${top[0]}: ${(top[1] / 200).toFixed(1)}%, quota equa ${(100 / n).toFixed(1)}%`)
+})
+
 console.log(`\n${checks} controlli passati`)

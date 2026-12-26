@@ -1210,6 +1210,8 @@ export class AutoVJ {
   // back in after just one switch, while the doc comment on pick() promised
   // "not a family shown in the last three switches" like the effect rule does
   private recentFamilies: Family[] = []
+  // switches per effect since the genre started: pick() draws from the least shown
+  private shown = new Map<EffectId, number>()
   private switchesOnPalette = 0
   private palette = 0
   private prevPalette = -1
@@ -1311,6 +1313,7 @@ export class AutoVJ {
     this.armed = false
     this.recent = []
     this.recentFamilies = []
+    this.shown.clear()
     this.switchesOnPalette = 0
     this.prevPalette = -1
     this.palette = Math.floor(Math.random() * GENRE_CONFIGS[this.genre].palettes.length)
@@ -1482,6 +1485,7 @@ export class AutoVJ {
     this.beatsSinceSwitch = 0
     this.armed = false   // this switch is the one that was waiting for a downbeat
     this.recent = [scene.effect, ...this.recent].slice(0, 3)
+    this.shown.set(scene.effect, (this.shown.get(scene.effect) ?? 0) + 1)
     this.recentFamilies = [FAMILY[scene.effect], ...this.recentFamilies].slice(0, 3)
     this.safe(() => this.onSceneChange?.(scene, cut, phase))
     this.safe(() => this.onPostChange?.(scene.posts, scene.amounts))
@@ -1512,7 +1516,8 @@ export class AutoVJ {
    * A scene for the phase that is not one of the last three effects and not
    * one of the last three families. If the phase has none left under those
    * rules the rules relax one at a time; if the phase has no scenes at all,
-   * the neighbouring phase stands in.
+   * the neighbouring phase stands in. Among what is left, one of the least
+   * shown: drawn flat, an effect alone in its family came back every four.
    */
   private pick(config: GenreConfig, phase: Phase): Scene | null {
     const mine = this.userScenes[this.genre] ?? []
@@ -1541,6 +1546,9 @@ export class AutoVJ {
       : pool.filter(notRecent).length ? pool.filter(notRecent)
       : pool.filter(sc => sc.effect !== this.recent[0]).length ? pool.filter(sc => sc.effect !== this.recent[0])
       : pool
-    return candidates[Math.floor(Math.random() * candidates.length)]
+    const times = (sc: Scene) => this.shown.get(sc.effect) ?? 0
+    const least = Math.min(...candidates.map(times))
+    const fresh = candidates.filter(sc => times(sc) === least)
+    return fresh[Math.floor(Math.random() * fresh.length)]
   }
 }
