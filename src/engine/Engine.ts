@@ -293,6 +293,9 @@ export interface OverlayItem {
   _gifLastAdvance?: number
 }
 
+/** Values an overlay is born with: set later, the outputs would paint the defaults first */
+export type OverlayInit = Partial<Pick<OverlayItem, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'gifSync'>>
+
 export type EffectId =
   | 'tunnel' | 'kaleidoscope' | 'warp' | 'plasma' | 'matrix' | 'voronoi'
   | 'sacred' | 'fractal' | 'particles' | 'starfield' | 'metaballs' | 'mandala'
@@ -3049,7 +3052,7 @@ export class Engine {
 
   // ---- Overlay API ----
 
-  async addOverlay(name: string, dataUrl: string, existingId?: string): Promise<OverlayItem> {
+  async addOverlay(name: string, dataUrl: string, existingId?: string, init?: OverlayInit): Promise<OverlayItem> {
     const id = existingId || `overlay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const isGif = dataUrl.includes('image/gif')
 
@@ -3100,12 +3103,12 @@ export class Engine {
       id,
       name,
       dataUrl,
-      opacity: 1.0,
-      scale: 0.3,
-      offsetX: 0,
-      offsetY: 0,
+      opacity: init?.opacity ?? 1.0,
+      scale: init?.scale ?? 0.3,
+      offsetX: init?.offsetX ?? 0,
+      offsetY: init?.offsetY ?? 0,
       visible: true,
-      gifSync: 'beat',
+      gifSync: init?.gifSync ?? 'beat',
       displace: 0,
       _aspect: aspect,
       _texture: texture,
@@ -3260,7 +3263,8 @@ export class Engine {
   addTextOverlay(
     text: string,
     opts?: { font?: string; color?: string; size?: number },
-    existingId?: string
+    existingId?: string,
+    init?: OverlayInit
   ): OverlayItem {
     const id = existingId || `overlay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const size = opts?.size ?? 120
@@ -3289,8 +3293,9 @@ export class Engine {
     const source = { kind: 'text' as const, text, font: opts?.font, color, size }
     const overlay: OverlayItem = {
       id, name: text, dataUrl: '',
-      opacity: 1.0, scale: 0.3, offsetX: 0, offsetY: 0,
-      visible: true, gifSync: 'free', displace: 0,
+      opacity: init?.opacity ?? 1.0, scale: init?.scale ?? 0.3,
+      offsetX: init?.offsetX ?? 0, offsetY: init?.offsetY ?? 0,
+      visible: true, gifSync: init?.gifSync ?? 'free', displace: 0,
       source,
       _aspect: canvas.width / canvas.height,
       _texture: texture,

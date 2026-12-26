@@ -6,7 +6,7 @@
  * prefix, nothing else is ever touched" is what keeps the user's own media
  * safe while a sequence runs, and it has to stay testable.
  */
-import type { GifSyncMode } from '@engine/Engine'
+import type { GifSyncMode, OverlayInit } from '@engine/Engine'
 import type { SequenceStep, StepOverlay } from './sequences'
 
 export const SEQ_PREFIX = 'seq:'
@@ -15,9 +15,8 @@ export const SEQ_PREFIX = 'seq:'
 export interface OverlayHost {
   getOverlays(): { id: string }[]
   removeOverlay(id: string): void
-  addOverlay(name: string, dataUrl: string, existingId?: string): Promise<unknown>
-  addTextOverlay(text: string, opts?: { color?: string }, existingId?: string): unknown
-  updateOverlay(id: string, u: { opacity?: number; scale?: number; offsetX?: number; offsetY?: number; gifSync?: GifSyncMode }): void
+  addOverlay(name: string, dataUrl: string, existingId?: string, init?: OverlayInit): Promise<unknown>
+  addTextOverlay(text: string, opts?: { color?: string }, existingId?: string, init?: OverlayInit): unknown
 }
 
 let entries = 0
@@ -63,14 +62,14 @@ export async function enterStep(
     const id = `${SEQ_PREFIX}${entry}:${j}`
     try {
       if (ov.kind === 'text') {
-        host.addTextOverlay(ov.text ?? ov.name, { color: ov.color }, id)
+        host.addTextOverlay(ov.text ?? ov.name, { color: ov.color }, id, ov)
       } else {
         const dataUrl = ov.dataUrl ?? (urls[j] ? await urls[j] : '')
         if (!dataUrl) {
           if (alive()) onMissing?.(ov.name)
           continue
         }
-        await host.addOverlay(ov.name, dataUrl, id)
+        await host.addOverlay(ov.name, dataUrl, id, ov)
       }
     } catch {
       if (!alive()) return
@@ -78,8 +77,6 @@ export async function enterStep(
       continue   // a missing file must not take the rest of the step down
     }
     if (!alive()) { host.removeOverlay(id); return }
-    const { opacity, scale, offsetX, offsetY, gifSync } = ov
-    host.updateOverlay(id, { opacity, scale, offsetX, offsetY, ...(gifSync ? { gifSync } : {}) })
   }
 }
 

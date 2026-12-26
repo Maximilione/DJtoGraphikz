@@ -138,6 +138,7 @@ console.log('modi track/manual: hold ignorato, migrazione senza overlays ok')
 
 // --- player: a step's graphics come up on enter and go down on leave,
 //     the user's own overlays are never touched ---
+const params = ({ opacity, scale, offsetX, offsetY, gifSync } = {}) => ({ opacity, scale, offsetX, offsetY, gifSync })
 function fakeHost() {
   const items = [{ id: 'overlay_user', name: 'mio.png', opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0, gifSync: 'beat' }]
   const log = []
@@ -145,9 +146,10 @@ function fakeHost() {
     items, log,
     getOverlays: () => items,
     removeOverlay(id) { const i = items.findIndex(o => o.id === id); if (i >= 0) items.splice(i, 1); log.push('rm ' + id) },
-    async addOverlay(name, dataUrl, id) { items.push({ id, name, dataUrl }); log.push('add ' + id) },
-    addTextOverlay(text, opts, id) { items.push({ id, name: text, color: opts?.color }); log.push('text ' + id) },
-    updateOverlay(id, u) { Object.assign(items.find(o => o.id === id), u); log.push('upd ' + id) },
+    // no updateOverlay: it reaches the outputs 33 ms after the add, and until
+    // then they would paint the graphic centred, small and full
+    async addOverlay(name, dataUrl, id, init) { items.push({ ...params(init), id, name, dataUrl }); log.push('add ' + id) },
+    addTextOverlay(text, opts, id, init) { items.push({ ...params(init), id, name: text, color: opts?.color }); log.push('text ' + id) },
   }
 }
 const seqIds = host => host.items.map(o => o.id).filter(id => id.startsWith(SEQ_PREFIX))
@@ -166,7 +168,9 @@ const logo = host.items.find(o => o.name === 'logo.png')
 assert.deepEqual([logo.opacity, logo.scale, logo.offsetX, logo.offsetY], [0.8, 0.5, 0.1, -0.2], 'parametri del passo applicati')
 assert.equal(logo.dataUrl, 'data:image/png;base64,/lib/logo.png', 'l’immagine viene letta dal percorso in libreria')
 assert.equal(host.items.find(o => o.name === 'loop.gif').gifSync, 'bpm', 'gifSync del passo applicato')
-assert.equal(host.items.find(o => o.name === 'DROP').color, '#ff0000', 'testo col suo colore')
+const drop = host.items.find(o => o.name === 'DROP')
+assert.equal(drop.color, '#ff0000', 'testo col suo colore')
+assert.deepEqual([drop.scale, drop.offsetY], [0.4, 0.3], 'il testo nasce già al suo posto')
 assert.equal(host.log.filter(l => l.startsWith('rm')).length, 0, 'primo ingresso: niente da togliere')
 
 // next step with no graphics: clean screen from sequence overlays, user's untouched

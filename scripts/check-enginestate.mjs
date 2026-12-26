@@ -294,6 +294,19 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.removeOverlay(o.id)
     }
 
+    // --- a playlist's graphic is born with its values: an update later reaches the outputs after 33 ms
+    {
+      const prevApi = window.api, sent: any[] = []
+      const init = { opacity: 0.4, scale: 1.2, offsetX: 0.3, offsetY: undefined }
+      ;(window as any).api = { sendOverlayAdd: (o: any) => sent.push(o), sendOverlayRemove() {} }
+      const c = document.createElement('canvas'); c.width = c.height = 2
+      const born = [eng.addTextOverlay('testo', {}, 'nato-t', init), await eng.addOverlay('foto', c.toDataURL(), 'nato-i', init)]
+      window.api = prevApi
+      for (const o of [...born, ...sent]) ok(String([o.opacity, o.scale, o.offsetX, o.offsetY]) === '0.4,1.2,0.3,0', 'grafica nata fuori posto: ' + [o.id, o.opacity, o.scale, o.offsetX, o.offsetY])
+      ok(sent.length === 2, 'aggiunte spedite alle uscite: ' + sent.length)
+      for (const o of born) eng.removeOverlay(o.id)
+    }
+
     // --- webcam unplugged / video file gone while on air: hidden and announced once, by the console only
     const streamOf = () => { const c = document.createElement('canvas'); c.width = c.height = 16; c.getContext('2d')!.fillRect(0, 0, 16, 16); return c.captureStream(30) }
     if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {} })
