@@ -10,6 +10,13 @@ export interface PendingImages { shader: string; paths: Record<string, string> }
 
 type ImageState = Pick<EngineState, 'customShader' | 'customImages' | 'customImageInputs' | 'customImagePaths'>
 
+/** The look the idle on silence faded away from: what is needed to bring it back, and to save it meanwhile */
+export type LookBefore = ImageState & Pick<EngineState, 'activeEffect' | 'customParams'>
+
+export function lookOf({ activeEffect, customShader, customParams, customImageInputs, customImages, customImagePaths }: LookBefore): LookBefore {
+  return { activeEffect, customShader, customParams, customImageInputs, customImages, customImagePaths }
+}
+
 /**
  * The shader pictures as the snapshot keeps them: by path when they are in the
  * library, in base64 only when they are nowhere else, and only for the inputs

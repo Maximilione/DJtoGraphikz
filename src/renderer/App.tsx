@@ -52,7 +52,7 @@ import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
-import { sessionImages, missingImages, parseResume, takeResume, saveResume, type PendingImages } from './sessionResume'
+import { sessionImages, missingImages, parseResume, takeResume, saveResume, lookOf, type LookBefore, type PendingImages } from './sessionResume'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
@@ -286,7 +286,7 @@ export function App() {
   // built one per render and threw it away.
   const vjRef = useRef<AutoVJ>(null!)
   // the look the idle-on-silence faded away from; a ref so toggleVJ can drop it too
-  const idleBeforeRef = useRef<EffectId | null>(null)
+  const idleBeforeRef = useRef<LookBefore | null>(null)
   /** A1: Intensity and push as the user left them when the Auto VJ took over; put back when it lets go */
   const preDriveRef = useRef<{ intensity: number; push: number } | null>(null)
   if (!vjRef.current) {
@@ -602,22 +602,32 @@ export function App() {
     // (talk, a door) ended the idle and 12s later it faded the pick away again.
     // The pick holds the idle off until real music has played for MUSIC_MS.
     const MUSIC_MS = 8000
-    let lastFx: EffectId | null = null      // effect seen last frame
+    let lastFx: string | null = null        // look seen last frame, or put up by the idle itself
     let idleFx: EffectId | null = null      // effect the idle itself faded to
     let userHold = false
     let musicSince = -1
     const fadeTo = (effect: EffectId, seconds: number) => {
-      idleFx = effect
+      lastFx = idleFx = effect
       const prevType = eng.getTransitionType(), prevSeconds = eng.getTransitionDuration()
       eng.setTransitionType('crossfade'); eng.setTransitionDuration(seconds)
       eng.setEffect(effect, { immediate: true })   // queued, it would start with the user's transition instead of this fade
       eng.setTransitionType(prevType); eng.setTransitionDuration(prevSeconds)
     }
+    // getCurrentEffect() stays on the stock effect under a custom shader: the source tells the look
+    const onAir = () => eng.getCustomShaderSource() || eng.getCurrentEffect()
+    const bringBack = () => {
+      const look = idleBeforeRef.current
+      idleBeforeRef.current = null
+      // only if nobody changed the picture in the meantime
+      if (!look || onAir() !== idleFx) return
+      // not applyPreset: it would undo the post, palette and grade touched in the silence
+      if (look.customShader && eng.setCustomShader(look.customShader, look.customParams, look.customImageInputs)) lastFx = look.customShader
+      else fadeTo(look.activeEffect, 1.5)
+    }
     const unIdle = onIdleSettings(s => {
       // idle switched off while the wall IS idle: bring the picture back, or
-      // the calm look stays up for the rest of the night. The old effect is
-      // read before the new settings replace it.
-      if (!s.enabled && idle.isIdle() && idleBeforeRef.current && eng.getCurrentEffect() === idleSettings.effect) fadeTo(idleBeforeRef.current, 1.5)
+      // the calm look stays up for the rest of the night.
+      if (!s.enabled && idle.isIdle()) bringBack()
       idleSettings = s
       idle.setSeconds(s.seconds)
       if (!s.enabled) { idle.reset(); idleBeforeRef.current = null }
@@ -637,22 +647,20 @@ export function App() {
         // lastFx is forgotten too: effects changed meanwhile by the Auto VJ/sequence are not a hand pick (N5).
         if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; lastFx = null; return }
         const nowMs = performance.now()
-        const cur = eng.getCurrentEffect()
-        if (lastFx !== null && cur !== lastFx && cur !== idleFx) { userHold = true; idleBeforeRef.current = null }
+        // a pick waiting for the beat counts from the click, not from when it goes on air
+        const cur = eng.getPendingEffect() ?? onAir()
+        if (lastFx !== null && cur !== lastFx) { userHold = true; idleBeforeRef.current = null }
         lastFx = cur
         musicSince = energyRaw > 0 ? (musicSince < 0 ? nowMs : musicSince) : -1
         if (userHold && musicSince >= 0 && nowMs - musicSince >= MUSIC_MS) userHold = false
         if (userHold) { idle.reset(); return }
         const ev = idle.update(energyRaw > 0, performance.now())
         if (ev) window.api?.logToFile?.('idle', `[Idle] ${ev} effect=${eng.getCurrentEffect()}`)
-        if (ev === 'enter' && eng.getCurrentEffect() !== idleSettings.effect) {
-          idleBeforeRef.current = eng.getCurrentEffect()
+        if (ev === 'enter' && cur !== idleSettings.effect) {
+          // `pending` is the last state emitted: the shader's fields are gone from the engine once the fade starts
+          idleBeforeRef.current = pending ? lookOf(pending) : { activeEffect: eng.getCurrentEffect() }
           fadeTo(idleSettings.effect, 3)
-        } else if (ev === 'exit' && idleBeforeRef.current) {
-          // only if nobody changed the picture in the meantime
-          if (eng.getCurrentEffect() === idleSettings.effect) fadeTo(idleBeforeRef.current, 1.5)
-          idleBeforeRef.current = null
-        }
+        } else if (ev === 'exit') bringBack()
       } catch (e) {
         const now = performance.now()
         if (now - listenerErrorAt < 5000) return   // one line every 5 s, not one per frame
