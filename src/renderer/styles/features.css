@@ -492,7 +492,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .deck-ab { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: var(--r-sm); background: var(--bg3); color: var(--text-primary); font-size: var(--fs-sm); }
 .deck-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 var(--s2); }
 .deck-bar select { min-width: 0; flex: 0 1 150px; }
-@container (min-width: 760px) {
+@container (min-width: 900px) {
   .deck-bar { flex-wrap: nowrap; }
   .deck-bar input[type="range"].deck-xfade { flex: 1 1 200px; max-width: 480px; }
 }
