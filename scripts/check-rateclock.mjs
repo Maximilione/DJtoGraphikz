@@ -170,6 +170,14 @@ check('ringworld: l`onda di colore avanza sempre, anche se il clock non e` sul b
   }
 })
 
+check('scintille sugli hat: l`argomento di sin() resta piccolo a ogni durata', () => {
+  // past ~2^22 * TAU the GPU's sin() returns 0 (842b50a)
+  for (const [id, re] of [['strobegrid', /float h2 = hash\(cell \* 1\.7 \+ ([^;]+)\);/], ['ripples', /float gh = hash\(floor\(gw\) \+ ([^;]+)\);/]]) {
+    const f = formula(id, re)
+    for (const uHighTime of [600, 5000, 40000]) assert.ok(f({ uHighTime }) * (127.1 + 311.7) < 1e7, `${id}: argomento ${f({ uHighTime }) * 438.8} a uHighTime ${uHighTime}`)
+  }
+})
+
 // ---- uBeatClock on the kick ----
 const wrap = d => d - Math.round(d)
 
