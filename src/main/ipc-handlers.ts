@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog, net, shell } from 'electron'
 import { readFileSync, mkdirSync, mkdtempSync, existsSync, readdirSync, unlinkSync, lstatSync, realpathSync } from 'fs'
 import { statfs, readFile, writeFile, copyFile, readdir, rename, stat, rm, open, realpath, constants } from 'fs/promises'
-import { basename, join, relative, isAbsolute } from 'path'
+import { basename, dirname, join, relative, isAbsolute } from 'path'
 import { homedir, tmpdir } from 'os'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -307,6 +307,14 @@ function stripIsfExt(name: string): string {
   return safeName(name).replace(/\.(fs|frag|glsl)$/i, '').trim() || 'shader'
 }
 
+/** Electron 43+ opens every dialog in Downloads instead of the last folder used: remembered here, until the app closes */
+let lastDir: string | undefined
+async function pick(options: Electron.OpenDialogOptions) {
+  const r = await dialog.showOpenDialog({ defaultPath: lastDir, ...options })
+  if (!r.canceled && r.filePaths[0]) lastDir = dirname(r.filePaths[0])
+  return r
+}
+
 export function setupIpcHandlers(
   _controlWindow: BrowserWindow,
   _outputWindow: BrowserWindow
@@ -442,7 +450,7 @@ export function setupIpcHandlers(
   // Import local .fs/.zip files (the site's download is a zip with .fs + .vs;
   // the .vs is ignored — our vertex stage is fixed)
   ipcMain.handle('isf:import-file', async () => {
-    const r = await dialog.showOpenDialog({
+    const r = await pick({
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Shader ISF', extensions: ['fs', 'frag', 'glsl', 'zip'] }]
     })
@@ -477,7 +485,7 @@ export function setupIpcHandlers(
   // Video files are picked by path and read on demand — base64 over IPC would
   // blow up for a 100MB clip, and each window needs its own <video> anyway.
   ipcMain.handle('asset:pick-video', async () => {
-    const result = await dialog.showOpenDialog({
+    const result = await pick({
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Video', extensions: VIDEO_EXT }]
     })
@@ -487,7 +495,7 @@ export function setupIpcHandlers(
 
   // One 3D model for the `mesh` effect; the renderer copies it into the library
   ipcMain.handle('asset:pick-model', async () => {
-    const result = await dialog.showOpenDialog({
+    const result = await pick({
       properties: ['openFile'],
       filters: [{ name: 'Modelli 3D', extensions: MODEL_EXT }]
     })
@@ -499,7 +507,7 @@ export function setupIpcHandlers(
   // `img.decode()` in Engine.loadImgbeat only reads Chromium-native formats, so
   // HEIC/TIFF/PSD/RAW are converted to PNG here first — same sips path as asset:import.
   ipcMain.handle('asset:pick-image', async () => {
-    const result = await dialog.showOpenDialog({
+    const result = await pick({
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Immagini', extensions: process.platform === 'darwin' ? [...IMAGE_NATIVE, ...IMAGE_CONVERT] : IMAGE_NATIVE }]
     })
@@ -529,7 +537,7 @@ export function setupIpcHandlers(
   })
 
   async function pickSequence() {
-    const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    const result = await pick({ properties: ['openDirectory'] })
     if (result.canceled || !result.filePaths[0]) return null
     const dir = result.filePaths[0]
     // no dotfiles: on exFAT macOS writes a `._frame.png` beside every frame, and they sort first
@@ -585,7 +593,7 @@ export function setupIpcHandlers(
 
   // Asset import via dialog
   ipcMain.handle('asset:import', async () => {
-    const result = await dialog.showOpenDialog({
+    const result = await pick({
       properties: ['openFile', 'multiSelections'],
       filters: [
         { name: 'Immagini', extensions: process.platform === 'darwin' ? [...IMAGE_NATIVE, ...IMAGE_CONVERT] : IMAGE_NATIVE }
