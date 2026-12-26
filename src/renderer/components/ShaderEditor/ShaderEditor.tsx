@@ -427,7 +427,9 @@ function ShaderEditorImpl({ engine, onManual }: ShaderEditorProps) {
     // here it could not leave by keyboard at all — a mouse was the only way out.
     // Escape does nothing by itself in a textarea: blurred, the next Tab moves on
     // from here instead of indenting.
-    if (e.key === 'Escape') { e.currentTarget.blur(); return }
+    // Focused once more in between: after an edit Chromium forgets where the focus was,
+    // and that Tab started again from the top of the page.
+    if (e.key === 'Escape') { const ta = e.currentTarget; ta.blur(); ta.focus(); ta.blur(); return }
     if (e.key === 'Tab' && e.shiftKey) return
     if (e.key === 'Tab') {
       e.preventDefault()

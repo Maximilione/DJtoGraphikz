@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react'
+import React, { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { shouldIgnoreHotkey } from '../../hotkeys'
 import { momentary } from '../../momentary'
 import type { Engine } from '@engine/Engine'
@@ -6,6 +6,14 @@ import { pushToast } from '../Toasts/Toasts'
 import { loadLooks, persistLooks, makeThumb, SLOTS, SAVE_LOOK_EVENT, LOOKS_SEEDED_EVENT, type SavedLook } from '../../looks'
 import { Panel } from '../Panel/Panel'
 import { IconClose, IconEdit } from '../Icons/Icons'
+
+/** Focus on the pad of slot `i`, look or empty */
+const focusSlot = (grid: Element | null, i: number) => {
+  let el = grid?.querySelectorAll<HTMLElement>(':scope > .look-slot')[i]
+  // Simple hides every empty pad after the first: focus() on one of those does nothing
+  if (el?.offsetParent === null) el = grid?.querySelector<HTMLElement>('.look-slot.empty') ?? el
+  ;(el?.matches('button') ? el : el?.querySelector<HTMLElement>('.look-hit'))?.focus()
+}
 
 /** bare: the grid alone, no Panel — Live and Simple draw it full height. A Panel folded in Pro
  *  used to take the looks away from Live as well, body unmounted. */
@@ -33,21 +41,38 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
   const [renameText, setRenameText] = useState('')
   const [dragOver, setDragOver] = useState(-1)
   const dragFrom = useRef(-1)
+  const gridRef = useRef<HTMLDivElement>(null)
+  /** slot to focus once the bank just committed is drawn, -1: none */
+  const refocus = useRef(-1)
 
   /**
    * Disk first, then screen. The writes and the toasts used to sit inside the
    * setLooks updaters, which React runs during render and twice under
    * StrictMode: double toasts, double 100-200 KB writes.
+   *
+   * A pad that turns from look to empty or back is another element: reached
+   * from the keyboard it hands the focus on, or the next Space would tap the
+   * tempo. undone: the slot an 'Annulla' puts back, its toast goes away too.
    */
-  const commit = useCallback((next: (SavedLook | null)[]): boolean => {
+  const commit = useCallback((next: (SavedLook | null)[], undone = -1): boolean => {
     if (!persistLooks(next)) {
       pushToast('Spazio esaurito: il Look Bank non è stato salvato', 'look-quota', undefined, 'err')
       return false
     }
+    const grid = gridRef.current
+    const focused = grid && document.querySelector('button:focus-visible')
+    refocus.current = !focused ? -1 : focused.closest('.toast') ? undone
+      : [...grid.querySelectorAll(':scope > .look-slot')].findIndex(s => s.contains(focused))
     looksRef.current = next
     setLooks(next)
     return true
   }, [])
+
+  // not in a frame callback: a save draws after an await, and the frame could come first
+  useLayoutEffect(() => {
+    if (refocus.current >= 0 && document.activeElement === document.body) focusSlot(gridRef.current, refocus.current)
+    refocus.current = -1
+  }, [looks])
 
   // Mirror filled slots (thumbs included) to the phone remote — on mount and
   // on change, settled 250 ms: a reorder is several swaps in a row, and each
@@ -84,7 +109,7 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
           if (at < 0) at = back[i] ? back.findIndex(l => !l) : i
           if (at < 0) { pushToast('Look Bank pieno: look non ripristinato', 'look-back', undefined, 'err'); return }
           back[at] = previous
-          if (commit(back) && at !== i) pushToast(`Look ripristinato nello slot ${at + 1}`, 'look-back', undefined, 'ok')
+          if (commit(back, at) && at !== i) pushToast(`Look ripristinato nello slot ${at + 1}`, 'look-back', undefined, 'ok')
         },
       }, 'ok')
     } else {
@@ -127,7 +152,7 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
           const at = back[i] ? back.findIndex(l => !l) : i
           if (at < 0) { pushToast('Look Bank pieno: look non ripristinato', 'look-back', undefined, 'err'); return }
           back[at] = removed
-          if (commit(back) && at !== i) pushToast(`Look ripristinato nello slot ${at + 1}`, 'look-back', undefined, 'ok')
+          if (commit(back, at) && at !== i) pushToast(`Look ripristinato nello slot ${at + 1}`, 'look-back', undefined, 'ok')
         },
       })
     }
@@ -217,7 +242,13 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
   })
 
   const grid = (
-      <div className={`look-bank-grid${compactEmpty && !showAll ? ' compact-empty' : ''}`}>
+      <div
+        ref={gridRef}
+        className={`look-bank-grid${compactEmpty && !showAll ? ' compact-empty' : ''}`}
+        // Enter held down: the focus follows the pad, so the repeat would save over the look
+        // just deleted, or recall the one just saved and turn the Auto VJ off
+        onKeyDownCapture={e => { if (e.repeat && e.key === 'Enter') { e.preventDefault(); e.stopPropagation() } }}
+      >
         {bare && looks.every(l => !l) && (
           <p className="look-empty-hint">Nessun look salvato. Tocca un pad per salvare quello che vedi in anteprima.</p>
         )}
@@ -259,10 +290,7 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
                 if (j < 0 || j >= slots.length) return
                 swapLooks(i, j)
                 // il fuoco segue il look spostato
-                requestAnimationFrame(() => {
-                  const el = grid.querySelectorAll<HTMLElement>(':scope > .look-slot')[j]
-                  ;(el?.matches('button') ? el : el?.querySelector<HTMLElement>('.look-hit'))?.focus()
-                })
+                requestAnimationFrame(() => focusSlot(grid, j))
               }}
             />
             {look.thumb ? <img src={look.thumb} alt="" />

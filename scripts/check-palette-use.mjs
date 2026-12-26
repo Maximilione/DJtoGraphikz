@@ -6,7 +6,8 @@
  * the app: no Dock icon, no focus, no audio device) with the palette set to
  * pure red / green / blue, so each channel of the frame IS one palette colour.
  * Grey and white are stripped (each pixel minus its smallest channel), audio is
- * a synthetic 128 BPM, 8 frames over ~20 s per effect.
+ * a synthetic 128 BPM, 8 frames over ~20 s per effect. The sprite sheets are
+ * bundled as data URLs and an effect is measured only once its own are loaded.
  *
  * It fails when an effect shows fewer colours than EFFECT_PALETTE_USE in the
  * catalog says (an effect gone monochrome), and when a flagged one now shows
@@ -78,6 +79,10 @@ async function grab() {
     eng.setImpact({ on: fx.id !== 'halftone' })
     eng.setEffect(fx.id)
     await sleep(1500)
+    // an effect measured before its sheets are up is measured without its sprites
+    const missing = () => [...eng.spriteSheets.values()].some((t: any) => !(t.image?.width > 0))
+    for (let k = 0; k < 50 && missing(); k++) await sleep(100)
+    if (missing()) { out.push({ id: fx.id, error: 'foglio sprite non caricato' }); eng.spriteSheets.clear(); continue }
     const samples = []
     for (let k = 0; k < 8; k++) { samples.push(await grab()); await sleep(2500) }
     out.push({ id: fx.id, label: fx.label, declared: (EFFECT_PALETTE_USE as any)[fx.id] ?? 3, samples })
@@ -104,7 +109,7 @@ app.whenReady().then(async () => {
 
 await build({
   entryPoints: [join(T, 'harness.ts')], bundle: true, format: 'iife', outfile: join(T, 'bundle.js'),
-  loader: { '.frag': 'text', '.vert': 'text', '.png': 'empty' }, logLevel: 'warning',
+  loader: { '.frag': 'text', '.vert': 'text', '.png': 'dataurl' }, logLevel: 'warning',
 })
 
 const cat = readFileSync(join(REPO, 'src/renderer/catalog.ts'), 'utf8')
@@ -150,6 +155,7 @@ function classify(share) {
 let fails = 0
 const dark = []
 for (const fx of results) {
+  if (fx.error) { fails++; console.log(`  FAIL ${fx.id.padEnd(14)} ${fx.error}`); continue }
   const E = [0, 0, 0]; let lit = 0
   for (const s of fx.samples) { s.e.forEach((v, i) => (E[i] += v)); lit += s.lit / fx.samples.length }
   const tot = E[0] + E[1] + E[2]
@@ -162,5 +168,5 @@ for (const fx of results) {
   console.log(`  ${bad ? 'FAIL' : 'ok  '} ${fx.id.padEnd(14)} ${got} colori (catalogo ${fx.declared})  [${pct} ]`)
 }
 if (dark.length) console.log(`\n  non misurabili (frame quasi neri): ${dark.join(', ')}`)
-console.log(fails ? `\n${fails} effetti non corrispondono a EFFECT_PALETTE_USE` : `\n${results.length - dark.length} effetti misurati, tutti come da catalogo`)
+console.log(fails ? `\n${fails} effetti falliti: fogli mancanti o colori diversi da EFFECT_PALETTE_USE` : `\n${results.length - dark.length} effetti misurati, tutti come da catalogo`)
 process.exit(fails ? 1 : 0)

@@ -16,12 +16,13 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 
 - [ ] **Regola per i tag** — aggiungere `yarn check:enginestate` e `yarn check:render` ai controlli obbligatori di `CLAUDE.md`: la CI non può lanciarle · **S**, decisione tua
 - [ ] **Durata e indice nei WebM registrati** — i lettori non mostrano la durata e la ricerca è inaffidabile; vuole la riscrittura dell'intestazione a fine registrazione · **M**
-- [ ] **`chatter` mostra un colore su tre** — `check:palette-use` misura solo il rosso, il catalogo ne dichiara tre: cambiare lo shader o la voce in `EFFECT_PALETTE_USE` · **S**
 - [ ] **Release in bozza finché le tre build non sono finite** — oggi la release diventa pubblica con la prima build pronta, e un avvio a mano della Action da un branch pubblica lo stesso · **S**, decisione tua
 - [ ] **Prova di un passo nell'editor delle scalette** — non spegne l'Auto VJ, che può sostituirla alla scena dopo · **S**
 - [ ] **Shader importati a più passate** — ripartono da zero a ogni passo della scala di rendering · **M**
 - [ ] **`~/.djtographikz/sequences` senza pulizia** — i frame convertiti di EXR/TIFF/DPX restano per sempre · **S**
-- [ ] **C29b `check:palette-use` senza fogli sprite** — misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`, loader `.png` vuoto) · **S**
+- [ ] **Beat a 150 BPM e 30 fps con uno stab in sincope** — 69% dei kick con un beat e 15% dei beat fuori (soglie 85% e 15%): il battito dura 12 fotogrammi esatti e lo stab cade sul bordo della finestra. A 60 e 100 fps, e a 128 e 170 BPM anche a 30 fps, è sopra il 95%. Due correzioni in `BeatTracker.ts` provate e scartate: peggiorano altri tempi. `check:beat` lo stampa come avviso · **M**
+- [ ] **`blinds` e `storm` al limite in `check:palette-use`** — il terzo colore sta attorno alla soglia del 10%: `blinds` fra l'8 e il 10%, `storm` fra il 5 e il 9% con la macchina carica e al 15% da scarica. La suite intera può cadere su questi due da un giro all'altro; decidere se ravvivare il terzo colore o misurare più a lungo · **S**
+- [ ] **Aggiornare Electron, electron-vite ed electron-builder**, obbligatorio prima della vendita — Electron 33 è fuori supporto. Su un ramo a parte, mai unito senza la prova sui tre sistemi. Da riverificare: permesso `midiSysex`, evento `console-message`, `protocol.handle` di `djg-media`, bytecode, fuse in `scripts/afterPack.cjs`, `contextIsolation` e preload, codec di `MediaRecorder`, versioni minime dei sistemi, lingue di Chromium con `en-US` sempre inclusa, AppImage · **L**
 
 ## 3. PROVE — vogliono una persona o un apparecchio, zero codice
 
@@ -31,7 +32,7 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 - [ ] **Hardware vero per la v0.98** — proiettore ricollegato da un'altra porta, driver grafico caduto, schermo a 120/144 Hz, clip corta in loop sul deck B, due porte MIDI con clock, controller staccato a pad premuto
 - [ ] **Telefono vero (T1–T10, v0.95–0.96.1)** — iOS e Android: schermo che resta acceso, fader relativi, pressione lunga per salvare un look, SSE e puntino del beat, abbinamenti dopo un riavvio dell'app, PANIC → ANNULLA
 - [ ] **iPad vero (T11, v0.97.0)** — 100dvh in Safari, margini di sicurezza, scorrimento per colonna, rotazione; in verticale LIVE/MIX forse bassi (alzare a ~60% se serve)
-- [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`)
+- [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`). Il percorso è già provato da `scripts/check-keyboard.mjs`, resta la prova di una persona al buio: dalla griglia al Look Bank sono una sessantina di Tab
 - [ ] **I2 Uscita dentro OBS** — fatta in v0.54.0, mai provata in OBS
 - [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
 - [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
