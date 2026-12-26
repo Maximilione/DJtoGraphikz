@@ -710,7 +710,6 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   .mode-simple .main-area { flex-direction: column; overflow-y: auto; }
   .mode-simple .sidebar-wide { flex: none; width: 100%; min-width: 0; height: auto; }
   .mode-simple .center-area { flex: none; }
-  .mode-simple .preview-note { top: 10px; bottom: auto; max-width: calc(100% - 140px); }   /* at the bottom it ran into .preview-label */
 }
 .sf-step { padding: var(--s5); border-bottom: 1px solid var(--line); }
 .sf-step.current { background: var(--bg2); outline: 1px solid var(--sel-line); outline-offset: -1px; }
@@ -777,8 +776,9 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .mode-simple .look-slot .look-name { font-size: var(--fs-sm); padding: 2px var(--s3); }
 .preview-note {
   position: absolute;
-  bottom: 10px;
+  top: 10px;   /* at the bottom it ran into .preview-label */
   left: 14px;
+  max-width: calc(100% - 140px);   /* .preview-toggle is on the right */
   padding: var(--s1) var(--s3);
   border-radius: var(--r-sm);
   background: rgba(0, 0, 0, 0.6);
