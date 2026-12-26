@@ -214,6 +214,14 @@ const api = {
     ipcRenderer.on('output:set-resolution', handler)
     return () => ipcRenderer.removeListener('output:set-resolution', handler)
   },
+  /** Test card on every output window; main keeps it only while the console lives */
+  setTestCard: (on: boolean) => ipcRenderer.send('outputs:test-card', on),
+  /** Output window only: its number, null = back to the show */
+  onOutputTestCard: (callback: (n: number | null) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, n: number | null) => callback(n)
+    ipcRenderer.on('output:test-card', handler)
+    return () => ipcRenderer.removeListener('output:test-card', handler)
+  },
   onOutputDisplayHz: (callback: (hz: number) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, hz: number) => callback(hz)
     ipcRenderer.on('output:display-hz', handler)

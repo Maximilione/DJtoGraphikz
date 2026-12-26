@@ -14,6 +14,7 @@ import { GifDecoder, GifFrame } from './GifDecoder'
 import { splitCustomPasses } from './customPasses'
 import { SequencePlayer } from './SequencePlayer'
 import { imageMime } from '../shared/mediaFormats'
+import { drawTestCard } from '../shared/testCard'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
 import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip, coverScale, restoreFrames } from './videoDeck'
 import { stepBeatClock, steerClock } from './beatClock'
@@ -2276,6 +2277,36 @@ export class Engine {
     }
     if (typeof s.gamma === 'number') u.uGamma.value = Math.max(0.2, Math.min(4, s.gamma))
     if (typeof s.brightness === 'number') u.uOutBright.value = Math.max(0, Math.min(1, s.brightness))
+  }
+
+  private testCard: number | null = null
+  private cardTexture: THREE.CanvasTexture | null = null
+
+  /**
+   * The test card of output `n` instead of the show, null = the show. Output
+   * windows only: everything that copies the console's canvas (reel, recording,
+   * thumbnails, pixel map) keeps the show. About the room, so not in the snapshot.
+   */
+  setTestCard(n: number | null) {
+    if (!this.remote || n === this.testCard) return
+    this.testCard = n
+    this.cardTexture?.dispose(); this.cardTexture = null
+  }
+
+  private testCardTexture(n: number): THREE.CanvasTexture {
+    const w = this.outputWidth, h = this.outputHeight
+    const made = this.cardTexture
+    if (made && made.userData.w === w && made.userData.h === h) return made
+    made?.dispose()
+    const canvas = document.createElement('canvas')
+    const k = this.capScale(w, h)
+    canvas.width = Math.round(w * k); canvas.height = Math.round(h * k)
+    const ctx = canvas.getContext('2d')!
+    ctx.scale(canvas.width / w, canvas.height / h)
+    drawTestCard(ctx, w, h, n)
+    const tex = this.cardTexture = new THREE.CanvasTexture(canvas)
+    tex.userData = { w, h }
+    return tex
   }
 
   isKeystoneActive(): boolean {
@@ -4984,6 +5015,14 @@ export class Engine {
    */
   private renderMaster(texture: THREE.Texture, opts?: { brightness?: number; neutral?: boolean; skipLimit?: boolean }) {
     const mu = this.masterMaterial.uniforms
+    // Test card: the whole of it whatever part of the scene this wall takes, at full light, on the same corners.
+    if (this.testCard !== null && texture !== this.cardTexture) {
+      const off = mu.uSrcOff.value.clone(), scale = mu.uSrcScale.value.clone(), gamma = mu.uGamma.value, bright = mu.uOutBright.value
+      mu.uSrcOff.value.set(0, 0); mu.uSrcScale.value.set(1, 1); mu.uGamma.value = mu.uOutBright.value = 1
+      this.renderMaster(this.testCardTexture(this.testCard), { brightness: 1, neutral: true, skipLimit: true })
+      mu.uSrcOff.value.copy(off); mu.uSrcScale.value.copy(scale); mu.uGamma.value = gamma; mu.uOutBright.value = bright
+      return
+    }
     mu.tDiffuse.value = texture
     mu.uBrightness.value = opts?.brightness ?? (this.blackout ? 0 : this.brightness)
     mu.uPresence.value = opts?.neutral ? 0 : this.presence
@@ -5292,6 +5331,7 @@ export class Engine {
     this.quadGeometry.dispose()
     this.postGeometry.dispose()
     this.whiteTexture?.dispose()
+    this.cardTexture?.dispose()
     this.spectrumTex?.dispose()
     this.pipesTex?.dispose()
     for (const t of Object.values(this.customTextures)) t.dispose()

@@ -127,6 +127,19 @@ function broadcastOutputs(channel: string, ...args: unknown[]) {
 }
 
 /**
+ * Test card on the walls, asked by the console. Kept in memory only and dropped
+ * with the console: a wall nobody can bring back to the show must not keep it.
+ * To the windows and not through broadcastOutputs: a stream keeps the show.
+ */
+let testCard = false
+function setTestCard(on: boolean) {
+  if (on === testCard) return
+  testCard = on
+  logLine('output', `immagine di prova ${on ? 'accesa' : 'spenta'}`)
+  for (const o of liveOutputs()) o.win.webContents.send('output:test-card', on ? o.id : null)
+}
+
+/**
  * What an output needs before its first frame: its slice, its resolution, the
  * last state and every overlay. Same for a window on did-finish-load and for a
  * browser that connects mid-set — one function, or the two drift.
@@ -491,6 +504,7 @@ function createControlWindow(): BrowserWindow {
   // what main cached would stay on the walls with nothing able to remove it.
   let navigated = false
   win.webContents.on('did-navigate', () => {
+    setTestCard(false)
     if (navigated) {
       for (const id of overlays.keys()) broadcastOutputs('overlay:remove', id)
       overlays.clear()
@@ -500,6 +514,7 @@ function createControlWindow(): BrowserWindow {
 
   let reloads: number[] = []
   win.webContents.on('render-process-gone', (_e, d) => {
+    setTestCard(false)
     if (quitting || d.reason === 'clean-exit' || win.isDestroyed()) return
     const now = Date.now()
     reloads = [...reloads.filter(t => now - t < 60_000), now]
@@ -648,6 +663,7 @@ function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | 
   win.webContents.on('did-finish-load', () => {
     logDisplayState('output caricata', controlWindow, win)
     replayShow((channel, ...args) => win.webContents.send(channel, ...args), out.cfg)
+    if (testCard) win.webContents.send('output:test-card', out.id)
     sendDisplayHz(win)
   })
 
@@ -763,6 +779,7 @@ function reconcileOutputs(list: OutputCfg[]) {
     const prev = o.cfg
     o.cfg = cfg
     o.win.webContents.send('output:slice', cfg)
+    if (testCard) o.win.webContents.send('output:test-card', id)   // removeOutput may have renumbered it
     // a resize only when the size changed: the renderer sends the whole list
     // on every keystone or trim tick, and each one used to resize every window
     if (!prev || prev.width !== cfg.width || prev.height !== cfg.height) {
@@ -1120,6 +1137,7 @@ app.whenReady().then(async () => {
 
   controlWindow.on('closed', () => {
     controlWindow = null
+    setTestCard(false)
     for (const o of liveOutputs()) o.win.close()
     outputs.clear()
   })
@@ -1133,6 +1151,8 @@ app.whenReady().then(async () => {
     if (Number.isInteger(removed) && (removed as number) > 0 && list.length === wantedCfgs.length - 1) removeOutput((removed as number) + 1)
     reconcileOutputs(sanitizeOutputs(list))
   })
+
+  ipcMain.on('outputs:test-card', (_event, on: unknown) => setTestCard(on === true))
 
   // Forward resolution change to the projector (the toolbar still drives it)
   ipcMain.on('output:set-resolution', (_event, w: number, h: number) => {

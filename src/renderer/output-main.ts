@@ -234,5 +234,7 @@ api.onOutputResolution((w: number, h: number) => {
   // the letterbox depends on the output aspect — recompute it
   window.dispatchEvent(new Event('resize'))
 })
+// Electron only: a stream wants the show, not the picture for lining up the projector
+window.api?.onOutputTestCard?.((n: number | null) => engine.setTestCard(n))
 // Electron only: browser/OBS outputs time it themselves before starting (see above)
 window.api?.onOutputDisplayHz?.((hz: number) => engine.setDisplayHz(hz))
