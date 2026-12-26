@@ -122,6 +122,13 @@ check('ripresa: record assente, vuoto o storto = avvio normale', () => {
     assert.equal(P(bad), null, JSON.stringify(bad))
   assert.deepEqual(P({ vj: { genre: 'techno', held: 1, pre: { intensity: 'x', push: 0 } } }).vj, { genre: 'techno', picked: false, held: false, pre: null })
 })
+check('ripresa: colori fissi e ritmo dell\'Auto VJ tornano, rovinati si ignorano', () => {
+  const more = { ...VJ, keepColors: true, pace: 0.5 }
+  assert.deepEqual(P({ vj: more }).vj, more)
+  assert.deepStrictEqual(P({ vj: VJ }).vj, VJ, 'record di prima: letto uguale')
+  for (const bad of [{ keepColors: 'si', pace: 3 }, { keepColors: 1, pace: '2' }, { keepColors: null, pace: [2] }, { pace: NaN }])
+    assert.deepStrictEqual(P({ vj: { ...VJ, ...bad } }).vj, VJ, JSON.stringify(bad))
+})
 check('ripresa: il record si legge una volta sola', () => {
   const store = new Map()
   globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) }

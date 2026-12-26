@@ -2,18 +2,22 @@ import React, { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Genre, Phase } from '@engine/AutoVJ'
 import { GENRE_CONFIGS } from '@engine/AutoVJ'
 import type { EffectId } from '@engine/Engine'
-import { GENRES, effectLabel } from '../../catalog'
-import { PHASE_LABEL } from '../AutoVJ/AutoVJControl'
+import { GENRES } from '../../catalog'
+import { PHASE_LABEL, VJExclude, type VJStatus } from '../AutoVJ/AutoVJControl'
+import { IconNext } from '../Icons/Icons'
+import { proposedGenre, sessionPrefsLabel, setKeepColors, setPace, useVjPrefs } from '../../vjPrefs'
 import type { SimpleFlow } from '../../simpleFlow'
 
 interface SimplePanelProps {
   vjEnabled: boolean
   vjGenre: Genre
-  vjStatus: { current: string; count: number; phase: Phase }
+  vjStatus: VJStatus
   vjHeld: boolean
   onVJToggle: (on: boolean) => void
   onVJGenre: (g: Genre) => void
   onVJHold: (held: boolean) => void
+  onVJNext: () => void
+  onVJExclude: (id: EffectId) => void
   /** does the app hear the music — from App, at most 2 Hz */
   flow: SimpleFlow
   bpm: number
@@ -29,7 +33,10 @@ const PHASES: Phase[] = ['break', 'build', 'groove', 'peak']
  * next is dimmed but never disabled. A step closes once and never reopens
  * on its own — a break in the music must not make the column jump.
  */
-export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, onVJGenre, onVJHold, flow, bpm, audio }: SimplePanelProps) {
+export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, onVJGenre, onVJHold, onVJNext, onVJExclude, flow, bpm, audio }: SimplePanelProps) {
+  const prefs = useVjPrefs()
+  const last = proposedGenre(prefs)
+  const notUsual = sessionPrefsLabel(prefs)
   const [musicDone, setMusicDone] = useState(false)
   const [styleOpen, setStyleOpen] = useState(false)
   // once only: reopened with Cambia, a break in the music must not fold it again
@@ -120,7 +127,7 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
         {!vjEnabled ? (
           <button className="btn btn-primary sf-go" onClick={() => onVJToggle(true)} title="Accende l'Auto VJ">
             <span className="sf-go-title"><span className="sf-num">3</span> Grafiche in automatico</span>
-            <span className="sf-go-sub">Auto VJ: cambia tutto da solo, a tempo</span>
+            <span className="sf-go-sub">{last ? `${GENRE_CONFIGS[last].label}, come l'ultima volta` : 'Auto VJ: cambia tutto da solo, a tempo'}</span>
           </button>
         ) : (
           <div className="sf-card">
@@ -128,10 +135,13 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
               <span className="air-tag off">Auto VJ in regia</span>
               <button className="btn btn-ghost btn-sm" onClick={() => onVJToggle(false)} title="Spegne l'Auto VJ: comandi tu">Spegni Auto VJ</button>
             </div>
-            <div className="sf-now">Ora: {vjStatus.current ? effectLabel(vjStatus.current as EffectId) : '—'}</div>
+            <div className="sf-now">Ora: {vjStatus.label || '—'}</div>
             <div className="sf-phases" title="In che momento del pezzo siamo, secondo l'Auto VJ">
               {PHASES.map(ph => <span key={ph} className={ph === vjStatus.phase ? 'on' : ''}>{PHASE_LABEL[ph]}</span>)}
             </div>
+            <button className="btn btn-primary" disabled={vjHeld} onClick={onVJNext} title="Cambia subito, senza aspettare la fine della frase">
+              <IconNext size={14} /> Prossima scena
+            </button>
             <button
               className={`btn${vjHeld ? ' is-armed' : ''}`}
               aria-pressed={vjHeld}
@@ -140,6 +150,14 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
             >
               {vjHeld ? 'Riprendi i cambi' : 'Tieni questo effetto'}
             </button>
+            {notUsual && (
+              <div className="u-row">
+                <span className="sf-sum" style={{ textAlign: 'left' }}>{notUsual}</span>
+                <button className="btn btn-ghost btn-sm" onClick={() => { setKeepColors(false); setPace(1) }}
+                  aria-label={`Togli: ${notUsual}`} title="Torna ai colori e al ritmo dell'Auto VJ">Togli</button>
+              </div>
+            )}
+            <VJExclude status={vjStatus} onExclude={onVJExclude} />
           </div>
         )}
       </section>

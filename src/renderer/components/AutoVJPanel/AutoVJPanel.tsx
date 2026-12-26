@@ -1,11 +1,12 @@
 import { memo, useEffect, useState } from 'react'
-import { GENRE_CONFIGS, type AutoVJ, type Genre, type Phase } from '@engine/AutoVJ'
-import type { Engine } from '@engine/Engine'
-import { AutoVJControl, PHASE_LABEL, phaseTitle } from '../AutoVJ/AutoVJControl'
+import { GENRE_CONFIGS, phraseBars, type AutoVJ, type Genre, type Phase } from '@engine/AutoVJ'
+import type { EffectId, Engine } from '@engine/Engine'
+import { AutoVJControl, PHASE_LABEL, phaseTitle, type VJStatus } from '../AutoVJ/AutoVJControl'
 import { Panel } from '../Panel/Panel'
 import { effectLabel, postLabel } from '../../catalog'
 import { pushToast } from '../Toasts/Toasts'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT, type UserScene } from '../../userScenes'
+import { setExcluded, useVjPrefs } from '../../vjPrefs'
 import { IconClose } from '../Icons/Icons'
 
 // The AutoVJ instance lives in App (shared with Simple mode); this panel is just its Pro-view controls.
@@ -14,16 +15,19 @@ interface AutoVJPanelProps {
   vj: AutoVJ
   vjEnabled: boolean
   vjGenre: Genre
-  vjStatus: { current: string; count: number; phase: Phase }
+  vjStatus: VJStatus
   vjHeld: boolean
   onToggle: (on: boolean) => void
   onGenre: (g: Genre) => void
   onHold: (held: boolean) => void
+  onNext: () => void
+  onExclude: (id: EffectId) => void
 }
 
 
 
-function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onToggle, onGenre, onHold }: AutoVJPanelProps) {
+function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onToggle, onGenre, onHold, onNext, onExclude }: AutoVJPanelProps) {
+  const { excluded, pace } = useVjPrefs()
   const config = GENRE_CONFIGS[vjGenre]
   const [mine, setMine] = useState<UserScene[]>(loadUserScenes)
   const [onlyMine, setOnlyMineState] = useState<boolean>(getOnlyMine)
@@ -70,7 +74,22 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
           enabled={vjEnabled} genre={vjGenre} status={vjStatus}
           onToggle={onToggle} onGenre={onGenre}
           held={vjHeld} onHold={onHold}
+          onNext={onNext} onExclude={onExclude}
         />
+
+        {excluded.length > 0 && (
+          <div className="u-col" style={{ gap: 4 }}>
+            <div className="cat-label">Esclusi dall'Auto VJ</div>
+            <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
+              {excluded.map(id => (
+                <li key={id} className="u-row" style={{ minHeight: 28 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{effectLabel(id)}</span>
+                  <button type="button" className="btn btn-sm" onClick={() => setExcluded(id, false)} aria-label={`Rimetti ${effectLabel(id)} nell'Auto VJ`} title="Rimetti nell'Auto VJ"><IconClose size={14} /></button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* The user's own scenes for this genre */}
         <div className="u-col" style={{ gap: 4 }}>
@@ -118,7 +137,7 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
             ))}
             <div>
               <span style={{ color: 'var(--text-primary)' }}>Frase:</span>{' '}
-              {config.phraseBars} battute nel groove, {Math.max(2, config.phraseBars / 2)} al picco, {config.phraseBars * 2} in pausa
+              {phraseBars(config, 'groove', pace)} battute nel groove, {phraseBars(config, 'peak', pace)} al picco, {phraseBars(config, 'break', pace)} in pausa
             </div>
             <div>
               <span style={{ color: 'var(--text-primary)' }}>Cambio:</span>{' '}
