@@ -93,14 +93,19 @@ const appOut = await build({
 })
 const { gamepad, midi } = await import('data:text/javascript;base64,' + Buffer.from(appOut.outputFiles[0].text).toString('base64'))
 let log = [], back = () => { log.push('vj') }
-const engine = { createPreset: () => 'prima', applyPreset: p => log.push(p) }
-const dispatch = cmd => { log.push(cmd.type); return back }
+let black = false
+const engine = { createPreset: () => 'prima', applyPreset: p => log.push(p), isBlackout: () => black }
+const dispatch = cmd => { if (cmd.type === 'blackout') black = cmd.value; log.push(cmd.type); return back }
 gamepad.setBinding('look:0', { kind: 'btn', num: 0 }); gamepad.start(engine, dispatch)
 midi.setBinding('look:0', { kind: 'note', ch: 0, num: 60 }); await midi.start(engine, dispatch)
 frame()   // baseline
 const sources = {
   gamepad: on => { pad = on ? 1 : 0; frame() },
   MIDI: on => midiIn.onmidimessage({ data: Uint8Array.from([on ? 0x90 : 0x80, 60, 100]), timeStamp: clock, target: midiIn }),
+}
+const bind = {
+  gamepad: id => { gamepad.clearAll(); gamepad.setBinding(id, { kind: 'btn', num: 0 }) },
+  MIDI: id => { midi.setBinding(id, { kind: 'note', ch: 0, num: 60 }) },
 }
 for (const [name, set] of Object.entries(sources)) {
   const hold = ms => { log = []; set(true); clock += ms; set(false); return log }
@@ -112,4 +117,15 @@ for (const [name, set] of Object.entries(sources)) {
     assert.deepEqual(hold(500), ['look', 'prima'])
     back = () => { log.push('vj') }
   })
+  bind[name]('blackout')
+  check(`${name}: BLACK tenuto torna com'era, anche se intanto un'altra superficie l'ha tolto`, () => {
+    for (const other of [false, true]) {
+      set(true); assert.equal(black, true)
+      if (other) black = false
+      clock += 500; set(false)
+      assert.equal(black, false)
+    }
+  })
+  bind[name]('autovj')
+  check(`${name}: Auto VJ tenuto, al rilascio il ritorno che ha dato App e nessun secondo comando`, () => assert.deepEqual(hold(500), ['autovj', 'vj']))
 }

@@ -1482,7 +1482,7 @@ export function App() {
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
-  // A look returns what puts the Auto VJ back, for a pad (MIDI, gamepad) that holds it.
+  // A look and the Auto VJ switch return what puts the Auto VJ back, for a pad (MIDI, gamepad) that holds them.
   const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }): (() => void) | undefined => {
     if (!engine) return
     // phone, OSC and MIDI can send anything: nothing unvalidated reaches the engine
@@ -1553,7 +1553,13 @@ export function App() {
         case 'brightness': setBrightness(v); engine.setBrightness(v); break
         case 'blackout': blackoutRef.current = !!v; setBlackout(!!v); engine.setBlackout(!!v); break
         case 'freeze': frozenRef.current = !!v; setFrozen(!!v); engine.setFreeze(!!v); break
-        case 'autovj': toggleVJ(v === '__toggle__' ? !vjRef.current.isEnabled() : !!v); break
+        case 'autovj': {
+          const was = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
+          // a look picked meanwhile may have switched it off already
+          restoreVj = () => { if (vjRef.current.isEnabled() !== was) { toggleVJ(was); if (was && heldWas) toggleVJHold(true) } }
+          toggleVJ(v === '__toggle__' ? !was : !!v)
+          break
+        }
         case 'genre': changeVJGenre(v); break
         case 'postAmount': engine.setPostAmount(v.id, v.value); break
         case 'postMove': engine.movePost(v.id, v.delta); break
