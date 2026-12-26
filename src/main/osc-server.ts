@@ -194,15 +194,23 @@ const SETTINGS_FILE = join(SETTINGS_DIR, 'osc.json')
 /** What 'osc:get' / 'osc:set' return. `port` is 0 while not listening. */
 export type OscInfo = { enabled: boolean; allow: string; port: number }
 
-/** Comma-separated IPv4 addresses; anything else is dropped. '' = any sender. */
-const cleanAllow = (v: unknown): string =>
-  typeof v === 'string' ? v.split(',').map(a => a.trim()).filter(isIPv4).slice(0, 32).join(', ') : ''
+/**
+ * IPv4 addresses separated by commas, semicolons or spaces. '' = any sender,
+ * so a list with even one entry that is not an address throws: dropping it
+ * used to turn a typo into an open door.
+ */
+function cleanAllow(v: string): string {
+  const list = v.split(/[\s,;]+/).filter(Boolean)
+  const bad = list.find(a => !isIPv4(a))
+  if (bad !== undefined) throw new Error(`"${bad}" non è un indirizzo IPv4`)
+  return list.slice(0, 32).join(', ')
+}
 
 function loadSetting(): { enabled: boolean; allow: string } {
   try {
     const j = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8'))
-    return { enabled: j?.enabled === true, allow: cleanAllow(j?.allow) }
-  } catch { return { enabled: false, allow: '' } }   // no file yet, or unreadable: off
+    return { allow: cleanAllow(j?.allow ?? ''), enabled: j?.enabled === true }
+  } catch { return { enabled: false, allow: '' } }   // no file yet, unreadable, or a list edited by hand into something else: off
 }
 
 // ---- throttle ----

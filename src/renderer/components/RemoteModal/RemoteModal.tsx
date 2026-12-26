@@ -65,7 +65,8 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
   const saveOsc = (next: { enabled?: boolean; allow?: string }) => {
     window.api.setOsc(next).then(gotOsc).catch(e => {
       console.error('[OSC] impostazione non salvata:', e)
-      pushToast(`OSC non impostato: ${(e as Error).message}`, 'osc-set', undefined, 'err')
+      // Electron's own prefix is English and names the channel
+      pushToast(`OSC non impostato: ${(e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`, 'osc-set', undefined, 'err')
     })
   }
   const noNetwork = !!info?.url && /\/\/127\./.test(info.url)
