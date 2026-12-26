@@ -28,8 +28,8 @@ const SEQ_DIR = join(USER_DATA_DIR, 'sequences')
 const execFileP = promisify(execFile)
 const SIPS_TIMEOUT_MS = 120_000
 const sips = (args: string[]) => execFileP('/usr/bin/sips', args, { timeout: SIPS_TIMEOUT_MS })
-/** sips takes the whole list in one call, but ARG_MAX says how long that list can be */
-const SIPS_BATCH = 200
+/** Frames per sips call: a noisy 16-bit 4K frame takes about 2 s, and a batch killed at the timeout loses the frames left in it */
+const SIPS_BATCH = 10
 const tmpPng = () => join(tmpdir(), `djg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.png`)
 
 /**
@@ -525,8 +525,8 @@ export function setupIpcHandlers(
     if (process.platform !== 'darwin') {
       return { name, dir, paths: [], note: 'EXR/DPX/TIFF non si leggono qui: convertili in PNG (ffmpeg, oiiotool) e riprova' }
     }
-    // macOS: sips → PNG in a folder of ours, in batches of SIPS_BATCH frames
-    // (ARG_MAX), two batches at a time, each one on its own: a batch that
+    // macOS: sips → PNG in a folder of ours, in batches of SIPS_BATCH
+    // frames, two batches at a time, each one on its own: a batch that
     // fails leaves the others' output, and what landed is what counts
     const out = mkdtempSync(join(SEQ_DIR, 'seq-'))
     const src = sortNatural(foreign).map(f => join(dir, f))
@@ -544,7 +544,10 @@ export function setupIpcHandlers(
       await rm(out, { recursive: true, force: true }).catch(() => {})
       return { name, dir, paths: [], note: 'conversione con sips fallita: converti i frame in PNG' }
     }
-    return { name, dir, paths: pngs, note: 'frame convertiti in PNG a 8 bit (sips)' }
+    const note = pngs.length < src.length
+      ? `convertiti ${pngs.length} frame su ${src.length}: gli altri mancano, la sequenza avrà dei salti`
+      : 'frame convertiti in PNG (sips)'
+    return { name, dir, paths: pngs, note }
   })
 
   ipcMain.handle('asset:read-file', (_event, filePath: string) => readAsset(filePath))

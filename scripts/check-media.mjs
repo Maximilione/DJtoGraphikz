@@ -19,7 +19,7 @@ import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
@@ -446,6 +446,21 @@ await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le carte
   const { paths } = await ipc['asset:pick-sequence']()
   assert.equal(paths.length, 1)
   assert.ok(paths[0].startsWith(seqDir) && existsSync(paths[0]), paths[0])
+
+  // one broken frame in the middle, and enough of them to need more than one sips
+  for (let i = 2; i <= 25; i++) copyFileSync(join(src, 'f1.tiff'), join(src, `f${i}.tiff`))
+  writeFileSync(join(src, 'f7.tiff'), 'non un tiff')
+  const cp = require('child_process'), real = cp.execFile
+  cp.execFile = (cmd, args, opts, cb) => {
+    const frames = args.filter(a => a.startsWith(src)).length
+    assert.ok(opts.timeout / frames >= 10_000, `${opts.timeout} ms per ${frames} fotogrammi`)
+    return real(cmd, args, opts, cb)
+  }
+  try {
+    const partial = await ipc['asset:pick-sequence']()
+    assert.equal(partial.paths.length, 24)
+    assert.match(partial.note, /24 frame su 25/)
+  } finally { cp.execFile = real }
 })
 
 await check('file ._ di macOS: né tra i fotogrammi di una sequenza né tra gli shader', async () => {
