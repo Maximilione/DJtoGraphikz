@@ -375,15 +375,17 @@ export function setupIpcHandlers(
         stale = c.shaders
       }
     } catch { /* missing or corrupt cache — refetch */ }
-    let res: Response
+    let all: any[]
     try {
-      res = await net.fetch(`${ISF_API}?limit=100000`, { signal: AbortSignal.timeout(30_000) })
+      const res = await net.fetch(`${ISF_API}?limit=100000`, { signal: AbortSignal.timeout(30_000) })
       if (!res.ok) throw new Error(`editor.isf.video ha risposto ${res.status}`)
+      // in here too: a slow network sends the headers and then stalls on the 40MB
+      all = await res.json()
+      if (!Array.isArray(all)) throw new Error('risposta non valida')
     } catch (e) {
       if (stale) { console.warn('[ISF] rete assente, uso l\'indice in cache:', (e as Error)?.message); return stale }
       throw e
     }
-    const all = await res.json() as any[]
     const shaders = all
       .filter(s => {
         // same rejects as IsfLoader — don't list what can't load (~3%)

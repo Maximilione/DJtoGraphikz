@@ -46,6 +46,7 @@ process.env.TMPDIR = process.env.TMP = process.env.TEMP = SYSTMP
 const ipc = {}
 let picked = []
 globalThis.__electron = {
+  net: {},
   ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: picked }) },
 }
@@ -464,6 +465,19 @@ await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo 
   ])
   assert.equal(readFileSync(join(isf, 'plasma.fs'), 'utf8'), 'ritoccato a mano')
   assert.equal(readFileSync(join(isf, 'plasma-3.fs'), 'utf8'), 'uno è')
+})
+
+await check('isf online: corpo interrotto o non valido → indice in cache, non un errore', async () => {
+  const cache = join(HOME, '.djtographikz', 'isf-index.json')
+  const shaders = [{ id: '1', title: 'Vecchio' }]
+  writeFileSync(cache, JSON.stringify({ fetchedAt: 0, shaders }))
+  const stalled = () => new Response(new ReadableStream({ pull(c) { c.error(new Error('timeout')) } }))
+  for (const res of [stalled, () => new Response('<html>'), () => new Response('{}')]) {
+    globalThis.__electron.net.fetch = async () => res()
+    assert.deepEqual(await quiet(() => ipc['isf:browse']({})), shaders)
+  }
+  rmSync(cache)
+  await assert.rejects(ipc['isf:browse']({}), /non valida/, 'senza cache l’errore resta')
 })
 
 await check('isf online: stesso titolo, altro sorgente → un secondo file; risposta oltre il tetto rifiutata', async () => {
