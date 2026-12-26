@@ -14,7 +14,7 @@ import { splitCustomPasses } from './customPasses'
 import { SequencePlayer } from './SequencePlayer'
 import { imageMime } from '../shared/mediaFormats'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
-import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip, coverScale } from './videoDeck'
+import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip, coverScale, restoreFrames } from './videoDeck'
 import { stepBeatClock } from './beatClock'
 import { HapPlayer } from './hapContainer'
 import type { HapFormat } from './hap'
@@ -2644,7 +2644,7 @@ export class Engine {
 
   private syncDeckVideo(state: VideoDeck) {
     const wasStart = this.videoDeck.clipStartBeat
-    this.videoDeck = state
+    this.videoDeck = restoreFrames(state, this.videoDeck)
     if (state.clipStartBeat !== wasStart) this.deckVideoSeek = true
   }
 

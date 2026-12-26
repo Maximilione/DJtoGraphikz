@@ -1,4 +1,5 @@
 import './styles/features.css'
+import { withoutSentFrames } from '@engine/videoDeck'
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { AudioPanel } from './components/AudioPanel/AudioPanel'
 import { Splitter, resetSize } from './components/Splitter/Splitter'
@@ -382,6 +383,8 @@ export function App() {
     // it replays to a window or a browser that connects later.
     let sentImgs: Record<string, string> | undefined
     let sentShader: string | undefined
+    // same for the frame lists of the deck B sequences
+    let sentFrames: (string[] | undefined)[] | undefined
     const sendState = () => {
       ipcTimer = 0
       lastSent = performance.now()
@@ -399,6 +402,11 @@ export function App() {
       } else {
         sentImgs = imgs ? { ...imgs } : undefined
         sentShader = out?.customShader
+      }
+      if (out?.videoDeck) {
+        const frames = out.videoDeck.clips.map(c => c.frames)
+        out = { ...out, videoDeck: withoutSentFrames(out.videoDeck, sentFrames) }
+        sentFrames = frames
       }
       try { window.api?.sendEngineState(out) } catch (_) {}
     }

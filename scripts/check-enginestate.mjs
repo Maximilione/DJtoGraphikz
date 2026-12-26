@@ -363,6 +363,14 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       ok(eng.deckHap && eng.deckHap !== p, 'lista cambiata: la clip non viene risondata')
       eng.setVideoDeck({ enabled: false, clips: [] }); eng.tickDeckVideo(128) }
 
+    // --- the output keeps the frame list it already has when a snapshot leaves it out
+    { const frames = ['/s/1.png', '/s/2.png'], deck = { ...eng.getVideoDeck(), clips: [{ path: '/s', name: 's', bpm: 128, frames }] }
+      out.applyRemoteState({ ...last, videoDeck: deck })
+      out.applyRemoteState({ ...last, videoDeck: { ...deck, clips: [{ ...deck.clips[0], bpm: 140, frames: [] }] } })
+      const c = out.getVideoDeck().clips[0]
+      ok(c.bpm === 140 && c.frames.length === 2, 'uscita: elenco dei fotogrammi perso, ' + JSON.stringify(c))
+      out.applyRemoteState({ ...last }) }
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)

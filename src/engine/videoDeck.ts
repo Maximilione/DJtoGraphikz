@@ -110,6 +110,22 @@ export function followClip(v: { currentTime: number; playbackRate: number; durat
   if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate
 }
 
+/**
+ * The frame lists of the image sequences (thousands of paths) travel only when
+ * they change. `sent` is what went last: same arrays in the same places means
+ * the other side has them, and an empty list says so (a clip never has one).
+ */
+export function withoutSentFrames(deck: VideoDeck, sent: (string[] | undefined)[] | undefined): VideoDeck {
+  if (!sent || sent.length !== deck.clips.length || !deck.clips.every((c, i) => c.frames === sent[i])) return deck
+  return { ...deck, clips: deck.clips.map(c => c.frames ? { ...c, frames: [] } : c) }
+}
+
+/** The other end of withoutSentFrames: puts back the lists already received. */
+export function restoreFrames(deck: VideoDeck, prev: VideoDeck | null | undefined): VideoDeck {
+  if (!deck.clips.some(c => c.frames?.length === 0)) return deck
+  return { ...deck, clips: deck.clips.map((c, i) => c.frames?.length === 0 ? { ...c, frames: prev?.clips[i]?.frames ?? [] } : c) }
+}
+
 /** UV scale around the centre for a w x h clip covering an outW x outH output: proportions kept, the excess cropped. */
 export function coverScale(w: number, h: number, outW: number, outH: number): [number, number] {
   const a = (w / h) / (outW / outH)

@@ -127,6 +127,22 @@ try {
   assert.deepStrictEqual(vd.coverScale(1600, 800, 800, 800), [0.5, 1])
   assert.deepStrictEqual(vd.coverScale(0, 0, 1920, 1080), [1, 1])
 
+  // frame lists: sent when they change, left out and put back while they do not
+  {
+    const f1 = ['/s/1.png', '/s/2.png'], f2 = ['/s/3.png']
+    const deck = { ...VIDEO_DECK_DEFAULT, clips: [clips[0], { path: '/s', name: 's', bpm: 128, frames: f1 }, { path: '/s', name: 's', bpm: 128, frames: f2 }] }
+    const sent = deck.clips.map(c => c.frames)
+    assert.strictEqual(vd.withoutSentFrames(deck, undefined), deck, 'first send: whole')
+    const moved = { ...deck, clip: 1, clips: deck.clips.map(c => ({ ...c, bpm: 140 })) }
+    const wire = JSON.parse(JSON.stringify(vd.withoutSentFrames(moved, sent)))
+    assert.ok(!JSON.stringify(wire).includes('.png') && !('frames' in wire.clips[0]), 'unchanged: left out')
+    assert.deepStrictEqual(vd.restoreFrames(wire, deck), moved, 'same path twice: each its own list back')
+    const less = { ...deck, clips: deck.clips.slice(1) }
+    assert.strictEqual(vd.withoutSentFrames(less, sent), less, 'list changed: whole again')
+    assert.strictEqual(vd.restoreFrames(less, deck), less)
+    assert.deepStrictEqual(vd.restoreFrames(wire, null).clips[1].frames, [], 'nothing received yet: still a sequence, never a <video>')
+  }
+
   // clampClip after removals
   assert.strictEqual(clampClip({ ...VIDEO_DECK_DEFAULT, clips: clips.slice(0, 2), clip: 5 }).clip, 1)
   assert.strictEqual(clampClip({ ...VIDEO_DECK_DEFAULT, clips: [], clip: 2 }).clip, 0)
