@@ -148,7 +148,7 @@
   #panic { margin-left:10px; color:var(--danger); border:2px solid var(--danger); }
   #panic:active { background:rgba(255,68,85,.25); }
   #panic.armed { font-size:11px; border:1px dashed var(--armed); color:var(--armed); background:rgba(255,170,0,.12); }
-  #panic.undo { color:var(--acc); border-color:var(--acc); }
+  #panic.undo, #vjexcl.undo { color:var(--acc); border-color:var(--acc); }
   #tabs { display:flex; padding:14px 0 4px; }
   #tabs button { flex:1; border:0; background:none; border-radius:0; min-height:48px;
     display:flex; align-items:center; justify-content:center; gap:2px;
@@ -201,6 +201,10 @@
   .empty-note b { display:block; color:var(--ink); margin-bottom:2px; }
   #rolls button, #vjhold, #inthit { font-family:ui-monospace,monospace; }
   #vjhold { flex:1; min-height:60px; font-size:12px; }
+  #vjcolors, #vjexcl { min-height:48px; font-size:12px; }
+  /* the opposite of TIENI: at the bottom, on its own */
+  #vjexcl { margin-top:24px; }
+  #vjexcl:not(.armed):not(.undo) { color:var(--mute); }
   #inthit { flex:none; min-width:72px; min-height:48px; font-size:12px; }
   #livepin .prow { margin-top:4px; }
   #livepin #seqnow { margin-bottom:var(--s2); }
@@ -418,8 +422,12 @@
         <button id="autovj">AUTO VJ</button>
         <button id="vjhold">TIENI SCENA</button>
       </div>
+      <div class="row bigrow gap"><button id="vjnext" aria-label="Prossima scena">PROSSIMA</button></div>
       <select id="genre" class="gap" aria-label="Genere"></select>
       <div class="hint" id="vjinfo"></div>
+      <div class="seg" id="vjpace" role="group" aria-label="Quanto spesso cambia"><button data-p="2">CALMO</button><button data-p="1">NORMALE</button><button data-p="0.5">VELOCE</button></div>
+      <div class="row gap"><button id="vjcolors">TIENI QUESTI COLORI</button></div>
+      <div class="row"><button id="vjexcl">NON MOSTRARLO PI&Ugrave;</button></div>
       <div class="sect" id="seqsect">Scalette</div>
       <div id="seqlist"></div>
       <div class="hint" id="seqhint" hidden></div>
@@ -712,16 +720,39 @@ function holdBtn(node, makePress, relValue, onFire, onFail){
   node.addEventListener('pointercancel', cancel)
   node.addEventListener('pointerleave', cancel)
 }
-// Two taps for a destructive button: the first arms it for 2.5 s
-function arm(btn, armedText, fn){
+// Two taps for a destructive button: the first arms it for 2.5 s (onArm: what it was about, then)
+function arm(btn, armedText, fn, onArm){
   const label = btn.textContent
   let at = 0
   btn.addEventListener('click', function(){
     if (Date.now() - at < 2500) { at = 0; btn.classList.remove('armed'); btn.textContent = label; fn(); return }
+    if (onArm) onArm()
     at = Date.now(); btn.classList.add('armed'); btn.textContent = armedText
     // at = 0 once fired: the label may be someone else's by now (PANIC's ANNULLA)
     setTimeout(function(){ if (at && Date.now() - at >= 2400) { btn.classList.remove('armed'); btn.textContent = label } }, 2600)
   })
+}
+
+// "Non mostrarlo più": the effect named is the one shown at the FIRST tap, the
+// scene may change before the second. Then ANNULLA for 5 s, as PANIC does; the
+// capture listener runs before arm()'s.
+function wireExclude(btn){
+  const label = btn.textContent
+  let id = '', undoT = 0
+  const endUndo = function(){ clearTimeout(undoT); undoT = 0; btn.classList.remove('undo'); btn.textContent = label }
+  btn.addEventListener('click', function(ev){
+    if (!undoT) return
+    ev.stopImmediatePropagation()
+    endUndo(); cmd({ type: 'vjInclude', value: id })
+  }, true)
+  arm(btn, 'SICURO?', function(){
+    if (!id) return
+    cmd({ type: 'vjExclude', value: id }).then(function(ok){
+      if (ok === false) return
+      btn.classList.add('undo'); btn.textContent = 'ANNULLA'
+      undoT = setTimeout(endUndo, 5000)
+    })
+  }, function(){ id = local.vjFx })
 }
 
 // Wire a range input: throttle + drag-key + optional live value readout
@@ -1261,7 +1292,14 @@ function renderExt(x, e, bpm){
     setOn($('vjhold'), !!x.vjHeld)
     $('vjhold').disabled = !local.autovj
     if (typeof x.sens === 'number' && !dragging['sens']) { setRange($('sens'), x.sens); setText($('sens_v'), fmtV(x.sens)) }
-    setText($('vjinfo'), (local.autovj ? 'Fase ' + x.phase + ' · ' : '') + x.scenes + ' scene salvate per questo genere')
+    $('vjnext').disabled = !local.autovj || !!x.vjHeld
+    document.querySelectorAll('#vjpace button').forEach(function(b){ setOn(b, Number(b.dataset.p) === x.vjPace) })
+    setOn($('vjcolors'), !!x.keepColors)
+    // the user's own scenes leave from the app's Auto VJ panel, not from here
+    local.vjFx = local.autovj && !x.vjMine ? x.vjFx : null
+    const ex = $('vjexcl')
+    ex.disabled = !local.vjFx && !ex.classList.contains('armed') && !ex.classList.contains('undo')
+    setText($('vjinfo'), (local.autovj ? 'Fase ' + x.phase + ' · ' : '') + (local.autovj && x.vjMine ? 'in onda una tua scena · ' : '') + x.scenes + ' scene salvate per questo genere')
     renderOverlays(x.overlays || [])
     renderFavs(x.favs || [])
     renderShaders(x.shaders || [], x.shader || '')
@@ -1618,6 +1656,12 @@ function wireStatic(){
   })
   holdBtn($('inthit'), function(hold){ return hold ? { type: 'intensityHit', hold: 'int' } : { type: 'intensityHit' } }, 'int')
   $('vjhold').addEventListener('click', function(){ cmd({ type: 'vjHold', value: !this.classList.contains('on') }) })
+  $('vjnext').addEventListener('click', function(){ cmd({ type: 'vjNext' }) })
+  $('vjcolors').addEventListener('click', function(){ cmd({ type: 'keepColors', value: !this.classList.contains('on') }) })
+  document.querySelectorAll('#vjpace button').forEach(function(b){
+    b.addEventListener('click', function(){ cmd({ type: 'vjPace', value: Number(b.dataset.p) }) })
+  })
+  wireExclude($('vjexcl'))
   $('magic').addEventListener('click', function(){ buzz(25); cmd({ type: 'magicMap' }) })
   $('trbeat').addEventListener('click', function(){ cmd({ type: 'transitionBeatSync', value: !this.classList.contains('on') }) })
   $('impon').addEventListener('click', function(){ cmd({ type: 'impact', value: { on: !this.classList.contains('on') } }) })
