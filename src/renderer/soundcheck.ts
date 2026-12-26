@@ -31,6 +31,9 @@ export interface FrameStats { mean: number; std: number; bright: number }
 export interface OutputProbe extends FrameStats {
   fps: number
   canvas: string
+  /** what the output's own Engine has on: read by the sweep */
+  effect?: string
+  posts?: string[]
 }
 
 /** Luma mean/std and lit fraction of an rgba buffer; row order does not matter. */

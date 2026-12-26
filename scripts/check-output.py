@@ -35,8 +35,17 @@ def session_text(log) -> str:
 
 
 def newest_log(after: float):
-    logs = [p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.stat().st_mtime >= after]
+    # by the start time in the name, not by mtime alone: an app the user left
+    # open keeps writing its own, older session in the same folder
+    since = time.strftime("%Y%m%d-%H%M%S", time.localtime(after))
+    logs = [p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.name[:15] >= since]
     return max(logs, key=lambda p: p.stat().st_mtime, default=None)
+
+
+def projector_beats(text: str) -> list[str]:
+    """Heartbeats of the first output, the one whose frame is grabbed: the
+    others end in ` uscita=N` (logWindow in src/main/debug-log.ts)."""
+    return [l for l in text.splitlines() if "output/health" in l and not re.search(r" uscita=\d+$", l)]
 
 
 def beat_problems(beat: str, effect: str = "", custom: bool = False) -> list[str]:
@@ -107,7 +116,7 @@ def main() -> int:
     log = newest_log(started)
     if log:
         text = session_text(log)
-        beats = [l for l in text.splitlines() if "output/health" in l]
+        beats = projector_beats(text)
         if not beats:
             problems.append("nessun battito dal proiettore nel log")
         else:

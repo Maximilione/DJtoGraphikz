@@ -108,7 +108,10 @@ def make_wav(path: pathlib.Path, bpm: float) -> None:
 
 
 def newest_log(after: float):
-    logs = [p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.stat().st_mtime >= after]
+    # by the start time in the name, not by mtime alone: an app the user left
+    # open keeps writing its own, older session in the same folder
+    since = time.strftime("%Y%m%d-%H%M%S", time.localtime(after))
+    logs = [p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.name[:15] >= since]
     return max(logs, key=lambda p: p.stat().st_mtime, default=None)
 
 
