@@ -769,6 +769,8 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .mode-simple .look-bank-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--s4); }
 /* one empty slot shows the gesture; the rest hide until asked */
 .look-bank-grid.compact-empty .look-slot.empty ~ .look-slot.empty { display: none; }
+/* with one pad only the note has a row of its own: over the grid it covered the pad's text */
+.look-bank-grid.compact-empty .look-empty-hint { position: static; grid-column: 1 / -1; padding: 0; font-size: var(--fs-md); }
 .look-bank-grid.compact-empty .look-slot.empty::after { content: 'Salva quello che vedi'; font-size: var(--fs-sm); color: var(--text-secondary); }
 .look-showall { grid-column: 1 / -1; justify-self: start; }
 .look-fill { position: absolute; inset: 0; opacity: 0.6; pointer-events: none; }
