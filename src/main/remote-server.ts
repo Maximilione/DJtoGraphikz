@@ -163,10 +163,11 @@ export class Sessions {
     return sid
   }
 
-  /** Why `token` is no longer valid, if it once was */
-  why(token: string): 'replaced' | 'reset' | undefined {
+  /** Why `token` is no longer valid, if it once was; 'address': still paired, but not from `ip` */
+  why(token: string, ip?: string): 'replaced' | 'reset' | 'address' | undefined {
     const h = tokenHash(token)
     for (const [t, r] of this.gone) if (safeEqual(h, t)) return r
+    if (ip !== undefined && this.list.some(s => safeEqual(h, s.hash) && s.ip !== ip)) return 'address'
     return undefined
   }
 
@@ -465,7 +466,7 @@ function authorized(req: IncomingMessage): boolean {
 
 /** 401 with the reason the phone shows on its code screen */
 function deny(req: IncomingMessage, res: ServerResponse) {
-  json(res, 401, { error: 'unauthorized', reason: sessions.why(bearer(req)) })
+  json(res, 401, { error: 'unauthorized', reason: sessions.why(bearer(req), req.socket.remoteAddress ?? '') })
 }
 
 /**
@@ -579,7 +580,7 @@ export function setupRemoteServer(
     if (req.method === 'GET' && path === '/live') {
       const token = tokenFromRequest(url)
       const ip = req.socket.remoteAddress ?? ''
-      if (!sessions.has(token, ip)) { json(res, 401, { error: 'unauthorized', reason: sessions.why(token) }); return }
+      if (!sessions.has(token, ip)) { json(res, 401, { error: 'unauthorized', reason: sessions.why(token, ip) }); return }
       // A phone reconnecting after a wifi drop may leave its old stream half-open: oldest out,
       // its own first, or one phone on bad wifi cut the healthy stream of another
       if (liveClients.size >= LIVE_MAX) {

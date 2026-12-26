@@ -1577,6 +1577,7 @@ function wireStatic(){
   sessionStorage.removeItem('djg-bye')
   if (bye) $('err').textContent = bye === 'replaced'
     ? 'Scollegato: si è collegato un altro telefono (al massimo 4). Leggi il nuovo codice nell’app.'
+    : bye === 'address' ? 'Il telefono ha cambiato rete: inserisci il codice nuovo che vedi nell’app.'
     : 'Scollegato dal computer: hanno generato un codice nuovo.'
   // the screen must not sleep mid-set: a playing muted video keeps it on
   // (see NOSLEEP_MP4); play() needs a gesture, so the first touch starts it
