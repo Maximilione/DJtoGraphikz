@@ -1752,6 +1752,11 @@ export function App() {
     return () => { offBeat(); offDevices(); offTrack() }
   }, [engine])
 
+  // main gave up on a port, said once: here and not only in AudioPanel, which Live does not mount.
+  // Apart from the effect above: AudioPanel can turn the listener on before the engine is there.
+  useEffect(() => window.api.onProLinkError(m => pushToast(
+    `Pro DJ Link non parte (${m}). Chiudi l'altro programma che usa la rete dei CDJ e riseleziona il modo.`, 'prolink-error', undefined, 'err')), [])
+
   // Strumenti menu: closes on Esc and on a click outside (the GIF menu never did)
   const [toolsOpen, setToolsOpen] = useState(false)
   /** the scaletta picked in the Live Regia, before it starts */
