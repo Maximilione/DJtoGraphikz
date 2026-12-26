@@ -46,6 +46,7 @@ import { isfLibrary, refreshIsfLibrary } from './isfLibrary'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
+import { audioErrorHelp, listAudioInputs, savedInput } from './audioDevices'
 import { isBuiltInLabel } from '../shared/audioInput'
 import { shouldIgnoreHotkey } from './hotkeys'
 import { momentary } from './momentary'
@@ -1285,7 +1286,7 @@ export function App() {
       await engine.audioAnalyzer.start(result.deviceId || undefined)
     } catch (err) {
       console.error('[App] onboarding audio start failed:', err)
-      pushToast(`Audio non avviato: ${(err as Error).message} — scegli l'ingresso nel pannello Audio`, 'onboarding-audio', undefined, 'err')
+      pushToast(`${audioErrorHelp(err, 'Audio non avviato')} L'ingresso si sceglie nel pannello Audio, in Simple e in Pro.`, 'onboarding-audio', undefined, 'err')
     }
   }, [engine, changeVJGenre, toggleVJ])
 
@@ -1761,6 +1762,11 @@ export function App() {
     return () => { offBeat(); offDevices(); offTrack() }
   }, [engine])
 
+  // main gave up on a port, said once: here and not only in AudioPanel, which Live does not mount.
+  // Apart from the effect above: AudioPanel can turn the listener on before the engine is there.
+  useEffect(() => window.api.onProLinkError(m => pushToast(
+    `Pro DJ Link non parte (${m}). Chiudi l'altro programma che usa la rete dei CDJ e riseleziona il modo.`, 'prolink-error', undefined, 'err')), [])
+
   // Strumenti menu: closes on Esc and on a click outside (the GIF menu never did)
   const [toolsOpen, setToolsOpen] = useState(false)
   /** the scaletta picked in the Live Regia, before it starts */
@@ -2121,14 +2127,14 @@ export function App() {
           card busy) had only a grey dot. A stop by the user is not a condition. */}
       {mode === 'live' && engine && audioStatus === 'stopped' && !engine.audioAnalyzer.isUserStopped() && (
         <div className="audio-banner" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--s5)' }}>
-          <span className="u-row" style={{ gap: 'var(--s2)' }}><IconWarning size={14} />Audio fermo{engine.audioAnalyzer.lastError ? ` — ${engine.audioAnalyzer.lastError}` : ''}</span>
+          <span className="u-row" style={{ gap: 'var(--s2)' }}><IconWarning size={14} />Audio fermo{engine.audioAnalyzer.lastError ? `. ${audioErrorHelp({ name: engine.audioAnalyzer.lastError.split(':')[0], message: engine.audioAnalyzer.lastError }, 'Errore audio')} Premi Riprova.` : ''}</span>
           <button className="btn btn-sm" onClick={() => {
             const a = engine.audioAnalyzer, s = loadAudioSettings()
             // start() rebuilds the graph: the saved settings go back in after it
-            a.start(s.deviceId).then(() => {
+            listAudioInputs().catch(() => [] as MediaDeviceInfo[]).then(inputs => a.start(savedInput(inputs, s) || undefined)).then(() => {
               a.setSensitivity(s.sensitivity ?? 0.5); a.setInputGain(s.inputGain ?? 1)
               a.setBpmMode(s.bpmMode ?? 'auto'); a.setManualBpm(s.manualBpm ?? 128)
-            }).catch(err => pushToast(`Audio non avviato: ${(err as Error).message}`, 'audio-retry', undefined, 'err'))
+            }).catch(err => pushToast(audioErrorHelp(err, 'Audio non avviato'), 'audio-retry', undefined, 'err'))
           }}>Riprova</button>
         </div>
       )}

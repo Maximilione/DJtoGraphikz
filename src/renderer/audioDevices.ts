@@ -50,4 +50,18 @@ export function listAudioInputs(): Promise<MediaDeviceInfo[]> {
   return inflight
 }
 
-export { pickInput } from '../shared/audioInput'
+/** What went wrong with the input, and what to do about it — not the raw (English) DOMException text. */
+export function audioErrorHelp(err: any, prefix: string): string {
+  switch (err?.name) {
+    case 'NotAllowedError': case 'SecurityError':
+      return 'Accesso audio negato. Consenti il microfono a DJtoGraphikz in Impostazioni di Sistema > Privacy e sicurezza > Microfono.'
+    case 'NotFoundError': case 'OverconstrainedError':
+      return 'Nessun ingresso audio trovato. Collega la scheda audio o il mixer.'
+    case 'NotReadableError':
+      return 'L\'ingresso audio è occupato da un\'altra app. Chiudila (o scegli un altro dispositivo).'
+    default:
+      return `${prefix}: ${err?.message ?? err}.`
+  }
+}
+
+export { pickInput, savedInput } from '../shared/audioInput'

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { listAudioInputs, pickInput } from '../../audioDevices'
+import { audioErrorHelp, listAudioInputs, pickInput } from '../../audioDevices'
 import { GENRE_CONFIGS, type Genre } from '@engine/AutoVJ'
 import { seedFactoryLooks } from '../../factoryLooks'
 import { useModal } from '../../useModal'
@@ -46,7 +46,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
         setDevices(inputs)
         if (inputs.length > 0) setDeviceId(pickInput(inputs))
       } catch (err: any) {
-        setError(`Impossibile accedere all'audio: ${err.message}`)
+        setError(audioErrorHelp(err, 'Impossibile accedere all\'audio'))
       }
     })()
   }, [])

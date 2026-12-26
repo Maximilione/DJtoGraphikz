@@ -492,6 +492,23 @@ export class AudioAnalyzer {
     }
   }
 
+  /**
+   * start() for last session's input at launch: nobody is there to pick another one, so a card
+   * that is busy or not plugged in yet is handled like one that drops during the night.
+   * `label`: its saved name, to know it again if it is plugged in later under a new id.
+   */
+  async restore(deviceId: string, label = ''): Promise<void> {
+    if (label) this.opened = { deviceId, label }
+    if (this.running) return this.start(deviceId)   // a venue profile: start() knows the way back
+    this.wanted = null
+    try {
+      await this.begin(deviceId)
+    } catch (err) {
+      if (!this.giveUp(err)) this.scheduleRestart('restore failed')
+      throw err
+    }
+  }
+
   /** start() for the automatic paths (recovery, devicechange): keeps what was lost. */
   private async begin(deviceId?: string, auto = true): Promise<void> {
     this.halt()

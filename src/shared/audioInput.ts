@@ -5,8 +5,9 @@ type Dev = { label: string; deviceId: string }
 
 // The system's own microphone, in the labels macOS and Windows give it. An
 // external card (a console's interface, a USB mixer) is never called this.
-// (Windows lists the laptop's own codec by chip name: "Microphone (Realtek(R) Audio)", "Microphone Array")
-const BUILT_IN = /built-?in|integrat|incorporat|internal|interno|predefinit|\bmac(book)?\b|imac|mac (mini|studio|pro)|realtek|microphone array|array microfon|conexant|smart sound|^(default|communications)\b/i
+// (Windows lists the laptop's own codec by chip name: "Microphone (Realtek(R) Audio)", "Microphone Array".
+// Linux names it by its PCI chip: "Family 17h/19h HD Audio Controller Analog Stereo", "... cAVS ...", "sof-hda-dsp ...")
+const BUILT_IN = /built-?in|integrat|incorporat|internal|interno|predefinit|\bmac(book)?\b|imac|mac (mini|studio|pro)|realtek|microphone array|array microfon|conexant|smart sound|(?<!\busb\b.*)\b(?:hd|high definition) audio\b|\bcavs\b|\bsof-|^(default|communications)\b/i
 // Headsets: neither the room mic nor a sound card. Never worth switching to (the
 // headset profile drops the sample rate and the output with it), never a reason to switch away.
 const BLUETOOTH = /airpods|bluetooth|\bbeats\b|\bbuds\b|hands-?free|headset|\bhfp\b/i
@@ -123,6 +124,17 @@ export function pickInput(devices: Dev[], saved = ''): string {
   // the system default can itself be a call app's mic ("Default - Microsoft Teams Audio")
   const fallback = devices.find(d => !isVirtualCallLabel(d.label)) ?? devices[0]
   return (external ?? fallback)?.deviceId ?? ''
+}
+
+/**
+ * The id to open for a saved choice. Listed: the usual pick. Not listed: the same
+ * card under a new id (another USB port), known by its saved name; else the saved id
+ * itself — the analyser falls back, says so, and takes the card back when it shows up.
+ */
+export function savedInput(devices: Dev[], saved: { deviceId?: string; label?: string }): string {
+  const id = saved.deviceId ?? ''
+  if (devices.some(d => d.deviceId === id)) return pickInput(devices, id)
+  return findWanted(devices, { deviceId: id, label: saved.label ?? '' })?.deviceId ?? id
 }
 
 /**

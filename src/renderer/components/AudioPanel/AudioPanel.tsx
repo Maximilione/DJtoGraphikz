@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { writeJson } from '../../storage'
 import { loadAudioSettings, type SavedAudioSettings } from '../../useAudioRestore'
 import { pushToast } from '../Toasts/Toasts'
-import { listAudioInputs, pickInput } from '../../audioDevices'
-import { findExternal, isBuiltInLabel } from '../../../shared/audioInput'
+import { audioErrorHelp, listAudioInputs, pickInput, savedInput } from '../../audioDevices'
+import { findExternal, inputName, isBuiltInLabel } from '../../../shared/audioInput'
 import type { Engine } from '@engine/Engine'
 import type { BpmMode } from '@engine/audio/AudioAnalyzer'
 import type { Phase } from '@engine/AutoVJ'
@@ -45,19 +45,8 @@ function mmss(seconds: number): string {
 
 const PHASES: Phase[] = ['break', 'build', 'groove', 'peak']
 
-/** What went wrong with the input, and what to do about it — not the raw DOMException text. */
-function audioErrorHelp(err: any, prefix: string): string {
-  switch (err?.name) {
-    case 'NotAllowedError': case 'SecurityError':
-      return 'Accesso audio negato. Consenti il microfono a DJtoGraphikz in Impostazioni di Sistema > Privacy e sicurezza > Microfono, poi premi Riprova.'
-    case 'NotFoundError': case 'OverconstrainedError':
-      return 'Nessun ingresso audio trovato. Collega la scheda audio o il mixer e premi Riprova.'
-    case 'NotReadableError':
-      return 'L\'ingresso audio e\' occupato da un\'altra app. Chiudila (o scegli un altro dispositivo) e premi Riprova.'
-    default:
-      return `${prefix}: ${err?.message ?? err}. Premi Riprova.`
-  }
-}
+/** Every error here is shown next to a Riprova button. */
+const errorHelp = (err: unknown, prefix: string) => `${audioErrorHelp(err, prefix)} Premi Riprova.`
 
 const agoLabel = (ms: number) => ms < 60000 ? `${Math.max(0, Math.round(ms / 1000))} s fa` : `${Math.round(ms / 60000)} min fa`
 
@@ -117,12 +106,10 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [selectedDevice, setSelectedDevice] = useState<string>(saved.deviceId ?? '')
-  // What is saved: the input the operator chose. The menu may show a fallback
+  // The input the operator chose, the one useAudioRestore saves. The menu may show a fallback
   // (dropped card, saved id not plugged in); saving that moved the next launch onto it.
   const [preferred, setPreferred] = useState<string>(saved.deviceId ?? '')
   const [audioActive, setAudioActive] = useState(false)
-  /** mirrors the analyser's "stopped by the operator": what `running` is saved from */
-  const [userStopped, setUserStopped] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [bpmMode, setBpmMode] = useState<BpmMode>(saved.bpmMode ?? 'auto')
 
@@ -169,7 +156,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     } catch (err: any) {
       if (my !== devicesReq.current) return
       console.error('Failed to enumerate devices:', err)
-      setError(audioErrorHelp(err, 'Non riesco a leggere gli ingressi audio'))
+      setError(errorHelp(err, 'Non riesco a leggere gli ingressi audio'))
     }
   }
   const retryDevices = () => { void refreshDevices(true) }
@@ -204,40 +191,16 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     engine.audioAnalyzer.setManualBpm(manualBpm)
   }
 
-  // Last session's settings and input are restored by App (useAudioRestore),
+  // Last session's settings and input are restored and saved by App (useAudioRestore),
   // in every layout: this panel only shows what the analyser is doing.
   /** the input the analyser was last seen running on; the dropdown follows a real start, not a poll */
   const runningDeviceRef = useRef<string | undefined>(undefined)
-
-  // Persist settings, settled 250 ms: "writes are rare" was not true of the
-  // sensitivity and gain sliders, which emit one synchronous setItem per pixel
-  // of a drag
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      try {
-        writeJson(AUDIO_STORE_KEY, ({
-          deviceId: preferred,
-          bpmMode,
-          manualBpm,
-          sensitivity,
-          inputGain,
-          // "not stopped by the operator", not "running right now": a card that
-          // dropped (reconnecting, or given up on) saved false here, and the next
-          // launch came up with the audio off. `audioActive` only times the write.
-          running: engine ? !engine.audioAnalyzer.isUserStopped() : audioActive,
-        }))
-      } catch { /* private mode / quota — non-fatal */ }
-    }, 250)
-    return () => clearTimeout(t)
-  }, [engine, preferred, bpmMode, manualBpm, sensitivity, inputGain, audioActive, userStopped])
 
   // Audio and BPM mode can change from outside this panel (onboarding, Space
   // hotkey) — keep local state in sync
   useVisibleInterval(() => {
       if (!engine) return
       const running = engine.audioAnalyzer.isRunning
-      // a Stop from outside this panel (the phone, a hotkey) during a recovery changes nothing else the persist effect watches
-      setUserStopped(engine.audioAnalyzer.isUserStopped())
       if (running !== audioActive) {
         setAudioActive(running)
         if (running) startDraw()
@@ -245,7 +208,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       }
       // automatic recovery gave up (permission denied): say why instead of "Audio fermo"
       const fatal = engine.audioAnalyzer.lastError
-      if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? audioErrorHelp({ name: fatal.split(':')[0], message: fatal.replace(/: $/, '') }, 'Errore audio'))
+      if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? errorHelp({ name: fatal.split(':')[0], message: fatal.replace(/: $/, '') }, 'Errore audio'))
       const lbl = engine.audioAnalyzer.currentLabel
       setActiveLabel(prev => (prev === lbl ? prev : lbl))
       setFallbackFrom(engine.audioAnalyzer.fallbackFrom)
@@ -332,15 +295,14 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       // card that came back was never taken again). Listed: the usual pick (the room
       // mic still gives way to a card). Not plugged in: asked for anyway, the
       // analyser falls back and takes it back when it shows up.
-      const id = !preferred ? selectedDevice
-        : devices.some(d => d.deviceId === preferred) ? pickInput(devices, preferred) : preferred
+      const id = !preferred ? selectedDevice : savedInput(devices, { ...loadAudioSettings(), deviceId: preferred })
       await engine.audioAnalyzer.start(id || undefined)
       applyAnalyzerSettings()
       setAudioActive(true)
       startDraw()
     } catch (err: any) {
       console.error('Failed to start audio:', err)
-      setError(audioErrorHelp(err, 'Errore audio'))
+      setError(errorHelp(err, 'Errore audio'))
     }
   }
 
@@ -521,7 +483,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             <span className="u-hint" style={{ minWidth: 0, flex: 1 }}>Stai usando il microfono di sistema.</span>
             <button className="btn btn-sm" title={externalCard.label} onClick={() => {
               setSelectedDevice(externalCard.deviceId); setPreferred(externalCard.deviceId)
-              engine?.audioAnalyzer.start(externalCard.deviceId).catch(err => setError(audioErrorHelp(err, 'Errore audio')))
+              engine?.audioAnalyzer.start(externalCard.deviceId).catch(err => setError(errorHelp(err, 'Errore audio')))
             }}>Usa {externalCard.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')}</button>
           </div>
         )}
@@ -589,9 +551,11 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
               const id = e.target.value
               const was = { selected: selectedDevice, preferred }
               setSelectedDevice(id); setPreferred(id)
+              // audio off: nothing starts, so useAudioRestore would never see this choice
+              if (!audioActive) writeJson(AUDIO_STORE_KEY, { ...loadAudioSettings(), deviceId: id, label: inputName(e.target.selectedOptions[0]?.label ?? '') })
               // with the audio on, the menu said B while the analysis stayed on A
               if (audioActive) engine?.audioAnalyzer.start(id).catch(err => {
-                setError(audioErrorHelp(err, 'Errore audio'))
+                setError(errorHelp(err, 'Errore audio'))
                 // the analyser went back to the input that was playing: the menu and the saved choice follow it
                 setSelectedDevice(engine.audioAnalyzer.currentDeviceId ?? was.selected); setPreferred(was.preferred)
               })
@@ -808,7 +772,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
                 key={Math.round(manualBpm)}
                 defaultValue={Math.round(manualBpm)}
                 title="BPM manuale (60-300)"
-                onBlur={e => { const n = parseInt(e.target.value); if (n >= 60 && n <= 300 && n !== Math.round(manualBpm)) handleManualBpm(n) }}
+                // a refused value does not stay written as if it held (a new one remounts the field: key)
+                onBlur={e => { const n = parseInt(e.target.value); if (n >= 60 && n <= 300 && n !== Math.round(manualBpm)) handleManualBpm(n); e.target.value = String(Math.round(manualBpm)) }}
                 onKeyDown={blurOnEnter}
                 style={{
                   flex: 1,
@@ -862,7 +827,11 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             <span className="label">Se silenzio per</span>
           </label>
           <input type="number" min={3} max={120} key={idle.seconds} defaultValue={idle.seconds} style={{ width: 48 }}
-            onBlur={e => setIdleCfg({ seconds: Math.max(3, Math.min(120, +e.target.value | 0)) })}
+            onBlur={e => {
+              const n = parseInt(e.target.value, 10)
+              if (Number.isFinite(n)) setIdleCfg({ seconds: Math.max(3, Math.min(120, n)) })
+              e.target.value = String(idle.seconds)   // empty or clamped to the same value: a new one remounts the field (key)
+            }}
             onKeyDown={blurOnEnter} aria-label="Secondi di silenzio" />
           <span className="label">s →</span>
           <select style={{ flex: '1 1 90px', minWidth: 0 }} value={idle.effect} onChange={e => setIdleCfg({ effect: e.target.value as IdleSettings['effect'] })} aria-label="Effetto durante il silenzio">

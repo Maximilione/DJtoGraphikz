@@ -589,4 +589,83 @@ reset(); a = new AudioAnalyzer(); assert.equal(a.tempoIsMeasured(), true)
 for (const m of ['manual', 'tap', 'midi', 'prodjlink']) { a.setBpmMode(m); assert.equal(a.tempoIsMeasured(), false, `${m} senza clock`) }
 a.setBpmMode('midi'); for (let i = 0; i < 48; i++) { clock += 60000 / (140 * 24); a.midiClock.onByte(0xf8, clock) }
 assert.equal(a.tempoIsMeasured(), true, 'clock MIDI in arrivo')
+
+// 30. useAudioRestore (the real hook, React and toasts stubbed): it saves what changes in the
+// analyser with no Audio panel mounted — the phone, the wizard, the tap key in Live
+const HOOK = join(dirname(BUNDLE), 'hook.mjs')
+await build({ entryPoints: ['src/renderer/useAudioRestore.ts'], bundle: true, format: 'esm', outfile: HOOK, logLevel: 'error',
+  plugins: [{ name: 'no-ui', setup(b) {
+    b.onResolve({ filter: /^react$|\/Toasts$/ }, x => ({ path: x.path, namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const useEffect = f => globalThis.effect(f), useRef = c => ({ current: c }), pushToast = m => globalThis.toasts.push(m)' }))
+  } }] })
+const { useAudioRestore } = await import(pathToFileURL(HOOK).href)
+let store = {}, polls = [], unmount
+globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v }, removeItem: k => { delete store[k] } }
+globalThis.toasts = []
+globalThis.effect = f => { unmount = f() }
+globalThis.setInterval = fn => { polls.push(fn); return polls.length }
+globalThis.clearInterval = id => { if (id) polls[id - 1] = () => {} }
+const saved = () => JSON.parse(store['djtographikz-audio'] ?? '{}')
+const save = v => { store['djtographikz-audio'] = JSON.stringify(v) }
+const poll = () => { for (const f of polls) f() }
+const mount = async (an, epoch = 0) => { unmount?.(); useAudioRestore({ audioAnalyzer: an }, epoch); await tick(5) }
+const boot = async (s, list = [MIC, CARD]) => {   // the app opens with `s` in the store
+  unmount?.(); unmount = undefined; reset(); polls = []; toasts.length = 0; a = new AudioAnalyzer()
+  devices = list; gumImpl = byList; store = {}; if (s) save(s)
+  await mount(a)
+}
+// first launch: the input is saved from the analyser, and the next launch starts on it
+await boot(null); await a.start('c'); poll()
+assert.equal(saved().deviceId, 'c', 'primo avvio: ingresso salvato senza pannello'); assert.equal(saved().running, true)
+await boot(saved()); assert.equal(a.isRunning, true, 'al riavvio riparte'); assert.equal(a.currentDeviceId, 'c')
+// phone / tap in Live
+a.setBpmMode('manual'); a.setManualBpm(150); a.setSensitivity(0.8); a.setInputGain(3); poll()
+assert.deepEqual([saved().bpmMode, saved().manualBpm, saved().sensitivity, saved().inputGain], ['manual', 150, 0.8, 3])
+await boot(saved()); assert.deepEqual([a.getBpmMode(), a.getManualBpm()], ['manual', 150], 'il BPM a mano torna al riavvio')
+// only what changed is written: a choice made in the menu with the audio off stays
+a.stop(); poll(); assert.equal(saved().running, false)
+save({ ...saved(), deviceId: 'm' }); a.setSensitivity(0.2); poll()
+assert.equal(saved().deviceId, 'm', 'la scelta fatta ad audio fermo non viene riscritta')
+// a fallback is not the choice, and a drop is not a Stop
+await boot({ deviceId: 'c', running: true }); devices = [MIC]
+streams.at(-1).t.onended(); poll(); assert.equal(saved().running, true, 'scheda caduta: non e\' uno Stop')
+await timers.find(t => t.ms === 1000)(); await tick(); poll()
+assert.equal(a.currentLabel, MIC.label); assert.equal(saved().deviceId, 'c', 'il ripiego non viene salvato come scelta')
+// nothing is written while the restore is still opening the input
+let opened26; reset(); polls = []; unmount(); a = new AudioAnalyzer(); devices = [MIC, CARD]; save({ deviceId: 'c', running: true, bpmMode: 'tap' })
+gumImpl = () => new Promise(r => { opened26 = () => r(mkStream('Scarlett 2i2 USB')) })
+await mount(a); poll(); assert.deepEqual(saved(), { deviceId: 'c', running: true, bpmMode: 'tap' })
+opened26(); await tick(5); poll(); assert.equal(saved().running, true); assert.equal(saved().bpmMode, 'tap')
+// 31. the restore at launch fails: it goes on trying, like a card that drops during the night
+await boot({ deviceId: 'c', running: true }, [])   // no input at all yet
+assert.equal(a.getStatus(), 'reconnecting'); assert.equal(toasts.length, 1, 'l\'errore si dice comunque')
+devices = [CARD]; await devchange()
+assert.equal(a.getStatus(), 'running', 'scheda accesa dopo l\'avvio: ripresa'); assert.equal(a.currentLabel, CARD.label); assert.equal(a.fallbackFrom, null)
+const busy27 = async () => { throw err('NotReadableError') }
+unmount(); reset(); polls = []; a = new AudioAnalyzer(); devices = [CARD]; gumImpl = busy27; save({ deviceId: 'c', running: true })
+await mount(a); assert.equal(a.getStatus(), 'reconnecting', 'scheda occupata all\'avvio')
+gumImpl = byList; await devchange(); assert.equal(a.getStatus(), 'running', 'scheda liberata: ripresa')
+unmount(); reset(); polls = []; a = new AudioAnalyzer(); devices = [CARD]; gumImpl = async () => { throw err('NotAllowedError') }
+await mount(a); assert.equal(a.getStatus(), 'stopped', 'permesso negato: non si insiste'); assert.ok(a.lastError)
+// 32. a venue profile on the same card: started if the audio is off, accepted if it was the fallback
+const CARD2 = dev('d', 'Behringer UMC202HD')
+await boot({ deviceId: 'c', running: true }); a.stop(); save({ deviceId: 'c', running: true })
+await mount(a, 1); assert.equal(a.isRunning, true, 'Posto sulla stessa scheda ad audio fermo: parte')
+devices = [MIC, CARD2]; streams.at(-1).t.onended(); await timers.find(t => t.ms === 1000)(); await tick()
+assert.equal(a.currentDeviceId, 'd'); assert.equal(a.fallbackFrom, CARD.label)
+save({ deviceId: 'd', running: true }); await mount(a, 2)
+assert.equal(a.fallbackFrom, null, 'il Posto usa la scheda di ripiego: e\' quella scelta')
+devices = [MIC, CARD, CARD2]; await devchange(); assert.equal(a.currentDeviceId, 'd', 'la scheda di prima torna: si resta su quella del Posto')
+// 33. the card comes back at launch on another USB port, with a new id: found by its saved name
+await boot(null); await a.start('c'); poll(); assert.equal(saved().label, CARD.label, 'il nome si salva con l\'id')
+const moved = dev('c9', CARD.label), chosen = saved()
+await boot(chosen, [MIC, CARD2, moved])
+assert.equal(a.currentDeviceId, 'c9', 'la scheda scelta, non la prima esterna'); assert.equal(a.fallbackFrom, null, 'nessun avviso')
+poll(); assert.equal(saved().deviceId, 'c9', 'il nuovo id e\' quello salvato')
+await boot(chosen, [MIC]); assert.equal(a.fallbackFrom, CARD.label, 'scollegata all\'avvio: l\'avviso la nomina')
+devices = [MIC, CARD2, moved]; await devchange(); assert.equal(a.currentDeviceId, 'c9', 'collegata dopo, con un id nuovo: ripresa'); assert.equal(a.fallbackFrom, null)
+// two cards with that name are a guess; a store without the name works as before
+await boot(chosen, [MIC, moved, dev('c8', CARD.label)]); assert.equal(a.fallbackFrom, CARD.label)
+await boot({ deviceId: 'c', running: true }, [MIC, moved]); assert.equal(a.currentDeviceId, 'c9'); assert.equal(a.fallbackFrom, '')
+a.stop(); unmount()
 console.log('audio recovery ok')
