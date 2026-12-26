@@ -221,6 +221,19 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(getThumb('plasma'), 'miniatura mai catturata a dissolvenza finita')
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
 
+    // --- a sequence step's transition is for that step alone, on the beat too
+    eng.setTransitionDuration(3)
+    eng.applyPreset(look({ effect: 'rings' }), 'wipe-left')
+    ok(last.transition?.type === 'wipe-left' && last.transitionType === 'crossfade', 'transizione del passo: ' + last.transition?.type + ', impostazione ' + last.transitionType)
+    eng.setTransitionBeatSync(true)
+    eng.applyPreset(look({ effect: 'plasma' }), 'radial')
+    await sleep(2300)
+    ok(eng.getCurrentEffect() === 'plasma' && last.transition?.type === 'radial', 'transizione del passo in coda sul beat: ' + last.transition?.type)
+    eng.setTransitionBeatSync(false)
+    eng.applyPreset(look({ effect: 'tunnel' }))
+    ok(last.transition?.type === 'crossfade', 'il passo senza transizione eredita ' + last.transition?.type)
+    eng.setTransitionDuration(0); eng.setEffect('rings'); eng.setEffect('tunnel')
+
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)
     eng.setEffect('rings')

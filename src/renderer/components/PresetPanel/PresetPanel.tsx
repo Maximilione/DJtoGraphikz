@@ -308,8 +308,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
       return
     }
     try {
-      if (st.transition) engine.setTransitionType(st.transition)
-      engine.applyPreset(st.preset)
+      engine.applyPreset(st.preset, st.transition)
       enterStep(engine, st, readStepImage, undefined, reportMissingGraphic)
     } catch (e) {
       pushToast(`Passo non applicabile: ${(e as Error).message}`, 'step-try', undefined, 'err')

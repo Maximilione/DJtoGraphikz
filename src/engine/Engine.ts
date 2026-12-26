@@ -955,6 +955,7 @@ export class Engine {
   private transitionMaterial: THREE.ShaderMaterial
   private transitionBeatSync = false
   private transitionPending: EffectId | null = null
+  private transitionPendingType: TransitionType = 'crossfade'
   private transitionPendingSince = 0
 
   // Overlays
@@ -1820,8 +1821,9 @@ export class Engine {
    * `immediate` skips the beat-sync queue. The Auto VJ and the idle fade pick
    * their own moment (a downbeat, the drop) and set the scene's params right
    * after: queued, those landed on the effect that was still on air.
+   * `transition` is the type for this change alone, the user's setting stays.
    */
-  setEffect(id: EffectId, opts?: { immediate?: boolean }) {
+  setEffect(id: EffectId, opts?: { immediate?: boolean; transition?: TransitionType }) {
     if (!Object.hasOwn(EFFECT_SHADERS, id)) return   // stale id from a preset/remote/settings
     // re-picking what is on air cancels a queued effect, or it fires on the next beat.
     // Under a custom shader the same id is a real change: it leaves custom mode.
@@ -1830,11 +1832,12 @@ export class Engine {
     // If beat-sync is on and no beat right now, queue the transition
     if (this.transitionBeatSync && !opts?.immediate) {
       this.transitionPending = id
+      this.transitionPendingType = opts?.transition ?? this.transitionType
       this.transitionPendingSince = performance.now()
       return
     }
 
-    this.startTransition(id)
+    this.startTransition(id, opts?.transition)
   }
 
   private cancelCurrentTransition() {
@@ -1847,7 +1850,7 @@ export class Engine {
     this.transitionPending = null
   }
 
-  private startTransition(id: EffectId) {
+  private startTransition(id: EffectId, type = this.transitionType) {
     this.transitionPending = null
 
     // perfScale is global, not per-effect: a heavy effect can crash it to 30%
@@ -1893,7 +1896,7 @@ export class Engine {
     this.quad.material = this.mainMaterial
     this.currentEffect = id
     this.transitionProgress = 0
-    this.transitionLive = { type: this.transitionType, duration: this.transitionDuration }
+    this.transitionLive = { type, duration: this.transitionDuration }
 
     // Emit state with transition info for output window. The panels listen
     // too: with a transition > 0 the grid, the "In onda" line and the params
@@ -3466,7 +3469,8 @@ export class Engine {
     }
   }
 
-  applyPreset(preset: Preset) {
+  /** `transition`: the type for this change alone (a sequence step's), the user's setting stays */
+  applyPreset(preset: Preset, transition?: TransitionType) {
     // an effect still queued for the beat belongs to the choice before this look:
     // when the look keeps the effect on air nothing else would cancel it
     this.transitionPending = null
@@ -3475,11 +3479,11 @@ export class Engine {
     // over the old effect. Always, because a shader that does not compile, an
     // effect id this build doesn't have (an older look) or one only queued for
     // the beat emit nothing themselves, and post and colours changed anyway.
-    this.batch(() => { this.recallPreset(preset); this.emitState() })
+    this.batch(() => { this.recallPreset(preset, transition); this.emitState() })
   }
 
   /** applyPreset's body: whoever calls it does the emit */
-  private recallPreset(preset: Preset) {
+  private recallPreset(preset: Preset, transition?: TransitionType) {
     this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
       .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
@@ -3507,7 +3511,7 @@ export class Engine {
     }
 
     // same effect: a no-op, unless a custom shader is active — setEffect must exit custom mode
-    this.setEffect(preset.effect)
+    this.setEffect(preset.effect, { transition })
   }
 
   getCurrentEffect(): EffectId { return this.currentEffect }
@@ -3938,7 +3942,7 @@ export class Engine {
         (beatDetected || performance.now() - this.transitionPendingSince > 2000)) {
       const pending = this.transitionPending
       this.transitionPending = null
-      this.startTransition(pending)
+      this.startTransition(pending, this.transitionPendingType)
     }
 
     // Palette cycling
