@@ -3014,6 +3014,7 @@ export class Engine {
     this.deckVideoPath = path
     if (!this.deckVideo) {
       const v = document.createElement('video')
+      v.crossOrigin = 'anonymous'   // djg-media is a CORS scheme: without it WebGL refuses the frames
       v.muted = true; v.playsInline = true; v.loop = true
       this.deckVideo = v
       this.deckVideoTex = new THREE.VideoTexture(v)
@@ -3602,6 +3603,7 @@ export class Engine {
   ): Promise<OverlayItem> {
     const id = existingId || `overlay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const video = document.createElement('video')
+    video.crossOrigin = 'anonymous'   // as for deck B
     video.muted = true
     video.playsInline = true
     video.loop = true

@@ -869,4 +869,12 @@ await check('modello 3D denso: decimato sotto il tetto senza una passata ogni 0,
   } finally { globalThis.Map = map }
 })
 
+await check('djg-media: schema CORS, e ogni <video> del motore chiede il CORS (senza, da Electron 44 clip e sequenze restano nere)', async () => {
+  assert.match(readFileSync(join(REPO, 'src/main/index.ts'), 'utf8'), /scheme: 'djg-media',\s+privileges: \{[^}]*corsEnabled: true/)
+  const engine = readFileSync(join(REPO, 'src/engine/Engine.ts'), 'utf8')
+  const videos = engine.match(/createElement\('video'\)\n[^\n]*/g)
+  assert.ok(videos?.length)
+  for (const v of videos) assert.match(v, /crossOrigin = 'anonymous'/)
+})
+
 console.log(`[check-media] ${checks} check passati`)

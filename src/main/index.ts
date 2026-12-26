@@ -812,10 +812,13 @@ function ensureOutputWindow(): Output {
  * Must be declared before the app is ready.
  * ponytail: no narrower guard than the video extension — the renderer can
  * already read any path through `asset:read-file`, so this adds no reach.
+ * corsEnabled: without it recent Electron (44) refuses every fetch() of the scheme from
+ * the packaged page (HAP clips, frame sequences); with it a <video> needs
+ * crossOrigin, or its frames cannot be uploaded to WebGL.
  */
 protocol.registerSchemesAsPrivileged([{
   scheme: 'djg-media',
-  privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true },
+  privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true },
 }])
 
 const VIDEO_EXT = VIDEO_RE
@@ -961,7 +964,7 @@ app.whenReady().then(async () => {
     setTimeout(() => { console.error('[SelfTest] timeout'); app.quit() }, settleMs + 40000)
   }
   // Grant microphone/audio permissions automatically in Electron
-  // midiSysex: it is the name Electron 33 asks for on a plain requestMIDIAccess().
+  // midiSysex: it is the name Electron asks for (33 and 44) on a plain requestMIDIAccess().
   // Left out, every request was refused and MIDI never worked, device or not.
   // clipboard-sanitized-write: the Copia buttons of the Remote window. Reading the clipboard stays refused.
   const allowed = ['media', 'mediaKeySystem', 'audioCapture', 'midi', 'midiSysex', 'clipboard-sanitized-write']
