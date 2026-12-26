@@ -53,7 +53,7 @@ function audioErrorHelp(err: any, prefix: string): string {
     case 'NotFoundError': case 'OverconstrainedError':
       return 'Nessun ingresso audio trovato. Collega la scheda audio o il mixer e premi Riprova.'
     case 'NotReadableError':
-      return 'L\'ingresso audio e\' occupato da un\'altra app. Chiudila (o scegli un altro dispositivo) e premi Riprova.'
+      return 'L\'ingresso audio è occupato da un\'altra app. Chiudila (o scegli un altro dispositivo) e premi Riprova.'
     default:
       return `${prefix}: ${err?.message ?? err}. Premi Riprova.`
   }

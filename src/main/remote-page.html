@@ -1101,7 +1101,7 @@ function rebuildParams(e){
     ;(defs.paramSources || []).forEach(function(s){ sel.appendChild(new Option(labels[s] || s, s)) })
     const dep = document.createElement('input')
     dep.type = 'range'; dep.min = -1; dep.max = 1; dep.step = 0.05
-    dep.setAttribute('aria-label', 'Profondita di ' + d.label)
+    dep.setAttribute('aria-label', 'Profondità di ' + d.label)
     dep.hidden = true   // shown only with a source, as on the desktop
     // an LFO turns once every N beats: the desktop's choices, shown with an lfo-* source only
     const rate = document.createElement('select')

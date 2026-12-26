@@ -35,7 +35,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
    */
   const commit = useCallback((next: (SavedLook | null)[]): boolean => {
     if (!persistLooks(next)) {
-      pushToast('Spazio esaurito: il Look Bank non e\' stato salvato', 'look-quota', undefined, 'err')
+      pushToast('Spazio esaurito: il Look Bank non è stato salvato', 'look-quota', undefined, 'err')
       return false
     }
     looksRef.current = next

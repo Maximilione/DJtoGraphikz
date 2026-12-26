@@ -80,7 +80,7 @@ export function readPluginFile(fs: PluginFs, root: string, rel: unknown, exts: s
     const full = fs.join(root, s.path)
     const st = fs.lstat(full)
     if (st.isSymlink) return { error: `symlink non ammesso: ${s.path}` }
-    if (!st.isFile) return { error: `non e' un file: ${s.path}` }
+    if (!st.isFile) return { error: `non è un file: ${s.path}` }
     if (!fs.isInside(fs.realpath(root), fs.realpath(full))) return { error: `fuori dalla cartella del plugin: ${s.path}` }
     if (st.size > max) return { error: `file troppo grande: ${s.path} (${st.size} > ${max} byte)` }
     return { text: fs.readFile(full) }
@@ -113,10 +113,10 @@ export function loadPlugin(fs: PluginFs, dir: string, takenIds: Set<string>): Lo
     const m = readPluginFile(fs, dir, 'plugin.json', JSON_EXT, LIMITS.manifest)
     if ('error' in m) { p.errors.push(m.error); return p }
     let raw: unknown
-    try { raw = JSON.parse(m.text) } catch { p.errors.push("plugin.json non e' JSON valido"); return p }
+    try { raw = JSON.parse(m.text) } catch { p.errors.push("plugin.json non è JSON valido"); return p }
     if (!isObj(raw)) { p.errors.push('plugin.json deve essere un oggetto'); return p }
     if (typeof raw.id !== 'string' || !ID_RE.test(raw.id)) p.errors.push('id: minuscole, cifre e trattini (max 32)')
-    else if (takenIds.has(raw.id)) p.errors.push(`id duplicato: "${raw.id}" e' gia' usato da un altro plugin`)
+    else if (takenIds.has(raw.id)) p.errors.push(`id duplicato: "${raw.id}" è già usato da un altro plugin`)
     else p.id = raw.id
     if (str(raw.name, 60)) p.name = raw.name; else p.errors.push('name: stringa 1-60 caratteri')
     if (typeof raw.version === 'string' && /^\d+\.\d+\.\d+([-+][\w.]+)?$/.test(raw.version)) p.version = raw.version; else p.errors.push('version: formato X.Y.Z')
