@@ -8,7 +8,7 @@ interface CheatSheetProps {
 const KEYBOARD: [string, string][] = [
   ['B', 'blackout'],
   ['F', 'freeze'],
-  ['P', 'panic'],
+  ['P', 'panic (si torna indietro con Annulla nel toast)'],
   ['[ ]', 'master'],
   ['Space', 'tap BPM'],
   ['1-0', 'effetti: Tunnel, Kaleido, Voronoi, Sacred, Mandala, Hex, Rings, Moiré, Neon, Truchet'],
@@ -19,10 +19,10 @@ const KEYBOARD: [string, string][] = [
   ['Shift+Invio', 'su un look a fuoco: lo sovrascrive'],
   ['S', 'su un effetto a fuoco: preferito'],
   ['Canc', 'su una tua palette a fuoco: la rimuove'],
-  ['V', 'reel: salva gli ultimi 15–30 s in 9:16'],
+  ['V', 'reel: salva gli ultimi 15–30 s in 9:16 (da attivare prima in PRO > Uscite)'],
   ['N / Shift+N', 'scaletta: passo avanti / indietro'],
   ['?', 'aiuto'],
-  ['Tieni premuto', 'momentaneo: molli e torna com\'era'],
+  ['Tieni premuto', 'B, F, 1-0, Q/W/E/R, I, beat-roll e look sono momentanei: molli e torna com\'era'],
 ]
 
 const MOUSE: [string, string][] = [

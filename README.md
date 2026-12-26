@@ -32,7 +32,7 @@ On first launch the app asks for **microphone/audio input** access (to listen to
 2. **Output** — pick the projector in the monitor selector and press **Fullscreen**. Save the room as a **venue**: next time it is one click.
 3. **Genre** — step 2 of the path. From here the app runs the night on its own; the card under step 3 says what it is doing (phase, current effect) and lets you hold an effect.
 4. **Soundcheck** — one button in the top bar: a green/red list in a few seconds (audio in, output really drawing, fps, ArtNet, phone, disk).
-5. **Emergency keys** — **B** blackout, **F** freeze, **P** panic. Hold any of them for a momentary, tap to latch. **?** opens the cheat sheet.
+5. **Emergency keys** — **B** blackout, **F** freeze, **P** panic. Hold B or F for a momentary, tap to latch; P is undone with **Annulla** (Undo) in the toast. **?** opens the cheat sheet.
 
 Optional: **📱** in the top bar → scan the QR → 6-digit code, and the phone on the same wifi controls everything.
 
@@ -58,7 +58,7 @@ A beat tracker built for club music (spectral flux, phase-locked loop, genre-awa
 
 ### Live control
 
-Everything is on the keyboard (table below) and **hold = momentary**: a tap latches, holding and releasing puts it back — blackout, freeze, post-FX, effects, looks, MIDI pads, a thumb on the phone. **Beat-roll** (`,` `.` `/`) loops the visual over a quarter, an eighth or a sixteenth of a beat. **GIF export** (3–8 s or N beats, looping), a declarative **plugin** folder (ISF shaders, palettes, looks, setlists, no code), **gamepad** learn and a graphical dmg installer. **Look Bank**: 16 slots with thumbnails, Shift+1-0 to recall, drag or Alt+arrows to reorder (setlist steps have up/down buttons). In Pro every section is **resizable**: drag the edge between the left column, preview, Look Bank, effects, parameters and the right drawer (double-click puts it back); sizes are kept between launches and never squeeze a smaller window. On a narrow window the top bar folds photo, record and phone into Tools and moves the faders to a second row, so nothing ever covers BLACK · FREEZE · PANIC. **PANIC** (`P`, a MIDI pad or the phone) resets post-FX, crossfade, intensity, beat-roll, blackout and freeze, stops the setlist and the Auto VJ, with an Undo toast; **Auto VJ** can be switched back on from the Regia block in Live too. Screenshots, WebM and GIF captures go straight to Downloads, and closing the console with the projector in fullscreen asks first. **MIDI learn** for any controller, **phone** (up to 4 devices, QR pairing — the session is tied to the phone's address, so a phone that changes IP pairs again, and the code changes after every pairing — a read-only header that says what is on the wall, a fixed dock with BLACK · TAP · FREEZE · PANIC in the thumb arc — PANIC takes two taps on the phone, it has no Undo there — and each tab's main gesture resting on it, live effect previews on the effect buttons, one tap to remove every post-FX), **OSC** on UDP `:9700` (`/djg/*`, TouchOSC-ready): off by default, turned on from the Remote window, with an optional list of allowed sender addresses. While it is on, anyone on the same network can send commands, with no pairing code.
+Everything is on the keyboard (table below) and **hold = momentary**: a tap latches, holding and releasing puts it back — blackout, freeze, post-FX, effects, looks, MIDI pads, a thumb on the phone. **Beat-roll** (`,` `.` `/`) loops the visual over a quarter, an eighth or a sixteenth of a beat. **GIF export** (3–8 s or N beats, looping), a declarative **plugin** folder (ISF shaders, palettes, looks, setlists, no code), **gamepad** learn and a graphical dmg installer. **Look Bank**: 16 slots with thumbnails, Shift+1-0 to recall, drag or Alt+arrows to reorder (setlist steps have up/down buttons). In Pro every section is **resizable**: drag the edge between the left column, preview, Look Bank, effects, parameters and the right drawer (double-click puts it back); sizes are kept between launches and never squeeze a smaller window. On a narrow window the top bar folds photo, record and phone into Tools and moves the faders to a second row, so nothing ever covers BLACK · FREEZE · PANIC. **PANIC** (`P`, a MIDI pad or the phone) resets post-FX, crossfade, intensity, beat-roll, blackout and freeze, stops the setlist and the Auto VJ, with an Undo toast; **Auto VJ** can be switched back on from the Regia block in Live too. Screenshots, WebM and GIF captures go straight to Downloads, and closing the console with the projector in fullscreen asks first. **MIDI learn** for any controller, **phone** (up to 4 devices, QR pairing — the session is tied to the phone's address, so a phone that changes IP pairs again, and the code changes after every pairing — a read-only header that says what is on the wall, a fixed dock with BLACK · TAP · FREEZE · PANIC in the thumb arc — PANIC takes two taps on the phone, then for 5 s the button becomes ANNULLA (Undo) — and each tab's main gesture resting on it, live effect previews on the effect buttons, one tap to remove every post-FX), **OSC** on UDP `:9700` (`/djg/*`, TouchOSC-ready): off by default, turned on from the Remote window, with an optional list of allowed sender addresses. While it is on, anyone on the same network can send commands, with no pairing code.
 
 ### Setlists and media
 
@@ -66,7 +66,7 @@ Everything is on the keyboard (table below) and **hold = momentary**: a tap latc
 
 ### Outputs
 
-Control window + fullscreen output on any display, 720p-4K. **Multiple outputs**, one window per wall, each with its own resolution, slice of the scene, gamma/ceiling and 4-corner **keystone**. Each output takes a display of its own: one whose screen is unplugged waits and opens when the screen comes back, even if it is a different one or on another port, and an output that stops responding is restarted on its own (if it hangs again on the same look, a toast offers **Riapri uscita**). The output page is also served to **OBS** or a second PC over the LAN (`:9666/output`). **Recording** to WebM, PNG screenshots, and a **reel**: `V` saves the last 15-30 s in 9:16, ready to post.
+Control window + fullscreen output on any display, 720p-4K. **Multiple outputs**, one window per wall, each with its own resolution, slice of the scene, gamma/ceiling and 4-corner **keystone**. Each output takes a display of its own: one whose screen is unplugged waits and opens when the screen comes back, even if it is a different one or on another port, and an output that stops responding is restarted on its own (if it hangs again on the same look, a toast offers **Riapri uscita**). The output page is also served to **OBS** or a second PC over the LAN (`:9666/output`). **Recording** to WebM, PNG screenshots, and a **reel**: `V` saves the last 15-30 s in 9:16, ready to post (switch it on first in PRO > Uscite).
 
 ### Lights
 
@@ -88,11 +88,11 @@ A **venue profile** saves the room by name: output displays and resolutions, key
 | `I` | intensity macro |
 | `,` `.` `/` | beat-roll 1/4 · 1/8 · 1/16 |
 | `Shift+1-0` | looks (Shift+click or Shift+Enter on a slot overwrites it) |
-| `V` | reel: save the last 15-30 s |
+| `V` | reel: save the last 15-30 s (switch it on first in PRO > Uscite) |
 | `N` / `Shift+N` | setlist: next / previous step |
 | `?` | cheat sheet |
 
-Hold any of them = momentary: release and it goes back as it was.
+`B`, `F`, `1-0`, `Q` `W` `E` `R`, `I`, beat-roll and looks are momentary when held: release and it goes back as it was. `P` is undone with **Annulla** (Undo) in the toast.
 
 ## Development
 

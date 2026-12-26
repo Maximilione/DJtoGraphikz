@@ -1604,7 +1604,7 @@ function wireStatic(){
   $('trbeat').addEventListener('click', function(){ cmd({ type: 'transitionBeatSync', value: !this.classList.contains('on') }) })
   $('impon').addEventListener('click', function(){ cmd({ type: 'impact', value: { on: !this.classList.contains('on') } }) })
   $('tap').addEventListener('click', function(){ cmd({ type: 'tap' }) })
-  // two taps: the phone has no Annulla, and PANIC now sits in the thumb arc
+  // two taps: PANIC sits in the thumb arc
   // PANIC turns into ANNULLA for 5 s, like the desktop toast: whoever pressed
   // it is away from the computer. The capture listener runs before arm()'s.
   const pb = $('panic')

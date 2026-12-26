@@ -32,7 +32,7 @@ Al primo avvio l'app chiede accesso a **microfono/ingresso audio** (per ascoltar
 2. **Uscita** — scegli il proiettore nel selettore monitor e premi **Fullscreen**. Salva la sala come **posto**: la prossima volta è un click.
 3. **Genere** — è il passo 2 del percorso. Da qui l'app manda avanti la serata da sola; la scheda sotto il passo 3 dice cosa sta facendo (fase, effetto in corso) e permette di tenere fermo un effetto.
 4. **Soundcheck** — un pulsante nella barra in alto: lista verde/rossa in pochi secondi (ingresso audio, uscita che disegna davvero, fps, ArtNet, telefono, disco).
-5. **Tasti di emergenza** — **B** blackout, **F** freeze, **P** panic. Tenuti sono momentanei, toccati restano. **?** apre le scorciatoie.
+5. **Tasti di emergenza** — **B** blackout, **F** freeze, **P** panic. B e F tenuti sono momentanei, toccati restano; P si annulla con **Annulla** nel toast. **?** apre le scorciatoie.
 
 Opzionale: **📱** nella barra in alto → inquadra il QR → codice a 6 cifre, e il telefono sulla stessa wifi controlla tutto.
 
@@ -58,7 +58,7 @@ Un beat tracker fatto per la musica da club (spectral flux, aggancio di fase, pr
 
 ### Controllo dal vivo
 
-Tutto è sulla tastiera (tabella sotto) e **tieni premuto = momentaneo**: un tocco resta, tenere e mollare torna com'era — blackout, freeze, post-FX, effetti, look, pad MIDI, il dito sul telefono. Il **beat-roll** (`,` `.` `/`) fa girare il visual in loop su un quarto, un ottavo o un sedicesimo di battuta. **Export GIF** (3–8 s o N battute, in loop), cartella **plugin** dichiarativa (shader ISF, palette, look, scalette, senza codice), **gamepad** con learn e installer dmg con grafica. **Look Bank**: 16 slot con thumbnail, Shift+1-0 per richiamarli, trascina o Alt+frecce per riordinarli (i passi delle scalette hanno le frecce su/giù). In Pro ogni sezione si **ridimensiona**: trascina il bordo tra colonna sinistra, preview, Look Bank, effetti, parametri e pannello di destra (doppio clic per ripristinare); le misure restano tra un avvio e l'altro e non schiacciano mai una finestra più piccola. Con la finestra stretta la top bar mette foto, registrazione e telefono in Strumenti e porta i fader su una seconda riga: niente copre mai BLACK · FREEZE · PANIC. **PANIC** (`P`, un pad MIDI o il telefono) azzera post-FX, crossfade, intensità, beat-roll, blackout e freeze, ferma scaletta e Auto VJ, con Annulla nel toast; l'**Auto VJ** si riaccende dal blocco Regia anche in Live. Screenshot, WebM e GIF vanno dritti in Download, e chiudere la console con il proiettore a schermo intero chiede conferma. **MIDI learn** per qualsiasi controller, **telefono** (fino a 4 dispositivi, pairing via QR — la sessione è legata all'indirizzo del telefono: se cambia IP si abbina di nuovo, e il codice cambia dopo ogni abbinamento — testata di sola lettura che dice cosa c'è sul muro, dock fisso con BLACK · TAP · FREEZE · PANIC nell'arco del pollice — PANIC sul telefono vuole due tocchi, lì non ha Annulla — e il gesto principale di ogni tab appoggiato sopra, anteprima degli effetti dietro i pulsanti, un tocco per togliere tutti i post-FX), **OSC** su UDP `:9700` (`/djg/*`, pronto per TouchOSC): spento di default, si accende dalla finestra Remote, con una lista facoltativa di indirizzi ammessi. Finché è acceso, chiunque sulla stessa rete può inviare comandi, senza codice di abbinamento.
+Tutto è sulla tastiera (tabella sotto) e **tieni premuto = momentaneo**: un tocco resta, tenere e mollare torna com'era — blackout, freeze, post-FX, effetti, look, pad MIDI, il dito sul telefono. Il **beat-roll** (`,` `.` `/`) fa girare il visual in loop su un quarto, un ottavo o un sedicesimo di battuta. **Export GIF** (3–8 s o N battute, in loop), cartella **plugin** dichiarativa (shader ISF, palette, look, scalette, senza codice), **gamepad** con learn e installer dmg con grafica. **Look Bank**: 16 slot con thumbnail, Shift+1-0 per richiamarli, trascina o Alt+frecce per riordinarli (i passi delle scalette hanno le frecce su/giù). In Pro ogni sezione si **ridimensiona**: trascina il bordo tra colonna sinistra, preview, Look Bank, effetti, parametri e pannello di destra (doppio clic per ripristinare); le misure restano tra un avvio e l'altro e non schiacciano mai una finestra più piccola. Con la finestra stretta la top bar mette foto, registrazione e telefono in Strumenti e porta i fader su una seconda riga: niente copre mai BLACK · FREEZE · PANIC. **PANIC** (`P`, un pad MIDI o il telefono) azzera post-FX, crossfade, intensità, beat-roll, blackout e freeze, ferma scaletta e Auto VJ, con Annulla nel toast; l'**Auto VJ** si riaccende dal blocco Regia anche in Live. Screenshot, WebM e GIF vanno dritti in Download, e chiudere la console con il proiettore a schermo intero chiede conferma. **MIDI learn** per qualsiasi controller, **telefono** (fino a 4 dispositivi, pairing via QR — la sessione è legata all'indirizzo del telefono: se cambia IP si abbina di nuovo, e il codice cambia dopo ogni abbinamento — testata di sola lettura che dice cosa c'è sul muro, dock fisso con BLACK · TAP · FREEZE · PANIC nell'arco del pollice — PANIC sul telefono vuole due tocchi, poi per 5 s il tasto diventa ANNULLA — e il gesto principale di ogni tab appoggiato sopra, anteprima degli effetti dietro i pulsanti, un tocco per togliere tutti i post-FX), **OSC** su UDP `:9700` (`/djg/*`, pronto per TouchOSC): spento di default, si accende dalla finestra Remote, con una lista facoltativa di indirizzi ammessi. Finché è acceso, chiunque sulla stessa rete può inviare comandi, senza codice di abbinamento.
 
 ### Scalette e media
 
@@ -66,7 +66,7 @@ Tutto è sulla tastiera (tabella sotto) e **tieni premuto = momentaneo**: un toc
 
 ### Uscite
 
-Finestra di controllo + uscita fullscreen su qualsiasi display, 720p-4K. **Più uscite**, una finestra per muro, ognuna con la sua risoluzione, la sua fetta di scena, gamma/tetto e **keystone** a 4 angoli. Ogni uscita prende un display suo: se lo schermo è scollegato aspetta e si apre quando torna, anche se è un altro o su un'altra porta, e un'uscita che non risponde più viene riavviata da sola (se si blocca ancora sullo stesso look, un toast propone **Riapri uscita**). La pagina di uscita è servita anche a **OBS** o a un secondo PC in rete (`:9666/output`). **Registrazione** in WebM, screenshot PNG e un **reel**: `V` salva gli ultimi 15-30 s in 9:16, pronti da postare.
+Finestra di controllo + uscita fullscreen su qualsiasi display, 720p-4K. **Più uscite**, una finestra per muro, ognuna con la sua risoluzione, la sua fetta di scena, gamma/tetto e **keystone** a 4 angoli. Ogni uscita prende un display suo: se lo schermo è scollegato aspetta e si apre quando torna, anche se è un altro o su un'altra porta, e un'uscita che non risponde più viene riavviata da sola (se si blocca ancora sullo stesso look, un toast propone **Riapri uscita**). La pagina di uscita è servita anche a **OBS** o a un secondo PC in rete (`:9666/output`). **Registrazione** in WebM, screenshot PNG e un **reel**: `V` salva gli ultimi 15-30 s in 9:16, pronti da postare (da attivare prima in PRO > Uscite).
 
 ### Luci
 
@@ -88,11 +88,11 @@ Un **profilo del posto** salva la sala per nome: display e risoluzioni di uscita
 | `I` | macro intensità |
 | `,` `.` `/` | beat-roll 1/4 · 1/8 · 1/16 |
 | `Shift+1-0` | look (Shift+click o Shift+Invio su uno slot lo sovrascrive) |
-| `V` | reel: salva gli ultimi 15-30 s |
+| `V` | reel: salva gli ultimi 15-30 s (da attivare prima in PRO > Uscite) |
 | `N` / `Shift+N` | scaletta: passo avanti / indietro |
 | `?` | scorciatoie |
 
-Tenuto, ognuno è momentaneo: molli e torna com'era.
+`B`, `F`, `1-0`, `Q` `W` `E` `R`, `I`, beat-roll e look tenuti sono momentanei: molli e torna com'era. `P` si annulla con **Annulla** nel toast.
 
 ## Sviluppo
 
