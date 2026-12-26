@@ -78,6 +78,43 @@ check('due tasti tenuti insieme tornano indietro ognuno per conto suo', () => {
   assert.deepEqual(back, ['q', 'w'])
 })
 
+// The same thing under two keys (a beat-roll, two looks, two effects): each
+// press remembers the state it found, the first press's included.
+const overlap = (...steps) => {
+  const m = new Momentary()
+  let air = 'X'
+  now = 0
+  const seen = []
+  for (const s of steps) {
+    now += HOLD_MS + 1
+    if (s[0] === '+') { const was = air; air = s[1]; m.press(s[1], () => { air = was }, 'scene') }
+    else m.release(s[1], s[2] === '!' ? 10 : undefined)
+    seen.push(air)
+  }
+  return seen.join('')
+}
+check('due tasti sulla stessa cosa: mollato prima il primo, resta il secondo e poi torna l\'inizio', () => {
+  assert.equal(overlap('+A', '+B', '-A', '-B'), 'ABBX')
+  assert.equal(overlap('+A', '+B', '-B', '-A'), 'ABAX')
+})
+check('tre tasti sulla stessa cosa, in qualunque ordine di rilascio, tornano all\'inizio', () => {
+  for (const order of ['ABC', 'ACB', 'BAC', 'BCA', 'CAB', 'CBA']) {
+    assert.equal(overlap('+A', '+B', '+C', ...[...order].map(k => '-' + k)).at(-1), 'X', order)
+  }
+})
+check('il primo era un tocco: resta acceso, e il secondo torna a quello', () => {
+  assert.equal(overlap('+A', '+B', '-A!', '-B'), 'ABBA')
+})
+check('un controller staccato con due pad tenuti torna all\'inizio', () => {
+  const m = new Momentary()
+  let air = 'X'
+  now = 0
+  for (const k of ['A', 'B']) { const was = air; air = k; m.press(`pad:${k}`, () => { air = was }, 'scene') }
+  now += HOLD_MS + 1
+  m.releaseWhere('pad:')
+  assert.equal(air, 'X')
+})
+
 check('la ripetizione automatica non ripreme', () => {
   const m = new Momentary()
   now = 0

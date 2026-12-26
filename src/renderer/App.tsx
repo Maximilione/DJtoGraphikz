@@ -1319,12 +1319,12 @@ export function App() {
         const prev = blackoutRef.current
         blackoutRef.current = !prev
         engine.setBlackout(!prev); setBlackout(!prev)
-        momentary.press(k, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) })
+        momentary.press(k, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) }, 'blackout')
       } else if (k === 'f') {
         const prev = frozenRef.current
         frozenRef.current = !prev
         engine.setFreeze(!prev); setFrozen(!prev)
-        momentary.press(k, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
+        momentary.press(k, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) }, 'freeze')
       } else if (k === 'i') {
         // The macro as a key: held it is momentary, tapped it latches — the
         // same rule as everything else. A fader you have to find in the dark
@@ -1333,7 +1333,7 @@ export function App() {
         const next = prev > 0 ? 0 : 1
         intensityRef.current = next
         engine.setIntensity(next); setIntensity(next)
-        momentary.press(k, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+        momentary.press(k, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) }, 'intensity')
       } else if (k === ',' || k === '.' || (!e.shiftKey && (k === '/' || e.code === 'Slash'))) {
         // Beat-roll: the clocks loop over a quarter, an eighth or a sixteenth
         // of a beat. Held it stutters while you hold; tapped it latches, and
@@ -1344,7 +1344,7 @@ export function App() {
         const prev = engine.getBeatRoll() as 0 | 4 | 8 | 16
         engine.setBeatRoll(prev === division ? 0 : division)
         setBeatRollUi(engine.getBeatRoll())
-        momentary.press(k, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
+        momentary.press(k, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) }, 'roll')
       } else if (k === 'p') {
         panic()
       } else if (k === 'v') {
@@ -1373,7 +1373,7 @@ export function App() {
             if (custom) engine.applyPreset(custom)
             else engine.setEffect(before)
             if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
-          })
+          }, 'scene')
         }
       } else if (k in HOTKEY_POSTS) {
         const id = HOTKEY_POSTS[k]
@@ -1509,7 +1509,7 @@ export function App() {
         momentary.press(key, () => {
           engine.applyPreset(before)
           if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
-        })
+        }, 'scene')
       } else if (cmd.type === 'post') {
         const id = v as PostId
         const was = engine.isPostActive(id)
@@ -1519,16 +1519,16 @@ export function App() {
       } else if (cmd.type === 'blackout') {
         // the same undo as the B key: back to what was on before the press
         const prev = blackoutRef.current
-        momentary.press(key, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) })
+        momentary.press(key, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) }, 'blackout')
       } else if (cmd.type === 'freeze') {
         const prev = frozenRef.current
-        momentary.press(key, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
+        momentary.press(key, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) }, 'freeze')
       } else if (cmd.type === 'intensityHit') {
         const prev = engine.getIntensity()
-        momentary.press(key, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+        momentary.press(key, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) }, 'intensity')
       } else if (cmd.type === 'beatRoll') {
         const prev = engine.getBeatRoll() as 0 | 4 | 8 | 16
-        momentary.press(key, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
+        momentary.press(key, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) }, 'roll')
       }
     }
 

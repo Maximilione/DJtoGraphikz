@@ -25,6 +25,7 @@ export const HOLD_MS = 250
 interface Press {
   at: number
   revert: () => void
+  group?: string
 }
 
 /**
@@ -45,14 +46,16 @@ export class Momentary {
   /**
    * Record a press. `revert` is called on release only if the key was held —
    * so callers apply their change first, then hand over the way back.
+   * `group` names what the press changes (`scene`, `roll`, `blackout`...):
+   * presses that overlap on the same thing are undone together, see release().
    */
-  press(key: string, revert: () => void): void {
+  press(key: string, revert: () => void, group?: string): void {
     // A second press with no release in between (double note-on, a release
     // the phone never sent) must keep the FIRST way back: the new `revert`
     // was captured on a state the press itself had already changed, and
     // undoing to that would leave the strobe or the look on.
     const old = this.held.get(key)
-    this.held.set(key, { at: performance.now(), revert: old ? old.revert : revert })
+    this.held.set(key, { ...(old ?? { revert, group }), at: performance.now() })
   }
 
   /**
@@ -62,10 +65,21 @@ export class Momentary {
   release(key: string, heldMs?: number): boolean {
     const p = this.held.get(key)
     if (!p) return false
+    const after = [...this.held.values()]
+    const next = p.group ? after.slice(after.indexOf(p) + 1).find(q => q.group === p.group) : undefined
     this.held.delete(key)
     // The phone measures the hold itself: press and release are two HTTP
     // posts and club wifi jitter is of the order of HOLD_MS.
     if ((heldMs ?? performance.now() - p.at) < HOLD_MS) return false
+    // A later press on the same thing is still down: what is on air is its own,
+    // and its way back leads to what THIS press had put on. Hand ours over, to
+    // run after it. Added and not swapped: an effect's way back does not
+    // restore the posts and colours a look changed on top of it.
+    if (next) {
+      const own = next.revert
+      next.revert = () => { try { own() } finally { p.revert() } }
+      return false
+    }
     // the revert runs inside a MIDI/gamepad/IPC handler: a throw there must
     // not take the caller's loop down with it
     try { p.revert() } catch (e) { console.error('[momentary] revert', e); return false }

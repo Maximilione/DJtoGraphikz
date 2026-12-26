@@ -117,7 +117,7 @@ class GamepadEngine {
       let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = engine.createPreset('prima del richiamo')
-        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() })
+        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() }, 'scene')
       } else if (target.hold === 'toggle') {
         momentary.press(`pad:${key}`, () => { const back = target.toCmd(1, engine); if (back) dispatch(back) })
       }

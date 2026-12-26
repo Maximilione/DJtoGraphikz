@@ -257,7 +257,7 @@ class MidiEngine {
         const engine = this.engine
         momentary.press(`midi:${bkey}`, () => {
           try { engine.applyPreset(before); restoreVj?.() } catch (err) { this.warnOnce(err) }
-        })
+        }, 'scene')
       } else if (target.hold === 'toggle') {
         const engine = this.engine
         const dispatch = this.dispatch
