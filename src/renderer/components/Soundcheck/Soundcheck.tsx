@@ -41,6 +41,7 @@ function runSoundcheck(engine: Engine, outputRes: string, onRow: (row: Row) => v
   const f0 = engine.frames
   const t0 = performance.now()
   let outputFps: number | null = null
+  let outputHz: number | undefined
 
   // 2: the projector answers with a frame's statistics and its own pace
   const outputDone = Promise.all([
@@ -48,6 +49,7 @@ function runSoundcheck(engine: Engine, outputRes: string, onRow: (row: Row) => v
     quiet(window.api.probeOutput()),
   ]).then(([info, probe]) => {
     outputFps = probe?.fps ?? null
+    outputHz = probe?.hz
     put(judgeOutput(!!info?.open, probe))
   })
 
@@ -63,7 +65,7 @@ function runSoundcheck(engine: Engine, outputRes: string, onRow: (row: Row) => v
     const controlFps = (engine.frames - f0) / ((performance.now() - t0) / 1000)
     put(judgeInput(signalMs / 1000, engine.audioAnalyzer.isRunning))
     await outputDone
-    put(judgeFps(controlFps, outputFps, outputRes))
+    put(judgeFps(controlFps, outputFps, outputRes, engine.displayHz, outputHz))
   })
 
   return () => { cancelled = true; unsub() }

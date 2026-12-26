@@ -10,6 +10,8 @@
  * their own (`yarn check:venues`). The panel does the reading and writing.
  */
 
+import { MIN_SIDE } from './outputs'
+
 export interface Venue {
   name: string
   /** "1920x1080" — the same string the toolbar select carries */
@@ -34,14 +36,14 @@ export const VENUES_KEY = 'djtographikz-posti'
 export const AUDIO_STORE_KEY = 'djtographikz-audio'
 export const DMX_STORE_KEY = 'djtographikz-dmx'
 
-const RES_RE = /^(\d{3,5})x(\d{3,5})$/
+const RES_RE = /^(\d{2,5})x(\d{2,5})$/
 
 /** null when the string is not a resolution this app could have written. */
 export function parseRes(res: unknown): [number, number] | null {
   const m = typeof res === 'string' ? RES_RE.exec(res) : null
   if (!m) return null
   const w = Number(m[1]), h = Number(m[2])
-  if (w < 320 || h < 240 || w > 7680 || h > 4320) return null
+  if (w < MIN_SIDE || h < MIN_SIDE || w > 7680 || h > 4320) return null
   return [w, h]
 }
 

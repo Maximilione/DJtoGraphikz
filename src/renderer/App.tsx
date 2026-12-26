@@ -61,7 +61,7 @@ import { saveBlob, stampedName } from './download'
 import { useDmxOutput, notifyDmxConfigChanged } from './useDmxOutput'
 import { magicMap, pickEffect } from './autoMapping'
 import { AUDIO_STORE_KEY, DMX_STORE_KEY, parseRes, type Venue } from './venues'
-import { migrateKeystone, type OutputCfg } from './outputs'
+import { compositionSize, migrateKeystone, type OutputCfg } from './outputs'
 
 type UIMode = 'simple' | 'pro' | 'live'
 type WallState = 'air' | 'black' | 'frozen' | 'off'
@@ -222,6 +222,8 @@ export function App() {
   /** Which output the Mapping panel is aligning; the preview shows its corners. */
   const [mappingOut, setMappingOut] = useState(0)
   const outputRes = `${primaryOut.width}x${primaryOut.height}`
+  /** The preview shows the whole scene, also when the projector takes a part of it. */
+  const sceneSize = compositionSize(primaryOut)
   const [brightness, setBrightness] = useState(1)
   // Last master the room actually saw: Ripristina goes back there, not to 100%.
   const lastMasterRef = useRef(1)
@@ -359,6 +361,7 @@ export function App() {
     canvas.addEventListener('webglcontextlost', onLost)
     canvas.addEventListener('webglcontextrestored', onRestored)
     const eng = new Engine(canvas)
+    const offHz = window.api?.onOutputDisplayHz?.(hz => eng.setDisplayHz(hz))
     // a look's shader pictures come back from the library, through the same library-only reader as step graphics
     eng.readImage = readStepImage
     // the engine drops the freeze by itself when a lost context comes back
@@ -693,6 +696,7 @@ export function App() {
       clearInterval(dryRunTimer)
       unsubscribe()
       offFrozen()
+      offHz?.()
       unIdle()
       unDefs()
       vj.onSceneChange = null
@@ -827,9 +831,9 @@ export function App() {
   // projector alone and the preview kept the old aspect.
   useEffect(() => {
     if (!engine) return
-    engine.setRenderSize(primaryOut.width, primaryOut.height)
+    engine.setRenderSize(sceneSize.width, sceneSize.height)
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))   // preview re-letterboxes
-  }, [engine, primaryOut.width, primaryOut.height])
+  }, [engine, sceneSize.width, sceneSize.height])
 
   // The engine sizes the preview on the window resize event only; the box it
   // sits in changes with the mode, the drawer, the compact toggle and the Live
@@ -1080,6 +1084,8 @@ export function App() {
     const un = onReelSettings(apply)
     return () => { un(); teardown?.(); reelRef.current = null }
   }, [engine])
+  // Not while REC runs: its track would change size mid-file.
+  useEffect(() => { if (!recording) engine?.setPreviewFullRes(reelArmed) }, [engine, reelArmed, recording])
 
   // A palette removed from the grid (or a plugin switched off) leaves the
   // running colour cycle at once. Here and not in the Effects panel: the cycle
@@ -2213,7 +2219,7 @@ export function App() {
           <div className="stage-row">
           <div className={`preview-container${previewCompact && mode !== 'live' ? ' compact' : ''}`}
                data-wall={wallState}
-               style={{ '--out-aspect': `${primaryOut.width} / ${primaryOut.height}` } as React.CSSProperties}>
+               style={{ '--out-aspect': `${sceneSize.width} / ${sceneSize.height}` } as React.CSSProperties}>
             <canvas ref={canvasRef} className="preview-canvas" />
             {mode !== 'live' && (
               <button

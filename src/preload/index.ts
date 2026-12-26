@@ -93,7 +93,7 @@ const api = {
     ipcRenderer.send('pixelmap:frame', msg),
 
   // Soundcheck (P3): on-demand probes, one invoke each
-  probeOutput: (): Promise<{ mean: number; std: number; bright: number; fps: number; canvas: string } | null> =>
+  probeOutput: (): Promise<{ mean: number; std: number; bright: number; fps: number; hz: number; canvas: string } | null> =>
     ipcRenderer.invoke('output:probe'),
   /** Output window only: main asks for a frame's statistics */
   onOutputProbe: (callback: (id: number) => void) => {

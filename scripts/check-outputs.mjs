@@ -20,7 +20,7 @@ const out = await build({
 })
 const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
-  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
+  totalPixels, compositionSize, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
   lostVerdict, LOST_KILL_MAX, adoptsPlugged,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
@@ -75,8 +75,11 @@ check('il keystone globale di prima diventa quello dell\'uscita 1, una volta sol
 
 check('la risoluzione resta dentro quello che una GPU disegna', () => {
   assert.equal(sanitizeOutput({ width: 32000 }).width, 7680)
-  assert.equal(sanitizeOutput({ width: 4 }).width, 320)
-  assert.equal(sanitizeOutput({ height: 0 }).height, 240)
+  assert.equal(sanitizeOutput({ width: 4 }).width, 64)
+  assert.equal(sanitizeOutput({ height: 0 }).height, 64)
+  // nastro LED e totem restano della loro forma
+  const ribbon = sanitizeOutput({ width: 1920, height: 128 }), totem = sanitizeOutput({ width: 192, height: 1152 })
+  assert.deepEqual([ribbon.width, ribbon.height, totem.width, totem.height], [1920, 128, 192, 1152])
   assert.equal(sanitizeOutput({ width: 'grande' }).width, DEFAULT_OUTPUT.width)
   assert.equal(sanitizeOutput({ width: NaN }).width, DEFAULT_OUTPUT.width)
   assert.equal(sanitizeOutput({ width: 1920.6 }).width, 1921)   // intera, sempre
@@ -119,6 +122,10 @@ check('il conto dei pixel e\' quello che decide se la GPU regge', () => {
   assert.ok(totalPixels([hd, hd]) < PIXEL_BUDGET, 'due 1080p devono passare')
   assert.ok(totalPixels([hd, { ...hd, width: 3840, height: 2160 }]) > PIXEL_BUDGET,
     '1080p + 4K deve far scattare l\'avviso')
+  // un'uscita ritagliata disegna la scena intera: due meta' sono due scene 3840x1080
+  assert.deepEqual(compositionSize({ ...hd, src: [0.5, 0, 0.5, 1] }), { width: 3840, height: 1080 })
+  assert.deepEqual(compositionSize({ ...hd, src: [1 / 3, 0, 1 / 3, 1] }), { width: 5760, height: 1080 })
+  assert.equal(totalPixels([{ ...hd, src: [0, 0, 0.5, 1] }]), 3840 * 1080)
 })
 
 // Laptop (interno, all'origine) + due proiettori: la disposizione di una sala

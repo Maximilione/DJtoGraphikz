@@ -44,12 +44,21 @@ export function keystoneActive(k: number[]): boolean {
   return k.some((v, i) => Math.abs(v - DEFAULT_KEYSTONE[i]) > 0.0005)
 }
 
+/** Size of the whole scene for a wall that shows `src` of it at width × height. */
+export function compositionSize(o: OutputCfg): { width: number; height: number } {
+  return { width: Math.round(o.width / o.src[2]), height: Math.round(o.height / o.src[3]) }
+}
+
 /** Rough pixel budget: every output is a full second render on the same GPU. */
 export const PIXEL_BUDGET = 1920 * 1080 * 2.2
 
+/** An output draws the whole scene, also when it shows a part of it. */
 export function totalPixels(list: OutputCfg[]): number {
-  return list.reduce((n, o) => n + o.width * o.height, 0)
+  return list.reduce((n, o) => { const c = compositionSize(o); return n + c.width * c.height }, 0)
 }
+
+/** Smallest side of an output: a LED ribbon is 128 px high, a totem 192 wide. */
+export const MIN_SIDE = 64
 
 const num = (v: unknown, lo: number, hi: number, fallback: number) =>
   typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback
@@ -75,8 +84,8 @@ export function sanitizeOutput(raw: any): OutputCfg {
   const x = num(src[0], 0, 1, 0), y = num(src[1], 0, 1, 0)
   return {
     displayId: typeof raw?.displayId === 'number' ? raw.displayId : null,
-    width: Math.round(num(raw?.width, 320, 7680, DEFAULT_OUTPUT.width)),
-    height: Math.round(num(raw?.height, 240, 4320, DEFAULT_OUTPUT.height)),
+    width: Math.round(num(raw?.width, MIN_SIDE, 7680, DEFAULT_OUTPUT.width)),
+    height: Math.round(num(raw?.height, MIN_SIDE, 4320, DEFAULT_OUTPUT.height)),
     src: [x, y, num(src[2], 0.01, 1 - x, 1 - x), num(src[3], 0.01, 1 - y, 1 - y)],
     gamma: num(raw?.gamma, 0.2, 4, 1),
     brightness: num(raw?.brightness, 0, 1, 1),

@@ -6,7 +6,8 @@
  * as IPC does), audio through window.api.sendAudioData → setAudioData. Each
  * case reads the final frame (after the master pass) of BOTH and checks what
  * the projector would show: an image at all, blackout black, the master fader,
- * the post chain, the grade, the crossfader, a custom shader. A parity case then
+ * the post chain, the grade, the crossfader, a custom shader, the crop, keystone
+ * and trim of one output. A parity case then
  * moves every field of the state snapshot off its default and wants the two
  * windows' snapshots identical, field by field. The other suites check state and shaders one by
  * one; this is the one that looks at the whole chain end to end. ~30 s.
@@ -88,6 +89,13 @@ async function sides(e: any) {
     for (let i = 0; i < px.length; i += 4) { s += Math.max(px[i], px[i + 1], px[i + 2]); n++ }
   }
   return s / n
+}
+/** Reader of one frame's colours, x and y from the top left in 0..1 */
+async function reader(e: any) {
+  const bmp = await createImageBitmap(await e.screenshot())
+  const x = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!
+  x.drawImage(bmp, 0, 0)
+  return (u: number, v: number) => [...x.getImageData(Math.floor(u * bmp.width), Math.floor(v * bmp.height), 1, 1).data].slice(0, 3)
 }
 /** Mean over a few frames: the effect moves, one frame alone is noise. */
 async function avg(e: any, k = 4) {
@@ -234,7 +242,45 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       ok(b && b.std > 6, w + ': crossfader su B ma non si vede il deck B ' + JSON.stringify(b))
     }
 
-    // 10. snapshot parity, stock effect first: every mirrored field off the value it had
+    // 10. the wall of one output: crop, projection mapping, gamma and ceiling, on a still picture:
+    // four quadrants and a black square in the middle, half as tall as the scene
+    const near = (got: number[], want: number[], what: string) => ok(got.every((v, i) => Math.abs(v - want[i]) <= 4), 'output, ' + what + ': ' + got + ', atteso ' + want)
+    const RED = [255, 0, 0], GREEN = [0, 255, 0], BLUE = [0, 0, 255], WHITE = [255, 255, 255], BLACK = [0, 0, 0]
+    ok(eng.setCustomShader(\`uniform vec2 uResolution; void main() {
+      vec2 p = (gl_FragCoord.xy - uResolution * 0.5) / uResolution.y;
+      vec3 c = p.y < 0.0 ? (p.x < 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)) : (p.x < 0.0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0));
+      if (max(abs(p.x), abs(p.y)) < 0.25) c = vec3(0.0);
+      gl_FragColor = vec4(c, 1.0); }\`, []), 'shader dei quadranti rifiutato')
+    eng.setCrossfade(0); await sleep(400)
+    const FULL = { src: [0, 0, 1, 1], keystone: [0, 0, 1, 0, 1, 1, 0, 1], gamma: 1, brightness: 1 }
+    const wall = async (s: object) => { out.setSlice({ ...FULL, ...s }); await sleep(150); return reader(out) }
+    let px = await wall({})
+    near(px(0.1, 0.9), RED, 'scena intera, in basso a sinistra'); near(px(0.9, 0.1), WHITE, 'scena intera, in alto a destra')
+    px = await wall({ src: [0.5, 0, 0.5, 1] })
+    near(px(0.05, 0.05), WHITE, 'meta\\' destra, in alto'); near(px(0.05, 0.95), GREEN, 'meta\\' destra, in basso')
+    // the square keeps its shape: a quarter of the height to the right of the seam, 0.14 of a 16:9 window (0.28 when stretched)
+    near(px(0.11, 0.5), BLACK, 'meta\\' destra, dentro il quadrato'); near(px(0.17, 0.52), GREEN, 'meta\\' destra, fuori dal quadrato')
+    px = await wall({ src: [0, 0.66, 1, 0.34] })
+    near(px(0.1, 0.1), BLUE, 'striscia alta, a sinistra'); near(px(0.9, 0.1), WHITE, 'striscia alta, a destra')
+    // the vignette belongs to the scene: next to the seam it is almost nothing (0.77 when each window has its own)
+    eng.setGrade({ vignette: 1 }); await sleep(200)
+    px = await wall({ src: [0.5, 0, 0.5, 1] })
+    ok(px(0.17, 0.52)[1] > 245, 'output, vignettatura sulla giunta fra due uscite: verde ' + px(0.17, 0.52)[1])
+    eng.setGrade({ vignette: 0 }); await sleep(200)
+    // top left corner pulled in: outside the quad is black, the middle goes where the diagonals cross
+    px = await wall({ keystone: [0.2, 0, 1, 0, 1, 1, 0, 1] })
+    near(px(0.05, 0.1), BLACK, 'keystone, fuori dal quadrilatero'); near(px(0.24, 0.06), BLUE, 'keystone, angolo spostato')
+    near(px(0.03, 0.95), RED, 'keystone, angolo fermo'); near(px(0.5556, 0.4444), BLACK, 'keystone, centro della scena')
+    // the ceiling holds whatever the grade and the gamma do; gamma alone lifts the midtones
+    near((await wall({ brightness: 0.5 }))(0.9, 0.1), [128, 128, 128], 'luminosita\\' massima 50%')
+    near((await wall({ brightness: 0.5, gamma: 2 }))(0.9, 0.1), [128, 128, 128], 'luminosita\\' massima 50% con gamma 2')
+    eng.setGrade({ exposure: 2 }); await sleep(200)
+    near((await wall({ brightness: 0.5 }))(0.9, 0.1), [128, 128, 128], 'luminosita\\' massima 50% con esposizione 2')
+    eng.setGrade({ exposure: 1.1 }); eng.setBrightness(0.5); await sleep(200)
+    near((await wall({ gamma: 2 }))(0.9, 0.1), [180, 180, 180], 'master 50% con gamma 2')
+    eng.setBrightness(1); eng.setCrossfade(1); await wall({})
+
+    // 11. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
     eng.setEffect('rings', { immediate: true })
     eng.setActivePosts(['bloom', 'mirror']); eng.setPostAmount('mirror', 0.35)

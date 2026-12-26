@@ -242,7 +242,41 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       for (let s = 30; s <= 100; s++) { eng.perfScale = s / 100; eng.setRenderSize(w, h); widths.add(eng.simSize(1, 360, 0)[0]); widths.add(-eng.simSize(1, 320, 0)[0]) }
       ok(widths.size === 2, w + 'x' + h + ': la griglia delle simulazioni cambia con la scala, larghezze ' + [...widths])
     }
-    eng.perfScale = 1; eng.setRenderSize(ow, oh)
+    eng.perfScale = 1
+    // --- the ceiling is on the pixels: a wide wall keeps its size, a tall one does not cost three times as much
+    out.perfScale = 1; out.perfCooldown = 1e9
+    for (const [e, w, h, want] of [[out, 5760, 1080, '5760x1080'], [out, 3840, 2160, '3840x2160'], [out, 7680, 4320, '3840x2160'],
+      [eng, 1920, 1080, '1920x1080'], [eng, 3840, 2160, '1920x1080'], [eng, 2160, 3840, '1080x1920']] as const) {
+      e.setRenderSize(w, h)
+      const got = e.rtA.width + 'x' + e.rtA.height
+      ok(got === want, (e === out ? 'uscita ' : 'anteprima ') + w + 'x' + h + ': buffer ' + got + ', attesi ' + want)
+    }
+    // --- reel armed: the preview canvas has the pixels of the scene, at the size of the panel
+    const panel = document.createElement('div'); panel.style.cssText = 'width:320px;height:180px'
+    canvas.replaceWith(panel); panel.append(canvas)
+    eng.setRenderSize(1920, 1080); eng.handleResize()
+    const plain = canvas.width + 'x' + canvas.height + ' ' + canvas.style.width
+    eng.setPreviewFullRes(true)
+    ok(plain === '320x180 320px' && canvas.width === 1920 && canvas.height === 1080 && canvas.style.width === '320px' && canvas.style.height === '180px',
+      'reel armato: canvas ' + canvas.width + 'x' + canvas.height + ' mostrato a ' + canvas.style.width + ', prima ' + plain)
+    eng.setPreviewFullRes(false)
+    ok(canvas.width + 'x' + canvas.height + ' ' + canvas.style.width === plain, 'reel spento: canvas ' + canvas.width + 'x' + canvas.height)
+    panel.replaceWith(canvas)
+    // --- a LED ribbon must not ask for a grid wider than the GPU can make
+    eng.setRenderSize(7680, 64)
+    ok(eng.simSize(1, 360, 0)[0] <= eng.renderer.capabilities.maxTextureSize, 'nastro 7680x64: griglia larga ' + eng.simSize(1, 360, 0)[0])
+    // --- a cropped output draws the whole scene, and a trim tick with the same crop empties nothing
+    out.setRenderSize(1920, 1080)
+    out.setSlice({ src: [0.5, 0, 0.5, 1] })
+    ok(out.rtA.width === 3840 && out.rtA.height === 1080, 'mezza uscita 1080p: scena ' + out.rtA.width + 'x' + out.rtA.height)
+    ok(out.simSize(1, 360, 0)[0] === 1280, 'mezza uscita: griglia larga ' + out.simSize(1, 360, 0)[0])
+    let sized = 0; const size0 = out.setRenderSize
+    out.setRenderSize = function (w: number, h: number) { sized++; return size0.call(this, w, h) }
+    out.setSlice({ src: [0, 0, 0.5, 1], gamma: 1.2 })
+    ok(sized === 0, 'stesso taglio di scena: i buffer vengono rifatti lo stesso')
+    delete out.setRenderSize
+    out.setSlice({ src: [0, 0, 1, 1], gamma: 1 })
+    eng.setRenderSize(ow, oh)
     eng.perfCooldown = 0
 
     // --- fader hard on B: deck A is not drawn, unless its simulation has a memory to keep alive
@@ -331,6 +365,27 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       try { for (let i = 0; i < seconds * 60; i++) { t += 1000 / 60; step() } }
       finally { skew = t - realNow(); performance.now = () => realNow() + skew }
     }
+    // --- the ceiling found under a heavy deck B goes when the fader is back on A, and stays while the load does
+    eng.setActivePosts([]); eng.setMotionBlur(0); eng.setTransitionDuration(0)
+    eng.setCrossfade(0.5)
+    Object.assign(eng, { perfScale: 1, perfCeil: 1, perfCooldown: 0, perfClimbAt: 0, perfEmaMs: 1000 / 60, perfSpikeLast: false, rafDriven: true })
+    // the GPU holds 70% with both decks on, everything with one
+    const load = (seconds: number) => {
+      let t = performance.now()
+      performance.now = () => t
+      try { for (let i = 0; i < seconds * 60; i++) { t += eng.crossfade > 0 && eng.perfScale > 0.7 ? 24 : 1000 / 60; eng.updatePerfScale() } }
+      finally { skew = t - realNow(); performance.now = () => realNow() + skew }
+    }
+    load(40)
+    const held = eng.perfScale
+    ok(held <= 0.7 && eng.perfCeil < 1, 'carico pesante: scala ' + held + ', tetto ' + eng.perfCeil)
+    load(60)
+    ok(eng.perfScale === held, 'carico fermo: la scala ritenta, da ' + held + ' a ' + eng.perfScale)
+    eng.setCrossfade(0); load(1); eng.setCrossfade(0.5); load(1)
+    ok(eng.perfCeil < 1, 'un tocco al fader azzera il tetto')
+    eng.setCrossfade(0); load(30)
+    ok(eng.perfScale === 1, 'fader tornato su A: la scala resta a ' + eng.perfScale)
+    eng.setRenderSize(eng.outputWidth, eng.outputHeight)
     eng.perfCooldown = 1e9
     const cell = document.createElement('canvas'); cell.width = cell.height = 2
     const gif = await eng.addOverlay('gif', cell.toDataURL())

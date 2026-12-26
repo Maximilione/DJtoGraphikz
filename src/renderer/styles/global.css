@@ -725,7 +725,7 @@ input[type="range"]:active::-webkit-slider-thumb {
 .preview-canvas {
   max-width: 100%;
   max-height: 100%;
-  /* --out-aspect = projector width/height, set from the primary output */
+  /* --out-aspect = shape of the whole scene, set from the primary output */
   aspect-ratio: var(--out-aspect, 16 / 9);
   border-radius: var(--r-sm);
   border: 2px solid var(--line);

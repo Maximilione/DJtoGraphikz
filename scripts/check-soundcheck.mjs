@@ -18,7 +18,7 @@ const sc = await import('data:text/javascript;base64,' + Buffer.from(out.outputF
 let checks = 0
 const check = (name, fn) => { fn(); checks++; console.log('  ok', name) }
 
-const probe = (over = {}) => ({ mean: 0.3, std: 0.2, bright: 0.6, fps: 60, canvas: '1920x1080', ...over })
+const probe = (over = {}) => ({ mean: 0.3, std: 0.2, bright: 0.6, fps: 60, hz: 60, canvas: '1920x1080', ...over })
 
 check('frameStats: nero, uniforme, con contenuto', () => {
   const px = (fill) => Uint8Array.from({ length: 16 * 4 }, (_, i) => (i % 4 === 3 ? 255 : fill(i >> 2)))
@@ -57,10 +57,24 @@ check('fps: comanda la finestra piu\' lenta', () => {
   assert.equal(sc.judgeFps(60, 59, '1920x1080').status, 'ok')
   assert.equal(sc.judgeFps(60, 40, '1920x1080').status, 'warn')
   assert.equal(sc.judgeFps(25, 60, '1920x1080').status, 'err')
+  // ognuna sul refresh del proprio schermo: un proiettore a 30 o 50 Hz che disegna ogni refresh va bene
+  assert.equal(sc.judgeFps(60, 29.9, '3840x2160', 60, 30).status, 'ok')
+  assert.equal(sc.judgeFps(60, 49.8, '1920x1080', 60, 50).status, 'ok')
+  assert.equal(sc.judgeFps(29.9, 60, '1920x1080', 30, 60).status, 'ok')
+  assert.equal(sc.judgeFps(29.9, 60, '1920x1080', 60, 30).status, 'err')
+  assert.equal(sc.judgeFps(60, 14, '3840x2160', 60, 30).status, 'err')
   const solo = sc.judgeFps(58.4, null, '1280x720')
   assert.equal(solo.status, 'ok')
   assert.doesNotMatch(solo.detail, /output/)
   assert.match(solo.name, /1280x720/)
+})
+
+check('refresh misurato dal browser: mediana degli intervalli, 60 se non ce ne sono', () => {
+  const at = (ms, n = 31) => Array.from({ length: n }, (_, i) => i * ms)
+  assert.ok(Math.abs(sc.rafHz(at(1000 / 30)) - 30) < 0.01)
+  assert.ok(Math.abs(sc.rafHz([...at(20, 25), 1000, 1200]) - 50) < 0.01)   // qualche scatto non conta
+  assert.equal(sc.rafHz([]), 60)
+  assert.equal(sc.rafHz(at(500, 3)), 60)
 })
 
 check('dmx: inviato = verde, fallito = rosso se acceso, giallo se spento', () => {

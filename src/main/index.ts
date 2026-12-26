@@ -28,7 +28,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
-import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, adoptsPlugged, hangVerdict, lostVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
+import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, adoptsPlugged, compositionSize, hangVerdict, lostVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 import { stat } from 'fs/promises'
 import { mediaResponse } from './mediaRange'
 
@@ -247,13 +247,14 @@ function setOutputFullscreen(o: Output, on: boolean) {
   logLine('output', `uscita ${o.id}: proiezione=${on} su display ${d.id} ${JSON.stringify(win.getBounds())}`)
 }
 
-/** Tell an output window its display's refresh rate: the dynamic-resolution thresholds follow it */
-function sendDisplayHz(win: BrowserWindow) {
-  if (!win.isDestroyed()) win.webContents.send('output:display-hz', screen.getDisplayMatching(win.getBounds()).displayFrequency || 60)
+/** Tell a window its display's refresh rate: the dynamic-resolution thresholds follow it */
+function sendDisplayHz(win: BrowserWindow | null) {
+  if (win && !win.isDestroyed()) win.webContents.send('output:display-hz', screen.getDisplayMatching(win.getBounds()).displayFrequency || 60)
 }
 
 /** Put each projector back if it wandered off its display */
 function keepOutputOnItsDisplay() {
+  sendDisplayHz(controlWindow)   // the console renders too: at 30 or 50 Hz its preview dropped to 30%
   for (const o of liveOutputs()) {
     sendDisplayHz(o.win)
     if (o.displayId === null) continue
@@ -923,13 +924,12 @@ app.whenReady().then(async () => {
   setInterval(pingOutputs, 4000)
 
   setupIpcHandlers(controlWindow, primary.win)
-  // A browser gets the whole show at the projector's resolution: OBS crops on
+  // A browser gets the whole show at the size the projector draws it: OBS crops on
   // its side, and a LED-wall slice would be a surprise in a stream.
   // ponytail: replay only at connect — a resolution change mid-set reaches
   // the browser at its next reconnect, not live.
   setupRemoteServer(controlWindow, send => {
-    const { width, height } = primaryOutput()?.cfg ?? DEFAULT_CFG
-    replayShow(send, { ...DEFAULT_CFG, width, height })
+    replayShow(send, { ...DEFAULT_CFG, ...compositionSize(primaryOutput()?.cfg ?? DEFAULT_CFG) })
   })
   setupOscServer(controlWindow)
   setupProDjLink(controlWindow)

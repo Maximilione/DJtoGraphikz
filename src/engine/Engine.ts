@@ -792,6 +792,9 @@ export class Engine {
   private perfCooldown = 300 // ~5s warmup: boot + output-window spawn jank must not downscale
   private perfSpikeLast = false
   private perfCeil = 1          // a scale this effect already failed to hold: do not try it again
+  private perfCeilLoad = ''     // the load that set it (see perfLoad)
+  private perfLoadSeen = ''
+  private perfLoadFrames = 0    // frames with the load unchanged
   private perfClimbAt = 0       // frames since the last climb, to tell a failed climb from new load
 
   // Deck B + crossfader
@@ -909,6 +912,11 @@ export class Engine {
   // Output resolution drives shader math even when the preview renders smaller
   private outputWidth = 1920
   private outputHeight = 1080
+  // Share of the composition this window shows (setSlice). The composition is
+  // drawn at its own size, output / share, or the crop comes out stretched.
+  private sliceW = 1
+  private sliceH = 1
+  private previewFullRes = false
 
   private colors: THREE.Color[] = [
     new THREE.Color(DEFAULT_COLORS[0]),
@@ -1280,10 +1288,35 @@ export class Engine {
     let ph = boxH
     if (pw / ph > aspect) pw = Math.round(ph * aspect)
     else ph = Math.round(pw / aspect)
-    this.renderer.setSize(Math.max(2, pw), Math.max(2, ph))
+    pw = Math.max(2, pw)
+    ph = Math.max(2, ph)
+    if (this.previewFullRes) {
+      // Drawn at the size of the buffers, shown at the size of the panel. Without
+      // perfScale: the canvas must not change size at every step of it.
+      const bw = Math.max(pw, Math.round(this.outputWidth * this.capScale(this.outputWidth, this.outputHeight)))
+      this.renderer.setSize(bw, Math.round(bw / aspect), false)
+      this.canvas.style.width = `${pw}px`
+      this.canvas.style.height = `${ph}px`
+    } else this.renderer.setSize(pw, ph)
     // Preview keeps the OUTPUT resolution in uResolution, so what you see on the
     // preview is the same framing/scale that goes to the projector.
     this.setRenderSize(this.outputWidth, this.outputHeight)
+  }
+
+  /** The reel records the preview canvas: at the panel's size it was a 180 px crop blown up to 1080 */
+  setPreviewFullRes(on: boolean) {
+    if (on === this.previewFullRes) return
+    this.previewFullRes = on
+    this.handleResize()
+  }
+
+  /** How much a w × h scene shrinks to stay within the pixel ceiling and the GPU's largest texture */
+  private capScale(w: number, h: number): number {
+    // Preview renders at most 1080p worth of pixels, an output 4K — same look,
+    // less GPU. Pixels, not width: a wide wall fits where a tall one does not.
+    const cap = this.remote ? 3840 * 2160 : 1920 * 1080
+    const side = this.renderer.capabilities.maxTextureSize
+    return Math.min(1, Math.sqrt(cap / (w * h)), side / w, side / h)
   }
 
   /**
@@ -1301,12 +1334,11 @@ export class Engine {
     this.outputWidth = w
     this.outputHeight = h
 
-    // Preview renders at most 1080p worth of pixels — same look, less GPU.
     // perfScale kicks in when the GPU can't hold the frame rate.
-    const cap = this.remote ? 3840 : 1920
-    const scale = Math.min(1, cap / w) * this.perfScale
-    const bw = Math.max(2, Math.round(w * scale))
-    const bh = Math.max(2, Math.round(h * scale))
+    const cw = w / this.sliceW, ch = h / this.sliceH
+    const scale = this.capScale(cw, ch) * this.perfScale
+    const bw = Math.max(2, Math.round(cw * scale))
+    const bh = Math.max(2, Math.round(ch * scale))
     this.resolution.set(bw, bh)
     // resized targets come back empty: the posts that read past frames must
     // refill from the current one (rgb-delay showed plain red). The feedback
@@ -1531,10 +1563,12 @@ export class Engine {
     if (rows > 0 && cols > 0) return [Math.max(2, cols), Math.max(2, rows)]
     if (rows > 0 && cols < 0) return [Math.max(2, this.resolution.x), Math.max(2, rows)]
     if (rows > 0) {
-      // the output's aspect, not resolution's: that one is rounded at every render
+      // the composition's aspect, not resolution's: that one is rounded at every render
       // scale, and one texel of difference restarts the simulation
-      const aspect = this.outputWidth / Math.max(1, this.outputHeight)
-      return [Math.max(2, Math.round(rows * aspect)), Math.max(2, Math.round(rows))]
+      const aspect = this.outputWidth / this.sliceW / Math.max(1, this.outputHeight / this.sliceH)
+      // a LED ribbon is 100:1 and more: past the GPU's limit the texture is not created
+      const width = Math.min(this.renderer.capabilities.maxTextureSize, Math.round(rows * aspect))
+      return [Math.max(2, width), Math.max(2, Math.round(rows))]
     }
     return [Math.max(2, Math.round(this.resolution.x * scale)),
             Math.max(2, Math.round(this.resolution.y * scale))]
@@ -2052,6 +2086,12 @@ export class Engine {
       if (w > 0.001 && h > 0.001) {
         u.uSrcOff.value.set(x, y)
         u.uSrcScale.value.set(w, h)
+        // only when the share changes: main sends the slice on every keystone or
+        // trim tick, and a resize empties the targets
+        if (w !== this.sliceW || h !== this.sliceH) {
+          this.sliceW = w; this.sliceH = h
+          this.setRenderSize(this.outputWidth, this.outputHeight)
+        }
       }
     }
     if (typeof s.gamma === 'number') u.uGamma.value = Math.max(0.2, Math.min(4, s.gamma))
@@ -3630,6 +3670,12 @@ export class Engine {
     }
   }
 
+  /** What the GPU is drawing besides the main effect: a scale that did not fit under one load may fit under another */
+  private perfLoad(): string {
+    return [this.deckBEffect, this.crossfade > 0.001, this.crossfade >= 0.999, this.postChain.map(p => p.id), this.motionBlur > 0,
+      this.videoDeck.enabled, this.outputWidth, this.outputHeight, this.sliceW, this.sliceH].join('|')
+  }
+
   private updatePerfScale() {
     const nowMs = performance.now()
     // Timer-driven frames (rAF suspended by the OS) are paced by the watchdog,
@@ -3661,7 +3707,10 @@ export class Engine {
       // (thresholds follow the output display's refresh: a 30/50Hz projector no longer reads as overload)
       const step = Math.max(0.55, Math.min(0.9, Math.sqrt(this.framePeriodMs / this.perfEmaMs)))
       // dropping right after a climb means that size does not fit: remember it
-      if (this.perfClimbAt > 0 && this.perfClimbAt < 240) this.perfCeil = this.perfScale * 0.85   // the size it held before
+      if (this.perfClimbAt > 0 && this.perfClimbAt < 240) {
+        this.perfCeil = this.perfScale * 0.85   // the size it held before
+        this.perfCeilLoad = this.perfLoad()
+      }
       this.perfClimbAt = 0
       this.perfScale = Math.max(0.3, this.perfScale * step)
       this.perfCooldown = this.perfEmaMs > this.framePeriodMs * 2.4 ? 20 : 45
@@ -3669,12 +3718,20 @@ export class Engine {
       console.warn(`[Engine] perf: render scale ${Math.round(this.perfScale * 100)}% (frame ${this.perfEmaMs.toFixed(1)}ms)`)
       // the average still holds the slow frames of the old size: start again, or it drops twice
       this.perfEmaMs = this.framePeriodMs
-    } else if (this.perfScale < this.perfCeil && this.perfEmaMs < this.framePeriodMs * 1.08) {
+    } else if (this.perfScale < 1 && this.perfEmaMs < this.framePeriodMs * 1.08) {
+      if (this.perfCeil < 1) {
+        // the heavy deck B or post that set the ceiling is gone: forget it. After
+        // 3 s of the same load, a post tapped on the beat must not retry each time.
+        const load = this.perfLoad()
+        if (load !== this.perfLoadSeen) { this.perfLoadSeen = load; this.perfLoadFrames = 0 }
+        if (++this.perfLoadFrames > 180 && load !== this.perfCeilLoad) this.perfCeil = 1
+      }
+      if (this.perfScale >= this.perfCeil) return
       // Under vsync a frame never measures shorter than the display period, so
       // headroom cannot be read off the clock (the old test needed 14 ms frames
       // on a 60 Hz output and never fired: effects stayed at 40% for good).
       // Try the next size up instead; if it does not hold, the drop above
-      // records it in perfCeil and it is not tried again for this effect.
+      // records it in perfCeil and it is not tried again for this effect and load.
       // (Climbing blindly every 5 s was the "lag" once seen on pulsar/lissajous:
       // the ceiling is what stops that.)
       this.perfScale = Math.min(this.perfCeil, this.perfScale / 0.85)
@@ -3685,8 +3742,9 @@ export class Engine {
     }
   }
 
-  /** Refresh rate of the display the output window sits on (main sends it) */
+  /** Refresh rate of the display this window sits on (main sends it; a browser measures it) */
   setDisplayHz(hz: number) { this.framePeriodMs = 1000 / Math.min(60, Math.max(24, hz || 60)) }
+  get displayHz(): number { return 1000 / this.framePeriodMs }
 
   private lastFrameAt = 0
   private lastRafAt = 0
