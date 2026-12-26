@@ -75,6 +75,35 @@ export function declaredSamples(moov: Uint8Array): number {
 }
 
 /**
+ * Blanks, in place, every track of the moov that says it is not video: a PCM
+ * track declares one sample per audio instant, 48000 a second, and past ten
+ * seconds a sound clip was refused by MAX_SAMPLES. Lengths stay as they are
+ * (offsets into the moov are used later); a track with no readable handler
+ * is left alone, so the limit still holds on it.
+ */
+function dropOtherTracks(moov: Uint8Array) {
+  const boxes = (from: number, to: number) => {
+    const out: { type: string; start: number; end: number }[] = []
+    for (let p = from; p + 8 <= to;) {
+      const size = u32(moov, p)
+      if (size < 8 || p + size > to) break
+      out.push({ type: fourccAt(moov, p + 4), start: p, end: p + size })
+      p += size
+    }
+    return out
+  }
+  for (const trak of boxes(8, moov.length)) {
+    if (trak.type !== 'trak') continue
+    const mdia = boxes(trak.start + 8, trak.end).find(b => b.type === 'mdia')
+    const hdlr = mdia && boxes(mdia.start + 8, mdia.end).find(b => b.type === 'hdlr')
+    // header 8, version and flags 4, pre_defined (component type) 4, then the handler
+    if (!hdlr || hdlr.start + 20 > hdlr.end || fourccAt(moov, hdlr.start + 16) === 'vide') continue
+    moov.fill(0, trak.start + 8, trak.end)
+    moov.set([0x66, 0x72, 0x65, 0x65], trak.start + 4)   // 'free'
+  }
+}
+
+/**
  * Walks the top-level boxes by their headers alone (16 bytes each) and
  * returns the moov, whole. null when this is not a QuickTime/MP4 file, or
  * when it is one nobody should feed to a parser. Throws when the file cannot
@@ -139,7 +168,9 @@ function sampleIndexAt(samples: HapSample[], cts: number): number {
  */
 export async function probeHapTrack(path: string): Promise<HapTrack | null> {
   const moov = await readMoov(path)
-  if (!moov || declaredSamples(moov) > MAX_SAMPLES) return null
+  if (!moov) return null
+  dropOtherTracks(moov)
+  if (declaredSamples(moov) > MAX_SAMPLES) return null
 
   // mp4box gets the moov and nothing else, as if the file started there: the
   // sample table holds absolute file offsets, so they come out right anyway,

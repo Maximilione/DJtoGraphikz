@@ -166,11 +166,12 @@ const MATRIX = [...be32(0x10000), ...zeros(12), ...be32(0x10000), ...zeros(12), 
 const hapFrame = i => Uint8Array.from([8, 0, 0, 0xab, i + 1, 0xf8, 0, 0, 0, 0, 0, 0])
 
 /** A minimal QuickTime file: N frames of `fourcc`, 1 s each. `stsz` replaces the sample size table. */
-function mov({ fourcc = 'Hap1', frames = 3, width = 4, height = 4, moovFirst = true, stsz } = {}) {
+function mov({ fourcc = 'Hap1', frames = 3, width = 4, height = 4, moovFirst = true, stsz, audio } = {}) {
   const ftyp = box('ftyp', 'qt  ', be32(0), 'qt  ')
   const mdatBody = Buffer.concat(Array.from({ length: frames }, (_, i) => hapFrame(i)))
   const moov = mdatOffset => box('moov',
     full('mvhd', be32(0), be32(0), be32(1000), be32(frames * 1000), be32(0x10000), be16(0x100), zeros(10), MATRIX, zeros(24), be32(2)),
+    audio ?? [],
     box('trak',
       full('tkhd', be32(0), be32(0), be32(1), be32(0), be32(frames * 1000), zeros(8), be16(0), be16(0), be16(0), be16(0), MATRIX, be32(width << 16), be32(height << 16)),
       box('mdia',
@@ -252,6 +253,16 @@ await check('hap: una tabella campioni da 4 miliardi di voci non arriva al parse
   serve(Buffer.concat([box('ftyp', 'qt  ', be32(0)), box('moov', box('udta', bomb))]))
   assert.equal(await probeHapTrack('/x/bomba2.mov'), null)
   assert.ok(Date.now() - t < 2000, 'nessun giro a vuoto')
+})
+
+await check('hap: una traccia audio PCM lunga non fa rifiutare la clip, senza handler il limite resta', async () => {
+  const track = (...hdlr) => box('trak', box('mdia', ...hdlr, box('minf', box('stbl', full('stsz', be32(4), be32(48000 * 11))))))
+  serve(mov({ audio: track(full('hdlr', be32(0), 'soun', zeros(12), 's\0')) }))
+  const t = await probeHapTrack('/x/pcm.mov')
+  assert.deepEqual([t?.fourcc, t?.width, t?.height, t?.durationSec], ['Hap1', 4, 4, 3])
+  assert.deepEqual([...(await t.frameAt(1)).data], [...hapFrame(1).subarray(4)])
+  serve(mov({ audio: track() }))
+  assert.equal(await probeHapTrack('/x/ostile.mov'), null)
 })
 
 await check('hap: scatole senza fine o in loop non fanno girare il probe', async () => {
