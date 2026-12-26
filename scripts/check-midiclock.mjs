@@ -423,4 +423,15 @@ check('due controller sullo stesso CC: ognuno muove il suo comando', () => {
   assert.deepEqual(sent, ['crossfade', 'brightness'])
 })
 
+check('learn di un fader a 14 bit che parte da zero: prende il byte alto', () => {
+  midi.learn('motionblur')
+  say(A, 1000, 0xb0, 19, 0); say(A, 1001, 0xb0, 51, 40)
+  assert.equal(midi.getBinding('motionblur').num, 19)
+  // CC 32..63 on their own stay learnable: other port, or too long after
+  midi.learn('motionblur'); say(B, 2000, 0xb0, 19, 0); say(A, 2001, 0xb0, 51, 40)
+  assert.equal(midi.getBinding('motionblur').num, 51)
+  midi.learn('motionblur'); say(A, 3000, 0xb0, 20, 0); say(A, 3500, 0xb0, 52, 40)
+  assert.equal(midi.getBinding('motionblur').num, 52)
+})
+
 console.log(`\n${checks} controlli passati`)

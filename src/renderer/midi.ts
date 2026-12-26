@@ -83,6 +83,8 @@ const TRIGGER_GROUPS = new Set(['Trigger', 'Look Bank'])
 const TRANSPORT = new Set([MIDI_CLOCK, MIDI_START, MIDI_CONTINUE, MIDI_STOP, MIDI_SONG_POSITION])
 /** The clock's port quiet for this long: another one may take over. */
 const CLOCK_PORT_MS = 1500
+/** The two halves of a 14-bit CC arrive within this. */
+const CC_PAIR_MS = 20
 const isTrigger = (t: MidiTarget) => TRIGGER_GROUPS.has(t.group)
 
 class MidiEngine {
@@ -95,6 +97,8 @@ class MidiEngine {
   private engine: Engine | null = null
   /** last value per port and trigger binding, for CC-as-button edge detection */
   private lastCcValue = new Map<string, number>()
+  /** the last CC received, whatever its value */
+  private lastCc: { portId: string; ch: number; num: number; at: number } | null = null
   /** a clock has ticked at least once — notify the UI the first time only */
   private clockSeen = false
   /** the one port the clock is read from (null: none yet), and its last F8 or Start */
@@ -227,10 +231,17 @@ class MidiEngine {
     const changed = msg !== this.lastMessage
     this.lastMessage = msg
 
+    // A 14-bit fader sends CC n, then its low byte on n+32. Leaving zero, the first
+    // value above 0 is the low byte: learn n, or the target sweeps 0..1 over and over.
+    const at = e.timeStamp || performance.now(), prevCc = this.lastCc
+    if (kind === 'cc') this.lastCc = { portId, ch, num, at }
+    const lowByte = kind === 'cc' && num >= 32 && num < 64 && prevCc?.num === num - 32
+      && prevCc.portId === portId && prevCc.ch === ch && at - prevCc.at <= CC_PAIR_MS
+
     // Learn mode: bind and consume. setBinding steals the message from any
     // other target in silence: say so, or the Blackout stops answering mid-show.
     if (this.learnTarget && value > 0) {
-      const b: MidiBinding = { kind, ch, num, port }
+      const b: MidiBinding = { kind, ch, num: lowByte ? num - 32 : num, port }
       const prevId = Object.keys(this.bindings).find(id => id !== this.learnTarget && sameInput(this.bindings[id], b))
       const prevLabel = prevId && MIDI_TARGETS.find(t => t.id === prevId)?.label
       if (prevLabel) pushToast(`${bindingLabel(b)} spostato da ${prevLabel}`, 'midi-steal')
