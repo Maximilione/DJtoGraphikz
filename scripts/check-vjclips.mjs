@@ -51,6 +51,15 @@ check('nelle pause: una sola clip per pausa e salita, via con un taglio sul drop
   t.ph('break'); t.ph('groove')
   assert.equal(t.ph('break'), 'a 2.5', 'finito il giro si ricomincia')
 })
+check('pausa lunga (Ambient): ogni 4 scene un\'altra clip, con una scena senza in mezzo; se e\' una sola resta', () => {
+  const long = (t, n) => { t.ph('break'); return Array.from({ length: n }, () => t.sc('break', 2.5)) }
+  assert.deepEqual(long(rig('break'), 13), [null, null, null, 'via 2.5', 'b 2.5', null, null, 'via 2.5', 'c 2.5', null, null, 'via 2.5', 'a 2.5'])
+  assert.deepEqual(long(rig('break', ['a']), 12), Array(12).fill(null))
+  const bad = rig('break'); bad.r.failed('b'); bad.r.failed('c')
+  assert.deepEqual(long(bad, 9), Array(9).fill(null), 'le altre illeggibili: resta l\'unica buona')
+  const hand = rig('break'); hand.ph('break'); hand.r.hand()
+  assert.deepEqual(Array.from({ length: 9 }, () => hand.sc('break')), Array(9).fill(null), 'la mano vince anche nella pausa lunga')
+})
 check('ogni 4 scene: dura una scena, mai in salita, e il drop la toglie subito', () => {
   const t = rig('scenes')
   const go = n => Array.from({ length: n }, () => t.sc('groove'))
