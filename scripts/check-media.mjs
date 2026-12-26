@@ -44,7 +44,10 @@ process.env.HOME = process.env.USERPROFILE = HOME
 process.env.TMPDIR = process.env.TMP = process.env.TEMP = SYSTMP
 const ipc = {}
 let picked = []
+const DL = join(TMP, 'download')
+mkdirSync(DL)
 globalThis.__electron = {
+  app: { getPath: () => DL, getVersion: () => '1.0.0', isPackaged: true },
   ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: picked }) },
 }
@@ -64,6 +67,8 @@ const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('s
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
 const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
 const { isNewer } = await load('src/main/update-check.ts')
+const { setupRecording } = await load('src/main/recording.ts')
+const { growingFile, stampedName } = await load('src/renderer/download.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
 const { parseGIF } = await import('gifuct-js')
@@ -462,6 +467,48 @@ await check('aggiornamenti: la versione definitiva è più nuova della sua beta,
   assert.equal(isNewer('v1.0.0', '1.0.0-beta'), true)
   assert.equal(isNewer('v1.0.0-beta', '1.0.0'), false)
   assert.equal(isNewer('v1.0.0-beta', '1.0.0-beta'), false)
+})
+
+await check('registrazione: su disco mentre si registra, in ordine; pagina chiusa o disco che rifiuta', async () => {
+  const page = {}
+  setupRecording({ webContents: { on: (ev, fn) => { page[ev] = fn } } })
+  globalThis.window = { api: {
+    recOpen: n => ipc['rec:open'](null, n), recChunk: (id, d) => ipc['rec:chunk'](null, id, d), recClose: async id => ipc['rec:close'](null, id),
+  } }
+  const slow = (text, ms) => ({ arrayBuffer: () => new Promise(r => setTimeout(() => r(new TextEncoder().encode(text).buffer), ms)) })
+  const until = async cond => { for (let i = 0; i < 200 && !cond(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(cond()) }
+  let errors = 0
+  const onError = () => { errors++ }
+
+  const a = join(DL, 'djtographikz-2026-10-01T22-15-30-123.webm')
+  const rec = growingFile('djtographikz-2026-10-01T22-15-30-123.webm', onError)
+  rec.write(slow('uno ', 40)); rec.write(slow('due ', 0))
+  await until(() => existsSync(a) && readFileSync(a, 'utf8') === 'uno due ')   // before any stop
+  rec.write(slow('tre', 20))
+  assert.equal(await rec.close(), true)
+  assert.equal(readFileSync(a, 'utf8'), 'uno due tre')
+  assert.equal(errors, 0)
+
+  assert.equal(await growingFile(stampedName('webm'), onError).close(), true, 'il nome che usa l\'app passa')
+
+  await quiet(async () => {
+    // reloaded or crashed console: the file keeps what it had, the old handle is refused
+    const cut = growingFile('djtographikz-2026-10-01T22-20-00-000.webm', onError)
+    const b = join(DL, 'djtographikz-2026-10-01T22-20-00-000.webm')
+    cut.write(slow('resta', 0))
+    await until(() => existsSync(b) && readFileSync(b, 'utf8') === 'resta')
+    page['render-process-gone']()
+    cut.write(slow('perso', 0)); cut.write(slow('perso', 0))
+    assert.equal(await cut.close(), false)
+    assert.equal(errors, 1, 'un solo avviso')
+    assert.equal(readFileSync(b, 'utf8'), 'resta')
+
+    for (const name of ['../fuori.webm', 'djtographikz-2026-10-01T1/../../x.webm', 'djtographikz-2026-10-01T22-15-30-123.webm']) {
+      assert.equal(await growingFile(name, onError).close(), false, `${name}: rifiutato o già esistente`)
+    }
+    assert.equal(errors, 4)
+    assert.equal(readFileSync(a, 'utf8'), 'uno due tre', 'un file esistente non si sovrascrive')
+  })
 })
 
 await check('loader ISF/Shadertoy: input malformato → { error }, mai un\'eccezione', () => {

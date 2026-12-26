@@ -24,3 +24,28 @@ export function saveBlob(blob: Blob, name: string): void {
 export function stampedName(ext: string): string {
   return `djtographikz-${localStamp(new Date())}.${ext}`
 }
+
+/**
+ * A capture written to Download while it grows. `onError` runs once, at the
+ * first write that fails; what was written until then stays on disk.
+ */
+export function growingFile(name: string, onError: () => void) {
+  let failed = false
+  const fail = (e: unknown) => {
+    if (failed) return
+    failed = true
+    console.error('[rec]', e)
+    onError()
+  }
+  // one link per chunk: arrayBuffer() is async and must not let a later chunk pass
+  let tail = window.api.recOpen(name)
+  tail.catch(fail)
+  return {
+    write(chunk: Blob) {
+      tail = tail.then(async id => { await window.api.recChunk(id, await chunk.arrayBuffer()); return id })
+      tail.catch(fail)
+    },
+    /** true when the whole capture is on disk */
+    close: (): Promise<boolean> => tail.then(id => window.api.recClose(id)).then(() => true, e => { fail(e); return false }),
+  }
+}

@@ -24,6 +24,7 @@ import { setupIpcHandlers } from './ipc-handlers'
 import { publishOutput, setupRemoteServer } from './remote-server'
 import { setupOscServer } from './osc-server'
 import { setupProDjLink } from './prodjlink'
+import { setupRecording } from './recording'
 import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
@@ -855,9 +856,8 @@ app.whenReady().then(async () => {
 
   // A reel (I4) saved on the Auto VJ's drop must not pop a save dialog over the
   // console mid-set: it goes straight to Downloads. Same for every timestamped
-  // capture (screenshot, WebM, GIF): the recorder stops itself at 1.5 GB and
-  // popped the dialog over the console with nobody touching anything. The
-  // named exports (presets, playlists, custom-shader.frag) keep the dialog.
+  // capture (screenshot, GIF); the WebM of a set is written by recording.ts.
+  // The named exports (presets, playlists, custom-shader.frag) keep the dialog.
   session.defaultSession.on('will-download', (_e, item) => {
     const name = item.getFilename()
     if (/^djtographikz-(reel-)?\d{4}-\d{2}-\d{2}T/.test(name)) item.setSavePath(join(app.getPath('downloads'), name))
@@ -923,6 +923,7 @@ app.whenReady().then(async () => {
   setInterval(pingOutputs, 4000)
 
   setupIpcHandlers(controlWindow, primary.win)
+  setupRecording(controlWindow)
   // A browser gets the whole show at the projector's resolution: OBS crops on
   // its side, and a LED-wall slice would be a surprise in a stream.
   // ponytail: replay only at connect — a resolution change mid-set reaches

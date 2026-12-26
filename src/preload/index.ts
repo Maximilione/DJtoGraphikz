@@ -37,6 +37,11 @@ const api = {
   },
   openReleasesPage: () => ipcRenderer.send('update:open'),
 
+  // WebM recording, written to Download as it grows
+  recOpen: (name: string): Promise<number> => ipcRenderer.invoke('rec:open', name),
+  recChunk: (id: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('rec:chunk', id, data),
+  recClose: (id: number): Promise<void> => ipcRenderer.invoke('rec:close', id),
+
   /** localStorage to disk now, instead of when Chromium gets round to it */
   flushStorage: () => ipcRenderer.send('storage:flush'),
 
