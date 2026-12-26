@@ -353,6 +353,16 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.tickDeckSeq(seqClip('/b')); ok(eng.deckSeq !== first, 'cartella reimportata: resta il lettore vecchio')
       eng.tickDeckVideo(128) }
 
+    // --- a clip that could not be read is not "not HAP": it is probed again
+    { const clips = [{ path: '/staccata.mov', name: 'x', bpm: 128 }]
+      eng.setVideoDeck({ enabled: true, clips, clip: 0 }); eng.tickDeckVideo(128)
+      await sleep(200)
+      const p = eng.deckHap
+      ok(p?.status === 'not-hap' && !eng.deckNotHap.size, 'disco scollegato: clip segnata non HAP, ' + p?.status)
+      eng.setVideoDeck({ clips }); eng.tickDeckVideo(128)
+      ok(eng.deckHap && eng.deckHap !== p, 'lista cambiata: la clip non viene risondata')
+      eng.setVideoDeck({ enabled: false, clips: [] }); eng.tickDeckVideo(128) }
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)

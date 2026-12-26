@@ -77,11 +77,11 @@ export function declaredSamples(moov: Uint8Array): number {
 /**
  * Walks the top-level boxes by their headers alone (16 bytes each) and
  * returns the moov, whole. null when this is not a QuickTime/MP4 file, or
- * when it is one nobody should feed to a parser.
+ * when it is one nobody should feed to a parser. Throws when the file cannot
+ * be read: that says nothing about what it is.
  */
 async function readMoov(path: string): Promise<Uint8Array | null> {
-  let res: Response
-  try { res = await fetchRangeRes(path, 0, 15) } catch { return null }
+  const res = await fetchRangeRes(path, 0, 15)
   const size = Number((res.headers.get('content-range') ?? '').split('/')[1])
   let head: Uint8Array = new Uint8Array(await res.arrayBuffer())
   if (!(size >= 16) || head.length < 16 || !CONTAINER_MAGIC.has(fourccAt(head, 4))) return null
@@ -213,6 +213,8 @@ export class HapPlayer {
   bufferTime = -1
   /** 'pending' while the probe is in flight; the caller shows nothing meanwhile, same as a sequence's first frame. */
   status: 'pending' | 'hap' | 'not-hap' | 'error' = 'pending'
+  /** 'not-hap' only because the probe could not read or parse the file: worth asking again later. */
+  probeFailed = false
   private track: HapTrack | null = null
   private pending = false
   private lastRequested = -1
@@ -235,6 +237,7 @@ export class HapPlayer {
       }
       // the probe is a detour for HAP, never a gate in front of <video>
       console.warn('[HAP] probe fallito, si prova con <video>:', this.path, err)
+      this.probeFailed = true
       if (!this.dead) this.status = 'not-hap'
     }
   }

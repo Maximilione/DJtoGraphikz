@@ -236,6 +236,9 @@ await check('hap: un file non QuickTime (webm) non viene letto oltre i primi 16 
 await check('hap: un mp4 non HAP (avc1) dà null, cioè <video>', async () => {
   serve(mov({ fourcc: 'avc1' }))
   assert.equal(await probeHapTrack('/x/clip.mp4'), null)
+  const p = new HapPlayer('/x/clip.mp4')
+  await p.ready()
+  assert.deepEqual([p.status, p.probeFailed], ['not-hap', false], 'letta bene: non è HAP e basta')
 })
 
 await check('hap: una tabella campioni da 4 miliardi di voci non arriva al parser', async () => {
@@ -265,6 +268,7 @@ await check('hap: probe fallito su un file non HAP → not-hap (si prova <video>
     serve(mov({ fourcc: 'avc1' }), mode)
     const p = new HapPlayer('/x/clip.mp4')
     await quiet(() => p.ready())
+    assert.equal(p.probeFailed, true, 'illeggibile non vuol dire non HAP')
     assert.equal(p.status, 'not-hap', `djg-media ${mode === 'whole' ? 'che risponde 200 a un Range' : 'che risponde 404'}`)
   }
   // garbage after a valid first box: whatever the parser does with it, <video> gets its turn

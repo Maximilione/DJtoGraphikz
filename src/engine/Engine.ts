@@ -2602,6 +2602,7 @@ export class Engine {
     if (patch.clip !== undefined && patch.clipStartBeat === undefined) patch = { ...patch, clipStartBeat: this.beatClock, bars: 0 }
     const next = clampClip({ ...this.videoDeck, ...patch })
     if (patch.clips) { this.deckClipErrors.clear(); this.deckNotHap.clear() }   // a changed list may fix the clip: report again, probe again
+    if (patch.clips && this.deckHap?.status === 'not-hap') this.teardownDeckHap()
     if (next.clip !== this.videoDeck.clip || next.clipStartBeat !== this.videoDeck.clipStartBeat) this.deckVideoSeek = true
     this.videoDeck = next
     this.emitState()
@@ -2769,7 +2770,7 @@ export class Engine {
         // frames unreadable past the player's retry limit (file gone mid-set)
         p.onError = err => this.reportDeckClipError(clip.path, err)
         p.ready()
-          .then(() => { if (p.status === 'not-hap') this.deckNotHap.add(clip.path) })
+          .then(() => { if (p.status === 'not-hap' && !p.probeFailed) this.deckNotHap.add(clip.path) })
           .catch(err => this.reportDeckClipError(clip.path, err))
       }
       const hap = this.deckHap!
