@@ -54,6 +54,15 @@ await check('OSC: look fino a 16 e sequenze fino a 64, oltre non e\' un comando'
   assert.deepEqual(toCmd('/djg/brightness', [0.5]), { type: 'brightness', value: 0.5 })
 })
 
+await check('OSC: un pulsante senza argomenti vale una pressione, il rilascio [0] no', () => {
+  for (const a of ['panic', 'tap', 'cam/reset', 'seq/next', 'seq/prev', 'seq/stop', 'bpm/half', 'bpm/double', 'palette/next', 'palette/prev', 'seq/start/2', 'look/3']) {
+    assert.ok(toCmd('/djg/' + a, []), a)
+    assert.deepEqual(toCmd('/djg/' + a, []), toCmd('/djg/' + a, [1]), a)
+    assert.equal(toCmd('/djg/' + a, [0]), null, a)
+  }
+  for (const a of ['blackout', 'freeze', 'autovj', 'cycle']) assert.equal(toCmd('/djg/' + a, []), null, a + ' vuole lo stato')
+})
+
 await check('OSC: gli indirizzi validi sono un insieme finito (200000 indirizzi diversi, zero comandi)', () => {
   let cmds = 0
   for (let i = 17; i < 200_017; i++) if (toCmd('/djg/look/' + i, [1]) || toCmd('/djg/seq/start/' + (i + 48), [1])) cmds++

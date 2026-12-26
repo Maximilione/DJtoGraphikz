@@ -129,6 +129,10 @@ export function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | n
   const f = typeof args[0] === 'number' ? args[0] : null
   const s = typeof args[0] === 'string' ? args[0] : null
   const on = f !== null && f > 0.5 // TouchOSC buttons send 1/0 floats
+  // Momentary: a TouchOSC button sends 1 on press and 0 on release, and two
+  // taps per press made the tap tempo nonsense. A bare message (no args, a
+  // Companion button or a cue) counts as one press.
+  const press = args.length === 0 || on
 
   switch (addr) {
     case '/djg/brightness': return f === null ? null : { type: 'brightness', value: f }
@@ -143,23 +147,20 @@ export function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | n
     case '/djg/cam/pany': return f === null ? null : { type: 'camera', value: { panY: f } }
     case '/djg/cam/tile': return f === null ? null : { type: 'camera', value: { tile: f } }
     case '/djg/cam/push': return f === null ? null : { type: 'camera', value: { push: f } }
-    // momentary like the rest: a TouchOSC button sends 1 on press and 0 on
-    // release, and two taps per press made the tap tempo nonsense. A bare
-    // message (no args) still counts as one press.
-    case '/djg/cam/reset': return args.length === 0 || on ? { type: 'cameraReset' } : null
+    case '/djg/cam/reset': return press ? { type: 'cameraReset' } : null
     case '/djg/blackout': return f === null ? null : { type: 'blackout', value: on }
     case '/djg/freeze': return f === null ? null : { type: 'freeze', value: on }
     case '/djg/autovj': return f === null ? null : { type: 'autovj', value: on }
-    case '/djg/seq/next': return on ? { type: 'seqNext' } : null
-    case '/djg/seq/prev': return on ? { type: 'seqPrev' } : null
-    case '/djg/seq/stop': return on ? { type: 'seqStop' } : null
-    case '/djg/tap': return args.length === 0 || on ? { type: 'tap' } : null
-    case '/djg/panic': return on ? { type: 'panic' } : null
-    case '/djg/bpm/half': return on ? { type: 'bpmScale', value: 0.5 } : null
-    case '/djg/bpm/double': return on ? { type: 'bpmScale', value: 2 } : null
+    case '/djg/seq/next': return press ? { type: 'seqNext' } : null
+    case '/djg/seq/prev': return press ? { type: 'seqPrev' } : null
+    case '/djg/seq/stop': return press ? { type: 'seqStop' } : null
+    case '/djg/tap': return press ? { type: 'tap' } : null
+    case '/djg/panic': return press ? { type: 'panic' } : null
+    case '/djg/bpm/half': return press ? { type: 'bpmScale', value: 0.5 } : null
+    case '/djg/bpm/double': return press ? { type: 'bpmScale', value: 2 } : null
     case '/djg/bpm/set': return f === null ? null : { type: 'bpmSet', value: f }
-    case '/djg/palette/next': return on ? { type: 'paletteStep', value: 1 } : null
-    case '/djg/palette/prev': return on ? { type: 'paletteStep', value: -1 } : null
+    case '/djg/palette/next': return press ? { type: 'paletteStep', value: 1 } : null
+    case '/djg/palette/prev': return press ? { type: 'paletteStep', value: -1 } : null
     case '/djg/cycle': return f === null ? null : { type: 'cycle', value: { enabled: on } }
     case '/djg/effect': return s === null ? null : { type: 'effect', value: s }
     case '/djg/post': return s === null || !isPostId(s) ? null : { type: 'post', value: s }
@@ -167,16 +168,16 @@ export function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | n
 
   let m = addr.match(/^\/djg\/effect\/([1-9]\d*)$/)
   if (m) {
-    if (!on) return null // momentary: act on press, ignore release
+    if (!press) return null // momentary: act on press, ignore release
     const id = effectIdByIndex(parseInt(m[1], 10))
     return id === null ? null : { type: 'effect', value: id }
   }
 
   m = addr.match(/^\/djg\/seq\/start\/([1-9]\d*)$/)
-  if (m) return on && +m[1] <= MAX_SEQ ? { type: 'seqStart', value: parseInt(m[1], 10) - 1 } : null
+  if (m) return press && +m[1] <= MAX_SEQ ? { type: 'seqStart', value: parseInt(m[1], 10) - 1 } : null
 
   m = addr.match(/^\/djg\/look\/([1-9]\d*)$/)
-  if (m) return on && +m[1] <= MAX_LOOK ? { type: 'look', value: parseInt(m[1], 10) - 1 } : null
+  if (m) return press && +m[1] <= MAX_LOOK ? { type: 'look', value: parseInt(m[1], 10) - 1 } : null
 
   m = addr.match(/^\/djg\/grade\/(exposure|contrast|saturation|lift|vignette)$/)
   if (m) return f === null ? null : { type: 'grade', value: { key: m[1], value: GRADE_SCALE[m[1]](f) } }
