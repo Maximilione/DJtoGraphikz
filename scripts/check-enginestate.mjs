@@ -354,6 +354,27 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       try { for (let i = 0; i < seconds * 60; i++) { t += 1000 / 60; step() } }
       finally { skew = t - realNow(); performance.now = () => realNow() + skew }
     }
+    // --- the ceiling found under a heavy deck B goes when the fader is back on A, and stays while the load does
+    eng.setActivePosts([]); eng.setMotionBlur(0); eng.setTransitionDuration(0)
+    eng.setCrossfade(0.5)
+    Object.assign(eng, { perfScale: 1, perfCeil: 1, perfCooldown: 0, perfClimbAt: 0, perfEmaMs: 1000 / 60, perfSpikeLast: false, rafDriven: true })
+    // the GPU holds 70% with both decks on, everything with one
+    const load = (seconds: number) => {
+      let t = performance.now()
+      performance.now = () => t
+      try { for (let i = 0; i < seconds * 60; i++) { t += eng.crossfade > 0 && eng.perfScale > 0.7 ? 24 : 1000 / 60; eng.updatePerfScale() } }
+      finally { skew = t - realNow(); performance.now = () => realNow() + skew }
+    }
+    load(40)
+    const held = eng.perfScale
+    ok(held <= 0.7 && eng.perfCeil < 1, 'carico pesante: scala ' + held + ', tetto ' + eng.perfCeil)
+    load(60)
+    ok(eng.perfScale === held, 'carico fermo: la scala ritenta, da ' + held + ' a ' + eng.perfScale)
+    eng.setCrossfade(0); load(1); eng.setCrossfade(0.5); load(1)
+    ok(eng.perfCeil < 1, 'un tocco al fader azzera il tetto')
+    eng.setCrossfade(0); load(30)
+    ok(eng.perfScale === 1, 'fader tornato su A: la scala resta a ' + eng.perfScale)
+    eng.setRenderSize(eng.outputWidth, eng.outputHeight)
     eng.perfCooldown = 1e9
     const cell = document.createElement('canvas'); cell.width = cell.height = 2
     const gif = await eng.addOverlay('gif', cell.toDataURL())

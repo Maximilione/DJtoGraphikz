@@ -792,6 +792,9 @@ export class Engine {
   private perfCooldown = 300 // ~5s warmup: boot + output-window spawn jank must not downscale
   private perfSpikeLast = false
   private perfCeil = 1          // a scale this effect already failed to hold: do not try it again
+  private perfCeilLoad = ''     // the load that set it (see perfLoad)
+  private perfLoadSeen = ''
+  private perfLoadFrames = 0    // frames with the load unchanged
   private perfClimbAt = 0       // frames since the last climb, to tell a failed climb from new load
 
   // Deck B + crossfader
@@ -3645,6 +3648,12 @@ export class Engine {
     }
   }
 
+  /** What the GPU is drawing besides the main effect: a scale that did not fit under one load may fit under another */
+  private perfLoad(): string {
+    return [this.deckBEffect, this.crossfade > 0.001, this.crossfade >= 0.999, this.postChain.map(p => p.id), this.motionBlur > 0,
+      this.videoDeck.enabled, this.outputWidth, this.outputHeight, this.sliceW, this.sliceH].join('|')
+  }
+
   private updatePerfScale() {
     const nowMs = performance.now()
     // Timer-driven frames (rAF suspended by the OS) are paced by the watchdog,
@@ -3676,7 +3685,10 @@ export class Engine {
       // (thresholds follow the output display's refresh: a 30/50Hz projector no longer reads as overload)
       const step = Math.max(0.55, Math.min(0.9, Math.sqrt(this.framePeriodMs / this.perfEmaMs)))
       // dropping right after a climb means that size does not fit: remember it
-      if (this.perfClimbAt > 0 && this.perfClimbAt < 240) this.perfCeil = this.perfScale * 0.85   // the size it held before
+      if (this.perfClimbAt > 0 && this.perfClimbAt < 240) {
+        this.perfCeil = this.perfScale * 0.85   // the size it held before
+        this.perfCeilLoad = this.perfLoad()
+      }
       this.perfClimbAt = 0
       this.perfScale = Math.max(0.3, this.perfScale * step)
       this.perfCooldown = this.perfEmaMs > this.framePeriodMs * 2.4 ? 20 : 45
@@ -3684,12 +3696,20 @@ export class Engine {
       console.warn(`[Engine] perf: render scale ${Math.round(this.perfScale * 100)}% (frame ${this.perfEmaMs.toFixed(1)}ms)`)
       // the average still holds the slow frames of the old size: start again, or it drops twice
       this.perfEmaMs = this.framePeriodMs
-    } else if (this.perfScale < this.perfCeil && this.perfEmaMs < this.framePeriodMs * 1.08) {
+    } else if (this.perfScale < 1 && this.perfEmaMs < this.framePeriodMs * 1.08) {
+      if (this.perfCeil < 1) {
+        // the heavy deck B or post that set the ceiling is gone: forget it. After
+        // 3 s of the same load, a post tapped on the beat must not retry each time.
+        const load = this.perfLoad()
+        if (load !== this.perfLoadSeen) { this.perfLoadSeen = load; this.perfLoadFrames = 0 }
+        if (++this.perfLoadFrames > 180 && load !== this.perfCeilLoad) this.perfCeil = 1
+      }
+      if (this.perfScale >= this.perfCeil) return
       // Under vsync a frame never measures shorter than the display period, so
       // headroom cannot be read off the clock (the old test needed 14 ms frames
       // on a 60 Hz output and never fired: effects stayed at 40% for good).
       // Try the next size up instead; if it does not hold, the drop above
-      // records it in perfCeil and it is not tried again for this effect.
+      // records it in perfCeil and it is not tried again for this effect and load.
       // (Climbing blindly every 5 s was the "lag" once seen on pulsar/lissajous:
       // the ceiling is what stops that.)
       this.perfScale = Math.min(this.perfCeil, this.perfScale / 0.85)
