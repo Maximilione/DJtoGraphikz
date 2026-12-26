@@ -66,7 +66,7 @@ import { runSweep } from './sweep'
 import { RecordTap } from '@engine/audio/RecordTap'
 import { NO_MUSIC, useRecording } from './useRecording'
 import { useTestCard } from './useTestCard'
-import { dropMp4, recordExt, recordOptions, withRecordType } from './recording'
+import { dropMp4, recordExt, recordOptions, recordedBlob, withRecordType } from './recording'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
 import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, diedBefore, lookOf, type LookBefore, type PendingImages } from './sessionResume'
@@ -1064,7 +1064,8 @@ export function App() {
       let warned = false
       const download = (lap: ReelLap<Blob>) => {
         const secs = Math.round((performance.now() - lap.startedAt) / 1000)
-        void saveBlob(new Blob(lap.chunks, { type: lap.chunks[0].type }), reelFileName(new Date(), recordExt(lap.chunks[0].type)))
+        const name = reelFileName(new Date(), recordExt(lap.chunks[0].type))
+        void recordedBlob(lap.chunks).then(blob => saveBlob(blob, name))
           .then(ok => ok && pushToast(`Reel salvato · ${secs} s · ${W}×${H}`, 'reel'))
       }
       const tick = () => {
@@ -1962,19 +1963,18 @@ export function App() {
     return window.api.onRemoteCommand(dispatchCmd)
   }, [engine, dispatchCmd])
 
-  // Pro DJ Link beats → the analyzer's clock (main only listens while the mode is on)
+  // Pro DJ Link and StagelinQ beats → the analyzer's clock (main only listens while the mode is on)
   useEffect(() => {
     if (!engine) return
-    const offBeat = window.api.onProLinkBeat(b => engine.audioAnalyzer.proLink.onBeat(b, performance.now()))
+    const offBeat = window.api.onProLinkBeat(b => engine.audioAnalyzer.proLink.onBeat(b, performance.now() - (b.lateMs ?? 0)))
     const offDevices = window.api.onProLinkDevices(d => engine.audioAnalyzer.proLink.setDevices(d))
-    const offTrack = window.api.onProLinkTrack(t => engine.noteProLinkTrack(t.trackId))
+    const offTrack = window.api.onProLinkTrack(t => { engine.audioAnalyzer.proLink.setTrack(t); engine.noteProLinkTrack(t.trackId) })
     return () => { offBeat(); offDevices(); offTrack() }
   }, [engine])
 
   // main gave up on a port, said once: here and not only in AudioPanel, which Live does not mount.
   // Apart from the effect above: AudioPanel can turn the listener on before the engine is there.
-  useEffect(() => window.api.onProLinkError(m => pushToast(
-    `Pro DJ Link non parte (${m}). Chiudi l'altro programma che usa la rete dei CDJ e riseleziona il modo.`, 'prolink-error', undefined, 'err')), [])
+  useEffect(() => window.api.onProLinkError(m => pushToast(m, 'prolink-error', undefined, 'err')), [])
 
   // Strumenti menu: closes on Esc and on a click outside (the GIF menu never did)
   const [toolsOpen, setToolsOpen] = useState(false)

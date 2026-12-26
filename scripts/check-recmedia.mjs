@@ -24,7 +24,8 @@ writeFileSync(join(T, 'harness.ts'), `
 import { AudioAnalyzer } from ${at('src/engine/audio/AudioAnalyzer')}
 import { RecordTap } from ${at('src/engine/audio/RecordTap')}
 import { useRecording } from ${at('src/renderer/useRecording')}
-import { withRecordType, recordExt, recordOptions, isMp4 } from ${at('src/renderer/recording')}
+import { withRecordType, recordExt, recordOptions, recordedBlob, isMp4 } from ${at('src/renderer/recording')}
+import { finishWebm, WebmIndexer } from ${at('src/shared/webm')}
 import { createElement } from ${at('node_modules/react')}
 import { createRoot } from ${at('node_modules/react-dom/client')}
 
@@ -128,7 +129,9 @@ async function night(ext: string) {
   ok(f.name.endsWith('.' + ext), ext + ': nome ' + f.name)
   ok(frameCbs.size === 0, ext + ': copia della preview non staccata')
   const type = 'video/' + ext
-  const v = await open(f.chunks, type)
+  // what main leaves on disk (src/main/recording.ts, played whole in check-webm.mjs)
+  const v = await open(ext === 'webm' ? [finishWebm(f.chunks.map(c => new Uint8Array(c))) as BlobPart] : f.chunks, type)
+  ok(near(v.headerSecs, v.secs, 0.2), ext + ': durata in testa ' + v.headerSecs)
   notes.push(ext + ': ' + v.secs.toFixed(2) + ' s, in testa ' + v.headerSecs + ', ' + v.size + ', audio ' + v.audioSecs.toFixed(2) + ' s, ' + v.kb + ' KB')
   ok(near(v.secs, 6.5, 0.6), ext + ': dura ' + v.secs)
   ok(near(v.audioSecs, v.secs, 0.4), ext + ': audio di ' + v.audioSecs + ' s su ' + v.secs)
@@ -138,7 +141,8 @@ async function night(ext: string) {
   ok(v.toneAt(1.5) === 'a', ext + ': suono a 1,5 s: ' + v.toneAt(1.5))
   ok(v.toneAt(3.35) === 'silenzio', ext + ': scheda caduta: ' + v.toneAt(3.35))
   ok(v.toneAt(5.5) === 'b', ext + ': suono della scheda nuova: ' + v.toneAt(5.5))
-  const c = await open(cut, type)
+  const cutWebm = () => { const w = new WebmIndexer(); return cut.map(c => w.push(new Uint8Array(c)) as BlobPart) }   // room left in the header, never filled in
+  const c = await open(ext === 'webm' ? cutWebm() : cut, type)
   notes.push(ext + ' troncato: ' + c.secs.toFixed(2) + ' s')
   ok(c.secs > 4 && c.audioSecs > 4, ext + ': file di un crash, ' + c.secs + ' s')
 }
@@ -162,7 +166,8 @@ async function reel(ext: string) {
   const flushed = new Promise(r => one.rec.addEventListener('dataavailable', r, { once: true }))
   one.rec.requestData(); await flushed
   ok(recordExt(one.chunks[0].type) === ext, 'reel ' + ext + ': tipo del pezzo ' + one.chunks[0].type)
-  const v = await open(one.chunks, one.chunks[0].type)
+  const v = await open([await recordedBlob(one.chunks)], one.chunks[0].type)
+  ok(near(v.headerSecs, v.secs, 0.2), 'reel ' + ext + ': durata in testa ' + v.headerSecs)
   notes.push('reel ' + ext + ' a 5,3 s di giro: ' + v.secs.toFixed(2) + ' s, in testa ' + v.headerSecs + ', ' + v.size + ', audio ' + v.audioSecs.toFixed(2))
   ok(v.secs > 5.3 - (ext === 'mp4' ? 1.3 : 0.6) && v.secs < 5.9, 'reel ' + ext + ': dura ' + v.secs)
   ok(v.size === '720x1280', 'reel ' + ext + ': ' + v.size)

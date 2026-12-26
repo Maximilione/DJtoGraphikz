@@ -47,9 +47,9 @@ const PROBES_PER_MIN = 6
 
 /**
  * 'midi' takes tempo and phase from a MIDI clock, 'prodjlink' from the Pioneer
- * decks on the booth LAN — the two that are not a guess.
+ * decks on the booth LAN, 'stagelinq' from the Denon ones — those that are not a guess.
  */
-export type BpmMode = 'auto' | 'manual' | 'tap' | 'midi' | 'prodjlink'
+export type BpmMode = 'auto' | 'manual' | 'tap' | 'midi' | 'prodjlink' | 'stagelinq'
 
 /** Intervals behind the library's top tempo below which it is a fresh guess, not a reading. */
 export const LIBRARY_MIN_COUNT = 8
@@ -997,7 +997,7 @@ export class AudioAnalyzer {
   /** Has one ever ticked this session? Used to point the user at the mode. */
   sawMidiClock(): boolean { return this.midiClock.seen }
 
-  /** Is a CDJ beating at us right now? */
+  /** Is a player on the network (CDJ or Denon) beating at us right now? */
   hasProLink(): boolean { return this.proLink.read(performance.now()).running }
 
   /** Has one ever? */
@@ -1006,7 +1006,7 @@ export class AudioAnalyzer {
   /** The exact clock the mode follows, if the mode follows one. */
   private externalClock(): MidiClock | ProDjLinkClock | null {
     if (this.bpmMode === 'midi') return this.midiClock
-    if (this.bpmMode === 'prodjlink') return this.proLink
+    if (this.bpmMode === 'prodjlink' || this.bpmMode === 'stagelinq') return this.proLink
     return null
   }
 
@@ -1313,7 +1313,8 @@ export class AudioAnalyzer {
   getEffectiveBpm(): number {
     switch (this.bpmMode) {
       case 'midi':
-      case 'prodjlink': {
+      case 'prodjlink':
+      case 'stagelinq': {
         const c = this.externalClock()!.read(performance.now())
         // A stopped transport keeps the tempo it last sent: a DJ who hits stop
         // between tracks should not watch the visuals fall back to 128.
