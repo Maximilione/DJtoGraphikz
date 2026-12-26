@@ -266,7 +266,7 @@ assert.deepEqual(paramsFromScreen([], 'logo.png'), { opacity: 1, scale: 0.3, off
   }
   globalThis.FileReader = class { readAsDataURL() { this.result = 'data:x'; this.onload() } }
   globalThis.window = { api: { readFile: async () => new Uint8Array(1), librarySave: async name => ({ name, path: '/lib/2-' + name, created: true }) } }
-  for (const [name, clean] of [['logo.png', true], ['LOGO.PNG', true], ['loop.gif', false], ['foto.jpg', false], ['clip.mp4', false]]) {
+  for (const [name, clean] of [['logo.png', true], ['LOGO.PNG', true], ['logo.svg', true], ['foto.webp', false], ['loop.gif', false], ['foto.jpg', false], ['clip.mp4', false]]) {
     const o = await addLibraryOverlay(eng, { name, path: '/lib/' + name })
     assert.equal(o.clean, clean, name + ' dalla libreria')
     assert.equal(libraryPathOf(o.id), '/lib/' + name)
@@ -458,8 +458,8 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
 {
   const files = { '/lib/tex.png': Uint8Array.from([137, 80, 78, 71, 9]), '/lib/logo.png': Uint8Array.from([137, 80, 78, 71, 7]) }
   const library = Object.entries(files).map(([path, b]) => ({ path, size: b.length }))
-  const shader = { ...look('isf'), customShader: 'void main(){}', customImageInputs: ['inputImage', 'mask', 'far'],
-    customImagePaths: { inputImage: '/lib/tex.png', mask: '/lib/logo.png', far: '/elsewhere/x.png' } }
+  const shader = { ...look('isf'), customShader: 'void main(){}', customImageInputs: ['inputImage', 'mask', 'far', 'empty'],
+    customImagePaths: { inputImage: '/lib/tex.png', mask: '/lib/logo.png', far: '/elsewhere/x.png', empty: '' } }
   const seqs = [migrate({ name: 'Shader', steps: [
     { name: 's', preset: shader, hold: 4, overlays: [{ kind: 'image', name: 'logo.png', path: '/lib/logo.png', opacity: 1, scale: 1, offsetX: 0, offsetY: 0 }] },
   ] })]
@@ -471,14 +471,14 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   assert.deepEqual(Object.keys(bundle.media).sort(), ['logo.png', 'tex.png'])
   const p = bundle.sequences[0].steps[0].preset
   assert.deepEqual(p.customImageMedia, { inputImage: 'tex.png', mask: 'logo.png' }, 'nel file lo shader nomina le sue immagini')
-  assert.deepEqual(p.customImagePaths, { far: '/elsewhere/x.png' }, 'resta il percorso solo di quella non inclusa')
+  assert.deepEqual(p.customImagePaths, { far: '/elsewhere/x.png', empty: '' }, 'resta il percorso solo di quella non inclusa')
   assert.equal(bundle.sequences[0].steps[0].overlays[0].media, 'logo.png', 'stessa immagine, stessa chiave della grafica')
 
   const back = unpackSequences(bundle)
   assert.deepEqual([...usedMedia(back.sequences)].sort(), ['logo.png', 'tex.png'], 'le immagini dello shader contano come usate')
   const there = localizeSequences(back.sequences, new Map([['tex.png', 'C:\\lib\\tex.png'], ['logo.png', 'C:\\lib\\logo.png']]), new Set())
   const lp = there.sequences[0].steps[0].preset
-  assert.deepEqual(lp.customImagePaths, { inputImage: 'C:\\lib\\tex.png', mask: 'C:\\lib\\logo.png' }, 'lo shader punta alla libreria locale; il percorso straniero cade')
+  assert.deepEqual(lp.customImagePaths, { inputImage: 'C:\\lib\\tex.png', mask: 'C:\\lib\\logo.png', empty: '' }, 'lo shader punta alla libreria locale; il percorso straniero cade')
   assert.equal(lp.customImageMedia, undefined, 'in storage niente chiavi del file')
   assert.deepEqual([there.repointed, there.kept, there.dropped], [3, 0, 1])
   assert.equal(lp.customShader, 'void main(){}', 'il resto del look intatto')
@@ -487,11 +487,11 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   const evil = unpackSequences({ format: BUNDLE_FORMAT, version: 2, media: {}, sequences: [{ name: 'x', steps: [{ name: 'e', hold: 1,
     preset: { ...look('e'), customImagePaths: { a: '/etc/passwd.png', b: 7, c: '' }, customImageMedia: JSON.parse('{"__proto__":"x.png","d":{"o":1}}') } }] }] })
   const ep = evil.sequences[0].steps[0].preset
-  assert.deepEqual(ep.customImagePaths, { a: '/etc/passwd.png' }, 'solo stringhe non vuote')
+  assert.deepEqual(ep.customImagePaths, { a: '/etc/passwd.png', c: '' }, 'solo stringhe; vuota = nessuna immagine')
   assert.deepEqual(Object.keys(ep.customImageMedia), ['__proto__'], '__proto__ resta una chiave qualunque')
   assert.equal(Object.getPrototypeOf(ep.customImageMedia), Object.prototype)
   const tame = localizeSequences(evil.sequences, new Map(), new Set())
-  assert.equal(tame.sequences[0].steps[0].preset.customImagePaths, undefined, 'nessun percorso del file sopravvive da solo')
+  assert.deepEqual(tame.sequences[0].steps[0].preset.customImagePaths, { c: '' }, 'nessun percorso del file sopravvive da solo')
   assert.equal(tame.dropped, 2)
   // a look without shader pictures goes through untouched
   assert.equal(localizeSequences([migrate({ name: 'y', steps: [{ name: 'p', preset: look('p'), hold: 1 }] })], new Map(), new Set()).sequences[0].steps[0].preset.customImagePaths, undefined)

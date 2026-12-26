@@ -42,8 +42,8 @@ export class VjClips {
     this.muted = false
     if (isRest(from) && phase === 'peak') return this.off(0)   // the drop
     if (this.mode === 'break') {
-      // one clip from the way in, kept while the pause and the build take turns
-      if (phase === 'break' && !isRest(from)) return this.light(deck, SLOW)
+      // one clip from the way in, kept while the pause and the build take turns; scene() changes it when it is long
+      if (phase === 'break' && !isRest(from)) { this.scenes = 0; return this.light(deck, SLOW) }
       return isRest(phase) ? null : this.off(SLOW)
     }
     return phase === 'build' ? this.off(SOFT) : null
@@ -51,6 +51,13 @@ export class VjClips {
 
   /** A scene has just gone on air */
   scene(phase: Phase, seconds: number, deck: ClipDeck): ClipMove | null {
+    if (this.mode === 'break') {
+      if (phase !== 'break' || this.muted) return null
+      if (this.lit === null) { this.scenes = 1; return this.light(deck, SLOW) }
+      // a pause can last the whole night (Ambient): one scene without, then the next clip. The only one there is stays
+      if (++this.scenes < EVERY || !deck?.paths.some(p => p !== this.lit && !this.bad.has(p))) return null
+      return this.off(SLOW)
+    }
     if (this.mode !== 'scenes') return null
     const off = this.off(seconds)
     this.scenes++

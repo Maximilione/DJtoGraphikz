@@ -155,6 +155,22 @@ check('idle: una scelta fatta nel silenzio e\' quella che si salva', () => {
   r.eng.setEffect('plasma')
   assert.equal(r.disk().activeEffect, 'plasma')
 })
+check('idle: a volume basso la scelta a mano nel silenzio non sospende la pausa per sempre', () => {
+  const quiet = (r, n) => { for (let i = 0; i < n; i++) { r.play(150, true); r.play(250, false) } }   // the gate shuts between two kicks
+  const r = rig()
+  r.play(12500, false); r.eng.setEffect('plasma')
+  quiet(r, 25); r.play(12500, false)
+  assert.equal(r.s.effect, 'caustics')
+  const k = rig()   // under 8 s of it, or knocks: the pick stays
+  k.play(12500, false); k.eng.setEffect('plasma')
+  quiet(k, 15); k.play(12500, false)
+  for (let i = 0; i < 20; i++) { k.play(50, true); k.play(1000, false) }
+  k.play(12500, false)
+  assert.equal(k.s.effect, 'plasma')
+  const g = rig()   // picked in the first gap after the music: the silence that follows does not end the hold
+  g.play(10000, true); g.play(300, false); g.eng.setEffect('plasma'); g.play(15000, false)
+  assert.equal(g.s.effect, 'plasma')
+})
 check('brano demo: un rumore nel microfono non conta come musica, otto secondi di fila si\'', () => {
   const r = rig()
   for (let i = 0; i < 20; i++) { r.play(50, true); r.play(1000, false) }   // knocks

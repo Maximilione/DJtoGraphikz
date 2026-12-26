@@ -448,6 +448,22 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
     undo[0]()
     assert.equal(btn.textContent, 'NON MOSTRARLO PIÙ')
   })
+  check('pagina: clip dell\'Auto VJ in onda, la testata e «NON MOSTRARLO PIÙ» dicono l\'effetto sotto', () => {
+    const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+    const cutFn = name => new RegExp(`^function ${name}\\([\\s\\S]*?}\\n?$`, 'm').exec(page)[0]
+    const line = name => page.split('\n').find(l => l.startsWith(`function ${name}(`))
+    const block = name => new RegExp(`^function ${name}\\([\\s\\S]*?\\n}$`, 'm').exec(page)[0]
+    const on = [], sent = [], local = { vjFx: 'plasma', clip: true }, defs = { effects: [{ id: 'plasma', label: 'Plasma' }] }
+    const btn = { textContent: 'NON MOSTRARLO PIÙ', classList: { add() {}, remove() {}, contains: () => false }, addEventListener: (_t, fn, capture) => { capture ? on.unshift(fn) : on.push(fn) } }
+    const { onWall, wireExclude } = new Function('local', 'defs', 'cmd', 'setTimeout', `${block('fxLabel')}\n${line('postLabelFx')}\n${line('onWall')}\n${block('arm')}\n${block('wireExclude')}\nreturn { onWall, wireExclude }`)(
+      local, defs, c => { sent.push(c); return { then() {} } }, () => 0)
+    assert.equal(onWall({ activeEffect: 'plasma', clipShow: { on: true } }), 'clip su Plasma')
+    for (const clipShow of [undefined, null, { on: false }]) assert.equal(onWall({ activeEffect: 'plasma', clipShow }), 'Plasma')
+    wireExclude(btn)
+    for (const fn of on) fn.call(btn, {})
+    assert.deepEqual([btn.textContent, sent], ['TOGLIERE PLASMA? È SOTTO LA CLIP', []])
+    assert.ok(page.includes("setText($('wname'), onWall(e))") && page.includes('local.clip = !!(e.clipShow && e.clipShow.on)'))
+  })
   // ---- signs and logos from the phone: App's dispatchCmd over the real phoneOverlays and overlayLibrary ----
   check('scritta dal telefono: ripulita, da 1 a 60 caratteri; l\'HTML resta testo', () => {
     const t = text => val('overlayText', { text })?.text
@@ -722,6 +738,7 @@ check('stato per il telefono: nessun percorso locale, nessun sorgente shader, ni
   assert.equal(st.brightness, 0.8)
   assert.equal(JSON.stringify(raw), frozen, 'lo snapshot del motore non viene toccato: e\' quello che va alle uscite')
 })
+check('stato per il telefono: porta la clip dell\'Auto VJ', () => assert.deepEqual(phoneState({ activeEffect: 'plasma', clipShow: { on: true } }).clipShow, { on: true }))
 check('stato per il telefono: solo i parametri dell\'effetto in onda e dello shader custom', () => {
   const ep = { plasma: { a: { value: 1 } }, tunnel: { b: { value: 2 } }, __custom__: { c: { value: 3 } } }
   const st = phoneState({ activeEffect: 'plasma', effectParams: ep })

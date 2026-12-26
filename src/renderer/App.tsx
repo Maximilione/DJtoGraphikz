@@ -680,9 +680,9 @@ export function App() {
     let lastFx: string | null = null        // look seen last frame, or put up by the idle itself
     let idleFx: EffectId | null = null      // effect the idle itself faded to
     let userHold = false
+    // The gate shuts between two kicks of a quiet track: only a longer gap starts the count again.
     let musicSince = -1
     // The same from a real input only, for the demo track: a word or a door is not music.
-    // The gate shuts between two kicks of a quiet track: only a longer gap starts the count again.
     let inputSince = -1
     const KICK_GAP_MS = 800
     const fadeTo = (effect: EffectId, seconds: number) => {
@@ -720,9 +720,11 @@ export function App() {
       try {
         const heardAt = performance.now()
         const input = eng.audioAnalyzer.getSourceKind() === 'device'
-        if (!input || heardAt - lastSoundRef.current > KICK_GAP_MS) inputSince = -1
+        if (heardAt - lastSoundRef.current > KICK_GAP_MS) musicSince = inputSince = -1
+        if (!input) inputSince = -1
         if (energyRaw > 0) {
           lastSoundRef.current = heardAt
+          if (musicSince < 0) musicSince = heardAt
           if (input && inputSince < 0) inputSince = heardAt
           if (input && heardAt - inputSince >= MUSIC_MS) heardInputRef.current = true
         }
@@ -735,13 +737,11 @@ export function App() {
         // must not count the moment the Auto VJ is switched off.
         // lastFx is forgotten too: effects changed meanwhile by the Auto VJ/sequence are not a hand pick (N5).
         if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; lastFx = null; return }
-        const nowMs = performance.now()
         // a pick waiting for the beat counts from the click, not from when it goes on air
         const cur = eng.getPendingEffect() ?? onAir()
         if (lastFx !== null && cur !== lastFx) { userHold = true; idleBeforeRef.current = null }
         lastFx = cur
-        musicSince = energyRaw > 0 ? (musicSince < 0 ? nowMs : musicSince) : -1
-        if (userHold && musicSince >= 0 && nowMs - musicSince >= MUSIC_MS) userHold = false
+        if (userHold && energyRaw > 0 && heardAt - musicSince >= MUSIC_MS) userHold = false
         if (userHold) { idle.reset(); return }
         const ev = idle.update(energyRaw > 0, performance.now())
         if (ev) window.api?.logToFile?.('idle', `[Idle] ${ev} effect=${eng.getCurrentEffect()}`)

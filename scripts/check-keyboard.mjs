@@ -240,6 +240,31 @@ try {
   await key('Enter'); await sleep(200)
   ok('Annulla: il look torna e il fuoco è su di lui', (await bank())[0] === 'L1' && await at(`el.matches('.look-hit') && el.title.startsWith('L1 ')`))
 
+  await reach('look, Rinomina', '.look-edit')
+  await key('Enter'); await until('campo del nome', `!!document.querySelector('.look-rename')`)
+  await key('Enter'); await sleep(200)
+  ok('Rinomina: Invio conferma, il fuoco torna sul look e non lo richiama', await at(`el.matches('.look-hit') && el.title.startsWith('L1 ')`) && await js(`!document.querySelector('.look-slot.last')`))
+  await reach('look, di nuovo Rinomina', '.look-edit')
+  await key('Enter'); await until('campo del nome', `!!document.querySelector('.look-rename')`)
+  await key('Escape'); await sleep(200)
+  ok('Rinomina: Esc annulla e il fuoco torna sul look', await at(`el.matches('.look-hit') && el.title.startsWith('L1 ')`))
+
+  // two saves over the same slot in a row share one toast: its Annulla goes back to the first look
+  await reload('3b', 'l => { l[0].preset.prova = 1 }')
+  const first = () => js(`JSON.parse(localStorage.getItem('djtographikz-looks'))[0].preset.prova === 1`)
+  for (let i = 0; i < 2; i++) { await js(`document.querySelector('.look-hit').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true, detail: 1 }))`); await sleep(400) }
+  ok('due sovrascritture di fila: un avviso solo', !await first() && await js(`document.querySelectorAll('.toast button').length === 1`))
+  await js(`document.querySelector('.toast button').click()`); await sleep(200)
+  ok('due sovrascritture di fila: Annulla riporta il look di partenza al suo posto', await first())
+  // further apart each save has its own toast: the older Annulla must not erase the look saved last
+  await reload('3c', 'l => { l[0].preset.prova = 1; l[5] = null }')
+  const slot = i => js(`JSON.stringify(JSON.parse(localStorage.getItem('djtographikz-looks'))[${i}]?.preset ?? null)`)
+  for (let i = 0; i < 2; i++) { if (i) await sleep(1700); await js(`document.querySelector('.look-hit').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true, detail: 1 }))`); await sleep(400) }
+  const newest = await slot(0)
+  ok('due sovrascritture distanti: due avvisi', !await first() && await js(`document.querySelectorAll('.toast button').length === 2`))
+  await js(`document.querySelector('.toast button').click()`); await sleep(200)
+  ok('due sovrascritture distanti: il primo Annulla non tocca l\'ultimo look, quello di partenza va nello slot libero', await slot(0) === newest && JSON.parse(await slot(5))?.prova === 1)
+
   const vjOn = `[...document.querySelectorAll('.row-item')].find(b => /Auto VJ/.test(b.textContent)).ariaPressed === 'true'`
   await reload(4, 'l => { l[0] = null }')
   await js(`${vjOn} || [...document.querySelectorAll('.row-item')].find(b => /Auto VJ/.test(b.textContent)).click()`)

@@ -162,17 +162,18 @@ function cleanOverlay(o: unknown): StepOverlay | null {
   return ov
 }
 
-/** A name → string map out of somebody's file, or undefined; own keys only, so `__proto__` stays a plain key */
-function strMap(v: unknown): Record<string, string> | undefined {
+/** A name → string map out of somebody's file, or undefined; own keys only, so `__proto__` stays a plain key.
+ *  `empty`: '' stays, in a look's paths it means no picture for that input */
+function strMap(v: unknown, empty = false): Record<string, string> | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
-  const entries = Object.entries(v).filter(([, x]) => typeof x === 'string' && x)
+  const entries = Object.entries(v).filter(([, x]) => typeof x === 'string' && (x || empty))
   return entries.length ? Object.fromEntries(entries) : undefined
 }
 
 /** A step's look with its shader pictures (N7) reduced to plain strings */
 function cleanPreset(p: Preset): Preset {
   const { customImagePaths, customImageMedia, ...rest } = p
-  const paths = strMap(customImagePaths), media = strMap(customImageMedia)
+  const paths = strMap(customImagePaths, true), media = strMap(customImageMedia)
   return { ...rest, ...(paths ? { customImagePaths: paths } : {}), ...(media ? { customImageMedia: media } : {}) }
 }
 
@@ -383,7 +384,7 @@ export async function packSequences(
   for (const seq of seqs) for (const step of seq.steps) {
     for (const ov of step.overlays ?? []) if (ov.kind !== 'text' && ov.path && !ov.dataUrl) want(ov.path, ov.name)
     // the custom shader's pictures (N7): same library files, same media table
-    for (const path of Object.values(step.preset.customImagePaths ?? {})) want(path, fileName(path))
+    for (const path of Object.values(step.preset.customImagePaths ?? {})) if (path) want(path, fileName(path))
   }
 
   // keyed by path, not by name: two different files called logo.png used to
@@ -548,7 +549,9 @@ export function localizeSequences(
       if (here) { paths.set(input, here); repointed++ }
     }
     for (const [input, path] of Object.entries(customImagePaths ?? {})) {
-      if (!paths.has(input) && library.has(path)) { paths.set(input, path); kept++ }
+      if (paths.has(input)) continue
+      if (!path) paths.set(input, '')
+      else if (library.has(path)) { paths.set(input, path); kept++ }
     }
     dropped += new Set([...Object.keys(customImageMedia ?? {}), ...Object.keys(customImagePaths ?? {})]).size - paths.size
     return paths.size ? { ...rest, customImagePaths: Object.fromEntries(paths) } : rest

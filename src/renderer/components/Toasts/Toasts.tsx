@@ -75,15 +75,17 @@ function remove(id: number) {
 // COLLAPSE_MS updates the existing toast in place instead of stacking.
 // action (U3.4): shows an underlined button, toast becomes clickable and
 // lives 5s instead of 2.5s.
-export function pushToast(msg: string, key = msg, action?: ToastAction, level: ToastLevel = 'info') {
+// Returns true when the toast kept the action it had: `action` is not offered.
+export function pushToast(msg: string, key = msg, action?: ToastAction, level: ToastLevel = 'info'): boolean {
   const now = Date.now()
   const existing = toasts.find(t => t.key === key && now - t.ts < COLLAPSE_MS)
+  const kept = !!(action && existing?.action)
   if (existing) {
     existing.msg = msg
     existing.ts = now
     // the first way back is the one to the original: a double click offered to
     // undo only the second. A toast with no action still takes it away.
-    existing.action = action && existing.action ? existing.action : action
+    if (!kept) existing.action = action
     if (!action) held.delete(existing.id)   // no button left to reach
     existing.level = level
     arm(existing)
@@ -100,6 +102,7 @@ export function pushToast(msg: string, key = msg, action?: ToastAction, level: T
     arm(t)
   }
   listener?.(toasts)
+  return kept
 }
 
 export function Toasts() {
