@@ -42,6 +42,10 @@ function sseFeed(): Feed {
 const api: Feed = window.api ?? sseFeed()
 
 const canvas = document.getElementById('output-canvas') as HTMLCanvasElement
+// Without a GPU context (driver just gone) the constructor throws and nothing
+// below runs: until it is through, the ping must read the context as lost, or
+// main takes this black window for a healthy one.
+;(window as any)['djgContextLost'] = () => true
 const engine = new Engine(canvas, { remote: true })
 engine.start()
 // Main's liveness ping reads this. Quoted: the packaged renderer is obfuscated

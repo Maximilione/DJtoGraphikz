@@ -378,7 +378,7 @@ function pingOutputs() {
       if (now - (lostKills.get(o.id)?.at ?? now) > LOST_KILL_FORGET_MS) lostKills.delete(o.id)
       hangOver(o)
     }
-    // set by output-main; missing (page still starting) = not lost
+    // set by output-main before anything can fail there; true also when the engine never started
     wc.executeJavaScript(`window['djgContextLost']?.() === true`).then(back, () => back())
   }
 }

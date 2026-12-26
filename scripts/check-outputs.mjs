@@ -480,4 +480,18 @@ await checkMain('main: un\'uscita tolta mentre aspetta di ripartire non si riapr
   assert.deepEqual(r.on(), [2])
 })
 
+await checkMain('main: l\'uscita senza contesto GPU all\'avvio risulta persa, non sana', async () => {
+  const js = (await build({
+    entryPoints: [join(REPO, 'src/renderer/output-main.ts')],
+    bundle: true, format: 'cjs', write: false, platform: 'browser', logLevel: 'error',
+    plugins: [{ name: 'gpu', setup(b) {
+      b.onResolve({ filter: /engine\/Engine$/ }, () => ({ path: 'x', namespace: 'gpu' }))
+      b.onLoad({ filter: /.*/, namespace: 'gpu' }, () => ({ contents: 'export class Engine { constructor() { throw new Error("Error creating WebGL context.") } }' }))
+    } }],
+  })).outputFiles[0].text
+  const window = { api: {}, addEventListener() {} }
+  assert.throws(() => new Function('window', 'document', js)(window, { getElementById: () => ({}) }), /WebGL context/)
+  assert.equal(window['djgContextLost']?.(), true)
+})
+
 console.log(`\n${checks} controlli passati`)
