@@ -298,6 +298,9 @@ export async function writeIsfFile(dir: string, name: string, source: string): P
   throw new Error('troppi shader con lo stesso nome')
 }
 
+/** Not the `__MACOSX/._Name.fs` a zip made on a Mac carries beside every file */
+const isShader = (n: string) => /\.(fs|frag|glsl)$/i.test(n) && !basename(n).startsWith('.')
+
 function stripIsfExt(name: string): string {
   return safeName(name).replace(/\.(fs|frag|glsl)$/i, '').trim() || 'shader'
 }
@@ -346,7 +349,7 @@ export function setupIpcHandlers(
   // ISF folder: every generator dropped in ~/.djtographikz/isf becomes an effect
   // One unreadable file no longer fails the whole list: it is skipped
   ipcMain.handle('isf:list', async () => {
-    const files = (await readdir(ISF_DIR)).filter(f => /\.(fs|frag|glsl)$/i.test(f))
+    const files = (await readdir(ISF_DIR)).filter(f => isShader(f))
     const all = await Promise.all(files.map(async f => {
       try { return { name: f.replace(/\.(fs|frag|glsl)$/i, ''), source: await readFile(join(ISF_DIR, f), 'utf-8') } }
       catch { return null }
@@ -438,7 +441,6 @@ export function setupIpcHandlers(
     })
     if (r.canceled) return []
     const imported: { name: string; source: string }[] = []
-    const isShader = (n: string) => /\.(fs|frag|glsl)$/i.test(n)
     // per file: one broken zip skips itself, not the others picked with it
     for (const fp of r.filePaths) {
       try {
@@ -510,7 +512,8 @@ export function setupIpcHandlers(
     const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
     if (result.canceled || !result.filePaths[0]) return null
     const dir = result.filePaths[0]
-    const files = readdirSync(dir)
+    // no dotfiles: on exFAT macOS writes a `._frame.png` beside every frame, and they sort first
+    const files = readdirSync(dir).filter(f => !f.startsWith('.'))
     const native = files.filter(f => SEQ_RE.test(f))
     const foreign = files.filter(f => SEQ_CONVERT_RE.test(f))
     const name = basename(dir)

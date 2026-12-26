@@ -448,6 +448,23 @@ await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le carte
   assert.ok(paths[0].startsWith(seqDir) && existsSync(paths[0]), paths[0])
 })
 
+await check('file ._ di macOS: né tra i fotogrammi di una sequenza né tra gli shader', async () => {
+  const src = join(TMP, 'chiavetta')
+  mkdirSync(src)
+  for (const f of ['._f_1.png', '._f_2.png', 'f_1.png', 'f_2.png']) writeFileSync(join(src, f), '')
+  picked = [src]
+  assert.deepEqual((await ipc['asset:pick-sequence']()).paths, [join(src, 'f_1.png'), join(src, 'f_2.png')])
+
+  const isf = join(HOME, '.djtographikz', 'isf')
+  const pack = join(TMP, 'mac.zip')
+  writeFileSync(pack, zip([{ name: 'w/Nebbia.fs', data: Buffer.from('nebbia') }, { name: '__MACOSX/w/._Nebbia.fs', data: Buffer.from('x') }]))
+  picked = [pack]
+  await ipc['isf:import-file']()
+  assert.deepEqual(readdirSync(isf), ['Nebbia.fs'])
+  writeFileSync(join(isf, '._Vecchio.fs'), 'x')   // left by an earlier version
+  assert.deepEqual((await ipc['isf:list']()).map(f => f.name), ['Nebbia'])
+})
+
 await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo stesso zip', async () => {
   const isf = join(HOME, '.djtographikz', 'isf')
   mkdirSync(isf, { recursive: true })
