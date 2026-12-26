@@ -846,6 +846,8 @@ export class Engine {
   // Per-effect parameters (speed/reactivity + custom shader uniforms), audio-mappable
   private paramState: Record<string, Record<string, ParamState>> = {}
   private customParamDefs: EffectParam[] = []
+  /** Output window: the source this GPU refused. It rides every snapshot, and each retry is a full compile */
+  private rejectedShader = ''
   private customImageInputs: string[] = []
   /** dataURL per image input — rides the snapshot so the output window matches */
   private customImages: Record<string, string> = {}
@@ -1226,6 +1228,7 @@ export class Engine {
     canvas.addEventListener('webglcontextrestored', () => {
       console.warn('[Engine] WebGL context restored')
       this.renderer.resetState()
+      this.rejectedShader = ''
       // every render target came back empty: a simulation must seed itself
       // again (uFrame 0), and the frozen frame is gone — holding it would
       // hold black. On the output window the next snapshot freezes it again.
@@ -2963,8 +2966,12 @@ export class Engine {
     if (state.customShader) {
       // Recompile only when the source actually changed — the shader now
       // rides every snapshot, and validation renders are not free
-      if (!this.hasCustomShader(state.customShader, state.customParams)) {
-        this.setCustomShader(state.customShader, state.customParams || [], state.customImageInputs || [])
+      if (state.customShader !== this.rejectedShader) {
+        this.rejectedShader = ''
+        if (!this.hasCustomShader(state.customShader, state.customParams)
+          && !this.setCustomShader(state.customShader, state.customParams || [], state.customImageInputs || [])) {
+          this.rejectedShader = state.customShader
+        }
       }
       if (state.customImages) {
         for (const [n, d] of Object.entries(state.customImages)) {
@@ -2972,6 +2979,7 @@ export class Engine {
         }
       }
     } else {
+      this.rejectedShader = ''
       // Transition params always come from the control window
       if (state.transition) this.transitionType = state.transition.type
       this.transitionDuration = state.transition ? state.transition.duration : 0

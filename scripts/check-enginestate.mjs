@@ -415,6 +415,16 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.applyPreset(narrow)
     ok(eng.getParamDefs().find((p: any) => p.key === 'zoom').max === 1, 'il look non riporta i suoi limiti')
 
+    // --- a shader this output's GPU refuses: one attempt, not one per snapshot, and one more when it comes back
+    const refused = { ...structuredClone(eng.stateSnapshot()), customShader: 'void main() { rotto ' }
+    toOut(); builds = 0
+    for (let i = 0; i < 5; i++) out3.applyRemoteState(refused)
+    ok(builds === 1 && out3.isUsingCustomShader(), 'shader rifiutato dall\\'uscita: ' + builds + ' compilazioni in 5 stati')
+    toOut(); out3.applyRemoteState(refused)
+    ok(builds === 2, 'shader rifiutato e poi riscelto: ' + builds + ' compilazioni, attese 2')
+    out3.applyRemoteState({ ...refused, customShader: undefined }); out3.applyRemoteState(refused)
+    ok(builds === 3, 'shader rifiutato, effetto di serie, di nuovo lui: ' + builds + ' compilazioni, attese 3')
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0
