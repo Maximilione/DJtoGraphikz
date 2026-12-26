@@ -75,6 +75,22 @@ check('learn: pulsante, asse lontano dalla base, non il rumore', () => {
   assert.equal(bindingKey({ kind: 'btn', num: 3 }), 'btn:3')
 })
 
+check('asse come pulsante: scatta a 0.75, una volta, e si rilascia', () => {
+  const t = new GamepadTracker()
+  const at = a => t.poll(0, fr([], [a])).map(e => [e.pressed, e.released])[0]
+  at(0)
+  assert.deepEqual(at(0.4), [false, false]); assert.deepEqual(at(0.9), [true, false])
+  assert.deepEqual(at(1), [false, false]); assert.deepEqual(at(0), [false, true])
+})
+check("learn di un trigger: l'asse si prende solo oltre la soglia, mai verso -1", () => {
+  const t = new GamepadTracker()
+  t.poll(0, fr([], [-1, 0]))
+  const learn = (...axes) => { const f = fr([], axes); return t.learnCandidate(0, f, t.poll(0, f), true) }
+  assert.equal(learn(0.1, 0), null, 'a meta\' corsa il resto farebbe scattare il comando')
+  assert.equal(learn(0.1, -1), null)
+  assert.deepEqual(learn(1, -1), { kind: 'axis', num: 0 })
+})
+
 // --- a look held on a pad: letting go gives back the look AND what the command itself
 // switched off (the Auto VJ). dispatch returns that way back; without one, only the look.
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {

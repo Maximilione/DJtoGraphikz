@@ -76,7 +76,8 @@ class GamepadEngine {
         const events = this.tracker.poll(p.index, f)
         if (!events.length) continue
         if (this.learnTarget) {
-          const b = this.tracker.learnCandidate(p.index, f, events)
+          const target = MIDI_TARGETS.find(t => t.id === this.learnTarget)
+          const b = this.tracker.learnCandidate(p.index, f, events, !!target && isTrigger(target))
           if (b) {
             this.bindings[this.learnTarget] = b
             this.learnTarget = null
