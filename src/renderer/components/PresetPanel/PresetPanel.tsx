@@ -6,11 +6,12 @@ import { presetShapeOk } from '@engine/EffectParams'
 import { loadLooks, makeThumb, type SavedLook } from '../../looks'
 import {
   migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval, indexAfterInsert,
-  packSequences, readBundle, usedMedia, localizeSequences, nextTask, MEDIA_CAP_BYTES, BUNDLE_FILE_CAP_BYTES, type LibraryFile,
+  packSequences, readBundle, usedMedia, localizeSequences, missingImages, nextTask, MEDIA_CAP_BYTES, BUNDLE_FILE_CAP_BYTES, type LibraryFile,
   usesHold, HOLD_LIMITS, MODE_LABELS, type Sequence, type SequenceStep, type SequenceMode, type StepOverlay,
 } from './sequences'
 import { readStepImage, reportMissingGraphic, type SequencePlayer } from './useSequencePlayer'
 import { PluginPanel } from './PluginPanel'
+import { applyPresetChecked } from './pluginApply'
 import { enterStep, clearStepOverlays, paramsFromScreen } from './sequencePlayer'
 import { IMAGE_RE, type LibraryItem } from '../OverlayPanel/OverlayPanel'
 import { pushToast } from '../Toasts/Toasts'
@@ -137,9 +138,8 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   // refused by the engine: that is a toast, not a dead panel
   const applyPreset = useCallback((preset: Preset) => {
     if (!engine) return
-    onManual?.()   // before: letting go puts back the user's Intensity and camera push
-    try { engine.applyPreset(preset) }
-    catch (e) { pushToast(`Preset non applicabile: ${(e as Error).message}`, 'preset-apply', undefined, 'err') }
+    const error = applyPresetChecked(engine, preset, onManual)
+    if (error) pushToast(`Preset non applicabile: ${error}`, 'preset-apply', undefined, 'err')
   }, [engine, onManual])
 
   // Delete preset
@@ -164,6 +164,8 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   // Export all presets as JSON file
   const exportPresets = useCallback(() => {
     saveBlob(new Blob([JSON.stringify(presets, null, 2)], { type: 'application/json' }), 'djtographikz-presets.json')
+    const n = missingImages(presets, new Set())
+    if (n) pushToast(`Preset esportati; ${n} con immagini non incluse nel file: per portarle con sé, esportali in una scaletta`, 'preset-export', undefined, 'err')
   }, [presets])
 
   // Import presets from JSON file
@@ -186,11 +188,14 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
         pushToast('Nessun preset valido nel file', 'preset-import', undefined, 'err')
         return
       }
+      // a library that cannot be read costs the warning, not the import
+      const library: LibraryFile[] | null = await window.api.libraryList().catch(() => null)
+      const noImage = library ? missingImages(ok, new Set(library.map(f => f.path))) : 0
       const merged = [...presetsRef.current, ...ok]
       if (!savePresetsToStorage(merged)) return
       setPresets(merged)
       const skipped = (Array.isArray(raw) ? raw.length : 0) - ok.length
-      pushToast(`${ok.length} preset importati${skipped ? ` (${skipped} scartati)` : ''}`, 'preset-import', undefined, 'ok')
+      pushToast(`${ok.length} preset importati${skipped ? ` (${skipped} scartati)` : ''}${noImage ? `; ${noImage} con immagini che qui mancano` : ''}`, 'preset-import', undefined, noImage ? 'err' : 'ok')
     }
     input.click()
   }, [])
@@ -468,7 +473,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
       const created: string[] = []
       try {
         pushToast('Importazione: lettura del file…', 'seq-import')
-        const { sequences: imported, media, refused } = await unpackInWorker(file)
+        const { sequences: imported, media, refused, badSteps } = await unpackInWorker(file)
         if (!imported.length) {
           pushToast('Nessuna scaletta nel file', 'seq-import', undefined, 'err')
           return
@@ -505,9 +510,10 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
           local.repointed ? `${local.repointed} grafiche ripristinate dal file` : '',
           local.kept ? `${local.kept} già nella libreria` : '',
           local.dropped ? `${local.dropped} grafiche scartate (non incluse nel file, o con un percorso fuori dalla libreria)` : '',
+          badSteps ? `${badSteps} passi scartati (non validi)` : '',
           lost ? `${lost} file rifiutati (non immagini, oltre ${MEDIA_CAP_MB} MB o non salvabili)` : '',
         ].filter(Boolean)
-        pushToast(`${imported.length} scalette importate${notes.length ? `: ${notes.join('; ')}` : ''}`, 'seq-import', undefined, local.dropped || lost ? 'err' : 'ok')
+        pushToast(`${imported.length} scalette importate${notes.length ? `: ${notes.join('; ')}` : ''}`, 'seq-import', undefined, local.dropped || badSteps || lost ? 'err' : 'ok')
       } catch {
         for (const name of created) await window.api.libraryDelete(name).catch(() => {})
         pushToast('File non leggibile', 'seq-import', undefined, 'err')

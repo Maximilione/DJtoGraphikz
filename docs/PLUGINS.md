@@ -16,7 +16,7 @@ Dal pannello **Preset & Scalette > Plugin**: elenco, attiva/spegni (un plugin nu
 | `description` | string | opzionale, max 300 |
 | `effects` | lista | `{ id, name, file, description? }` — `file`: `.fs` `.frag` `.glsl`, ISF (generator) con header `/*{...}*/` che dichiara i parametri |
 | `palettes` | lista | `{ id, name (max 14), colors: [3 x "#rrggbb"] }` |
-| `presets` | lista | `{ id, file }` — JSON di un preset, stesso formato dell'export Preset |
+| `presets` | lista | `{ id, file }` — JSON di un preset (o lista: il primo), stesso formato dell'export Preset |
 | `sequences` | lista | `{ id, file }` — JSON di una scaletta (o lista: la prima), come `docs/scalette/live-4h.json` |
 | `mappings` | lista | `{ effect, params: { <param>: { source, depth, lfoRate?, value? } } }` — mapping consigliati, applicati quando scegli l'effetto. `effect` e' l'id locale di un effetto dello stesso plugin; `source`: `none bass mid high energy beat lfo-sine lfo-saw lfo-square`; `depth` -1..1; `lfoRate` 0.25..64 |
 
