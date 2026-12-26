@@ -884,6 +884,9 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     // no file protocol here: a src that "loads" is a stream
     Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...srcOf, set(this: HTMLMediaElement) { this.srcObject = streamOf() } })
     try {
+      const back = await eng.addVideoOverlay('torna', { kind: 'video', path: '/x/a.mp4' }, undefined, { scale: 0.4, visible: false, blend: 'screen', fade: 0 })
+      ok(String([back.opacity, back.scale, back.visible, back.blend, back.fade]) === '1,0.4,false,screen,0', 'video ripreso nato diverso: ' + [back.opacity, back.scale, back.visible, back.blend, back.fade])
+      eng.removeOverlay(back.id)
       for (const source of [{ kind: 'webcam' }, { kind: 'video', path: '/x/a.mp4' }]) {
         const o = await eng.addVideoOverlay('sorgente', source)
         if (source.kind === 'webcam') ok(asked.width?.ideal === 1920 && asked.height?.ideal === 1080 && !('deviceId' in asked), 'webcam aperta senza chiedere il 1080p ' + JSON.stringify(asked))

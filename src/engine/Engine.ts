@@ -321,7 +321,7 @@ export interface OverlayItem {
 }
 
 /** Values an overlay is born with: set later, the outputs would paint the defaults first */
-export type OverlayInit = Partial<Pick<OverlayItem, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'gifSync' | 'blend' | 'clean' | 'overBlack'>>
+export type OverlayInit = Partial<Pick<OverlayItem, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'gifSync' | 'blend' | 'clean' | 'overBlack' | 'visible' | 'displace' | 'fade'>>
 
 export type EffectId =
   | 'tunnel' | 'kaleidoscope' | 'warp' | 'plasma' | 'matrix' | 'voronoi'
@@ -3561,10 +3561,10 @@ export class Engine {
       scale: init?.scale ?? 0.3,
       offsetX: init?.offsetX ?? 0,
       offsetY: init?.offsetY ?? 0,
-      visible: true,
+      visible: init?.visible ?? true,
       gifSync: init?.gifSync ?? 'beat',
-      displace: 0,
-      blend: init?.blend, clean: init?.clean, overBlack: init?.overBlack,
+      displace: init?.displace ?? 0,
+      blend: init?.blend, clean: init?.clean, overBlack: init?.overBlack, fade: init?.fade,
       _aspect: aspect,
       _texture: texture,
       _isGif: isGif,
@@ -3582,7 +3582,7 @@ export class Engine {
           id, name, dataUrl, opacity: overlay.opacity,
           scale: overlay.scale, offsetX: overlay.offsetX, offsetY: overlay.offsetY,
           visible: overlay.visible, gifSync: overlay.gifSync, displace: overlay.displace,
-          blend: overlay.blend, clean: overlay.clean, overBlack: overlay.overBlack,
+          blend: overlay.blend, clean: overlay.clean, overBlack: overlay.overBlack, fade: overlay.fade,
         })
       } catch (_) {}
     }
@@ -3597,7 +3597,8 @@ export class Engine {
   async addVideoOverlay(
     name: string,
     source: { kind: 'video'; path: string } | { kind: 'webcam'; deviceId?: string },
-    existingId?: string
+    existingId?: string,
+    init?: OverlayInit
   ): Promise<OverlayItem> {
     const id = existingId || `overlay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const video = document.createElement('video')
@@ -3640,6 +3641,7 @@ export class Engine {
       id, name, dataUrl: '',
       opacity: 1.0, scale: 1.0, offsetX: 0, offsetY: 0,
       visible: true, gifSync: 'free', displace: 0,
+      ...init,
       source,
       _aspect: video.videoWidth / video.videoHeight || 1,
       _texture: texture,
@@ -3653,6 +3655,7 @@ export class Engine {
         window.api?.sendOverlayAdd({
           id, name, dataUrl: '', opacity: overlay.opacity, scale: overlay.scale,
           offsetX: overlay.offsetX, offsetY: overlay.offsetY, visible: overlay.visible,
+          blend: overlay.blend, clean: overlay.clean, overBlack: overlay.overBlack, fade: overlay.fade,
           gifSync: overlay.gifSync, displace: overlay.displace, source,
         })
       } catch (_) {}
@@ -3765,8 +3768,8 @@ export class Engine {
       id, name: text, dataUrl: '',
       opacity: init?.opacity ?? 1.0, scale: Math.min(init?.scale ?? 0.3, widest),
       offsetX: init?.offsetX ?? 0, offsetY: init?.offsetY ?? 0,
-      visible: true, gifSync: init?.gifSync ?? 'free', displace: 0,
-      blend: init?.blend, clean: init?.clean, overBlack: init?.overBlack,
+      visible: init?.visible ?? true, gifSync: init?.gifSync ?? 'free', displace: init?.displace ?? 0,
+      blend: init?.blend, clean: init?.clean, overBlack: init?.overBlack, fade: init?.fade,
       source,
       _aspect: w / h,
       _texture: texture,
@@ -3778,7 +3781,7 @@ export class Engine {
         window.api?.sendOverlayAdd({
           id, name: text, dataUrl: '', opacity: overlay.opacity, scale: overlay.scale,
           offsetX: overlay.offsetX, offsetY: overlay.offsetY, visible: overlay.visible,
-          blend: overlay.blend, clean: overlay.clean, overBlack: overlay.overBlack,
+          blend: overlay.blend, clean: overlay.clean, overBlack: overlay.overBlack, fade: overlay.fade,
           gifSync: overlay.gifSync, displace: overlay.displace, source,
         })
       } catch (_) {}
