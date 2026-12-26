@@ -284,6 +284,19 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setBlackout(false); eng.renderFrame()
     ok(!deckLit(), 'rilascio del BLACK: torna il fotogramma vecchio del deck B')
 
+    // --- a look remembers whether deck B was on the effect or on the clips
+    { const onClip = eng.createPreset('clip')
+      eng.setVideoDeck({ enabled: false })
+      const onEffect = eng.createPreset('effetto')
+      eng.applyPreset(onClip)
+      ok(eng.getVideoDeck().enabled && eng.getVideoDeck().clips.length === 2, 'look salvato in Video richiamato in Effetto')
+      eng.applyPreset(onEffect)
+      ok(!eng.getVideoDeck().enabled, 'look salvato in Effetto richiamato in Video')
+      eng.setVideoDeck({ enabled: true })
+      const { deckBVideo, ...old } = onEffect; void deckBVideo
+      eng.applyPreset(old)
+      ok(eng.getVideoDeck().enabled, 'un look vecchio, senza il campo, ha cambiato il deck B') }
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)

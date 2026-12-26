@@ -438,6 +438,8 @@ export interface Preset {
   blendMode?: BlendMode
   /** Mask edge softness 0..1 (only matters for the mask blend modes) */
   maskSoft?: number
+  /** Deck B in video mode (the clip list stays global). Absent in old looks, which leave the mode alone */
+  deckBVideo?: boolean
   /** Per-effect param values + audio mappings — a look isn't a look without them */
   effectParams?: Record<string, Record<string, ParamState>>
   customShader?: string
@@ -3394,6 +3396,7 @@ export class Engine {
       crossfade: this.crossfade,
       blendMode: this.blendMode,
       maskSoft: this.maskSoft,
+      deckBVideo: this.videoDeck.enabled,
       effectParams: JSON.parse(JSON.stringify(this.paramState)),
       customShader: this.usingCustom ? this.customShaderSource : undefined,
       customParams: this.usingCustom ? this.customParamDefs : undefined,
@@ -3460,6 +3463,7 @@ export class Engine {
     if (preset.grade) this.setGrade(preset.grade)
     if (typeof preset.motionBlur === 'number') this.motionBlur = preset.motionBlur
     if (preset.deckBEffect && preset.deckBEffect !== this.deckBEffect) this.setDeckBEffect(preset.deckBEffect)
+    if (typeof preset.deckBVideo === 'boolean' && preset.deckBVideo !== this.videoDeck.enabled) this.setVideoDeck({ enabled: preset.deckBVideo })
     if (typeof preset.crossfade === 'number') this.setCrossfade(preset.crossfade)
     if (preset.blendMode && BLEND_MODES.includes(preset.blendMode)) this.blendMode = preset.blendMode
     if (typeof preset.maskSoft === 'number') this.maskSoft = preset.maskSoft
