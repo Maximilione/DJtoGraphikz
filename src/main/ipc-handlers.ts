@@ -596,6 +596,7 @@ export function setupIpcHandlers(
         out.push({ name, ext: name.split('.').pop() || 'png', data: `data:${imageMime(name)};base64,${data.toString('base64')}` })
       } catch { skipped.push(`${name} (file non leggibile)`) }
     }
+    if (skipped.length) console.error('[Asset] import saltati:', skipped.join(', '))
     return { items: out, skipped }
   })
 }
