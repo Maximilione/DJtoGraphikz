@@ -55,7 +55,7 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
         <p style={pStyle}>
           Griglia da 16 slot: click su uno slot vuoto salva lo stato corrente (effetto, post, colori, parametri).
           Click su uno slot pieno lo applica; Shift+click lo sovrascrive; la matita lo rinomina.
-          I primi 10 slot si richiamano con Shift+1-0. Alla prima apertura trovi 8 look di fabbrica.
+          I primi 10 slot si richiamano con Shift+1-0. Alla prima apertura trovi 9 look di fabbrica.
         </p>
 
         <h3 style={h3Style}>Effetti e parametri</h3>
