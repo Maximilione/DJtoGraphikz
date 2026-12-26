@@ -67,10 +67,10 @@ export function universesFor(cols: number, rows: number): number {
  * `rgba` is the readback, bottom row first (GL order), 4 bytes a pixel.
  * Returns one channel array per universe, top-left pixel first.
  *
- * One Uint8Array for the whole frame, each universe a view into it: the IPC
- * serializer copies the buffer once, one byte a channel, where arrays of JS
- * numbers were cloned element by element (a 100x100 panel is 59 universes,
- * 30000 values a frame, up to 60 times a second).
+ * Bytes, not JS numbers, which IPC clones element by element (a 100x100 panel
+ * is 59 universes, 30000 values a frame, up to 60 times a second). Each
+ * universe owns its bytes: the context bridge clones every array on its own,
+ * and cloning a view clones the whole buffer behind it.
  */
 export function packUniverses(rgba: Uint8Array, cfg: Pick<PixelMapConfig, 'cols' | 'rows' | 'universe' | 'snake'>): { universe: number; values: Uint8Array }[] {
   const { cols, rows } = cfg
@@ -89,6 +89,6 @@ export function packUniverses(rgba: Uint8Array, cfg: Pick<PixelMapConfig, 'cols'
   const per = PIXELS_PER_UNIVERSE * 3
   const out: { universe: number; values: Uint8Array }[] = []
   let u = cfg.universe
-  for (let s = 0; s < total; s += per) out.push({ universe: u++, values: flat.subarray(s, Math.min(total, s + per)) })
+  for (let s = 0; s < total; s += per) out.push({ universe: u++, values: flat.slice(s, Math.min(total, s + per)) })
   return out
 }

@@ -88,7 +88,7 @@ const api = {
   sendDmxFrame: (frame: { host: string; universe: number; iface?: string; values: number[] | Uint8Array }) =>
     ipcRenderer.send('dmx:frame', frame),
   // Pixel map: the frame sampled at the LED panel's resolution, one message per
-  // frame, many universes — Uint8Array views on one buffer, cloned once
+  // frame, many universes — each a Uint8Array with a buffer of its own (see packUniverses)
   sendPixelMap: (msg: { host: string; protocol: 'artnet' | 'sacn'; iface?: string; frames: { universe: number; values: number[] | Uint8Array }[] }) =>
     ipcRenderer.send('pixelmap:frame', msg),
 

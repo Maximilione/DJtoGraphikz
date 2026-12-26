@@ -44,6 +44,10 @@ check('un pannello piccolo sta in un universo, in alto a sinistra per primo', ()
   assert.deepEqual(Array.from(out[0].values.slice(30, 33)), [0, 1, 7])      // (0,1): the second row starts at the left
 })
 
+check('ogni universo ha i suoi byte: il ponte clona il buffer dietro ogni vista', () => {
+  for (const u of packUniverses(frame(200, 1), { cols: 200, rows: 1, universe: 1, snake: false })) assert.equal(u.values.buffer.byteLength, u.values.length)
+})
+
 check('170 pixel per universo, il 171esimo apre il successivo', () => {
   const cols = 200, rows = 1
   assert.equal(universesFor(cols, rows), 2)
