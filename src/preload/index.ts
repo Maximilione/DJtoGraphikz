@@ -45,9 +45,11 @@ const api = {
     return () => { ipcRenderer.removeListener('download:done', handler) }
   },
 
-  // WebM recording, written to Download as it grows
+  // Recording, written to Download as it grows
   recOpen: (name: string): Promise<number> => ipcRenderer.invoke('rec:open', name),
   recChunk: (id: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('rec:chunk', id, data),
+  /** Free bytes on the disk that holds Download */
+  getRecFree: (): Promise<number> => ipcRenderer.invoke('rec:free'),
   recClose: (id: number): Promise<void> => ipcRenderer.invoke('rec:close', id),
 
   /** localStorage to disk now, instead of when Chromium gets round to it */

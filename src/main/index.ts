@@ -957,7 +957,7 @@ app.whenReady().then(async () => {
 
   // A reel (I4) saved on the Auto VJ's drop must not pop a save dialog over the
   // console mid-set: it goes straight to Downloads. Same for every timestamped
-  // capture (screenshot, GIF); the WebM of a set is written by recording.ts.
+  // capture (screenshot, GIF); the recording of a set is written by recording.ts.
   // The named exports (presets, playlists, custom-shader.frag) keep the dialog.
   session.defaultSession.on('will-download', (_e, item, page) => {
     const name = item.getFilename()
