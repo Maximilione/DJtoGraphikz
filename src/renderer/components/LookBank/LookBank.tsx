@@ -320,10 +320,10 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
             // after 'Elimina look' this button takes the place of the X: a double click there saved into the slot
             onClick={async e => {
               if (e.detail > 1) return
-              const byKeyboard = e.detail === 0, grid = e.currentTarget.parentElement
+              const grid = e.detail === 0 ? e.currentTarget.parentElement : null   // pressed from the keyboard
               await saveLook(i)
               // the pad pressed is gone: on <body>, the next Space would tap the tempo
-              if (byKeyboard) requestAnimationFrame(() => { if (document.activeElement === document.body) focusSlot(grid, i) })
+              if (grid) requestAnimationFrame(() => { if (document.activeElement === document.body) focusSlot(grid, i) })
             }}
             {...dropHandlers(i)}
           >
