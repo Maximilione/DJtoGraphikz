@@ -45,6 +45,7 @@ import { isfLibrary, refreshIsfLibrary } from './isfLibrary'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
+import { listAudioInputs, savedInput } from './audioDevices'
 import { isBuiltInLabel } from '../shared/audioInput'
 import { shouldIgnoreHotkey } from './hotkeys'
 import { momentary } from './momentary'
@@ -2115,7 +2116,7 @@ export function App() {
           <button className="btn btn-sm" onClick={() => {
             const a = engine.audioAnalyzer, s = loadAudioSettings()
             // start() rebuilds the graph: the saved settings go back in after it
-            a.start(s.deviceId).then(() => {
+            listAudioInputs().catch(() => [] as MediaDeviceInfo[]).then(inputs => a.start(savedInput(inputs, s) || undefined)).then(() => {
               a.setSensitivity(s.sensitivity ?? 0.5); a.setInputGain(s.inputGain ?? 1)
               a.setBpmMode(s.bpmMode ?? 'auto'); a.setManualBpm(s.manualBpm ?? 128)
             }).catch(err => pushToast(`Audio non avviato: ${(err as Error).message}`, 'audio-retry', undefined, 'err'))

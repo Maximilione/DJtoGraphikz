@@ -3,13 +3,16 @@ import { pushToast } from './components/Toasts/Toasts'
 import type { Engine } from '@engine/Engine'
 import type { AudioAnalyzer, BpmMode } from '@engine/audio/AudioAnalyzer'
 import { readJson, writeJson } from './storage'
-import { listAudioInputs, pickInput } from './audioDevices'
+import { listAudioInputs, savedInput } from './audioDevices'
+import { inputName } from '../shared/audioInput'
 // one source of truth: a venue profile rewrites this very store (P2)
 import { AUDIO_STORE_KEY } from './venues'
 
 /** Written by the hook below; read by it at start, and by AudioPanel for its controls. */
 export interface SavedAudioSettings {
   deviceId?: string
+  /** name of that input: its id changes with the USB port. Absent in older saves. */
+  label?: string
   bpmMode?: BpmMode
   manualBpm?: number
   sensitivity?: number
@@ -44,7 +47,7 @@ function saveChanges(a: AudioAnalyzer, saved: SavedAudioSettings): () => void {
     last = now
     // a start that is not a fallback is the choice; a fallback saved would move the next launch onto it
     const input = (a.isRunning && a.getSourceKind() === 'device' && a.fallbackFrom === null && a.currentDeviceId) || ''
-    if (input && input !== lastInput) patch.deviceId = input
+    if (input && input !== lastInput) { patch.deviceId = input; patch.label = inputName(a.currentLabel) }
     lastInput = input
     if (Object.keys(patch).length) writeJson(AUDIO_STORE_KEY, { ...loadAudioSettings(), ...patch })
   }
@@ -95,14 +98,14 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
     // last word, and so does a newer run of this hook.
     const gen = a.generation
     // The saved id can be the built-in mic from a rehearsal: choose again
-    // from what is plugged in now, before starting on it. A saved id that is not
+    // from what is plugged in now, before starting on it. A saved input that is not
     // plugged in is asked for anyway: the analyser falls back, flags it and takes
     // it back when it shows up — picking the substitute here made it the choice.
     listAudioInputs().catch(() => [] as MediaDeviceInfo[]).then(inputs => {
       if (stale || a.generation !== gen) return
-      const id = inputs.some(d => d.deviceId === s.deviceId) ? pickInput(inputs, s.deviceId) : (s.deviceId ?? '')
+      const id = savedInput(inputs, s)
       if (a.currentDeviceId === id && a.isRunning) { a.acceptInput(); return }
-      return a.restore(id).then(apply)
+      return a.restore(id, id === s.deviceId ? s.label : undefined).then(apply)
     }).catch((err: unknown) => {
       console.warn('[Audio] ripristino ingresso fallito:', err)
       // Live has no Audio panel: a grey dot was the only sign

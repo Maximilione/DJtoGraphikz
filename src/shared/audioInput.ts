@@ -126,6 +126,17 @@ export function pickInput(devices: Dev[], saved = ''): string {
 }
 
 /**
+ * The id to open for a saved choice. Listed: the usual pick. Not listed: the same
+ * card under a new id (another USB port), known by its saved name; else the saved id
+ * itself — the analyser falls back, says so, and takes the card back when it shows up.
+ */
+export function savedInput(devices: Dev[], saved: { deviceId?: string; label?: string }): string {
+  const id = saved.deviceId ?? ''
+  if (devices.some(d => d.deviceId === id)) return pickInput(devices, id)
+  return findWanted(devices, { deviceId: id, label: saved.label ?? '' })?.deviceId ?? id
+}
+
+/**
  * Backoff for the automatic restart. `failures` = consecutive failed attempts so far.
  * Log on the first failure and then every 10th (a card gone for a night must not
  * flood the console); after the 5th failure try the system default once, even when

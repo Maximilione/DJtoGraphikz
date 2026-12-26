@@ -50,4 +50,4 @@ export function listAudioInputs(): Promise<MediaDeviceInfo[]> {
   return inflight
 }
 
-export { pickInput } from '../shared/audioInput'
+export { pickInput, savedInput } from '../shared/audioInput'

@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { writeJson } from '../../storage'
 import { loadAudioSettings, type SavedAudioSettings } from '../../useAudioRestore'
 import { pushToast } from '../Toasts/Toasts'
-import { listAudioInputs, pickInput } from '../../audioDevices'
-import { findExternal, isBuiltInLabel } from '../../../shared/audioInput'
+import { listAudioInputs, pickInput, savedInput } from '../../audioDevices'
+import { findExternal, inputName, isBuiltInLabel } from '../../../shared/audioInput'
 import type { Engine } from '@engine/Engine'
 import type { BpmMode } from '@engine/audio/AudioAnalyzer'
 import type { Phase } from '@engine/AutoVJ'
@@ -308,8 +308,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       // card that came back was never taken again). Listed: the usual pick (the room
       // mic still gives way to a card). Not plugged in: asked for anyway, the
       // analyser falls back and takes it back when it shows up.
-      const id = !preferred ? selectedDevice
-        : devices.some(d => d.deviceId === preferred) ? pickInput(devices, preferred) : preferred
+      const id = !preferred ? selectedDevice : savedInput(devices, { ...loadAudioSettings(), deviceId: preferred })
       await engine.audioAnalyzer.start(id || undefined)
       applyAnalyzerSettings()
       setAudioActive(true)
@@ -569,7 +568,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
               const was = { selected: selectedDevice, preferred }
               setSelectedDevice(id); setPreferred(id)
               // audio off: nothing starts, so useAudioRestore would never see this choice
-              if (!audioActive) writeJson(AUDIO_STORE_KEY, { ...loadAudioSettings(), deviceId: id })
+              if (!audioActive) writeJson(AUDIO_STORE_KEY, { ...loadAudioSettings(), deviceId: id, label: inputName(e.target.selectedOptions[0]?.label ?? '') })
               // with the audio on, the menu said B while the analysis stayed on A
               if (audioActive) engine?.audioAnalyzer.start(id).catch(err => {
                 setError(audioErrorHelp(err, 'Errore audio'))

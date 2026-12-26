@@ -553,6 +553,16 @@ assert.equal(a.currentDeviceId, 'd'); assert.equal(a.fallbackFrom, CARD.label)
 save({ deviceId: 'd', running: true }); await mount(a, 2)
 assert.equal(a.fallbackFrom, null, 'il Posto usa la scheda di ripiego: e\' quella scelta')
 devices = [MIC, CARD, CARD2]; await devchange(); assert.equal(a.currentDeviceId, 'd', 'la scheda di prima torna: si resta su quella del Posto')
-//NEXT
+// 29. the card comes back at launch on another USB port, with a new id: found by its saved name
+await boot(null); await a.start('c'); poll(); assert.equal(saved().label, CARD.label, 'il nome si salva con l\'id')
+const moved = dev('c9', CARD.label), chosen = saved()
+await boot(chosen, [MIC, CARD2, moved])
+assert.equal(a.currentDeviceId, 'c9', 'la scheda scelta, non la prima esterna'); assert.equal(a.fallbackFrom, null, 'nessun avviso')
+poll(); assert.equal(saved().deviceId, 'c9', 'il nuovo id e\' quello salvato')
+await boot(chosen, [MIC]); assert.equal(a.fallbackFrom, CARD.label, 'scollegata all\'avvio: l\'avviso la nomina')
+devices = [MIC, CARD2, moved]; await devchange(); assert.equal(a.currentDeviceId, 'c9', 'collegata dopo, con un id nuovo: ripresa'); assert.equal(a.fallbackFrom, null)
+// two cards with that name are a guess; a store without the name works as before
+await boot(chosen, [MIC, moved, dev('c8', CARD.label)]); assert.equal(a.fallbackFrom, CARD.label)
+await boot({ deviceId: 'c', running: true }, [MIC, moved]); assert.equal(a.currentDeviceId, 'c9'); assert.equal(a.fallbackFrom, '')
 a.stop(); unmount()
 console.log('audio recovery ok')
