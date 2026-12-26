@@ -369,6 +369,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
         ].map(tab => (
           <button
             key={tab.id}
+            aria-pressed={section === tab.id}
             className={`tab${section === tab.id ? ' active' : ''}`}
             onClick={() => setSection(tab.id)}
             title={`Mostra sezione ${tab.label}`}
@@ -423,6 +424,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                 {TRANSITIONS.map(t => (
                   <button
                     key={t.id}
+                    aria-pressed={transitionType === t.id}
                     className={`pill${transitionType === t.id ? ' active' : ''}`}
                     title={`Transizione ${t.label} al cambio effetto`}
                     onClick={() => {
@@ -482,6 +484,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                         return (
                           <button
                             key={fx.name}
+                            aria-pressed={isActive}
                             onClick={() => selectIsf(fx)}
                             title={`Shader ISF: ${fx.name}`}
                             className={`fx-btn fx-btn-isf${isActive ? ' active' : ''}`}
@@ -592,6 +595,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
             {/* Custom palette */}
             <div>
               <button
+                aria-pressed={activeColorPreset === CUSTOM_INDEX}
                 className={`pill${activeColorPreset === CUSTOM_INDEX ? ' active' : ''}`}
                 onClick={() => selectColorPreset(CUSTOM_INDEX)}
                 title="Palette personalizzata: scegli i tre colori"
@@ -671,8 +675,8 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
               </button>
 
               <div style={{ display: 'flex', gap: '3px', marginBottom: '4px' }}>
-                <button className={`pill${!cycleBeatSync ? ' active' : ''}`} title="Cambio palette a intervalli di tempo" onClick={() => handleCycleBeatSync(false)}>Timer</button>
-                <button className={`pill${cycleBeatSync ? ' active' : ''}`} title="Cambio palette sincronizzato ai beat" onClick={() => handleCycleBeatSync(true)}>Beat</button>
+                <button aria-pressed={!cycleBeatSync} className={`pill${!cycleBeatSync ? ' active' : ''}`} title="Cambio palette a intervalli di tempo" onClick={() => handleCycleBeatSync(false)}>Timer</button>
+                <button aria-pressed={cycleBeatSync} className={`pill${cycleBeatSync ? ' active' : ''}`} title="Cambio palette sincronizzato ai beat" onClick={() => handleCycleBeatSync(true)}>Beat</button>
               </div>
 
               <SliderRow

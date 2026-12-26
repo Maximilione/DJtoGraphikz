@@ -172,6 +172,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
                     return (
                       <button
                         key={src}
+                        aria-pressed={st.source === src}
                         className={`btn pm-src ${m.cls}${st.source === src ? ' on' : ''}`}
                         onClick={() => { engine.setParamMapping(def.key, src, st.depth || 0.5, st.lfoRate); force() }}
                       >
@@ -197,6 +198,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
                           {LFO_RATES.map(r => (
                             <button
                               key={r}
+                              aria-pressed={(st.lfoRate || 4) === r}
                               className={`btn pm-rate${(st.lfoRate || 4) === r ? ' on' : ''}`}
                               title={r < 1 ? `Un giro ogni ${1 / r}° di beat` : `Un giro ogni ${r} beat`}
                               onClick={() => { engine.setParamMapping(def.key, st.source, st.depth, r); force() }}

@@ -66,6 +66,7 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
     return (
       <button
         key={row + fx.id}
+        aria-pressed={isActive}
         onClick={() => onPick(fx.id)}
         onContextMenu={e => { e.preventDefault(); toggleFav(fx.id) }}
         // S for stella: free among the global hotkeys, and stopped here so a
