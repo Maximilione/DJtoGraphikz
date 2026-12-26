@@ -83,6 +83,7 @@ export class SequencePlayer {
 
   /** Start loads for the window, nearest first, a few at a time. */
   private pump() {
+    if (this.dead) return   // a frame landing after dispose() restarted the loads, forever
     for (const i of this.keep) {
       if (this.pending.size >= CONCURRENT_LOADS) return
       if (this.cache.has(i) || this.pending.has(i) || this.bad.has(i)) continue

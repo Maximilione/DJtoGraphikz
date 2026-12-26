@@ -130,7 +130,12 @@ async function play(count, latencyMs, seconds, fps = 30) {
     still = Math.max(still, (f - last) / 60)
   }
   assert.ok(open.size <= cacheCap(3840, 2160), `${open.size} bitmap aperti`)
+  // removed with frames in flight: they land, are closed, and ask for nothing more
+  p.show((prev + (count >> 1)) % count)
+  await flush()
   p.dispose()
+  await tick(clock + 1e6)
+  assert.strictEqual(jobs.length, 0, 'sequenza tolta: continua a caricare')
   assert.strictEqual(open.size, 0, 'bitmap mai chiusi')
   return { fps: drawn.length / seconds, still }
 }
