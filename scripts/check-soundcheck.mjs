@@ -38,7 +38,7 @@ check('ingresso: 3 s di segnale bastano, meno e\' giallo, zero e\' rosso', () =>
   assert.match(sc.judgeInput(4.26).detail, /4\.3 s/)
   // audio off is a setup hint, not a cable hunt; a stop mid-window keeps the signal already measured
   assert.match(sc.judgeInput(0, false).detail, /audio fermo/)
-  assert.match(sc.judgeInput(0, true).detail, /nessun segnale/)
+  assert.match(sc.judgeInput(0, true).detail, /nessun segnale.*Collegare la musica/)
   assert.equal(sc.judgeInput(3, false).status, 'ok')
 })
 

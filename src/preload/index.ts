@@ -74,6 +74,9 @@ const api = {
    * returns its path; null if it could not be written.
    */
   saveDiagnostics: (): Promise<string | null> => ipcRenderer.invoke('log:bundle'),
+  getAppInfo: (): Promise<{ version: string; platform: string; arch: string }> => ipcRenderer.invoke('app:info'),
+  /** THIRD_PARTY_LICENSES.txt in the system's reader; false if it could not be opened */
+  openLicenses: (): Promise<boolean> => ipcRenderer.invoke('app:open-licenses'),
   notifyOutputPainted: () => ipcRenderer.send('output:painted'),
   /**
    * Release gate: the effect it wants verified, or ''. Read straight from the
@@ -96,6 +99,8 @@ const api = {
   selfTestSlice: process.env.DJG_SELFTEST_SLICE || '',
   /** Release sweep: walk every effect/post/chain and probe the projector after each (scripts/check-sweep.py) */
   selfTestSweep: process.env.DJG_SELFTEST_SWEEP || '',
+  /** Any gate at all, also with none of the options above */
+  selfTestOn: process.env.DJG_SELFTEST ? '1' : '',
   onSelfTestShot: (cb: () => void) => { ipcRenderer.on('selftest:shot', cb); return () => ipcRenderer.removeListener('selftest:shot', cb) },
   sendSelfTestData: (buf: ArrayBuffer) => ipcRenderer.send('selftest:data', buf),
 
