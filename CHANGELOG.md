@@ -4,6 +4,128 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.98.1-beta] — 2026-12-26
+
+### Fixed
+- La CI non fallisce più quando Chrome sta ancora scrivendo il suo profilo temporaneo a prove finite (bf42994).
+
+## [0.98.0-beta] — 2026-12-26
+
+Revisione completa del codice, con controlli indipendenti su ogni pacchetto di modifiche.
+
+### Added
+- `check:render` confronta campo per campo lo stato di console e uscita, con effetto di serie e shader custom, più crossfader e shader custom sui pixel (a8421b3).
+- Dopo un crash della console Auto VJ (genere e Tieni compresi), scaletta e BLACK riprendono da soli, con un avviso (0e7ae08).
+- Avviso quando la grafica di un passo della scaletta non si trova; cancellando un file dalla libreria il messaggio dice in quante scalette era usato (9615227).
+- Avviso quando una webcam o un video overlay si perde (231926b).
+- Con più reti attive la finestra Remote propone gli altri indirizzi del computer; toccandone uno si rifanno QR e indirizzo per OBS. Le schede virtuali vanno in fondo all'elenco (518f998).
+- Avviso CONSOLE FERMA sul telefono quando la finestra di controllo non risponde da oltre 5 s; i comandi continuano a partire (98be386).
+- `check:offline` lancia in un comando tutte le suite che non avviano l'app, anche in CI: una suite nuova entra da sola (e51f55c).
+- `check:gates` prova con log finti che i controlli di release riconoscano un effetto sbagliato, il contesto GPU perso e gli 0 fps (b456052, c9fb735).
+- Le licenze delle librerie di terzi e del font Geist sono incluse nell'app, in `THIRD_PARTY_LICENSES.txt` (a7585c5).
+
+### Changed
+- Su schermi a 120 e 144 Hz l'anteprima si disegna a 60 e 72 fotogrammi al secondo, lasciando più GPU al proiettore (262f8d7).
+- Particles calcola le particelle una volta per fotogramma invece che a ogni pixel, molto più leggero in 4K (5e5756b).
+- Con il crossfader tutto su B in mix, il deck A con Particles, Pulsar o Mandelbulb non viene più disegnato a vuoto (24f4f9c).
+- Con il crossfader su A la clip HAP del deck B si aggiorna 4 volte al secondo invece che a ogni fotogramma (c975b0a).
+- Il timer di sicurezza non aggiunge fotogrammi inutili sui proiettori a 24/25 Hz o con la GPU in affanno (3153003).
+- Blackout e freeze non fanno più salire la scala di rendering a vuoto (f992383).
+- Spento il deck video, la clip smette di decodificare anche con il crossfader su A (9ee1697).
+- Le GIF nella Libreria e nelle schede overlay sono miniature ferme; con dieci GIF pesanti il consumo passa da oltre un core a zero (273ee26).
+- Le foto degli shader si salvano nella sessione per percorso e non più in base64, così non esauriscono lo spazio di salvataggio; le sessioni vecchie restano valide (f430970).
+- Preset, plugin, editor shader e modello 3D spengono l'Auto VJ come le altre scelte a mano, con Riattiva (053e8e4).
+- L'avviso di contesto grafico perso invita a controllare anche il proiettore (08bab2d).
+- Caricare una GIF non blocca più il proiettore: pausa massima da 1245 a 93 ms con una 800x600 da 120 frame, con ordine e parametri degli overlay conservati in uscita (58ccb22).
+- Il tempo interno conserva i decimali, l'interfaccia mostra ancora il numero intero (d4ca35a, check:dryrun adeguato in 37f9266).
+- Clip HapA e HapM, la preparazione dell'alpha scende sotto il millisecondo per fotogramma in Full HD, prima oltre 12 ms (c94618d).
+- Aurora: striature e ampiezza calcolate una volta per tenda, stessa immagine con meno lavoro per la GPU (86d9f3f).
+- Crystals riusa i valori di ogni cristallo durante il calcolo: a 4K circa un terzo di tempo GPU in meno, immagine invariata (7f74d84).
+- Pistons calcola pistone e scintilla una volta per pressa: circa 10-15% di tempo GPU in meno (903b3fe).
+- Escher salta le letture dei blocchi vicini che non possono cambiare il pixel: piccolo risparmio GPU (8793969).
+- Il telefono scarica le miniature degli effetti al massimo ogni 30 s e aspetta fino a 20 s su rete lenta (7e54f6f).
+- La scheda INFO del telefono non promette più lo schermo sempre acceso e consiglia il blocco automatico su Mai (883f8b6).
+- App più leggera, le librerie non sono più copiate due volte: app.asar da 30,4 a 6,2 MB (a7585c5).
+- Il codice eseguito a ogni frame non paga più l'offuscamento: analisi del beat da circa 95 a 60 us per frame; la build fallisce se gli shader restano in chiaro (0080839).
+- La CI controlla tipi, suite e shader a ogni push su main, senza costruire installer (9bcee8c, be83042).
+- `check:output` fallisce se in onda c'è un effetto diverso da quello richiesto o se il contesto GPU è perso (b456052).
+- `check:sweep` fallisce se l'effetto in onda non è quello chiesto o a 0 fps, e avvisa sotto i 30 fps (c9fb735).
+- `check:glsl` compila tutti e sei i look del modello 3D e fallisce se manca glslangValidator (f92570b, be83042).
+
+### Fixed
+- Gli effetti sul battito restano agganciati al kick per tutta la serata, anche con BPM non interi (5ef5ad3).
+- Le clip HAP non escono più capovolte, e quelle con lati non multipli di 4 (es. 1366x768) non lasciano il deck nero (66dbc95).
+- RGB delay non lampeggia più rosso quando cambia la scala di rendering (02b97bd).
+- L'effetto scelto sotto BLACK è già in onda al rilascio, senza dissolvenza dal vecchio (5731c85).
+- Il look richiamato arriva al proiettore tutto insieme, non più post nuovi sull'effetto vecchio (95f2b92).
+- Un effetto in coda sul beat non scavalca più il look richiamato subito dopo (c5ba6b9).
+- Reaction e Smoke non ripartono da zero quando cambia la scala di rendering (74fa274).
+- Un secondo freeze non resta più a bassa risoluzione (21fbc42).
+- GIF Sync in modo BPM tiene il tempo e il modo libero rispetta la velocità della GIF (2a5aad9).
+- Webcam scollegata o video non più leggibile, l'overlay si spegne invece di restare congelato (95e046e).
+- Le immagini overlay enormi vengono ridotte a 4096 px di lato, meno memoria e mai più vuote (b849b85).
+- BLACK, FREEZE, Intensità e beat-roll tenuti dal telefono tornano indietro al rilascio (d3e9307).
+- Dopo un PANIC il rilascio di un tasto tenuto non rimette più i post né riaccende l'Auto VJ (c865e49).
+- Annulla del PANIC conserva l'Intensità scelta prima dell'Auto VJ (0ddf46b).
+- Dopo un contesto grafico perso il pulsante FREEZE mostra lo stato vero (16261df).
+- Un tasto 1-0 tenuto sopra uno shader personalizzato lo rimette al rilascio (4c383a1).
+- Riaccendendo l'Auto VJ si mostra la fase vera, non sempre groove (b123b67).
+- In Live la scaletta scelta resta avviabile dopo averne eliminate in Pro (096b767).
+- Dopo elimina e Annulla di una scaletta, Salva non sovrascrive più quella vicina (2ada716).
+- Due eliminazioni di fila di preset, scalette o clip hanno ciascuna il suo Annulla (20d6c2f).
+- Dal telefono la conferma di scena o look salvato compare solo se il salvataggio è avvenuto (4a52e5e).
+- L'Annulla di un look eliminato non copre un look salvato nel frattempo nello stesso slot (8c72bf4).
+- Il pannello Media segue gli overlay modificati dal telefono (dd51a94).
+- Il controllo sui tempi in check:sequences non fallisce più con la macchina carica (e6f67e9).
+- Look, preset, scalette, posti e mappature vengono scritti su disco entro mezzo secondo dal salvataggio; prima un'uscita brusca poteva perderli anche dopo il messaggio di conferma (b7733c8).
+- Un avviso segnala quando dei dati salvati sono illeggibili e se ne è stata tenuta una copia, invece di mostrare solo un pannello vuoto (77190de).
+- Le sequenze EXR/TIFF/DPX del Deck B non spariscono più dopo 7 giorni: i frame convertiti stanno in ~/.djtographikz/sequences. Le clip già rotte vanno reimportate (4571b8f).
+- «Importa file…» non sovrascrive più uno shader ISF diverso con lo stesso nome: il nuovo diventa nome-2 (7064847).
+- Chi usa una beta viene avvisato quando esce la versione definitiva con lo stesso numero (17a9ddb).
+- I valori scritti a mano nei parametri arrivano al motore come digitati (1 resta 1, non 0.99); confermare senza modificare non cambia nulla (8f76299).
+- I pulsanti di salto e la ricerca riaprono una categoria di effetti chiusa a mano (bafd06c).
+- Dopo due cadute del driver video il proiettore e la console non restano più senza immagine fino al riavvio dell'app; il log riporta quale processo è caduto e perché (333aee4).
+- Un'uscita che perde il contesto grafico si riavvia da sola, senza mai entrare in un ciclo di riavvii; «Riapri uscita» ora la ricrea (5afc0b8).
+- Il proiettore ricollegato da un'altra porta o sostituito, oppure collegato dopo l'avvio, torna a schermo intero da solo dopo 3 secondi (19298b0).
+- Una GIF troncata o senza frame leggibili dà un errore invece di un rettangolo nero sul proiettore (b13f986).
+- BPM Manuale e Tap continuano a girare anche con l'ingresso audio aperto ma muto (24fc16e).
+- Un clock MIDI senza Start, o ripreso dopo un buco nel cavo, dà il tempo ma non sposta più il battere trovato dall'analisi audio (8624669).
+- Con due porte MIDI che mandano il clock il tempo non raddoppia più: se ne segue una sola, e l'altra subentra quando la prima tace o si scollega (4b5f773).
+- Il TAP ripreso dopo una pausa riparte da capo invece di fare la media con la pausa (0e60e13).
+- In Auto il tempo stimato resta dopo la caduta e la riconnessione della scheda audio, invece di passare al BPM manuale per circa 5 secondi (ae09fc3).
+- Con il clock MIDI la fase di battuta non torna più indietro per un fotogramma quando il tick del battere è in ritardo (e99093f).
+- Un look tenuto da pad MIDI o gamepad restituisce al rilascio anche l'Auto VJ (fb3b59d, 8699bb5).
+- Staccare il cavo MIDI con un pad premuto rilascia FREEZE, BLACK e look (d9f4b38).
+- Auto VJ, sul drop non parte più una seconda scena subito dopo il taglio quando la frase scadeva in quel momento (a832bc8).
+- Auto VJ, con una o due scene proprie nessun effetto torna entro tre cambi; con una sola scena la sua quota scende da circa 30% a circa 17% dei cambi, 'solo le mie' non cambia (24147ed).
+- Auto VJ acceso prima della musica, dopo oltre tre minuti di sala vuota la media del volume riparte e l'inizio del set non resta più in 'picco' per minuti (acde1b0).
+- Auto VJ riacceso durante una pausa la riconosce, mette la scena di pausa entro due battute e taglia sul primo kick del drop (058a35b).
+- Impatto, sotto gli 11 fps lo zoom non sbatte più al limite e non si rompe fino allo spegnimento (a86342f).
+- Sequenze di immagini 4K, se la decodifica non regge gli fps il quadro salta fotogrammi invece di congelarsi (b1971bf).
+- Immagini a tempo, stile Glitch: l'effetto non si spegne più dopo circa 39 minuti di app accesa (842b50a).
+- Gyroid: superficie pulita anche dopo ore, senza grana né righe sulle pareti (4025075).
+- Chrome: riflessi lisci a fine serata, non più seghettati (7a69ee9).
+- Aurora: niente più righe orizzontali nelle tende e nel lago quando la vista corre lungo le tende (36a909f).
+- Fire: fiamme senza blocchetti dopo ore a Velocità alta (edbf2cf).
+- Android: le scintille restano sparse, non diventano una griglia dopo ore (c4c82b7).
+- Grid: linee della strada continue e sottili dopo ore a Velocità alta (f777f4e).
+- Dettaglio casuale (Nastro VHS, LED, sfarfallii) che si fermava dopo ore in kaijustomp, titanhand, robokaiju, datacenter, fluxlines, chainfence, soundwall e luckycats (40849d0).
+- Su uscite più larghe del 16:9 (32:9, tre proiettori, strisce LED) Snowride, Sacred, Truchet, Moire e Mandala non diventano più neri ai lati (44fa058).
+- Con motion blur alto le scie arrivano a nero invece di lasciare una sagoma ferma sullo sfondo (61a5e73).
+- Niente più pixel scuro al centro di Mandala, Neonpoly, Vortex e Tunnel quando la risoluzione dinamica porta a dimensioni dispari (f15f21b).
+- L'indirizzo per OBS resta lo stesso dopo un riavvio dell'app; cambia solo con Scollega tutti e nuovo codice (bec5b73).
+- Al rilascio di un fader sul telefono un valore vecchio non arriva più dopo quello finale (637cfd0).
+- COLLEGAMENTO PERSO compare dopo circa 6 s invece di 9 quando il wifi cade in silenzio (1abc0cb).
+- Lo stesso telefono abbinato più volte non scollega più gli altri (d581e50).
+- Un telefono con wifi instabile non chiude più lo stream degli altri (8e73357).
+- Tornando sulla schermata del codice la pagina non si ricarica più e restano cifre e motivo dello scollegamento (07406a1).
+- Su macOS l'app non chiede più la chiave dei cookie al Portachiavi a ogni avvio (81cdb65).
+- La richiesta di accesso al microfono su macOS è in italiano (6fe962d).
+- `check:net` era rotta dalla 0.96.1 e non controllava più OSC, ArtNet e sACN (db91777).
+- Due anteprime dello stesso shader lanciate insieme non si scambiano più l'immagine (429b7a5).
+- Le clip video (mp4/webm/mov) del deck B seguono l'orologio dei battiti ritoccando la velocità, senza salti (0275427).
+- La foto di uno shader in onda torna al riavvio anche se il suo file è stato cancellato dalla libreria (9a3cb74).
+
 ## [0.97.0-beta] — 2026-12-18
 
 ### Added

@@ -1,6 +1,6 @@
 {
   "name": "djtographikz",
-  "version": "0.97.0-beta",
+  "version": "0.98.1-beta",
   "private": true,
   "license": "UNLICENSED",
   "description": "Real-time audio-reactive visual generator for tekno club nights",
@@ -14,6 +14,8 @@
     "package:mac": "electron-builder --mac",
     "package:win": "electron-builder --win",
     "package:linux": "electron-builder --linux",
+    "check:offline": "node scripts/check-offline.mjs",
+    "check:gates": "python3 scripts/check-gates.py",
     "check:output": "python3 scripts/check-output.py",
     "check:audiorecovery": "node scripts/check-audiorecovery.mjs",
     "check:glsl": "sh scripts/check-glsl.sh",
@@ -88,13 +90,16 @@
     "files": [
       "out/**/*"
     ],
+    "extraResources": [
+      "THIRD_PARTY_LICENSES.txt"
+    ],
     "mac": {
       "target": "dmg",
       "category": "public.app-category.entertainment",
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "DJtoGraphikz needs microphone access to analyze audio input for real-time visuals.",
+        "NSMicrophoneUsageDescription": "DJtoGraphikz usa l'ingresso audio per far reagire i visual alla musica.",
         "NSCameraUsageDescription": "DJtoGraphikz usa la webcam come layer video reattivo."
       },
       "icon": "build/icon.icns"
@@ -143,20 +148,10 @@
       ]
     }
   },
-  "dependencies": {
-    "@fontsource-variable/geist": "^5.3.1",
-    "@fontsource-variable/geist-mono": "^5.3.1",
-    "gifuct-js": "^2.1.2",
-    "mp4box": "^2.4.1",
-    "qrcode": "^1.5.4",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "realtime-bpm-analyzer": "^5.0.2",
-    "snappyjs": "^0.7.0",
-    "three": "^0.170.0"
-  },
   "devDependencies": {
     "@electron/fuses": "^1.8.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
@@ -166,7 +161,15 @@
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
     "electron-vite": "^2.3.0",
+    "gifuct-js": "^2.1.2",
     "javascript-obfuscator": "^5.8.1",
+    "mp4box": "^2.4.1",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "realtime-bpm-analyzer": "^5.0.2",
+    "snappyjs": "^0.7.0",
+    "three": "^0.170.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.7"
   },

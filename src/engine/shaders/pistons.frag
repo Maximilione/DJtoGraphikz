@@ -34,6 +34,10 @@ const float FLOORY = -1.0;
 const float STROKE = 3.1;  // how far the ram travels: bottoms out flush with the floor
 
 float gSpark;
+// ram height and spark strength of press gZc, refreshed only when the ray
+// reaches another press. hash11 in press() stays out: folding its constants
+// changes the value of a sine hash, and with it the width of the frames
+float gZc = -1e9, gRy, gSpB;
 vec3 gRhythm;              // slams per beat: the step below the slider, the step above, how far across
 
 float hash11(float n) { return fract(sin(n * 127.1) * 43758.5453); }
@@ -84,16 +88,20 @@ float map(vec3 p, float t) {
   float floor_ = p.y - FLOORY;
   float zc = floor(p.z / SP + 0.5);
   float zl = p.z - zc * SP;
-  float ry = ramY(zc, t);
+  if (zc != gZc) {
+    gZc = zc;
+    gRy = ramY(zc, t);
+    gSpB = (1.0 - smoothstep(0.0, 0.35, abs(gRy - (FLOORY + 0.5)))) * (0.15 + 0.85 * uBassHit);
+  }
+  float ry = gRy;
   // only the row on the point's side: its inner faces sit 1.19..1.42 from the
   // axis, so outside a 0.25 sliver it is provably the nearer one (same field)
   float sd = p.x < 0.0 ? -1.0 : 1.0;
   float d = press(p, sd, zc, zl, ry);
   if (abs(p.x) < 0.25) d = min(d, press(p, -sd, zc, zl, ry));
   // spark at each ram's foot, both rows: the corridor glow is the sum over the march
-  float b = (1.0 - smoothstep(0.0, 0.35, abs(ry - (FLOORY + 0.5)))) * (0.15 + 0.85 * uBassHit);
   float xa = p.x - ROWX, xb = p.x + ROWX;
-  gSpark += b * (1.0 / (1.0 + 20.0 * (zl * zl + xa * xa)) + 1.0 / (1.0 + 20.0 * (zl * zl + xb * xb)));
+  gSpark += gSpB * (1.0 / (1.0 + 20.0 * (zl * zl + xa * xa)) + 1.0 / (1.0 + 20.0 * (zl * zl + xb * xb)));
   d = min(d, floor_);
   float ceil_ = TOPY + 1.3 - p.y;
   d = min(d, ceil_);

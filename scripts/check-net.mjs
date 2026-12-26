@@ -7,7 +7,7 @@
  *   node scripts/check-net.mjs
  */
 import { build } from 'esbuild'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, rmSync, readFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -24,6 +24,9 @@ async function load(entry) {
   await build({
     entryPoints: [join(REPO, entry)], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent',
     plugins: [{ name: 'no-electron', setup(b) {
+      // Vite's ?raw (the phone page, through remote-server.ts): the file's text
+      b.onResolve({ filter: /\?raw$/ }, a => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: 'raw' }))
+      b.onLoad({ filter: /.*/, namespace: 'raw' }, a => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' }))
       b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
       b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
     } }],

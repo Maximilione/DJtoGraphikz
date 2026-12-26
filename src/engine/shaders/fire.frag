@@ -25,8 +25,12 @@ float hash(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-float noise(vec2 p) {
-  vec2 i = floor(p);
+// o = scroll, kept apart from p: added to it after hours it leaves no bits for
+// the fraction and the flame goes blocky
+float noise(vec2 p, vec2 o) {
+  vec2 io = floor(o);
+  p += o - io;
+  vec2 i = floor(p) + io;
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   float a = hash(i);
@@ -41,13 +45,14 @@ const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
 
 // oct < 5 for the warp layers: their fine octaves displace < 0.06, the detail
 // comes from the final fbm
-float fbm(vec2 p, int oct) {
+float fbm(vec2 p, vec2 o, int oct) {
   float val = 0.0;
   float amp = 0.5;
   for (int i = 0; i < 5; i++) {
     if (i >= oct) break;
-    val += noise(p) * amp;
+    val += noise(p, o) * amp;
     p = ROT * p * 2.02;
+    o = ROT * o * 2.02;
     amp *= 0.5;
   }
   return val;
@@ -66,12 +71,12 @@ void main() {
   // the tongues lick and curl instead of scrolling static noise upward
   float warp = 0.6 + turbulence * 1.4 + uMid * 0.4;
   vec2 q = vec2(
-    fbm(p * 3.0 + vec2(0.0, -rise), 3),
-    fbm(p * 3.0 + vec2(5.2, -rise * 1.31), 3));
+    fbm(p * 3.0, vec2(0.0, -rise), 3),
+    fbm(p * 3.0, vec2(5.2, -rise * 1.31), 3));
   vec2 r = vec2(
-    fbm(p * 3.0 + q * warp + vec2(1.7, -rise * 1.1), 4),
-    fbm(p * 3.0 + q * warp + vec2(8.3, -rise * 0.87), 4));
-  float f = fbm(p * vec2(2.6, 3.4) + r * 1.8 + vec2(0.0, -rise), 5);
+    fbm(p * 3.0 + q * warp, vec2(1.7, -rise * 1.1), 4),
+    fbm(p * 3.0 + q * warp, vec2(8.3, -rise * 0.87), 4));
+  float f = fbm(p * vec2(2.6, 3.4) + r * 1.8, vec2(0.0, -rise), 5);
 
   // Flame envelope: roaring at the bottom, dying with height.
   // Bass feeds the vigor, a kick makes the whole flame leap.
@@ -102,7 +107,7 @@ void main() {
   col = col / (1.0 + 0.18 * col) * 1.18;
 
   // Ember bed glowing at the bottom
-  float bed = smoothstep(0.15, 0.0, uv.y) * (0.5 + 0.5 * noise(vec2(p.x * 9.0 + t, t * 2.3)));
+  float bed = smoothstep(0.15, 0.0, uv.y) * (0.5 + 0.5 * noise(vec2(p.x * 9.0, 0.0), vec2(t, t * 2.3)));
   col += (uColor2 * 0.7 + uColor1 * 0.4) * bed * (0.6 + uBass * 0.7);
 
   // Sparks: embers rising with wobble and flicker, brighter when hats hit

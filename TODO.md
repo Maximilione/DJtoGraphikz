@@ -12,10 +12,16 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 
 ## 2. CODICE — non si vede, ma costa
 
+- [ ] **`chatter` mostra un colore su tre** — `check:palette-use` misura solo il rosso, il catalogo ne dichiara tre: cambiare lo shader o la voce in `EFFECT_PALETTE_USE` · **S**
+- [ ] **Release in bozza finché le tre build non sono finite** — oggi la release diventa pubblica con la prima build pronta, e un avvio a mano della Action da un branch pubblica lo stesso · **S**, decisione tua
+- [ ] **Prova di un passo nell'editor delle scalette** — non spegne l'Auto VJ, che può sostituirla alla scena dopo · **S**
+- [ ] **Shader importati a più passate** — ripartono da zero a ogni passo della scala di rendering · **M**
+- [ ] **`~/.djtographikz/sequences` senza pulizia** — i frame convertiti di EXR/TIFF/DPX restano per sempre · **S**
 - [ ] **C29b `check:palette-use` senza fogli sprite** — misura gli effetti a sprite senza i loro fogli (`check-palette-use.mjs:105`, loader `.png` vuoto) · **S**
 
 ## 3. PROVE — vogliono una persona o un apparecchio, zero codice
 
+- [ ] **Hardware vero per la v0.98** — proiettore ricollegato da un'altra porta, driver grafico caduto, schermo a 120/144 Hz, clip corta in loop sul deck B, due porte MIDI con clock, controller staccato a pad premuto
 - [ ] **Telefono vero (T1–T10, v0.95–0.96.1)** — iOS e Android: schermo che resta acceso, fader relativi, pressione lunga per salvare un look, SSE e puntino del beat, abbinamenti dopo un riavvio dell'app, PANIC → ANNULLA
 - [ ] **iPad vero (T11, v0.97.0)** — 100dvh in Safari, margini di sicurezza, scorrimento per colonna, rotazione; in verticale LIVE/MIX forse bassi (alzare a ~60% se serve)
 - [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`)

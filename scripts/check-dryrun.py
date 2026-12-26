@@ -142,7 +142,7 @@ def main() -> int:
     log = newest_log(started)
     text = (session_text(log) if log else "") + proc.stdout
     rows = re.findall(
-        r"\[DryRun\] t=([\d.]+)s bpm=(\d+) conf=([\d.]+) beats=(\d+) energy=([\d.]+) bass=([\d.]+)",
+        r"\[DryRun\] t=([\d.]+)s bpm=([\d.]+) conf=([\d.]+) beats=(\d+) energy=([\d.]+) bass=([\d.]+)",
         text)
     if not rows:
         print("FALLITO: l'app non ha analizzato il file")
@@ -156,7 +156,7 @@ def main() -> int:
     # The tempo readout wobbles frame to frame while the estimator settles;
     # the median of the tail is what the app is actually showing, not whichever
     # instant the run happened to end on.
-    tail_bpm = sorted(int(r[1]) for r in rows[-8:])
+    tail_bpm = sorted(round(float(r[1])) for r in rows[-8:])
     bpm = tail_bpm[len(tail_bpm) // 2]
     # Energy is read one frame at a time and a kick-driven track swings hard
     # between hits; average the tail instead of sampling whichever instant the

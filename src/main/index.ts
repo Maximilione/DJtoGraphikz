@@ -10,6 +10,15 @@ app.setName('DJtoGraphikz')
 // — which reads exactly like "the beat detection is broken". Nothing here is a
 // web page that should be quiet until asked: the projector is the product.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
+// After a second crash of the GPU process (driver, heavy shader) Chromium blocks
+// WebGL for the page: the context is lost and never restored, on the console and
+// on every wall, until the app restarts. That guards a browser from hostile
+// pages; here the content is ours. The switch lifts the separate cap on GPU
+// crashes, after which there is no GPU process at all. The trade: a driver that
+// always crashes may never get Chromium's software fallback.
+app.disableDomainBlockingFor3DAPIs()
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit')
 import { join } from 'path'
 import { setupIpcHandlers } from './ipc-handlers'
 import { publishOutput, setupRemoteServer } from './remote-server'
@@ -19,7 +28,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
-import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, hangVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
+import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, adoptsPlugged, hangVerdict, lostVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 import { stat } from 'fs/promises'
 import { mediaResponse } from './mediaRange'
 
@@ -78,6 +87,8 @@ interface Output {
   hung?: boolean
   /** When the liveness ping still waiting for its answer was sent */
   pingAt?: number
+  /** Pings in a row answered with the GPU context lost: alive, and painting nothing */
+  lostPings?: number
   /** Hung again on the show it was already killed for: reported, not killed */
   hangWarned?: boolean
   /** Bumped by every setOutputFullscreen: the delayed bounds checks of an older call stand down */
@@ -91,6 +102,8 @@ const outputs = new Map<number, Output>()
 let wantedCfgs: OutputCfg[] = [DEFAULT_CFG]
 /** Outputs on the list with no display to go on (unplugged, or another output is on it): the chip names them */
 const waiting = new Set<number>()
+/** Screens just plugged in that the projector may take in a moment: no other output picks them on its own */
+const reserved = new Set<number>()
 
 function primaryOutput(): Output | null {
   const o = outputs.get(PRIMARY)
@@ -133,18 +146,32 @@ function replayShow(send: (channel: string, ...args: unknown[]) => void, cfg: Ou
 const controlDisplayId = () => controlWindow && !controlWindow.isDestroyed()
   ? screen.getDisplayMatching(controlWindow.getBounds()).id : null
 
+const flatDisplays = () => screen.getAllDisplays().map(d => ({ id: d.id, internal: d.internal, x: d.bounds.x, y: d.bounds.y }))
+/** Displays another live output is on */
+const ownedByOthers = (id: number) => liveOutputs().filter(o => o.id !== id).map(o => o.displayId)
+/** The console's display and the ones configured for another output: never picked automatically */
+const avoidFor = (id: number) => [controlDisplayId(), ...wantedCfgs.map((c, i) => i + 1 === id ? null : c.displayId)]
+
 function pickOutputDisplay(id: number, wantedIds: (number | null)[]): Electron.Display | undefined {
-  const all = screen.getAllDisplays()
-  const control = controlDisplayId()
   const picked = pickDisplay(
-    all.map(d => ({ id: d.id, internal: d.internal, x: d.bounds.x, y: d.bounds.y })),
+    flatDisplays(),
     wantedIds,
-    liveOutputs().filter(o => o.id !== id).map(o => o.displayId),
-    [control, ...wantedCfgs.map((c, i) => i + 1 === id ? null : c.displayId)],
+    ownedByOthers(id),
+    id === PRIMARY ? avoidFor(id) : [...avoidFor(id), ...reserved],
     id === PRIMARY,
   )
-  return all.find(d => d.id === picked)
+  return screen.getAllDisplays().find(d => d.id === picked)
 }
+
+function projectorAdopts(added: number): boolean {
+  const o = primaryOutput()
+  return !!o && adoptsPlugged(added, flatDisplays(),
+    { displayId: o.displayId, lostDisplayId: o.lostDisplayId, fullscreen: o.win.isAlwaysOnTop() },
+    ownedByOthers(PRIMARY), avoidFor(PRIMARY))
+}
+
+/** A returning screen may come back after another one: its own output gets it first */
+const ADOPT_DELAY_MS = 3000
 
 function targetDisplay(o: Output) {
   return pickOutputDisplay(o.id, [o.displayId, o.cfg.displayId])
@@ -267,6 +294,8 @@ const overlays = new Map<string, Record<string, unknown>>()
 let showRev = 0
 /** The showRev each output id was last killed for hanging on: by id, the recreated window is a new Output */
 const hangKilledAt = new Map<number, number>()
+/** How many times each output id was killed for a lost GPU context, and when last (see lostVerdict) */
+const lostKills = new Map<number, { n: number; at: number }>()
 
 function onHang(o: Output, stuckMs: number) {
   if (quitting || o.win.isDestroyed()) return
@@ -278,14 +307,35 @@ function onHang(o: Output, stuckMs: number) {
     try { o.win.webContents.forcefullyCrashRenderer() } catch { /* already gone */ }
     return
   }
+  warnHung(o, 'di nuovo bloccata sullo stesso stato')
+}
+
+// The renderer answers but its context did not come back: the wall is on the
+// "no signal" placard. A new renderer gets a new context.
+function onLost(o: Output) {
+  if (quitting || o.win.isDestroyed()) return
+  const kills = lostKills.get(o.id)?.n ?? 0
+  const verdict = lostVerdict(o.lostPings ?? 0, showRev, hangKilledAt.get(o.id), kills)
+  if (verdict === 'wait') return
+  if (verdict === 'kill') {
+    hangKilledAt.set(o.id, showRev)
+    lostKills.set(o.id, { n: kills + 1, at: Date.now() })
+    logLine('output/fatal', `uscita ${o.id}: contesto GPU perso e non tornato, la riavvio`)
+    try { o.win.webContents.forcefullyCrashRenderer() } catch { /* already gone */ }
+    return
+  }
+  warnHung(o, 'contesto GPU di nuovo perso')
+}
+
+function warnHung(o: Output, why: string) {
   if (o.hangWarned) return
   o.hangWarned = true
-  logLine('output/fatal', `uscita ${o.id}: di nuovo bloccata sullo stesso stato, non la riavvio (cambia effetto o Riapri uscita)`)
+  logLine('output/fatal', `uscita ${o.id}: ${why}, non la riavvio (cambia effetto o Riapri uscita)`)
   notifyOutputChanged()   // the console reads `hung` from output:info and says so
 }
 
 function hangOver(o: Output) {
-  if (!o.hangWarned) return
+  if (!o.hangWarned || o.lostPings) return   // answering again is not painting again
   o.hangWarned = false
   notifyOutputChanged()
 }
@@ -300,12 +350,21 @@ function pingOutputs() {
     if (wc.isLoading()) { o.pingAt = undefined; continue }
     if (o.pingAt) { onHang(o, now - o.pingAt); continue }
     o.pingAt = now
-    const back = () => { if (o.pingAt === now) { o.pingAt = undefined; hangOver(o) } }
-    wc.executeJavaScript('0').then(back, back)
+    const back = (lost?: unknown) => {
+      if (o.pingAt !== now) return
+      o.pingAt = undefined
+      if (lost === true) { o.lostPings = (o.lostPings ?? 0) + 1; onLost(o); return }
+      o.lostPings = 0
+      // healthy for a while, not just freshly restarted: a new count
+      if (now - (lostKills.get(o.id)?.at ?? now) > LOST_KILL_FORGET_MS) lostKills.delete(o.id)
+      hangOver(o)
+    }
+    // set by output-main; missing (page still starting) = not lost
+    wc.executeJavaScript(`window['djgContextLost']?.() === true`).then(back, () => back())
   }
 }
 
-const isHung = (o: Output) => !!o.hung || (!!o.pingAt && Date.now() - o.pingAt > 2000)
+const isHung = (o: Output) => !!o.hung || (o.lostPings ?? 0) >= LOST_PINGS || (!!o.pingAt && Date.now() - o.pingAt > 2000)
 
 /** Renderer crash times per output id, for the recreate backoff */
 const crashTimes = new Map<number, number[]>()
@@ -673,6 +732,12 @@ app.whenReady().then(async () => {
   if (!primaryInstance) return
   setupDebugLog()
 
+  // Without this a GPU crash leaves only "context LOST" in the session log, never the cause
+  app.on('child-process-gone', (_e, d) => {
+    if (quitting || d.reason === 'clean-exit') return
+    logLine('main/error', `processo ${d.type} terminato: ${d.reason} (codice ${d.exitCode})`)
+  })
+
   // A file dropped outside a drop zone navigates the window to file://...: the
   // console (engine, audio, MIDI, DMX) is gone with no crash to recover from.
   app.on('web-contents-created', (_e, wc) => {
@@ -816,6 +881,21 @@ app.whenReady().then(async () => {
       o.lostDisplayId = undefined
       o.displayId = added.id
       setOutputFullscreen(o, true)
+    }
+    if (projectorAdopts(added.id)) {
+      reserved.add(added.id)
+      setTimeout(() => {
+        reserved.delete(added.id)
+        if (quitting || !controlWindow) return
+        const o = primaryOutput()
+        // asked again: in the meantime the lost screen may be back, or the operator may have chosen
+        if (o && projectorAdopts(added.id)) {
+          logLine('output', `uscita ${o.id}: il suo schermo non c'e', passo a quello appena collegato (${added.id})`)
+          o.displayId = added.id   // the saved list is untouched: the chosen screen wins when it returns
+          setOutputFullscreen(o, true)
+        }
+        reconcileOutputs(wantedCfgs)   // whoever was kept off this screen; notifies the console too
+      }, ADOPT_DELAY_MS)
     }
     // an output that was waiting for this screen opens now
     reconcileOutputs(wantedCfgs)
@@ -976,6 +1056,7 @@ app.whenReady().then(async () => {
   ipcMain.on('output:reopen', () => {
     crashTimes.clear()
     hangKilledAt.clear()   // the operator's retry is a retry
+    lostKills.clear()
     for (const o of liveOutputs()) {
       if (!isHung(o)) continue
       logLine('output', `uscita ${o.id}: bloccata, la ricreo`)

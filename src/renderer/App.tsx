@@ -52,6 +52,7 @@ import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
+import { sessionImages, missingImages, parseResume, takeResume, saveResume, type PendingImages } from './sessionResume'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
@@ -101,6 +102,13 @@ const KNOWN: Known = {
   sources: new Set(AUDIO_SOURCES),
 }
 
+// What was running when this window crashed, read when the page loads: an
+// effect would read it twice under StrictMode. Never under the release gate.
+const selfTest = Object.entries(window.api ?? {}).some(([k, v]) => k.startsWith('selfTest') && !!v)
+let resumeRaw = selfTest ? null : takeResume()
+/** A console that dies again before this did not come back well: that crash resumes nothing */
+const RESUME_AFTER_MS = 60_000
+
 // Short Italian verb for external-command toasts (U1.4)
 function cmdToastLabel(type: string, v: any): string {
   switch (type) {
@@ -142,7 +150,6 @@ function cmdToastLabel(type: string, v: any): string {
     case 'colorSpeed': return 'Velocità cambio colore'
     case 'impact': return 'Impatto'
     case 'sensitivity': return `Sensibilità audio ${Math.round(v * 100)}%`
-    case 'lookSave': return `Look ${Number(v) + 1} salvato`
     default: return type
   }
 }
@@ -354,6 +361,8 @@ export function App() {
     const eng = new Engine(canvas)
     // a look's shader pictures come back from the library, through the same library-only reader as step graphics
     eng.readImage = readStepImage
+    // the engine drops the freeze by itself when a lost context comes back
+    const offFrozen = eng.onState(s => setFrozen(!!s.frozen))
     // Persistence debounced: a synchronous localStorage write per emitted state
     // (~16/s while dragging a remote slider) blocks the render thread
     let persistTimer = 0
@@ -400,6 +409,7 @@ export function App() {
     // string (a slider back where it was, applyRemoteState): the synchronous MB
     // setItem is skipped for those.
     let latest: EngineState | null = null
+    let pendingImages: PendingImages | null = null
     let lastWrite = performance.now()
     let idleQueued = false
     const flush = () => {
@@ -411,7 +421,7 @@ export function App() {
       // with `energy` in it no two snapshots were ever the same string
       const { paramDefs, energy, beatPulse, bpm, transition, ...persist } = latest
       void paramDefs; void energy; void beatPulse; void bpm; void transition
-      const snap = JSON.stringify(persist)
+      const snap = JSON.stringify({ ...persist, ...sessionImages(latest, pendingImages) })
       latest = null
       lastWrite = performance.now()
       if (snap === lastSnap) return
@@ -419,6 +429,12 @@ export function App() {
     }
     eng.onStateChange = (state) => {
       pending = state
+      // another shader came up, or the input got a picture from elsewhere: the
+      // restored one is not wanted any more
+      if (pendingImages) {
+        if (state.customShader !== pendingImages.shader) pendingImages = null
+        else for (const n of Object.keys(pendingImages.paths)) if (state.customImages?.[n]) delete pendingImages.paths[n]
+      }
       const wait = 33 - (performance.now() - lastSent)
       if (wait <= 0) {
         if (ipcTimer) clearTimeout(ipcTimer)
@@ -453,9 +469,23 @@ export function App() {
     // here, before setEngine and before the cleanup was registered: an app
     // with no engine, at every start, until the user cleared the data by hand.
     const saved = loadSettings()
+    // a BLACK that was on when the console crashed: before the look, so the
+    // first state the outputs hear is already black
+    if (parseResume(resumeRaw, KNOWN.genres, [])?.blackout) { eng.setBlackout(true); setBlackout(true) }
     if (saved) {
       try {
         eng.applySettings(saved)
+        // The snapshot names the shader's pictures by path: read them back. One
+        // that cannot be read stays pending, so its path is still in the next snapshot.
+        const images = missingImages(saved)
+        if (images && eng.getCustomShaderSource() === images.shader) {
+          pendingImages = images
+          for (const [name, path] of Object.entries(images.paths)) {
+            readStepImage(path, name)
+              .then(url => { if (!disposed && pendingImages === images && images.paths[name]) eng.setCustomImage(name, url, path) })
+              .catch(e => console.warn('[Settings] immagine dello shader non riletta:', name, e))
+          }
+        }
         if (typeof saved.brightness === 'number') setBrightness(saved.brightness)
         setIntensity(eng.getIntensity())   // the engine restores it; the fader started at 0 and the I key read that
       } catch (err) {
@@ -662,6 +692,7 @@ export function App() {
       clearTimeout(sweepTimer)
       clearInterval(dryRunTimer)
       unsubscribe()
+      offFrozen()
       unIdle()
       unDefs()
       vj.onSceneChange = null
@@ -672,6 +703,18 @@ export function App() {
       eng.dispose()
       setEngine(null)
     }
+  }, [])
+
+  // A webcam unplugged or a video gone mid-show: the engine says so, the wall just loses the layer
+  useEffect(() => {
+    const onOverlayLost = (e: Event) => {
+      const { name, kind } = (e as CustomEvent<{ name: string; kind: 'webcam' | 'video' }>).detail
+      pushToast(kind === 'webcam'
+        ? `Webcam scollegata: ${name}. Ricollegala e aggiungi di nuovo l'overlay`
+        : `Video non più leggibile: ${name}`, `overlay-lost-${name}`, undefined, 'err')
+    }
+    window.addEventListener('djg:overlay-lost', onOverlayLost)
+    return () => window.removeEventListener('djg:overlay-lost', onOverlayLost)
   }, [])
 
   // Effect thumbnails to the phone grid: once now, then on every capture
@@ -1064,7 +1107,7 @@ export function App() {
     }
     setVjEnabled(on)
     idleBeforeRef.current = null   // a look remembered before the toggle is not the one to restore after it
-    if (on) setVjStatus({ current: '', count: 0, phase: 'groove' })
+    if (on) setVjStatus({ current: '', count: 0, phase: vjRef.current.getPhase() })
     // held is meaningless with the Auto VJ off; don't carry it into the next enable
     if (!on) { vjRef.current.setHeld(false); setVjHeld(false) }
     // Keep the phone remote honest — hotkeys/effect cmds disable AutoVJ silently
@@ -1150,6 +1193,8 @@ export function App() {
     at: number; preset: Preset; vj: boolean; held: boolean; intensity: number; roll: number
     brightness: number; blackout: boolean; frozen: boolean
     seq: { list: Sequence; step: number } | null
+    /** Intensity and push the user had before the Auto VJ: toggleVJ(false) spends them */
+    preDrive: { intensity: number; push: number } | null
   } | null>(null)
   const panicUndoFn = useRef<() => void>(() => {})
   const seqNow = useRef(seqPlayer)
@@ -1165,9 +1210,13 @@ export function App() {
         intensity: intensityRef.current, roll: engine.getBeatRoll() as 0 | 4 | 8 | 16,
         brightness: engine.getBrightness(), blackout: engine.isBlackout(), frozen: engine.isFrozen(),
         seq: s.playing && s.playingSeq ? { list: s.playingSeq, step: s.stepIndex } : null,
+        preDrive: preDriveRef.current,
       }
     }
     const u = panicUndo.current
+    // whatever is held right now is forgotten, not undone: its release (or the
+    // phone's 60 s timer) would put the dirty picture back after the PANIC
+    momentary.clear()
     toggleVJ(false)   // first: letting go puts back the pre-Auto-VJ Intensity, the reset below must win
     engine.setActivePosts([])
     engine.setCrossfade(0)
@@ -1189,7 +1238,12 @@ export function App() {
         engine.setBrightness(u.brightness); setBrightness(u.brightness)
         engine.setBlackout(u.blackout); setBlackout(u.blackout)
         engine.setFreeze(u.frozen); setFrozen(u.frozen)
-        if (u.vj) { toggleVJ(true); if (u.held) toggleVJHold(true) }
+        if (u.vj) {
+          toggleVJ(true)
+          // it has just taken the Auto VJ's own Intensity for the user's
+          if (u.preDrive) preDriveRef.current = u.preDrive
+          if (u.held) toggleVJHold(true)
+        }
         if (u.seq) seqNow.current.start(u.seq.list, u.seq.step)
         panicUndo.current = null   // spent: a later P must snapshot afresh
     }
@@ -1309,12 +1363,15 @@ export function App() {
         const effect = HOTKEY_EFFECTS[idx]
         if (effect) {
           const before = engine.getCurrentEffect()
+          // the effect's name does not say that a custom shader was on top of it
+          const custom = engine.isUsingCustomShader() ? engine.createPreset('prima') : null
           // "held = momentary, let go and it comes back": the Auto VJ too
           const vjWas = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
           toggleVJ(false)
           pickEffect(engine, effect)
           momentary.press(k, () => {
-            engine.setEffect(before)
+            if (custom) engine.applyPreset(custom)
+            else engine.setEffect(before)
             if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
           })
         }
@@ -1425,7 +1482,8 @@ export function App() {
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
-  const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }) => {
+  // A look returns what puts the Auto VJ back, for a pad (MIDI, gamepad) that holds it.
+  const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }): (() => void) | undefined => {
     if (!engine) return
     // phone, OSC and MIDI can send anything: nothing unvalidated reaches the engine
     const cmd = sanitizeCmd(raw, KNOWN)
@@ -1461,19 +1519,20 @@ export function App() {
       } else if (cmd.type === 'blackout') {
         // the same undo as the B key: back to what was on before the press
         const prev = blackoutRef.current
-        momentary.press(`remote:${cmd.hold}`, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) })
+        momentary.press(key, () => { blackoutRef.current = prev; engine.setBlackout(prev); setBlackout(prev) })
       } else if (cmd.type === 'freeze') {
         const prev = frozenRef.current
-        momentary.press(`remote:${cmd.hold}`, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
+        momentary.press(key, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
       } else if (cmd.type === 'intensityHit') {
         const prev = engine.getIntensity()
-        momentary.press(`remote:${cmd.hold}`, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+        momentary.press(key, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
       } else if (cmd.type === 'beatRoll') {
         const prev = engine.getBeatRoll() as 0 | 4 | 8 | 16
-        momentary.press(`remote:${cmd.hold}`, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
+        momentary.press(key, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
       }
     }
 
+    let restoreVj: (() => void) | undefined
     switch (cmd.type) {
         case 'panic': panic(); break
         case 'panicUndo': panicUndoFn.current(); break
@@ -1516,7 +1575,11 @@ export function App() {
           // hand, so a change to the key or the shape broke the phone and MIDI
           // triggers in silence.
           const slot = getLook(v)
-          if (slot?.preset) { toggleVJ(false); engine.applyPreset(slot.preset) }
+          if (!slot?.preset) break
+          const heldWas = vjRef.current.isHeld()
+          if (vjRef.current.isEnabled()) restoreVj = () => { toggleVJ(true); if (heldWas) toggleVJHold(true) }
+          toggleVJ(false)
+          engine.applyPreset(slot.preset)
           break
         }
         case 'seqStart': case 'seqNext': case 'seqPrev': case 'seqStop': seqCommand(cmd.type, v); break
@@ -1563,7 +1626,11 @@ export function App() {
         case 'saveScene': {
           const vj = vjRef.current
           const list = [...loadUserScenes(), sceneFromLook(engine, vj.getGenre(), vj.getPhase())]
-          if (!saveUserScenes(list)) break   // not on disk = not a scene: the toast already said why
+          if (!saveUserScenes(list)) {
+            // not on disk = not a scene; the quota toast speaks once a minute, this one every time
+            pushToast('Scena non salvata: spazio esaurito', 'save-scene', undefined, 'err')
+            return
+          }
           vj.setUserScenes(userScenesByGenre(list), getOnlyMine())
           window.dispatchEvent(new Event(USER_SCENES_EVENT))
           break
@@ -1589,8 +1656,10 @@ export function App() {
     // U1.4 — toast for external surfaces (phone/OSC). MIDI cmds arrive without
     // source and stay silent: MIDI is the operator's own hands.
     // Keyed on cmd.type so a slider stream collapses into one updating toast.
-    if (cmd.source) pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
+    // lookSave has no word here: LookBank saves later, and says itself how it went
+    if (cmd.source && cmd.type !== 'lookSave') pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
     if (!EXT_STABLE.has(cmd.type)) pushPhoneExt()
+    return restoreVj
   }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, changeVJGenre, panic, tapBpm])
 
   // The Auto VJ and a playlist would fight for the wall: the playlist wins,
@@ -1601,6 +1670,43 @@ export function App() {
       pushToast('Auto VJ spento: guida la scaletta', 'vj-seq')
     }
   }, [seqPlayer.playing, vjEnabled, toggleVJ])
+
+  // Back from a crash: main reloaded this window by itself, and whoever was
+  // driving the wall picks up from there. Then the record is kept for the next one.
+  useEffect(() => {
+    if (!engine || selfTest) return
+    const r = parseResume(resumeRaw, KNOWN.genres, seqNow.current.sequences)
+    resumeRaw = null
+    if (r) {
+      if (r.vj) {
+        if (r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
+        toggleVJ(true)
+        if (r.vj.pre) preDriveRef.current = r.vj.pre
+        if (r.vj.held) toggleVJHold(true)
+      }
+      if (r.seq) seqNow.current.start(seqNow.current.sequences[r.seq.index], r.seq.step)
+      const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout'].filter(Boolean)
+      pushToast(`Console ripartita dopo un errore. Ripresi: ${back.join(', ')}`, 'resume', undefined, 'err')
+      window.api?.logToFile?.('resume', `[Resume] ripresi: ${back.join(', ')}`)
+    }
+    const upSince = performance.now()
+    let black = engine.isBlackout()
+    const id = setInterval(() => {
+      // a BLACK held down is not a choice to keep: until the release the last settled value counts
+      black = engine.isBlackout() && (black || !momentary.anyDown())
+      if (performance.now() - upSince < RESUME_AFTER_MS) return
+      const s = seqNow.current, vj = vjRef.current
+      let index = s.playing && s.playingSeq ? s.sequences.indexOf(s.playingSeq) : -1
+      // saved from the editor while it plays: another object, the same name
+      if (index < 0 && s.playing) index = s.sequences.findIndex(q => q.name === s.playingSeq?.name)
+      saveResume({
+        vj: vj.isEnabled() ? { genre: vj.getGenre(), held: vj.isHeld(), pre: preDriveRef.current } : null,
+        seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
+        blackout: black,
+      })
+    }, 1000)
+    return () => clearInterval(id)
+  }, [engine, changeVJGenre, toggleVJ, toggleVJHold])
 
   // A controller whose cable drops goes quiet with no word anywhere but the
   // MIDI panel, collapsed and Pro-only. The bottom bar is in every mode.
@@ -1649,6 +1755,8 @@ export function App() {
   const [toolsOpen, setToolsOpen] = useState(false)
   /** the scaletta picked in the Live Regia, before it starts */
   const [liveSeq, setLiveSeq] = useState(0)
+  // the list can shrink in Pro after the pick: the menu, the button and the start read the same row
+  const liveIdx = Math.min(liveSeq, Math.max(0, seqPlayer.sequences.length - 1))
   const toolsRef = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!toolsOpen) return
@@ -1986,7 +2094,7 @@ export function App() {
       {/* Banners: one stack. Static in Simple and Pro; in Live it floats over
           the monitor, so pads and rail never move while something is wrong. */}
       <div className="banner-stack" role="alert">
-      {gpuLost && <div className="audio-banner"><IconWarning size={14} />Preview persa (contesto grafico), ripristino in corso… il proiettore ha il suo motore</div>}
+      {gpuLost && <div className="audio-banner"><IconWarning size={14} />Preview persa (contesto grafico), ripristino in corso… controlla anche il proiettore</div>}
       {/* U1.2 — slim static banner: layout shifts once, no overlay on the preview */}
       {audioStatus === 'reconnecting' && (
         <div className="audio-banner"><IconWarning size={14} />Audio perso — riconnessione in corso…</div>
@@ -2186,7 +2294,7 @@ export function App() {
                 <div className="ld-row">
                   <span className="ld-label">Scaletta</span>
                   <select
-                    value={seqPlayer.playing && seqPlayer.playingSeq ? seqPlayer.sequences.indexOf(seqPlayer.playingSeq) : liveSeq}
+                    value={seqPlayer.playing && seqPlayer.playingSeq ? seqPlayer.sequences.indexOf(seqPlayer.playingSeq) : liveIdx}
                     onChange={e => setLiveSeq(+e.target.value)}
                     disabled={seqPlayer.playing}
                     title="Scaletta da avviare"
@@ -2199,8 +2307,8 @@ export function App() {
                     <button
                       className={`btn${seqPlayer.playing ? ' btn-primary' : ''}`}
                       style={{ flex: 1 }}
-                      disabled={!seqPlayer.playing && !seqPlayer.sequences[liveSeq]}
-                      onClick={() => seqPlayer.playing ? seqPlayer.stop() : seqPlayer.start(seqPlayer.sequences[liveSeq])}
+                      disabled={!seqPlayer.playing && !seqPlayer.sequences[liveIdx]}
+                      onClick={() => seqPlayer.playing ? seqPlayer.stop() : seqPlayer.start(seqPlayer.sequences[liveIdx])}
                       title={seqPlayer.playing ? 'Ferma la scaletta' : 'Avvia la scaletta (spegne l\'Auto VJ)'}
                     >
                       {seqPlayer.playing && seqPlayer.playingSeq ? `Ferma · ${seqPlayer.stepIndex + 1}/${seqPlayer.playingSeq.steps.length}` : 'Avvia'}
@@ -2229,9 +2337,9 @@ export function App() {
             label="Larghezza del pannello di destra" className="splitter-drawer" />
           <div className="sidebar-right">
             <div className="rail-label">Scena</div>
-            <PanelBoundary name="Overlay"><OverlayPanel engine={engine} /></PanelBoundary>
-            <PanelBoundary name="Scalette"><PresetPanel engine={engine} player={seqPlayer} /></PanelBoundary>
-            <PanelBoundary name="Shader"><ShaderEditor engine={engine} /></PanelBoundary>
+            <PanelBoundary name="Overlay"><OverlayPanel engine={engine} onManual={onManual} /></PanelBoundary>
+            <PanelBoundary name="Scalette"><PresetPanel engine={engine} player={seqPlayer} onManual={onManual} /></PanelBoundary>
+            <PanelBoundary name="Shader"><ShaderEditor engine={engine} onManual={onManual} /></PanelBoundary>
             <div className="rail-label">Reazione</div>
             <PanelBoundary name="Impatto"><ImpactPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="Camera"><CameraPanel engine={engine} /></PanelBoundary>

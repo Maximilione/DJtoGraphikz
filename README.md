@@ -20,7 +20,7 @@ Real-time generative visuals for techno nights: it listens to the mixer and foll
 
 Builds are not signed, so the OS warns on first launch:
 
-- **macOS** — "damaged" or "unidentified developer": right-click the app → **Open** → **Open** again. If that is not enough: `xattr -cr /Applications/DJtoGraphikz.app` in Terminal.
+- **macOS** — "damaged" or "unidentified developer": on macOS 15 and later try to open the app once, then **System Settings → Privacy & Security → Open Anyway**; up to macOS 14 right-click the app → **Open** → **Open** again. If that is not enough: `xattr -cr /Applications/DJtoGraphikz.app` in Terminal.
 - **Windows** — SmartScreen: **More info** → **Run anyway**.
 - **Linux** — if double-click does nothing, run it from a terminal.
 
@@ -64,7 +64,7 @@ Everything is on the keyboard (table below) and **hold = momentary**: a tap latc
 
 ### Outputs
 
-Control window + fullscreen output on any display, 720p-4K. **Multiple outputs**, one window per wall, each with its own resolution, slice of the scene, gamma/ceiling and 4-corner **keystone**. Each output takes a display of its own: one whose screen is unplugged waits and opens when the screen comes back, and an output that stops responding is restarted on its own (if it hangs again on the same look, a toast offers **Riapri uscita**). The output page is also served to **OBS** or a second PC over the LAN (`:9666/output`). **Recording** to WebM, PNG screenshots, and a **reel**: `V` saves the last 15-30 s in 9:16, ready to post.
+Control window + fullscreen output on any display, 720p-4K. **Multiple outputs**, one window per wall, each with its own resolution, slice of the scene, gamma/ceiling and 4-corner **keystone**. Each output takes a display of its own: one whose screen is unplugged waits and opens when the screen comes back, even if it is a different one or on another port, and an output that stops responding is restarted on its own (if it hangs again on the same look, a toast offers **Riapri uscita**). The output page is also served to **OBS** or a second PC over the LAN (`:9666/output`). **Recording** to WebM, PNG screenshots, and a **reel**: `V` saves the last 15-30 s in 9:16, ready to post.
 
 ### Lights
 
@@ -98,6 +98,7 @@ Hold any of them = momentary: release and it goes back as it was.
 yarn                 # dependencies
 yarn dev             # Electron + Vite
 yarn build           # production build
+yarn check:offline   # every suite that does not launch the app, in one command (the same ones CI runs)
 yarn check:output    # release gate: is the projector really drawing? (launches the app)
 yarn check:dryrun    # the beat tracker follows a synthetic 128 BPM track
 yarn check:sweep     # in-app sweep of every effect and post: fails on a white, black or flat frame (launches the app)

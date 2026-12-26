@@ -136,7 +136,7 @@ try {
   results = (await Promise.all(shards.map((l, s) => shard(l, s)))).flat()
 } finally {
   for (const p of children) p.kill()
-  rmSync(T, { recursive: true, force: true })
+  rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
 
 /** 1 = one colour carries ≥ 75% of the chroma, 2 = one is under 10%, else 3 */

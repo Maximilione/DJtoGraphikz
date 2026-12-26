@@ -1040,6 +1040,8 @@ export const PHASE = {
   dropHoldMs: 8000,
   /** in a break, loudness this far above where the break started = the build (0.02 is 1.6 dB) */
   buildAbove: 0.02,
+  /** a "break" longer than this was an empty room, not music: its level says nothing about the set */
+  emptyRoomMs: 180000,
 }
 /** a scene keeps its palette for this many groove/peak switches */
 const PALETTE_EVERY = 4
@@ -1049,7 +1051,10 @@ const BEAT_TIMEOUT_MS = 2000
  * has both — fixed, not proportional to either pool's size. A flat combined
  * pool let 2 scenes saved against a 5-scene break pool take ~29% of picks,
  * the same 2 against a 20-scene groove pool only ~12.5% — same save, very
- * different presence depending on which phase happened to be thin. */
+ * different presence depending on which phase happened to be thin.
+ * It is drawn only when at least one of the user's scenes is off the last three
+ * switches, so with very few of them the real share is lower: about 17% with
+ * one scene in the phase, about 27% with two. */
 const USER_SCENE_SHARE = 0.3
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now())
@@ -1183,7 +1188,15 @@ export class AutoVJ {
 
   setEnabled(enabled: boolean) {
     this.enabled = enabled
-    if (enabled) { this.reset(); this.drive() }
+    if (!enabled) return
+    // the phase is tracked while off too: in a break a full reset() needed 7 s
+    // to find the break again, and a drop inside them went by without its cut
+    if (this.phase === 'break' || this.phase === 'build') {
+      this.resetScheduling()
+      this.armed = true   // the break's scene on the next downbeat, not a whole phrase later
+      this.armedAt = this.lastFrameAt
+    } else this.reset()
+    this.drive()
   }
   isEnabled(): boolean { return this.enabled }
   setHeld(held: boolean) {
@@ -1307,6 +1320,7 @@ export class AutoVJ {
 
     // --- the drop: the bass comes back sharply after a break. Cut now.
     if ((this.phase === 'break' || this.phase === 'build') && t - this.breakSince > 4000 && rise > PHASE.dropRise) {
+      this.forgetEmptyRoom(t)
       this.setPhase('peak')
       this.loudHighSince = t
       this.peakHoldUntil = t + PHASE.dropHoldMs
@@ -1334,7 +1348,7 @@ export class AutoVJ {
     // a kick that fades back in without a drop: leave the break quietly
     if ((this.phase === 'break' || this.phase === 'build') && kick > PHASE.kickBack) {
       if (this.kickBackSince < 0) this.kickBackSince = t
-      else if (t - this.kickBackSince > 2000) { this.setPhase('groove'); this.armed = true; this.armedAt = t }
+      else if (t - this.kickBackSince > 2000) { this.forgetEmptyRoom(t); this.setPhase('groove'); this.armed = true; this.armedAt = t }
     } else {
       this.kickBackSince = -1
     }
@@ -1388,6 +1402,18 @@ export class AutoVJ {
     this.prevBarPhase = frame.barPhase
   }
 
+  /**
+   * Leaving a break: after minutes of hum the long mean sat on the hum with its
+   * slow 120 s constant, and the whole start of the set read as a peak.
+   * shortcut: background music with a kick is never a break, so it still
+   * teaches the mean, as does an input gain change; upgrade with a real recording.
+   */
+  private forgetEmptyRoom(t: number) {
+    if (t - this.breakSince <= PHASE.emptyRoomMs) return
+    this.loudMean = -1
+    this.elapsed = 0
+  }
+
   /** beats a scene lasts in the current phase */
   private phraseBeats(config: GenreConfig): number {
     const bars = this.phase === 'peak' ? Math.max(2, config.phraseBars / 2)
@@ -1401,6 +1427,7 @@ export class AutoVJ {
     const scene = this.pick(config, phase)
     if (!scene) return
     this.beatsSinceSwitch = 0
+    this.armed = false   // this switch is the one that was waiting for a downbeat
     this.recent = [scene.effect, ...this.recent].slice(0, 3)
     this.recentFamilies = [FAMILY[scene.effect], ...this.recentFamilies].slice(0, 3)
     this.safe(() => this.onSceneChange?.(scene, cut, phase))
@@ -1439,9 +1466,11 @@ export class AutoVJ {
     // "solo le mie" holds for the phases the user has written; the others
     // still need a picture, so the factory covers them. Otherwise, when both
     // sides have scenes for this phase, USER_SCENE_SHARE decides the source
-    // first instead of pooling scenes of very different pool sizes together.
+    // first instead of pooling scenes of very different pool sizes together —
+    // unless every one of the user's was just on: then the factory plays.
+    const mineFresh = mineInPhase.some(sc => !this.recent.includes(sc.effect))
     let pool: Scene[] = this.onlyMine && mineInPhase.length ? mineInPhase
-      : mineInPhase.length && builtinInPhase.length ? (Math.random() < USER_SCENE_SHARE ? mineInPhase : builtinInPhase)
+      : mineInPhase.length && builtinInPhase.length ? (mineFresh && Math.random() < USER_SCENE_SHARE ? mineInPhase : builtinInPhase)
       : [...builtinInPhase, ...mineInPhase]
     // a genre with no scenes at all in this phase (from either source) rides
     // the build on its break scenes, or the peak on its groove

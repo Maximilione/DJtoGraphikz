@@ -6,6 +6,9 @@ export default defineConfig({
   main: {
     // V8 bytecode in production: the main process ships as .jsc, not as
     // readable JavaScript (closed source since v0.53). Not the preload, see below
+    // every library is a devDependency: Vite bundles them, and electron-builder
+    // would copy `dependencies` into the asar a second time. A package that main
+    // or preload must load from node_modules (a native one) goes in `dependencies`
     plugins: [externalizeDepsPlugin(), bytecodePlugin()],
     build: {
       rollupOptions: {

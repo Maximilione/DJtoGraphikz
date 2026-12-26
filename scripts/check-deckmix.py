@@ -106,7 +106,7 @@ try {
 gl.finish();
 document.getElementById('r').textContent = JSON.stringify(res);
 </script></body></html>"""
-    page = pathlib.Path("/tmp/djg-deckmix.html")
+    page = sp.TMP / "deckmix.html"
     page.write_text(html.replace("__CFG__", json.dumps(cfg)))
     base = [sp.CHROME, "--headless=new", "--disable-gpu-sandbox", "--no-sandbox", "--use-angle=metal",
             "--hide-scrollbars", f"--window-size={CW * len(COLS)},{CH * len(MODES)}"]

@@ -4,7 +4,9 @@
  * multiplies a running clock by a param jumps by clock * delta every time the
  * param moves, and the jump grows with uptime. The Engine integrates the param
  * instead; this checks the integration step and that declarations and shaders
- * agree, with no WebGL context.
+ * agree, with no WebGL context. Last, the beat clock itself (beatClock.ts): on
+ * the kick with the real BeatTracker, never backwards, untouched by a grid that
+ * stands still or moves its downbeat.
  *
  *     node scripts/check-rateclock.mjs
  */
@@ -15,12 +17,16 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
-const out = await build({
-  entryPoints: [join(REPO, 'src/engine/EffectParams.ts')],
-  bundle: true, format: 'esm', write: false, platform: 'neutral',
-})
-const { stepRateClock, clockUniform, EFFECT_PARAMS, COMMON_PARAMS } =
-  await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
+const load = async file => {
+  const out = await build({
+    entryPoints: [join(REPO, 'src/engine', file)],
+    bundle: true, format: 'esm', write: false, platform: 'neutral',
+  })
+  return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
+}
+const { stepRateClock, clockUniform, EFFECT_PARAMS, COMMON_PARAMS } = await load('EffectParams.ts')
+const { stepBeatClock } = await load('beatClock.ts')
+const { BeatTracker } = await load('audio/BeatTracker.ts')
 
 let checks = 0
 const check = (name, fn) => { fn(); checks++; console.log('  ok', name) }
@@ -125,6 +131,62 @@ check('nessun clock moltiplicato per un parametro', () => {
     }
   }
   for (const k of Object.keys(PRODUCT_ALLOWED)) assert.ok(seen.has(k), `eccezione '${k}' non piu' usata: toglierla da PRODUCT_ALLOWED`)
+})
+
+// ---- uBeatClock on the kick ----
+const wrap = d => d - Math.round(d)
+
+/** The app's loop at 60 fps on a synthetic kick train: worst |phase error| against the kicks after `settle` s */
+function follow(bpm, { seconds = 180, settle = 20, readBpm = b => b } = {}) {
+  const BINS = 256, tracker = new BeatTracker(), spec = new Float32Array(BINS), period = 60 / bpm
+  tracker.externalBpm = readBpm(bpm)   // tempo known to the operator or a clock, as the Engine reads it
+  let clock = 0.37, shown = 0, worst = 0, seed = 12345
+  for (let f = 1; f < seconds * 60; f++) {
+    const t = f / 60, kick = Math.exp(-(t % period) / 0.08)
+    for (let i = 0; i < BINS; i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff
+      spec[i] = (i < 2 ? 0.7 * kick : 0) + 0.05 + 0.03 * seed / 0x7fffffff
+    }
+    const { beatPhase } = tracker.update(spec, 86, t * 1000)
+    const next = stepBeatClock(clock, readBpm(bpm) / 60 / 60, beatPhase !== shown ? beatPhase : null)
+    assert.ok(next > clock, `il clock torna indietro a ${t.toFixed(2)} s`)
+    clock = next; shown = beatPhase
+    if (t > settle) worst = Math.max(worst, Math.abs(wrap(clock - t / period)))
+  }
+  return worst
+}
+for (const bpm of [140.4, 150.5]) check(`uBeatClock resta sul kick a ${bpm} BPM`, () => {
+  for (const [name, readBpm] of [['tempo esatto', b => b], ['tempo arrotondato', Math.round]]) {
+    const e = follow(bpm, { readBpm })
+    assert.ok(e < 0.1, `${name}: errore ${e.toFixed(3)} battiti`)
+  }
+})
+
+check('uBeatClock: aggancio in pochi battiti, velocita` entro l`8%, mai indietro', () => {
+  const step = 128 / 3600
+  for (let off = -0.5; off <= 0.5; off += 0.05) {
+    let c = 100, at = 0
+    for (let i = 1; i < 60 * 8; i++) {
+      const grid = 100 + off + i * step, next = stepBeatClock(c, step, grid - Math.floor(grid))
+      assert.ok(next - c >= step * 0.92 - 1e-9 && next - c <= step * 1.08 + 1e-9, `passo ${(next - c) / step}`)
+      c = next
+      if (Math.abs(wrap(c - grid)) > 0.1) at = i
+    }
+    assert.ok(at * step < 8, `sfasato di ${off.toFixed(2)}: ancora oltre 0,1 dopo ${(at * step).toFixed(1)} battiti`)
+  }
+})
+
+check('uBeatClock: fase ferma = solo tempo; battere ruotato = nessuna correzione', () => {
+  const step = 140 / 3600
+  near(stepBeatClock(7.3, step, null), 7.3 + step, 'fase ferma')
+  // the tracker moves its downbeat by two beats: barPhase leaps, the phase in the beat does not
+  let c = 0, bar = 0
+  for (let i = 0; i < 1200; i++) {
+    bar = (bar + step / 4 + (i === 600 ? 0.5 : 0)) % 1
+    const next = stepBeatClock(c, step, bar * 4 % 1)
+    assert.ok(Math.abs(next - c - step) < 1e-6, `il clock insegue il battere: passo ${next - c}`)
+    c = next
+  }
 })
 
 console.log(`check-rateclock: ${checks} ok`)

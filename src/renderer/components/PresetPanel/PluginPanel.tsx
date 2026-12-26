@@ -12,6 +12,7 @@ interface Props {
   engine: Engine | null
   sequences: Sequence[]
   persist: (list: Sequence[]) => boolean
+  onManual?: () => void
 }
 
 /**
@@ -19,7 +20,7 @@ interface Props {
  * passano da engine.setCustomShader, lo stesso percorso degli ISF (la finestra
  * output riceve lo shader dallo stateSnapshot, nessuna pipeline in piu').
  */
-export function PluginPanel({ engine, sequences, persist }: Props) {
+export function PluginPanel({ engine, sequences, persist, onManual }: Props) {
   const [, bump] = useState(0)
   useEffect(() => onPlugins(() => bump(n => n + 1)), [])
   const plugins = getPlugins()
@@ -32,6 +33,7 @@ export function PluginPanel({ engine, sequences, persist }: Props) {
       if (!engine.setCustomShader(res.fragment, res.params, res.imageInputs)) {
         return void pushToast(`${fx.name}: ${engine.getLastShaderError() || 'shader rifiutato'}`, `plug-${fx.id}`, undefined, 'err')
       }
+      onManual?.()   // solo ora: uno shader rifiutato non spegne l'Auto VJ
       // mapping consigliati dal plugin per questo effetto
       for (const m of p.mappings.filter(m => m.effect === fx.id)) {
         for (const [key, v] of Object.entries(m.params)) {
@@ -48,6 +50,7 @@ export function PluginPanel({ engine, sequences, persist }: Props) {
   const apply = (preset: Record<string, unknown>) => {
     // a plugin is somebody else's file: the same shape check as an imported preset
     if (!presetShapeOk(preset)) return void pushToast('Preset non applicabile: formato non valido', 'plug-preset', undefined, 'err')
+    onManual?.()
     try { engine?.applyPreset(preset as unknown as Preset) } catch (e: any) { pushToast(`Preset non applicabile: ${e?.message || e}`, 'plug-preset', undefined, 'err') }
   }
 

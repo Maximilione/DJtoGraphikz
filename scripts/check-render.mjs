@@ -6,8 +6,10 @@
  * as IPC does), audio through window.api.sendAudioData → setAudioData. Each
  * case reads the final frame (after the master pass) of BOTH and checks what
  * the projector would show: an image at all, blackout black, the master fader,
- * the post chain, the grade. The other suites check state and shaders one by
- * one; this is the one that looks at the whole chain end to end. ~15 s.
+ * the post chain, the grade, the crossfader, a custom shader. A parity case then
+ * moves every field of the state snapshot off its default and wants the two
+ * windows' snapshots identical, field by field. The other suites check state and shaders one by
+ * one; this is the one that looks at the whole chain end to end. ~30 s.
  *
  *     yarn check:render
  */
@@ -33,7 +35,7 @@ const mk = () => {
 }
 // the output window: created first, so the control engine's IPC stand-ins have somewhere to go
 const out: any = new Engine(mk(), { remote: true })
-;(window as any).api = { sendAudioData: (d: any) => out.setAudioData(structuredClone(d)) }
+;(window as any).api = { sendAudioData: (d: any) => out.setAudioData(structuredClone(d)), readFile: () => Promise.reject(new Error('nessun file qui')) }
 const eng: any = new Engine(mk())
 eng.onStateChange = (s: any) => out.applyRemoteState(structuredClone(s))
 
@@ -74,6 +76,19 @@ async function grab(e: any) {
   const n = px.length / 4, mean = s / n
   return { mean, std: Math.sqrt(Math.max(0, s2 / n - mean * mean)), max, chroma: chroma / n }
 }
+/** Mean brightest channel over the outer 8% of each side. */
+async function sides(e: any) {
+  const bmp = await createImageBitmap(await e.screenshot())
+  const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d')!
+  x.drawImage(bmp, 0, 0)
+  const b = Math.round(bmp.width * 0.08)
+  let s = 0, n = 0
+  for (const x0 of [0, bmp.width - b]) {
+    const px = x.getImageData(x0, 0, b, bmp.height).data
+    for (let i = 0; i < px.length; i += 4) { s += Math.max(px[i], px[i + 1], px[i + 2]); n++ }
+  }
+  return s / n
+}
 /** Mean over a few frames: the effect moves, one frame alone is noise. */
 async function avg(e: any, k = 4) {
   const r = { mean: 0, std: 0, max: 0, chroma: 0 }
@@ -85,8 +100,32 @@ async function avg(e: any, k = 4) {
   }
   return r
 }
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 const both = async () => ({ C: await avg(eng), R: await avg(out) })
 const f1 = (v: number) => Math.round(v * 10) / 10
+/** JSON with sorted keys: some sanitizers rebuild their object in another order */
+const canon = (v: any): string => JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x) ?? 'undefined'
+// Snapshot fields the output window legitimately does not mirror. Anything else,
+// a field added tomorrow included, must be applied by applyRemoteState or listed here.
+const NOT_MIRRORED: Record<string, string> = {
+  beatPulse: 'audio: arriva da setAudioData', energy: 'audio: arriva da setAudioData', bpm: 'audio: arriva da setAudioData',
+  transition: 'stato di una dissolvenza in corso, ogni finestra ha la sua',
+  transitionType: 'l\\'uscita usa quello dentro transition', transitionDuration: 'l\\'uscita usa quella dentro transition',
+  transitionBeatSync: 'la coda sul beat vive solo nel controllo', cycle: 'il ciclo palette gira solo nel controllo: all\\'uscita arrivano i colori',
+  customImagePaths: 'percorsi della libreria, servono solo a salvare il look',
+}
+const snap = (e: any): Record<string, any> => structuredClone(e.stateSnapshot())
+function parity(step: string) {
+  const a = snap(eng), b = snap(out)
+  for (const f of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (f in NOT_MIRRORED) continue
+    // colorSpeed goes through the lerp factor and back: not bit exact
+    const same = f === 'colorSpeed' ? Math.abs(a[f] - b[f]) < 1e-6 : canon(a[f]) === canon(b[f])
+    ok(same, step + ': il campo ' + f + ' non arriva all\\'uscita: ' + canon(a[f])?.slice(0, 120) + ' contro ' + canon(b[f])?.slice(0, 120))
+  }
+  return a
+}
 const fails: string[] = []
 let n = 0
 const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
@@ -160,6 +199,66 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     ok(far(out.getCurrentColors(), want) <= 4, 'output: palette non arrivata ' + out.getCurrentColors())
     eng.setColorTransitionSpeed(0)
 
+    // 7. a long motion blur over a bright scene must clear to black once the scene goes dark:
+    // on the 8-bit history the last ~10/255 of the trail used to stay on screen for good (2: the effect's own dither)
+    eng.setMotionBlur(0.95)
+    eng.setColors('#ffffff', '#ffffff', '#ffffff'); await sleep(600)
+    const lit = await both()
+    ok(lit.C && lit.C.max > 100, 'motion blur: la scena chiara non e\\' chiara (max ' + lit.C?.max + ')')
+    eng.setColors('#000000', '#000000', '#000000'); await sleep(3000)
+    const trail = await both()
+    ok(trail.C && trail.C.max <= 2, 'controllo: il motion blur lascia un residuo, max ' + trail.C?.max)
+    ok(trail.R && trail.R.max <= 2, 'output: il motion blur lascia un residuo, max ' + trail.R?.max)
+    eng.setMotionBlur(0)
+
+    // 8. very wide output (48:9): the vignette, tuned on 16:9, must not black out the sides
+    eng.setColors('#ff3010', '#10ff60', '#2040ff')
+    out.setRenderSize(960, 180)
+    for (const fx of ['snowride', 'sacred', 'truchet', 'moire', 'mandala']) {
+      eng.setEffect(fx, { immediate: true }); await sleep(500)
+      const side = await sides(out)
+      ok(side > 2, 'output 48:9: ' + fx + ' nero ai lati (media ' + f1(side) + ')')
+    }
+    out.setRenderSize(320, 180)
+
+    // 9. custom shader on air, then the fader hard on deck B: flat green, then an image
+    eng.setDeckBEffect('plasma')
+    ok(eng.setCustomShader('void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }', []), 'shader custom rifiutato')
+    await sleep(300)
+    const flat = await both()
+    eng.setCrossfade(1); await sleep(300)
+    const onB = await both()
+    for (const w of ['C', 'R']) {
+      const a = (flat as any)[w], b = (onB as any)[w]
+      ok(a && a.std < 2 && a.chroma > 300, w + ': lo shader custom non e\\' in onda ' + JSON.stringify(a))
+      ok(b && b.std > 6, w + ': crossfader su B ma non si vede il deck B ' + JSON.stringify(b))
+    }
+
+    // 10. snapshot parity, stock effect first: every mirrored field off the value it had
+    const start = snap(eng)
+    eng.setEffect('rings', { immediate: true })
+    eng.setActivePosts(['bloom', 'mirror']); eng.setPostAmount('mirror', 0.35)
+    eng.setColors('#123456', '#654321', '#abcdef'); eng.setColorTransitionSpeed(0.6)
+    eng.setDeckBEffect('tunnel'); eng.setCrossfade(0.4); eng.setBlendMode('screen'); eng.setMaskSoft(0.7)
+    eng.setVideoDeck({ enabled: true, clips: [{ path: '/x/a.mp4', name: 'a', bpm: 140 }, { path: '/x/b.mp4', name: 'b', bpm: 150 }], barsPerClip: 16, clip: 1 })
+    eng.setMeshModelFile({ name: 'm.glb', path: '/x/m.glb' }); eng.setImgbeatImages([{ name: 'i.png', path: '/x/i.png' }])
+    eng.setMotionBlur(0.3); eng.setGrade({ contrast: 1.2, exposure: 1.1 })
+    eng.setParamValue('speed', 2.2); eng.setIntensity(0.45)
+    eng.setCamera({ zoom: 1.4, rotation: 12 }); eng.setImpact({ intensity: 0.8, on: false })
+    eng.setLineBoost(0.9); eng.setPresence(0.6); eng.setBrightness(0.65)
+    eng.setFreeze(true); eng.setBlackout(true)
+    const stock = parity('parita\\' con effetto di serie')
+    eng.setCustomShader('uniform sampler2D foto; uniform float quanto; void main() { gl_FragColor = texture2D(foto, vec2(quanto)); }',
+      [{ key: 'quanto', label: 'Quanto', min: 0, max: 1, default: 0.5 }], ['foto'])
+    eng.setCustomImage('foto', PNG)
+    eng.setParamValue('quanto', 0.25)
+    const custom = parity('parita\\' con shader custom')
+    // a field nobody moved proves nothing: it would be equal even if never applied
+    for (const f of Object.keys({ ...stock, ...custom })) {
+      if (f in NOT_MIRRORED) continue
+      ok(canon(start[f]) !== canon(stock[f]) || canon(stock[f]) !== canon(custom[f]), 'parita\\': il campo ' + f + ' non viene mosso dal test')
+    }
+
     ;(window as any).__done = { n, fails, base: { C: base.C && f1(base.C.mean), R: base.R && f1(base.R.mean) } }
   } catch (e: any) {
     ;(window as any).__done = { n, fails: [...fails, 'eccezione: ' + (e?.stack || e)] }
@@ -179,7 +278,7 @@ app.whenReady().then(async () => {
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })
   })
-  setTimeout(() => app.quit(), 60000)
+  setTimeout(() => app.quit(), 90000)
   await win.loadFile(path.join(__dirname, 'index.html'))
 })
 `)
@@ -203,7 +302,7 @@ try {
   console.error('check:render — la finestra non ha dato un risultato (DEBUG=1 per i log)')
   process.exit(1)
 } finally {
-  rmSync(T, { recursive: true, force: true })
+  rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
 if (res.fails.length) {
   for (const f of res.fails) console.error('  FAIL', f)

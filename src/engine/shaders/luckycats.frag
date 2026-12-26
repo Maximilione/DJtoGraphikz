@@ -96,7 +96,7 @@ void main() {
 
   // tired transformer: a tube drops out for a frame, more often on the hats
   float fk = clamp(flicker, 0.0, 1.0);
-  float fr = floor(uTime * 24.0);
+  float fr = mod(floor(uTime * 24.0), 997.0);
   float f1 = 1.0 - 0.75 * fk * step(1.0 - 0.10 * (0.4 + uHigh), hash11(fr + id * 7.0));
   float f2 = 1.0 - 0.75 * fk * step(1.0 - 0.14 * (0.4 + uHigh), hash11(fr * 1.7 + id * 3.0 + 5.0));
   float f3 = 1.0 - 0.75 * fk * step(1.0 - 0.12 * (0.4 + uHigh), hash11(fr * 2.3 + id * 11.0 + 9.0));

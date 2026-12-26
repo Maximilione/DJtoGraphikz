@@ -14,7 +14,8 @@ import { splitCustomPasses } from './customPasses'
 import { SequencePlayer } from './SequencePlayer'
 import { imageMime } from '../shared/mediaFormats'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
-import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, playbackRate, barWrapped, onBar, clipTime, loopDrift, clampClip } from './videoDeck'
+import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip } from './videoDeck'
+import { stepBeatClock } from './beatClock'
 import { HapPlayer } from './hapContainer'
 import type { HapFormat } from './hap'
 import hapBlitFrag from './shaders/hapblit.frag?raw'
@@ -28,6 +29,7 @@ import voronoiFrag from './shaders/voronoi.frag?raw'
 import sacredFrag from './shaders/sacred.frag?raw'
 import fractalFrag from './shaders/fractal.frag?raw'
 import particlesFrag from './shaders/particles.frag?raw'
+import particlesSimFrag from './shaders/particles.sim.frag?raw'
 import starfieldFrag from './shaders/starfield.frag?raw'
 import metaballsFrag from './shaders/metaballs.frag?raw'
 import mandalaFrag from './shaders/mandala.frag?raw'
@@ -277,6 +279,8 @@ export interface OverlayItem {
   _isGif?: boolean
   _isVideo?: boolean
   _video?: HTMLVideoElement
+  /** Stops listening for the source going away (console only, see watchVideoOverlay) */
+  _unwatch?: () => void
   _gifFrames?: GifFrame[]
   _gifFrameIndex?: number
   _gifLastAdvance?: number
@@ -472,6 +476,9 @@ export interface EffectPass {
    * across the whole grid a frame at a time.
    */
   nearest?: boolean
+  /** Rewritten whole every frame, reading neither tBuffer* nor uFrame: nothing is lost
+   *  if deck A is not drawn while the fader is hard on B (see bOnly). Off = has memory. */
+  stateless?: boolean
 }
 
 /**
@@ -538,7 +545,9 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   voronoi: voronoiFrag,
   sacred: sacredFrag,
   fractal: fractalFrag,
-  particles: particlesFrag,
+  // position, colour and life are the particle's, not the pixel's: a table once a
+  // frame instead of ~6 hashes per particle on every pixel (60 -> 12 ms at 4K, count 40)
+  particles: { passes: [{ frag: particlesSimFrag, buffer: 'P', rows: 4, cols: -1, nearest: true, stateless: true }], main: particlesFrag },
   starfield: starfieldFrag,
   metaballs: metaballsFrag,
   mandala: mandalaFrag,
@@ -569,7 +578,7 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   // height does not depend on the pixel's row, so the noise is paid once per
   // column instead of once per pixel (12-25 ms a frame at 4K)
   pulsar: {
-    passes: [{ frag: pulsarSimFrag, buffer: 'H', rows: 96, cols: -1, nearest: true }],
+    passes: [{ frag: pulsarSimFrag, buffer: 'H', rows: 96, cols: -1, nearest: true, stateless: true }],
     main: pulsarFrag,
   },
   // The simulation pass is listed 8 times: Gray-Scott at one step per frame
@@ -691,7 +700,7 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   // budget on its own (75% was still too slow on a 4K output, where the
   // buffer alone was 4.7 Mpx). Same framing (uResolution is the buffer's),
   // a quarter of the GPU work, softer — the upscale sharpens a touch.
-  mandelbulb: { passes: [{ frag: mandelbulbFrag, buffer: 'M', scale: 0.5 }], main: upscaleFrag },
+  mandelbulb: { passes: [{ frag: mandelbulbFrag, buffer: 'M', scale: 0.5, stateless: true }], main: upscaleFrag },
   // 768x768 = 589,824 points, positioned analytically in the vertex shader:
   // no simulation buffer, so the cost is vertex ALU plus additive fill. The
   // count is the ceiling on integrated GPUs; the sprites are 1.5-8 px.
@@ -802,6 +811,7 @@ export class Engine {
   private deckHapTex: THREE.CompressedTexture | null = null
   private deckHapAlphaTex: THREE.CompressedTexture | null = null   // HapM's BC4 alpha plane (as DXT5)
   private hapBlitMaterial: THREE.ShaderMaterial | null = null      // created on the first HAP frame
+  private deckHapShownAt = 0       // last hap.show() call, for the slow refresh while the fader is on A
   private deckHapTexTime = -1      // clip time already uploaded to deckHapTex (dedupe re-uploads)
   private hapExtOk = new Map<string, boolean>()   // GL extension -> present? checked once each, lazily
   private prevBarPhase = 0
@@ -1201,6 +1211,7 @@ export class Engine {
       // again (uFrame 0), and the frozen frame is gone — holding it would
       // hold black. On the output window the next snapshot freezes it again.
       for (const chain of this.chains.values()) chain.frames = 0
+      this.dropPostHistory()
       if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.emitState() }
     })
 
@@ -1281,6 +1292,10 @@ export class Engine {
     const bw = Math.max(2, Math.round(w * scale))
     const bh = Math.max(2, Math.round(h * scale))
     this.resolution.set(bw, bh)
+    // resized targets come back empty: the posts that read past frames must
+    // refill from the current one (rgb-delay showed plain red). The feedback
+    // and motion blur trail restarts all the same.
+    if (this.rtA.width !== bw || this.rtA.height !== bh) this.dropPostHistory()
 
     for (const rt of [this.rtA, this.rtB, this.rtPrev, this.rtTransition, this.rtDeckB, this.rtFreeze, this.rtAccum, this.rtAccum2]) {
       // Resizing an RT discards its contents — the freeze frame must survive
@@ -1293,8 +1308,10 @@ export class Engine {
     this.bloomResolution.set(bw >> 1, bh >> 1)
 
     // Simulation buffers follow the render size. Resizing discards them, so a
-    // running simulation restarts — better than sampling a stale aspect ratio,
-    // and a resize only happens on an output/display change.
+    // running simulation restarts — better than sampling a stale aspect ratio.
+    // This also runs at every perfScale step, not only on an output/display
+    // change: fixed grids (rows, cols) come through it intact, buffers sized by
+    // `scale` (imported multi-pass shaders) start over each time.
     for (const chain of this.chains.values()) {
       let changed = false
       for (const buf of chain.buffers.values()) {
@@ -1312,6 +1329,9 @@ export class Engine {
       chain.frames = 0
     }
   }
+
+  /** The history targets are empty: the "fed last frame?" checks must say no, even to the frame being drawn now */
+  private dropPostHistory() { this.rgbDelayLastFrame = this.feedbackLastFrame = this.motionBlurLastFrame = -2 }
 
   /** Common uniform block of an effect pass — audio, palette, size, params */
   private effectUniforms(id: EffectId, buffers: string[], size: THREE.Vector2): Record<string, THREE.IUniform> {
@@ -1495,7 +1515,9 @@ export class Engine {
     if (rows > 0 && cols > 0) return [Math.max(2, cols), Math.max(2, rows)]
     if (rows > 0 && cols < 0) return [Math.max(2, this.resolution.x), Math.max(2, rows)]
     if (rows > 0) {
-      const aspect = this.resolution.x / Math.max(1, this.resolution.y)
+      // the output's aspect, not resolution's: that one is rounded at every render
+      // scale, and one texel of difference restarts the simulation
+      const aspect = this.outputWidth / Math.max(1, this.outputHeight)
       return [Math.max(2, Math.round(rows * aspect)), Math.max(2, Math.round(rows))]
     }
     return [Math.max(2, Math.round(this.resolution.x * scale)),
@@ -2660,13 +2682,17 @@ export class Engine {
   private uploadHapTexture(hap: HapPlayer) {
     const f = hap.frame
     if (!f || hap.bufferTime === this.deckHapTexTime) return
-    this.deckHapTex = this.hapTexture(this.deckHapTex, f.data, HAP_THREE_FORMAT[f.format], hap.width, hap.height)
-    if (f.alpha) this.deckHapAlphaTex = this.hapTexture(this.deckHapAlphaTex, f.alpha, THREE.RGBA_S3TC_DXT5_Format, hap.width, hap.height)
+    // whole 4x4 blocks: WebGL refuses a compressed texture of 1366x768 and the deck
+    // stayed black with no error. The data already covers them, uCrop hides the extra.
+    const w = Math.ceil(hap.width / 4) * 4, h = Math.ceil(hap.height / 4) * 4
+    this.deckHapTex = this.hapTexture(this.deckHapTex, f.data, HAP_THREE_FORMAT[f.format], w, h)
+    if (f.alpha) this.deckHapAlphaTex = this.hapTexture(this.deckHapAlphaTex, f.alpha, THREE.RGBA_S3TC_DXT5_Format, w, h)
     const m = this.hapBlitMaterial ??= new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: hapBlitFrag,
-      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 } },
+      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 }, uCrop: { value: new THREE.Vector2(1, 1) } },
     })
+    m.uniforms.uCrop.value.set(hap.width / w, hap.height / h)
     m.uniforms.tDiffuse.value = this.deckHapTex
     m.uniforms.tAlpha.value = f.alpha ? this.deckHapAlphaTex : this.deckHapTex   // never an unbound sampler
     m.uniforms.uMode.value = f.alpha ? 3 : HAP_BLIT_MODE[f.format]
@@ -2678,14 +2704,18 @@ export class Engine {
     void bpm // HAP has no native playback clock to rate-lock; clipTime() alone places it on the beat grid
     if (!(hap.durationSec > 0) || !this.hapTextureSupported(hap)) return null
     const want = clipTime(this.beatClock, this.videoDeck.clipStartBeat, clip.bpm, hap.durationSec)
-    hap.show(want)
+    // Fader on A: nobody sees the clip, and every new sample is a fetch, a Snappy
+    // decode and an upload in both windows. Keep a slow refresh, never none: a hard
+    // cut to B shows for a frame or two a picture at most 250 ms old.
+    const now = performance.now()
+    if (this.crossfade > 0.001 || !hap.frame || now - this.deckHapShownAt >= 250) { this.deckHapShownAt = now; hap.show(want) }
     this.uploadHapTexture(hap)
     return this.deckHapTex
   }
 
   /**
-   * Per frame: load the clip the deck wants, pin playbackRate to the BPM and
-   * keep currentTime on the beat grid. Both windows run this on their own
+   * Per frame: load the clip the deck wants, run it at the BPM and keep
+   * currentTime on the beat grid (followClip). Both windows run this on their own
    * <video>; the output's beatClock arrives over IPC a frame late, and seeks
    * land on a keyframe, so a drift of a few frames between control and
    * projector is expected — anything past a quarter second gets re-seeked.
@@ -2732,14 +2762,10 @@ export class Engine {
     // status === 'not-hap': the clip decodes natively — same <video> path as before
     if (clip.path !== this.deckVideoPath) this.loadDeckClip(clip.path)
     const v = this.deckVideo!
-    const rate = playbackRate(bpm, clip.bpm)
-    if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate
     if (v.readyState >= 1 && v.duration > 0) {
       const want = clipTime(this.beatClock, d.clipStartBeat, clip.bpm, v.duration)
-      if (this.deckVideoSeek || loopDrift(v.currentTime, want, v.duration) > 0.25) {
-        v.currentTime = want
-        this.deckVideoSeek = false
-      }
+      followClip(v, want, bpm, clip.bpm, this.deckVideoSeek)
+      this.deckVideoSeek = false
       if (v.paused) v.play().catch(() => {})
     }
     return v.readyState >= 2 ? this.deckVideoTex : null
@@ -3014,6 +3040,7 @@ export class Engine {
     const canvas = document.createElement('canvas')
     let texture: THREE.CanvasTexture
     let gifFrames: GifFrame[] | undefined
+    let aspect = 0
 
     if (isGif) {
       const decoder = new GifDecoder()
@@ -3021,6 +3048,7 @@ export class Engine {
       gifFrames = decoder.frames
       canvas.width = decoder.width
       canvas.height = decoder.height
+      aspect = canvas.width / canvas.height
 
       // Draw first frame
       if (gifFrames.length > 0) {
@@ -3038,10 +3066,15 @@ export class Engine {
         img.onload = () => resolve()
         img.onerror = () => reject(new Error('immagine non valida: ' + name))
       })
-      canvas.width = img.naturalWidth
-      canvas.height = img.naturalHeight
+      // 4096 covers a full-screen 4K output. A 48 MP photo cost ~200 MB of canvas
+      // plus as much of texture, per window; past the canvas limit nothing was drawn.
+      const nw = img.naturalWidth, nh = img.naturalHeight
+      const s = Math.min(1, 4096 / Math.max(nw, nh))
+      canvas.width = nw && Math.max(1, Math.round(nw * s))
+      canvas.height = nh && Math.max(1, Math.round(nh * s))
+      aspect = nw / nh
       const ctx = canvas.getContext('2d')!
-      ctx.drawImage(img, 0, 0)
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
       texture = new THREE.CanvasTexture(canvas)
       texture.minFilter = THREE.LinearFilter
       texture.magFilter = THREE.LinearFilter
@@ -3058,7 +3091,7 @@ export class Engine {
       visible: true,
       gifSync: 'beat',
       displace: 0,
-      _aspect: canvas.width / canvas.height,
+      _aspect: aspect,
       _texture: texture,
       _canvas: canvas,
       _isGif: isGif,
@@ -3144,9 +3177,29 @@ export class Engine {
           gifSync: overlay.gifSync, displace: overlay.displace, source,
         })
       } catch (_) {}
+      this.watchVideoOverlay(overlay, video, source.kind)
     }
 
     return overlay
+  }
+
+  /**
+   * Webcam unplugged, or a file gone after it started: the overlay stayed on the
+   * wall frozen on its last frame, with no word in the UI. Hide it (the outputs
+   * follow) and let App say so — it listens for `djg:overlay-lost`.
+   */
+  private watchVideoOverlay(overlay: OverlayItem, video: HTMLVideoElement, kind: 'webcam' | 'video') {
+    const track = kind === 'webcam' ? (video.srcObject as MediaStream).getVideoTracks()[0] : undefined
+    const target: EventTarget = track ?? video
+    const type = kind === 'webcam' ? 'ended' : 'error'
+    const lost = () => {
+      overlay._unwatch?.()
+      this.updateOverlay(overlay.id, { visible: false })
+      window.dispatchEvent(new CustomEvent('djg:overlay-lost', { detail: { name: overlay.name, kind } }))
+    }
+    overlay._unwatch = () => { target.removeEventListener(type, lost); overlay._unwatch = undefined }
+    target.addEventListener(type, lost)
+    if (track?.readyState === 'ended' || video.error) lost()   // already gone while it was starting
   }
 
   /**
@@ -3244,6 +3297,7 @@ export class Engine {
 
   /** Full media teardown — leaked webcam tracks keep the camera hot all night */
   private teardownOverlay(overlay: OverlayItem) {
+    overlay._unwatch?.()   // first: stopping the source below is not losing it
     const video = overlay._video
     if (video) {
       video.pause()
@@ -3331,6 +3385,14 @@ export class Engine {
     }
   }
 
+  /** A library file is gone: the picture on air is kept by content, so the session still brings it back */
+  forgetImagePath(path: string) {
+    const names = Object.keys(this.customImagePaths).filter(n => this.customImagePaths[n] === path)
+    if (!names.length) return
+    for (const n of names) delete this.customImagePaths[n]
+    this.emitState()
+  }
+
   /** The library files behind the active shader's inputs, or undefined when none came from the library */
   private currentImagePaths(): Record<string, string> | undefined {
     const entries = this.customImageInputs.filter(n => this.customImagePaths[n]).map(n => [n, this.customImagePaths[n]])
@@ -3355,7 +3417,19 @@ export class Engine {
   }
 
   applyPreset(preset: Preset) {
-    // Batch: update post and colors without emitting state individually
+    // an effect still queued for the beat belongs to the choice before this look:
+    // when the look keeps the effect on air nothing else would cancel it
+    this.transitionPending = null
+    // One emit for the whole look, always: App sends the first one at once and
+    // holds the rest for 33 ms, so the projector showed the new posts and grade
+    // over the old effect. Always, because a shader that does not compile, an
+    // effect id this build doesn't have (an older look) or one only queued for
+    // the beat emit nothing themselves, and post and colours changed anyway.
+    this.batch(() => { this.recallPreset(preset); this.emitState() })
+  }
+
+  /** applyPreset's body: whoever calls it does the emit */
+  private recallPreset(preset: Preset) {
     this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
       .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
@@ -3376,31 +3450,14 @@ export class Engine {
 
     if (preset.customShader) {
       if (!this.usingCustom || preset.customShader !== this.customShaderSource) {
-        // a shader that does not compile emits nothing, but post, colours and
-        // params above already changed: the output window must hear of them
-        if (!this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)) this.emitState()
-      } else {
-        this.emitState()
+        this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)
       }
       this.loadPresetImages(preset)
       return
     }
 
-    // setEffect handles its own emitState (with transition info)
-    // If same effect, just emit state for the post/color changes
-    // (unless a custom shader is active — setEffect must exit custom mode)
-    if (!this.usingCustom && preset.effect === this.currentEffect && this.transitionProgress < 0) {
-      this.emitState()
-    } else {
-      this.setEffect(preset.effect)
-      // An id this build doesn't have (preset from an older version, effect
-      // since removed) makes setEffect a no-op — but the post chain and the
-      // colours above already changed, and without this nobody hears about it:
-      // the projector would keep the old post FX.
-      // Same with beat-sync on: the effect is only queued, and the emit comes
-      // with the transition a beat (or 2 s) later.
-      if (!Object.hasOwn(EFFECT_SHADERS, preset.effect) || this.transitionPending) this.emitState()
-    }
+    // same effect: a no-op, unless a custom shader is active — setEffect must exit custom mode
+    this.setEffect(preset.effect)
   }
 
   getCurrentEffect(): EffectId { return this.currentEffect }
@@ -3433,7 +3490,8 @@ export class Engine {
       colors: this.targetColors.map(c => '#' + c.getHexString()) as [string, string, string],
       beatPulse: this.beatPulse,
       energy: this.smoothEnergy,
-      bpm: this.audioAnalyzer.getData().bpm,
+      // whole: this one is for showing (panels, phone). The clocks run on the exact value.
+      bpm: Math.round(this.audioAnalyzer.getData().bpm),
       deckBEffect: this.deckBEffect,
       crossfade: this.crossfade,
       blendMode: this.blendMode,
@@ -3531,10 +3589,20 @@ export class Engine {
     this.loop()
   }
 
-  private loop = () => {
+  private loop = (ts?: number) => {
     if (this.disposed) return
     if (!this.watchdogId) this.startWatchdog()
     this.rafDriven = true
+    this.lastRafAt = performance.now()
+    // Nothing here is worth more than ~60 fps, and the posts with a memory step
+    // per frame: on a 120 Hz screen the preview would cost twice the GPU and run
+    // its trails twice as fast as the projector. 9 ms leaves 60..100 Hz alone,
+    // 120 becomes 60, 144 becomes 72. Compared on rAF's own timestamps, which do
+    // not jitter; start() passes none and always draws.
+    if (ts !== undefined) {
+      if (ts - this.lastDrawnTs < 9) { this.animFrameId = requestAnimationFrame(this.loop); return }
+      this.lastDrawnTs = ts
+    }
     // One bad frame (a broken GIF, a listener throw) must never kill the rAF
     // chain — a frozen projector mid-set is the worst possible failure mode
     try {
@@ -3605,6 +3673,8 @@ export class Engine {
   setDisplayHz(hz: number) { this.framePeriodMs = 1000 / Math.min(60, Math.max(24, hz || 60)) }
 
   private lastFrameAt = 0
+  private lastRafAt = 0
+  private lastDrawnTs = 0
   private watchdogId = 0
   private rafDriven = true
 
@@ -3626,8 +3696,11 @@ export class Engine {
       // rAF healthy → nothing to do (this is just a timestamp compare).
       // The threshold must clear a whole rAF period or the timer fires between
       // every pair of rAF frames and the projector draws twice the frames it
-      // needs: 16.7ms at 60Hz, 33.3ms on a 4K projector running at 30Hz.
-      if (performance.now() - this.lastFrameAt < 40) return
+      // needs: 16.7ms at 60Hz, 33.3ms on a 4K projector running at 30Hz, 41.7ms
+      // at 24Hz, and more when the GPU is late — the worst moment to add frames.
+      // So rAF must have been silent for 100 ms; from there on, a frame every 40.
+      const now = performance.now()
+      if (now - this.lastRafAt < 100 || now - this.lastFrameAt < 40) return
       this.rafDriven = false   // timer frames must not be read as GPU overload
       try { this.renderFrame() } catch (e) { console.error('[Engine] watchdog frame error:', e) }
     }, 8)
@@ -3696,11 +3769,30 @@ export class Engine {
   /** Frames rendered so far; two reads a second apart give the real fps */
   get frames(): number { return this.frameCounter }
 
+  /** Step the running transition; true while there is still an outgoing effect to blend */
+  private advanceTransition(dt: number): boolean {
+    if (this.transitionProgress < 0 || !this.transitionOldMaterial) return false
+    this.transitionProgress += dt / Math.max(this.transitionLive.duration, 0.01)
+    if (this.transitionProgress < 1) return true
+    // Transition complete
+    this.disposeEffectMaterial(this.transitionOldMaterial)
+    this.transitionOldMaterial = null
+    this.transitionProgress = -1
+    this.perfEmaMs = this.framePeriodMs
+    this.perfCooldown = Math.max(this.perfCooldown, 20)
+    this.emitState()
+    return false
+  }
+
   private renderFrame() {
     this.frameCounter++
     this.lastFrameAt = performance.now()
     if (this.remote) this.ensureRemoteSize()
-    this.updatePerfScale()
+    // blackout and freeze skip the pipeline: their empty frames read as headroom
+    // and the scale climbed for a load that is not there. Clearing perfLastNow
+    // keeps the first real frame from measuring the pause.
+    if ((this.blackout || this.frozen) && !this.freezeRequested) this.perfLastNow = 0
+    else this.updatePerfScale()
     const time = this.clock.getElapsedTime()
     // Frame delta from elapsed time — clock.getDelta() is consumed by getElapsedTime()
     const dt = Math.min(time - this.lastFrameTime, 0.25)
@@ -3709,6 +3801,7 @@ export class Engine {
 
     let beatDetected: boolean
     let bpm: number
+    let gridPhase: number | null = null   // the beat grid, when it is turning (see stepBeatClock)
 
     if (this.remote) {
       // Audio pushed over IPC; latched beat is consumed once
@@ -3719,6 +3812,8 @@ export class Engine {
       const audio = this.audioAnalyzer.update()
       beatDetected = audio.beatDetected
       bpm = audio.bpm
+      // a phase that stands still is a closed gate or a tempo nobody knows yet, not a grid
+      if (audio.beatPhase !== this.beatPhase && this.rollDivision === 0) gridPhase = audio.beatPhase
       this.beatPhase = audio.beatPhase
       this.barPhase = audio.barPhase
 
@@ -3758,7 +3853,7 @@ export class Engine {
     this.bassTime += dt * this.smoothBass
     this.highTime += dt * this.smoothHigh
     // Beat clock for tempo-synced LFOs (works in remote mode too — bpm over IPC)
-    this.beatClock += dt * ((bpm || 128) / 60)
+    this.beatClock = stepBeatClock(this.beatClock, dt * ((bpm || 128) / 60), gridPhase)
 
     // Deck B video: change clip on the bar, every N bars (control decides, output mirrors)
     if (!this.remote && this.videoDeck.enabled && barWrapped(this.prevBarPhase, this.barPhase)) {
@@ -3850,6 +3945,10 @@ export class Engine {
     // Blackout: paint black, skip the whole pipeline — the GPU idles while
     // the room is dark instead of rendering frames multiplied by zero
     if (this.blackout && !this.freezeRequested) {
+      // an effect picked in the dark must be fully on when the light returns,
+      // not start fading from the old one on the drop. (Frozen, the fade waits:
+      // it leaves from the frame the room is looking at.)
+      if (!this.frozen) this.advanceTransition(dt)
       this.renderMaster(this.rtA.texture) // masterMaterial outputs black when blackout
       this.syncAudioToOutput(bpm, beatDetected)
       return
@@ -3877,10 +3976,11 @@ export class Engine {
     // the last frame across a clip change. Not mid-transition either: the
     // outgoing effect blends against deck A.
     // A deck A with simulation chains keeps running: skipped, it would hold
-    // its last state and jump when the fader comes back.
+    // its last state and jump when the fader comes back. Passes without memory
+    // (stateless) have nothing to keep, and are skipped like a plain effect.
     const videoMode = this.videoDeck.enabled && this.videoDeck.clips.length > 0
     const bOnly = this.crossfade >= 0.999 && this.blendMode === 'mix' && !!this.deckBMaterial && !videoMode
-      && !(this.transitionProgress >= 0 && this.transitionOldMaterial) && !this.chains.has(this.mainMaterial)
+      && !(this.transitionProgress >= 0 && this.transitionOldMaterial) && !this.chains.get(this.mainMaterial)?.defs.some(p => !p.stateless)
 
     if (bOnly) {
       this.applyEffectUniforms(this.deckBMaterial!, time)
@@ -3890,31 +3990,19 @@ export class Engine {
       this.renderEffect(this.mainMaterial, this.rtA)
 
       // Effect transition blending
-      if (this.transitionProgress >= 0 && this.transitionOldMaterial) {
-        this.transitionProgress += dt / Math.max(this.transitionLive.duration, 0.01)
+      if (this.advanceTransition(dt)) {
+        // Render old effect → rtTransition
+        this.applyEffectUniforms(this.transitionOldMaterial!, time)
+        this.renderEffect(this.transitionOldMaterial!, this.rtTransition)
 
-        if (this.transitionProgress >= 1) {
-          // Transition complete
-          this.disposeEffectMaterial(this.transitionOldMaterial)
-          this.transitionOldMaterial = null
-          this.transitionProgress = -1
-          this.perfEmaMs = this.framePeriodMs
-          this.perfCooldown = Math.max(this.perfCooldown, 20)
-          this.emitState()
-        } else {
-          // Render old effect → rtTransition
-          this.applyEffectUniforms(this.transitionOldMaterial, time)
-          this.renderEffect(this.transitionOldMaterial, this.rtTransition)
-
-          // Blend old + new → the free target
-          const tu = this.transitionMaterial.uniforms
-          tu.tOld.value = this.rtTransition.texture
-          tu.tNew.value = cur.texture
-          tu.uProgress.value = this.transitionProgress
-          tu.uType.value = TRANSITION_TYPE_INDEX[this.transitionLive.type] ?? 0
-          this.renderPass(this.transitionMaterial, alt)
-          swap()
-        }
+        // Blend old + new → the free target
+        const tu = this.transitionMaterial.uniforms
+        tu.tOld.value = this.rtTransition.texture
+        tu.tNew.value = cur.texture
+        tu.uProgress.value = this.transitionProgress
+        tu.uType.value = TRANSITION_TYPE_INDEX[this.transitionLive.type] ?? 0
+        this.renderPass(this.transitionMaterial, alt)
+        swap()
       }
     }
 
@@ -3922,7 +4010,9 @@ export class Engine {
     // target, so blends and masks see no difference between effect and video.
     // ponytail: the blit stretches to the deck's aspect; a 9:16 clip on a 16:9
     // output gets squashed — add a cover-fit UV in passthrough if it matters.
-    const deckVideoTex = (this.crossfade > 0.001 || videoMode) ? this.tickDeckVideo(bpm) : null
+    // Out of video mode it also runs while a clip is still loaded, fader on A
+    // included: tickDeckVideo is what stops it, or it decodes unseen for hours.
+    const deckVideoTex = (this.crossfade > 0.001 || videoMode || this.deckVideoPath || this.deckSeq || this.deckHap) ? this.tickDeckVideo(bpm) : null
     if (!bOnly && this.crossfade > 0.001 && (this.deckBMaterial || videoMode)) {
       // HAP goes through hapblit.frag: YCoCg/alpha-only frames aren't RGB as stored
       if (deckVideoTex && deckVideoTex === this.deckHapTex && this.hapBlitMaterial) this.renderPass(this.hapBlitMaterial, this.rtDeckB)
@@ -3966,23 +4056,34 @@ export class Engine {
         // Advance GIF frames based on sync mode
         if (overlay._isGif && overlay._gifFrames && overlay._gifFrames.length > 1 && overlay._canvas) {
           const now = performance.now()
-          let advance = false
+          const n = overlay._gifFrames.length
+          const shown = overlay._gifFrameIndex || 0
+          let next = shown
 
           if (overlay.gifSync === 'beat') {
-            if (beatDetected) advance = true
+            if (beatDetected) next = (shown + 1) % n
+            overlay._gifLastAdvance = now
           } else if (overlay.gifSync === 'bpm') {
-            const beatInterval = 60000 / (bpm || 128)
-            if (now - (overlay._gifLastAdvance || 0) >= beatInterval) advance = true
+            // one frame per beat, read off the shared clock and not counted here:
+            // no drift, and the output window is on the same frame
+            next = frameAtBeat(this.beatClock, n, n)
+            overlay._gifLastAdvance = now
           } else {
-            const currentFrame = overlay._gifFrames[overlay._gifFrameIndex || 0]
-            if (now - (overlay._gifLastAdvance || 0) >= currentFrame.delay) advance = true
+            const delay = overlay._gifFrames[shown].delay
+            const due = (overlay._gifLastAdvance || 0) + delay
+            if (now >= due) {
+              next = (shown + 1) % n
+              // from when it was due, not from now: the rest of the frame was lost
+              // every time. More than one delay late (window stalled, overlay just
+              // shown again): start over from now.
+              overlay._gifLastAdvance = now - due > delay ? now : due
+            }
           }
 
-          if (advance) {
-            overlay._gifFrameIndex = ((overlay._gifFrameIndex || 0) + 1) % overlay._gifFrames.length
-            overlay._gifLastAdvance = now
+          if (next !== shown) {
+            overlay._gifFrameIndex = next
             const ctx2d = overlay._canvas.getContext('2d')!
-            ctx2d.putImageData(overlay._gifFrames[overlay._gifFrameIndex].imageData, 0, 0)
+            ctx2d.putImageData(overlay._gifFrames[next].imageData, 0, 0)
             overlay._texture!.needsUpdate = true
           }
         }
@@ -4105,6 +4206,8 @@ export class Engine {
 
     // Capture the frame the moment freeze is armed
     if (this.freezeRequested) {
+      // setRenderSize leaves this target alone during a freeze: it can still have the size of the last one
+      this.rtFreeze.setSize(this.resolution.x, this.resolution.y)
       this.blit(finalTexture, this.rtFreeze)
       this.freezeRequested = false
       finalTexture = this.rtFreeze.texture

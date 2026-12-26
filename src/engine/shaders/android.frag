@@ -272,6 +272,7 @@ void main() {
     q.y -= (uTime + 0.6 * uBassTime) * (0.9 + 0.7 * fl);
     q.x += sin(uTime * 0.5 + fl * 2.0 + q.y * 0.3) * 0.6;
     vec2 id = floor(q);
+    id.y = mod(id.y, 4096.0);   // sin() hash: 0 for huge arguments, every grain lit in a grid
     float h = hash21(id + fl * 17.0);
     // only the live grains (step(h, dens*halo)) pay for their offset, size and twinkle
     if (h <= dens * halo) {

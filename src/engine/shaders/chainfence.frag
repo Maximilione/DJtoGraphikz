@@ -85,7 +85,7 @@ void setupBeams(float kick) {
   for (int i = 0; i < 4; i++) {
     beamAxis(float(i), 0.0, gA[i], gD[i]);
     float base = (i == 0) ? 0.35 : 0.2; // beam 0: the one that never turns off
-    float react = 0.5 * uMid + 0.4 * uHigh * hash21(vec2(float(i), floor(uTime * 3.0)));
+    float react = 0.5 * uMid + 0.4 * uHigh * hash21(vec2(float(i), mod(floor(uTime * 3.0), 997.0)));
     gW[i] = (base + react) * (1.0 + 1.6 * kick) * windowFade(gA[i].z);
     gK[i] = 10.0;
     gC[i] = (i == 1 || i == 3) ? c2 : c1;

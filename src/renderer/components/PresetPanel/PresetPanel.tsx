@@ -5,11 +5,11 @@ import type { Engine, Preset, EffectId, TransitionType } from '@engine/Engine'
 import { presetShapeOk } from '@engine/EffectParams'
 import { loadLooks, makeThumb, type SavedLook } from '../../looks'
 import {
-  migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval,
+  migrateAll, migrate, clampHold, moveStep, totalHold, indexAfterRemoval, indexAfterInsert,
   packSequences, readBundle, usedMedia, localizeSequences, nextTask, MEDIA_CAP_BYTES, BUNDLE_FILE_CAP_BYTES, type LibraryFile,
   usesHold, HOLD_LIMITS, MODE_LABELS, type Sequence, type SequenceStep, type SequenceMode, type StepOverlay,
 } from './sequences'
-import { readStepImage, type SequencePlayer } from './useSequencePlayer'
+import { readStepImage, reportMissingGraphic, type SequencePlayer } from './useSequencePlayer'
 import { PluginPanel } from './PluginPanel'
 import { enterStep, clearStepOverlays, paramsFromScreen } from './sequencePlayer'
 import { IMAGE_RE, type LibraryItem } from '../OverlayPanel/OverlayPanel'
@@ -23,6 +23,8 @@ import { IconArrowDown, IconArrowUp, IconClose, IconDuplicate, IconEdit, IconPla
 interface PresetPanelProps {
   engine: Engine | null
   player: SequencePlayer
+  /** a pick by hand takes the wall from the Auto VJ */
+  onManual?: () => void
 }
 
 
@@ -77,7 +79,11 @@ function savePresetsToStorage(presets: Preset[]): boolean {
 // shortcut: lost on restart, by design (quota); persist to disk if asked for.
 let kept: { draft: Sequence; index: number } | null = null
 
-function PresetPanelImpl({ engine, player }: PresetPanelProps) {
+// each removal has its own toast and its own undo: the row below slides under
+// the pointer, and a key made of the index merged two deletions into one
+let removals = 0
+
+function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   const { sequences, persist, playingSeq, stepIndex, playing, step, stop: stopSequence, next: seqNext, prev: seqPrev } = player
   const [tab, setTab] = useState<'presets' | 'playlist' | 'plugin'>('presets')
 
@@ -131,9 +137,10 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
   // refused by the engine: that is a toast, not a dead panel
   const applyPreset = useCallback((preset: Preset) => {
     if (!engine) return
+    onManual?.()   // before: letting go puts back the user's Intensity and camera push
     try { engine.applyPreset(preset) }
     catch (e) { pushToast(`Preset non applicabile: ${(e as Error).message}`, 'preset-apply', undefined, 'err') }
-  }, [engine])
+  }, [engine, onManual])
 
   // Delete preset
   const deletePreset = useCallback((index: number) => {
@@ -143,13 +150,13 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
     setPresets(next)
     // A preset carries the whole engine state, custom shader included, and it
     // used to vanish with no confirmation and no way back.
-    pushToast(`Preset "${removed?.name ?? ''}" eliminato`, `preset-del-${index}`, {
+    pushToast(`Preset "${removed?.name ?? ''}" eliminato`, `preset-del-${++removals}`, {
       label: 'Annulla',
       fn: () => {
         const cur = presetsRef.current
         const at = Math.min(index, cur.length)
         const back = [...cur.slice(0, at), removed, ...cur.slice(at)]
-        if (savePresetsToStorage(back)) setPresets(back)
+        if (savePresetsToStorage(back)) { presetsRef.current = back; setPresets(back) }
       },
     })
   }, [presets])
@@ -303,7 +310,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
     try {
       if (st.transition) engine.setTransitionType(st.transition)
       engine.applyPreset(st.preset)
-      enterStep(engine, st, readStepImage)
+      enterStep(engine, st, readStepImage, undefined, reportMissingGraphic)
     } catch (e) {
       pushToast(`Passo non applicabile: ${(e as Error).message}`, 'step-try', undefined, 'err')
       return
@@ -367,16 +374,22 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
   const deleteSequence = useCallback((i: number) => {
     const removed = sequences[i]
     if (playingSeq === sequences[i]) stopSequence()
-    setEditingIndex(indexAfterRemoval(editingIndex, i))
     const next = sequences.filter((_, j) => j !== i)
     if (!persist(next)) return
+    setEditingIndex(indexAfterRemoval(editingIndex, i))   // only now: a refused write removed nothing
     pushToast(`Scaletta "${removed?.name ?? ''}" eliminata (${removed?.steps.length ?? 0} passi)`,
-      `seq-del-${i}`, {
+      `seq-del-${++removals}`, {
         label: 'Annulla',
         fn: () => {
           const cur = sequencesRef.current
           const at = Math.min(i, cur.length)
-          persist([...cur.slice(0, at), removed, ...cur.slice(at)])
+          const back = [...cur.slice(0, at), removed, ...cur.slice(at)]
+          if (!persist(back)) return
+          sequencesRef.current = back   // two undos in a row, from Live: this panel no longer renders
+          // the open one shifts back too, or Salva would write over its neighbour;
+          // `kept` as well, the toast outlives the panel when the mode changes
+          setEditingIndex(e => indexAfterInsert(e, at))
+          if (kept) kept = { ...kept, index: indexAfterInsert(kept.index, at) }
         },
       })
   }, [sequences, playingSeq, editingIndex, stopSequence, persist])
@@ -497,7 +510,7 @@ function PresetPanelImpl({ engine, player }: PresetPanelProps) {
           </button>
         </div>
 
-        {tab === 'plugin' && <PluginPanel engine={engine} sequences={sequences} persist={persist} />}
+        {tab === 'plugin' && <PluginPanel engine={engine} onManual={onManual} sequences={sequences} persist={persist} />}
 
         {tab === 'presets' && (
           <div className="u-col">

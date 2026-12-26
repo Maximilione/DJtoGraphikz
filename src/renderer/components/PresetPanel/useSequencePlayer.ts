@@ -4,15 +4,13 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { readJson, writeJson } from '../../storage'
 import type { Engine } from '@engine/Engine'
-import { migrateAll, nextIndex, manualStep, validSeqIndex, type Sequence, type SequenceStep } from './sequences'
+import { migrateAll, nextIndex, manualStep, validSeqIndex, STORAGE_KEY_PLAYLISTS, type Sequence, type SequenceStep } from './sequences'
 import { registerSeqHandlers, pushSeqStatus } from './seqRemote'
 import { enterStep, clearStepOverlays } from './sequencePlayer'
 import { readLibraryImage } from '../OverlayPanel/OverlayPanel'
 import { shouldIgnoreHotkey } from '../../hotkeys'
 import { guardListener } from '../../safeListener'
 import { pushToast } from '../Toasts/Toasts'
-
-const STORAGE_KEY_PLAYLISTS = 'djtographikz-playlists'
 
 let libraryPaths: Set<string> | null = null
 /**
@@ -26,6 +24,15 @@ export async function readStepImage(path: string, name: string): Promise<string>
   if (!libraryPaths?.has(path)) libraryPaths = new Set((await window.api.libraryList()).map(f => f.path))
   if (!libraryPaths.has(path)) throw new Error(`fuori dalla libreria: ${name}`)
   return readLibraryImage(path, name)
+}
+
+const missingLogged = new Set<string>()
+/** A step's picture that is not there any more: a toast each time, one log line per name (a looping playlist repeats it all night) */
+export function reportMissingGraphic(name: string) {
+  pushToast(`Grafica mancante: ${name}`, 'seq-missing', undefined, 'err')
+  if (missingLogged.has(name)) return
+  missingLogged.add(name)
+  window.api?.logToFile?.('scaletta', `[Scaletta] grafica mancante: ${name}`)
 }
 
 function loadSequences(): Sequence[] {
@@ -132,7 +139,7 @@ export function useSequencePlayer(engine: Engine | null) {
       console.error('[Sequence] passo non applicabile', step.name, e)
     }
     let alive = true
-    enterStep(engine, step, readStepImage, () => alive).catch(e => console.error('[Sequence] overlay', e))
+    enterStep(engine, step, readStepImage, () => alive, reportMissingGraphic).catch(e => console.error('[Sequence] overlay', e))
     return () => {
       alive = false
       try { clearStepOverlays(engine) } catch (e) { console.error('[Sequence] overlay', e) }

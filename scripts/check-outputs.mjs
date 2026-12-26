@@ -21,6 +21,7 @@ const out = await build({
 const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
   totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
+  lostVerdict, LOST_KILL_MAX, adoptsPlugged,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
@@ -191,6 +192,50 @@ check('un\'uscita bloccata si riavvia una volta per stato, mai in ciclo', () => 
   assert.equal(hangVerdict(HANG_GRACE_MS, 0, undefined), 'kill')
   assert.equal(hangVerdict(HANG_GRACE_MS, 5, 5), 'warn')
   assert.equal(hangVerdict(HANG_GRACE_MS, 6, 5), 'kill')
+})
+
+check('contesto GPU perso: un riavvio, e mai un ciclo nemmeno se lo show cambia da solo', () => {
+  // un ripristino normale (circa 1 s) puo' farsi vedere da un ping solo
+  assert.equal(lostVerdict(1, 0, undefined, 0), 'wait')
+  assert.equal(lostVerdict(2, 0, undefined, 0), 'kill')
+  assert.equal(lostVerdict(2, 5, 5, 1), 'warn')
+  // lo shader abbatte la GPU appena il renderer riparte; un'ora di ping ogni 4 s
+  const watch = autoVj => {
+    let rev = 0, killedAt, lost = 0, kills = 0
+    for (let t = 0; t < 3_600_000; t += 4000) {
+      if (autoVj) rev++
+      if (lostVerdict(++lost, rev, killedAt, kills) === 'kill') { kills++; killedAt = rev; lost = 0 }
+    }
+    return kills
+  }
+  assert.equal(watch(false), 1)
+  assert.equal(watch(true), LOST_KILL_MAX)
+})
+
+check('il proiettore ricollegato con un altro id si riprende lo schermo, e solo allora', () => {
+  const SPARE = { id: 7, internal: false, x: 1512, y: 0 }
+  const unplugged = { displayId: 2, lostDisplayId: 2, fullscreen: false }
+  const never = { displayId: null, fullscreen: false }
+  // altra porta o proiettore di scorta; e collegato dopo l'avvio
+  assert.ok(adoptsPlugged(7, [LAPTOP, SPARE], unplugged, [], [1]))
+  assert.ok(adoptsPlugged(7, [LAPTOP, SPARE], never, [], [1]))
+  // messa in finestra dall'operatore, o gia' in proiezione
+  assert.ok(!adoptsPlugged(7, [LAPTOP, PROJ_A, SPARE], { displayId: 2, fullscreen: false }, [], [1]))
+  assert.ok(!adoptsPlugged(7, [LAPTOP, SPARE], { ...never, fullscreen: true }, [], [1]))
+  // lo schermo originale e' tornato entro il ritardo
+  assert.ok(!adoptsPlugged(7, [LAPTOP, PROJ_A, SPARE], unplugged, [], [1]))
+  // un altro monitor gia' presente non c'entra: conta solo quello appena collegato, se c'e' ancora
+  assert.ok(adoptsPlugged(7, [LAPTOP, PROJ_B, SPARE], unplugged, [], [1]))
+  assert.ok(!adoptsPlugged(7, [LAPTOP, PROJ_B], unplugged, [], [1]))
+  // il pannello del portatile, lo schermo della console, quello di un'altra uscita (viva o configurata)
+  assert.ok(!adoptsPlugged(1, [LAPTOP], never, [], [null]))
+  assert.ok(!adoptsPlugged(7, [LAPTOP, SPARE], unplugged, [], [7]))
+  assert.ok(!adoptsPlugged(7, [LAPTOP, SPARE], unplugged, [7], [1]))
+  assert.ok(!adoptsPlugged(7, [LAPTOP, SPARE], unplugged, [], [1, 7]))
+  // una secondaria automatica in attesa non lo prende intanto: e' riservato (sta in `avoid`)
+  assert.equal(pickDisplay([LAPTOP, SPARE], [null], [2], [1, 7], false), null)
+  // chi quello schermo l'ha configurato se lo prende comunque
+  assert.equal(pickDisplay([LAPTOP, SPARE], [7], [2], [1, 7], false), 7)
 })
 
 console.log(`\n${checks} controlli passati`)

@@ -1,5 +1,6 @@
 /** GIF89a encoder in plain TypeScript: global 256-colour palette (median cut), optional ordered dither,
  *  LZW, infinite loop (NETSCAPE2.0). No dependencies. */
+import { yieldNow } from '../engine/yieldNow'
 
 export interface GifFrameIn { data: Uint8ClampedArray | Uint8Array } // RGBA, width*height*4
 export interface GifOptions {
@@ -175,14 +176,6 @@ export function lzwEncode(idx: Uint8Array, out: ByteSink): void {
 }
 
 const u16 = (v: number) => [v & 255, (v >> 8) & 255]
-
-// A real yield between frames. `setTimeout(0)` is clamped to 4 ms and more
-// once nested, and the export runs 75 of them in a row.
-const yieldNow = () => new Promise<void>(resolve => {
-  const { port1, port2 } = new MessageChannel()
-  port1.onmessage = () => { port1.close(); resolve() }
-  port2.postMessage(0)
-})
 
 /** Encodes frames (all width x height RGBA) to a looping GIF. Yields to the event loop between frames. */
 export async function encodeGif(frames: GifFrameIn[], o: GifOptions): Promise<Uint8Array> {

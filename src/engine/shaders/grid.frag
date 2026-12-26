@@ -148,6 +148,7 @@ void main() {
   // travelled distance is accumulated time, never time * audio: the bass
   // makes the road go faster through its own integral (uBassTime)
   float S = t * 9.0 + uBassTime * 12.0;       // grid lines passed
+  float fS = fract(S);                         // for the lines: S itself leaves z no bits after hours
   gScroll = S / GF;                            // the same, in world units
   gCarX = carX;
   gHill = 0.05 * wavefreq;
@@ -235,10 +236,10 @@ void main() {
     // its width at any density and its edge is always a line
     float uu = ax * gfd;
     float lx = gline(uu, 0.022, fx * gfd * pw) * smoothstep(-0.6, -0.4, uu);
-    float lz = gline(z * gfd + S, 0.022, fz * gfd * pw) * (1.0 - 0.6 * onRoad);
+    float lz = gline(z * gfd + fS, 0.022, fz * gfd * pw) * (1.0 - 0.6 * onRoad);
     float fuse = max(smoothstep(0.1, 0.35, fx * gfd) * step(lz, lx), smoothstep(0.1, 0.35, fz * gfd));
     float halo = mix(max(exp(-abs(fract(uu + 0.5) - 0.5) * 9.0) * step(-0.5, uu),
-                         exp(-abs(fract(z * gfd + S + 0.5) - 0.5) * 9.0) * (1.0 - 0.6 * onRoad)), 0.2, fuse);
+                         exp(-abs(fract(z * gfd + fS + 0.5) - 0.5) * 9.0) * (1.0 - 0.6 * onRoad)), 0.2, fuse);
 
     // underglow, in world space so it lies on the road and lights its lines
     vec2 uc = vec2(x - carX, z - CAR_Z - 0.9);
@@ -260,7 +261,7 @@ void main() {
     float we = max(0.03, fx * pw);
     col += mix(cAcc, vec3(1.0), 0.25) * (1.0 - smoothstep(we - fx, we + fx, abs(ax))) * (0.03 / we) * fog * (1.3 + 0.6 * uBassHit);
     float af = fz / 2.4, wd = max(0.045, fx * pw);
-    float dash = mix(smoothstep(af, -af, abs(fract((z + gScroll) / 2.4) - 0.5) - 0.24), 0.48, smoothstep(0.12, 0.4, af));
+    float dash = mix(smoothstep(af, -af, abs(fract(z / 2.4 + fract(gScroll / 2.4)) - 0.5) - 0.24), 0.48, smoothstep(0.12, 0.4, af));
     col += mix(vec3(1.0), sunHot, 0.35) * dash * (1.0 - smoothstep(wd - fx, wd + fx, abs(x))) * (0.045 / wd) * fog * 0.9;
 
     // speed streaks: dashes of light overtaking the grid on the outer lanes

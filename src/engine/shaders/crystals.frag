@@ -41,26 +41,31 @@ float gT;
 float gKick;
 float gN;
 float gSec, gInvSec; // sector angle and its reciprocal, once per pixel
+// everything that belongs to one crystal, refreshed only when the ray enters
+// another cell: (sector, slice) is the whole key, the rest is constant per pixel
+vec2 gKey = vec2(-1e9);
+float gS, gR, gCa, gSb, gC, gSn;
 vec3 gQ;             // last map() local coords: facet edges where one is 0
 
 float map(vec3 p) {
   float zc = floor(p.z * (1.0 / PZ) + 0.5);
   float zl = p.z - zc * PZ;
   float si = floor(atan(p.y, p.x) * gInvSec + 0.5);
-  float h = hash(vec2(mod(si + gN, gN), mod(zc, SLICES)));
-  float s = min(size * (0.34 + 0.34 * h) * (1.0 + 0.4 * gKick * h), 0.74);
-  float R = 1.95 + 0.3 * h;
+  if (gKey != vec2(si, zc)) {
+    gKey = vec2(si, zc);
+    float h = hash(vec2(mod(si + gN, gN), mod(zc, SLICES)));
+    gS = min(size * (0.34 + 0.34 * h) * (1.0 + 0.4 * gKick * h), 0.74);
+    gR = 1.95 + 0.3 * h;
+    gCa = cos(si * gSec); gSb = sin(si * gSec);
+    gC = cos(h * TAU); gSn = sin(h * TAU);
+  }
   // into the sector's frame: rad*(cos a, sin a) with a = ang - si*sec is p.xy
   // rotated by -si*sec, so no length() and no division
-  float sa = si * gSec;
-  float ca = cos(sa), sb = sin(sa);
-  vec3 q = vec3((p.x * ca + p.y * sb - R) * 0.55, p.y * ca - p.x * sb, zl);
+  vec3 q = vec3((p.x * gCa + p.y * gSb - gR) * 0.55, p.y * gCa - p.x * gSb, zl);
   // tilt every crystal differently around the radial axis
-  float tw = h * TAU;
-  float c = cos(tw), sn = sin(tw);
-  q.yz = vec2(q.y * c - q.z * sn, q.y * sn + q.z * c);
+  q.yz = vec2(q.y * gC - q.z * gSn, q.y * gSn + q.z * gC);
   gQ = vec3(q.x / 0.55, q.yz);
-  return (abs(q.x) + abs(q.y) + abs(q.z) - s) * 0.577 * 0.55 * 0.8;
+  return (abs(q.x) + abs(q.y) + abs(q.z) - gS) * 0.577 * 0.55 * 0.8;
 }
 
 vec3 normalAt(vec3 p) {

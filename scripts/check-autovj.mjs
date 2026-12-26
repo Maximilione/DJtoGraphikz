@@ -212,6 +212,7 @@ function run(genre, script) {
   // spikes — that is what the detector has to see.
   for (const step of script) {
     const end = clock + step.ms
+    if (step.enabled !== undefined) vj.setEnabled(step.enabled)
     while (clock < end) {
       const beat = step.beats !== false && clock >= nextBeat
       if (beat) { nextBeat += beatMs; beats++ }
@@ -219,7 +220,9 @@ function run(genre, script) {
       else if (clock >= nextBeat) nextBeat += beatMs
       const barPhase = ((clock / beatMs) % 4) / 4
       const sinceBeat = (clock % beatMs)
-      const spike = step.beats !== false ? 0.28 * Math.exp(-sinceBeat / 120) : 0
+      const spike = step.beats === false ? 0
+        : step.soft ? 0.15 * Math.sin(2 * Math.PI * clock / beatMs)   // a kick faded in: no sharp attack, so no drop
+        : 0.28 * Math.exp(-sinceBeat / 120)
       const bassRaw = step.silent ? 0 : 0.5 + spike
       const energyRaw = step.silent ? 0 : (step.energyRaw ?? 0.2)
       vj.update({ beat, energy: step.energy, bass: step.bass, barPhase, bassRaw, energyRaw }, clock)
@@ -402,6 +405,90 @@ check('il silenzio e\' una pausa: nessun cambio ogni cinque secondi', () => {
   assert.ok(sc.length <= 3, `${sc.length} cambi in un minuto di silenzio`)
   assert.equal(vj.getPhase(), 'break')
   for (const e of sc) assert.equal(e.scene.phase, 'break')
+})
+
+// The phrase can run out just before the drop: the switch left armed for the
+// downbeat used to fire right after the cut and throw the drop's scene away.
+check('il drop consuma il cambio in attesa: nessuna seconda scena subito dopo il taglio', () => {
+  const beatMs = 60000 / GENRE_CONFIGS['hard-tekno'].preferredBpm
+  for (let n = 60; n <= 90; n++) {   // 75 beats is the reported case
+    const at = (64 + n) * beatMs
+    const { events } = run('hard-tekno', [
+      { ms: 64 * beatMs, energy: 0.5, bass: 0.6 },
+      { ms: n * beatMs, energy: 0.3, bass: 0.08, beats: false },
+      { ms: 3000, energy: 0.9, bass: 0.95 },
+    ])
+    // from the cut on: a break scene in the frame before it is covered by the cut itself
+    const sc = scenes(events).filter(e => e.t >= at - 1 && (e.phase !== 'break' || e.t > at + 100))
+    assert.ok(sc.length === 1 && sc[0].phase === 'peak', `pausa di ${n} battiti: ${sc.map(e => `${e.phase} a ${(e.t - at) | 0} ms`).join(', ')}`)
+  }
+})
+
+check('con una o due scene mie nessun effetto torna entro tre cambi', () => {
+  const cfg = GENRE_CONFIGS['hard-tekno']
+  const free = Object.keys(FAMILY).filter(e => !cfg.scenes.some(sc => sc.effect === e))
+  for (const [count, lo, hi] of [[1, 0.12, 0.22], [2, 0.2, 0.32]]) {
+    const mine = free.slice(0, count)
+    const vj = new AutoVJ()
+    const seen = []
+    vj.onSceneChange = (sc) => seen.push(sc.effect)
+    vj.setGenre('hard-tekno'); vj.setEnabled(true)
+    vj.setUserScenes({ 'hard-tekno': mine.map(effect => ({ effect, phase: 'groove', posts: [] })) }, false)
+    for (let i = 0; i < 4000; i++) vj['switchTo'](cfg, 'groove', cfg.cut)
+    const back = seen.filter((e, i) => seen.slice(Math.max(0, i - 3), i).includes(e)).length
+    assert.equal(back, 0, `${count} scene mie: ${back} ritorni entro tre cambi su ${seen.length}`)
+    const share = seen.filter(e => mine.includes(e)).length / seen.length
+    assert.ok(share > lo && share < hi, `${count} scene mie: quota ${(share * 100).toFixed(1)}%`)
+  }
+})
+
+// Auto VJ on at soundcheck: ten minutes of hum taught the long mean that the
+// room is quiet, and the set then read as a peak for seven minutes.
+check('dopo una sala vuota la media riparte: niente picco finto a inizio serata', () => {
+  for (const soft of [false, true]) {
+    const { events, vj } = run('hard-tekno', [
+      { ms: 600000, energy: 0.1, bass: 0.1, beats: false, energyRaw: 0.05 },
+      { ms: 90000, energy: 0.9, bass: 0.9, energyRaw: 0.5, soft },
+    ])
+    const to = events.filter(e => e.to && e.t >= 600000)
+    const groove = to.find(e => e.to === 'groove')
+    const how = soft ? 'uscita silenziosa' : 'drop'
+    assert.ok(groove && groove.t - 600000 < 15000, `${how}: groove ${groove ? ((groove.t - 600000) / 1000).toFixed(1) + ' s dopo' : 'mai'}`)
+    assert.ok(!to.some(e => e.t > groove.t), `${how}: ${to.map(e => e.to)}`)
+    assert.equal(vj.getPhase(), 'groove', how)
+  }
+})
+
+check('una pausa vera di un minuto non azzera la media: il picco dopo il drop resta', () => {
+  const { events } = run('hard-tekno', [
+    { ms: 120000, energy: 0.5, bass: 0.6, energyRaw: 0.4 },
+    { ms: 60000, energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.1 },
+    { ms: 30000, energy: 0.9, bass: 0.95, energyRaw: 0.5 },
+  ])
+  assert.deepEqual(events.filter(e => e.to && e.t >= 180000 - 20).map(e => e.to), ['peak'])
+})
+
+// A look held from the phone turns the Auto VJ off; released before the drop,
+// it has to know it is still in the break it was following while off.
+check('spento e riacceso in pausa: la scena di pausa arriva e il drop taglia sul primo kick', () => {
+  const beatMs = 60000 / GENRE_CONFIGS['hard-tekno'].preferredBpm
+  const quiet = { energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.12 }
+  for (const before of [1000, 3000, 5000, 20000]) {
+    const dropAt = 256 * beatMs
+    const { events } = run('hard-tekno', [
+      { ms: 160 * beatMs, energy: 0.5, bass: 0.6 },
+      { ms: 96 * beatMs - before, ...quiet, enabled: false },
+      { ms: before, ...quiet, enabled: true },
+      { ms: 4000, energy: 0.9, bass: 0.95 },
+    ])
+    const sc = scenes(events).filter(e => e.t >= dropAt - before - 1)
+    const drop = sc.filter(e => e.t >= dropAt - 1 && (e.phase !== 'break' || e.t > dropAt + 100))   // same frame of grace as above
+    assert.ok(drop.length === 1 && drop[0].phase === 'peak' && drop[0].t - dropAt < 250,
+      `riacceso ${before} ms prima: ${drop.map(e => `${e.phase} a ${(e.t - dropAt) | 0} ms`).join(', ') || 'nessun taglio'}`)
+    assert.deepEqual(drop[0].cut, DROP_CUT)
+    // the held look is not the break's: two bars and the break scene is on, as after a fresh start
+    if (before >= 5000) assert.ok(sc[0].phase === 'break' && sc[0].t - (dropAt - before) < 8 * beatMs + 50, `riacceso ${before} ms prima: nessuna scena di pausa entro due battute`)
+  }
 })
 
 console.log(`\n${checks} controlli passati`)

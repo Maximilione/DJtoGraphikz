@@ -37,6 +37,9 @@ const api = {
   },
   openReleasesPage: () => ipcRenderer.send('update:open'),
 
+  /** localStorage to disk now, instead of when Chromium gets round to it */
+  flushStorage: () => ipcRenderer.send('storage:flush'),
+
   // Session log (bug reports without a terminal)
   getLogPath: (): Promise<string> => ipcRenderer.invoke('log:path'),
   openLogFolder: () => ipcRenderer.send('log:open'),
@@ -105,7 +108,8 @@ const api = {
   getDiskFree: (): Promise<number> => ipcRenderer.invoke('disk:free'),
 
   // Web remote
-  getRemoteInfo: (): Promise<{ url: string; code: string; obsUrl: string; phones: number }> => ipcRenderer.invoke('remote:info'),
+  /** `urls`: every candidate address, the first one is `url` */
+  getRemoteInfo: (): Promise<{ url: string; urls?: string[]; code: string; obsUrl: string; phones: number }> => ipcRenderer.invoke('remote:info'),
   resetRemote: (): Promise<{ code: string; obsUrl: string }> => ipcRenderer.invoke('remote:reset'),
   onRemoteCommand: (callback: (cmd: { type: string; value?: unknown; source?: string }) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, cmd: any) => callback(cmd)

@@ -30,7 +30,7 @@ await build({
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
   } }],
 })
-const { PairGuard, Sessions, pairOriginOk, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
+const { lanIps, PairGuard, Sessions, pairOriginOk, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -203,6 +203,17 @@ check('oltre il massimo esce il telefono piu\' vecchio; clear li toglie tutti', 
   assert.equal(s.count, 0)
 })
 
+check('lo stesso telefono riabbinato riusa il suo posto e non scollega gli altri', () => {
+  const s = new Sessions()
+  const tablet = s.add('10.0.0.2'), other = s.add('10.0.0.3')
+  const mine = Array.from({ length: 6 }, () => s.add('10.0.0.9'))
+  assert.ok(s.has(tablet, '10.0.0.2') && s.has(other, '10.0.0.3'), 'tablet e secondo telefono restano')
+  assert.deepEqual(mine.map(t => s.has(t, '10.0.0.9')), [false, false, false, false, true, true])
+  assert.equal(s.count, MAX_SESSIONS)
+  const fifth = s.add('10.0.0.4')
+  assert.ok(s.has(fifth, '10.0.0.4') && !s.has(tablet, '10.0.0.2'), 'un telefono nuovo toglie il piu\' vecchio, come prima')
+})
+
 check('abbinamenti salvati su disco: sopravvivono al riavvio, senza mai scrivere un token', () => {
   let saves = 0
   const a = new Sessions(() => {}, () => saves++)
@@ -248,6 +259,16 @@ check('/pair: Origin estraneo rifiutato, assente o stesso host ammesso', () => {
   assert.equal(pairOriginOk('http://192.168.1.5:9667', '192.168.1.5:9666'), false)
   assert.equal(pairOriginOk('null', '192.168.1.5:9666'), false, 'iframe sandbox / file://')
   assert.equal(pairOriginOk('http://192.168.1.5:9666', undefined), false)
+})
+
+check('indirizzi: normali, poi virtuali, poi 169.254; nessuno nascosto', () => {
+  const v4 = address => [{ family: 'IPv6', address: 'fe80::1', internal: false }, { family: 'IPv4', address, internal: false }]
+  assert.deepEqual(lanIps({ 'vEthernet (Default Switch)': v4('172.28.16.1'), 'Wi-Fi': v4('192.168.1.5') }), ['192.168.1.5', '172.28.16.1'])
+  assert.deepEqual(lanIps({ 'VirtualBox Host-Only Network': v4('192.168.56.1'), Ethernet: v4('10.0.0.5'), 'Wi-Fi': v4('192.168.1.5') }), ['10.0.0.5', '192.168.1.5', '192.168.56.1'])
+  assert.deepEqual(lanIps({ en7: v4('169.254.3.4'), bridge100: v4('192.168.2.1') }), ['192.168.2.1', '169.254.3.4'], 'la condivisione internet del Mac resta')
+  assert.deepEqual(lanIps({ en0: v4('192.168.1.5') }), ['192.168.1.5'])
+  assert.deepEqual(lanIps({ en7: v4('169.254.3.4') }), ['169.254.3.4'])
+  assert.deepEqual(lanIps({ lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }] }), ['127.0.0.1'])
 })
 
 rmSync(out, { recursive: true, force: true })
