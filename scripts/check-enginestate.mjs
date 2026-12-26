@@ -234,6 +234,15 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(last.transition?.type === 'crossfade', 'il passo senza transizione eredita ' + last.transition?.type)
     eng.setTransitionDuration(0); eng.setEffect('rings'); eng.setEffect('tunnel')
 
+    // --- resetParams: the params a scene does not name go back to default, the other effects keep theirs
+    eng.setParamValue('speed', 0.6); eng.setParamMapping('speed', 'energy', 0.8)
+    eng.setEffect('plasma'); eng.setParamValue('speed', 0.6); eng.setParamMapping('speed', 'energy', 0.8)
+    eng.resetParams?.()
+    ok(eng.getParamState('speed').value === 1 && eng.getParamState('speed').source === 'none', 'resetParams: speed ' + JSON.stringify(eng.getParamState('speed')))
+    eng.setEffect('tunnel')
+    ok(eng.getParamState('speed').value === 0.6, 'resetParams ha toccato un altro effetto')
+    eng.resetParams?.()
+
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)
     eng.setEffect('rings')

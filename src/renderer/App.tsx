@@ -577,7 +577,10 @@ export function App() {
         eng.setEffect(scene.effect, { immediate: true })
         eng.setTransitionType(prevType)
         eng.setTransitionDuration(prevSeconds)
-        // tuned params + audio mappings make the scene, not just the effect
+        // tuned params + audio mappings make the scene, not just the effect. The ones
+        // it does not name go back to default, or the peak ran at the build's speed.
+        // Not when setEffect refused the id: the effect on air is not this scene's.
+        if (!eng.isUsingCustomShader() && eng.getCurrentEffect() === scene.effect) eng.resetParams()
         for (const [key, sp] of Object.entries(scene.params ?? {})) {
           if (typeof sp.value === 'number') eng.setParamValue(key, sp.value)
           if (sp.source) eng.setParamMapping(key, sp.source, sp.depth ?? 0.5, sp.lfoRate)

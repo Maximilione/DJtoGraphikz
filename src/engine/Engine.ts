@@ -2314,6 +2314,12 @@ export class Engine {
     return this.paramState[key]
   }
 
+  /** Back to the defaults, unmapped, for the effect on air: a scene sets only the params it names */
+  resetParams() {
+    this.paramState[this.usingCustom ? '__custom__' : this.currentEffect] = {}
+    this.emitState()
+  }
+
   getParamState(key: string): ParamState {
     const bucket = this.paramBucket()
     if (!bucket[key]) {
