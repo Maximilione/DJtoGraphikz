@@ -138,6 +138,7 @@ console.log('modi track/manual: hold ignorato, migrazione senza overlays ok')
 
 // --- player: a step's graphics come up on enter and go down on leave,
 //     the user's own overlays are never touched ---
+const params = ({ opacity, scale, offsetX, offsetY, gifSync } = {}) => ({ opacity, scale, offsetX, offsetY, gifSync })
 function fakeHost() {
   const items = [{ id: 'overlay_user', name: 'mio.png', opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0, gifSync: 'beat' }]
   const log = []
@@ -145,9 +146,10 @@ function fakeHost() {
     items, log,
     getOverlays: () => items,
     removeOverlay(id) { const i = items.findIndex(o => o.id === id); if (i >= 0) items.splice(i, 1); log.push('rm ' + id) },
-    async addOverlay(name, dataUrl, id) { items.push({ id, name, dataUrl }); log.push('add ' + id) },
-    addTextOverlay(text, opts, id) { items.push({ id, name: text, color: opts?.color }); log.push('text ' + id) },
-    updateOverlay(id, u) { Object.assign(items.find(o => o.id === id), u); log.push('upd ' + id) },
+    // no updateOverlay: it reaches the outputs 33 ms after the add, and until
+    // then they would paint the graphic centred, small and full
+    async addOverlay(name, dataUrl, id, init) { items.push({ ...params(init), id, name, dataUrl }); log.push('add ' + id) },
+    addTextOverlay(text, opts, id, init) { items.push({ ...params(init), id, name: text, color: opts?.color }); log.push('text ' + id) },
   }
 }
 const seqIds = host => host.items.map(o => o.id).filter(id => id.startsWith(SEQ_PREFIX))
@@ -166,7 +168,9 @@ const logo = host.items.find(o => o.name === 'logo.png')
 assert.deepEqual([logo.opacity, logo.scale, logo.offsetX, logo.offsetY], [0.8, 0.5, 0.1, -0.2], 'parametri del passo applicati')
 assert.equal(logo.dataUrl, 'data:image/png;base64,/lib/logo.png', 'l’immagine viene letta dal percorso in libreria')
 assert.equal(host.items.find(o => o.name === 'loop.gif').gifSync, 'bpm', 'gifSync del passo applicato')
-assert.equal(host.items.find(o => o.name === 'DROP').color, '#ff0000', 'testo col suo colore')
+const drop = host.items.find(o => o.name === 'DROP')
+assert.equal(drop.color, '#ff0000', 'testo col suo colore')
+assert.deepEqual([drop.scale, drop.offsetY], [0.4, 0.3], 'il testo nasce già al suo posto')
 assert.equal(host.log.filter(l => l.startsWith('rm')).length, 0, 'primo ingresso: niente da togliere')
 
 // next step with no graphics: clean screen from sequence overlays, user's untouched
@@ -517,6 +521,182 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   assert.deepEqual(posted[2].ok.sequences, [], 'file vuoto: "Nessuna scaletta nel file" come prima')
   delete globalThis.self
   console.log('N11: lettura e parse del file di import nel worker, stessi esiti di prima')
+}
+
+// --- the real hook and the real panel, on react-dom and a document that only
+//     keeps the tree: what is clicked is the props React put on the nodes ---
+{
+  const uiBundle = join(out, 'ui.cjs')
+  execFileSync('npx', ['esbuild', '--bundle', '--format=cjs', '--platform=node', '--jsx=automatic', '--loader:.css=empty',
+    `--alias:@engine=${join(REPO, 'src/engine')}`, '--define:process.env.NODE_ENV="development"', '--log-level=error', `--outfile=${uiBundle}`],
+  { cwd: REPO, input: `
+    export { createElement } from 'react'
+    export { createRoot } from 'react-dom/client'
+    export { flushSync } from 'react-dom'
+    export { useSequencePlayer } from './src/renderer/components/PresetPanel/useSequencePlayer'
+    export { PresetPanel } from './src/renderer/components/PresetPanel/PresetPanel'
+    export { Toasts } from './src/renderer/components/Toasts/Toasts'` })
+
+  class El {
+    constructor(name) { this.nodeType = 1; this.nodeName = this.tagName = name.toUpperCase(); this.namespaceURI = 'http://www.w3.org/1999/xhtml'; this.kids = []; this.style = { setProperty() {} } }
+    get ownerDocument() { return globalThis.document }
+    get firstChild() { return this.kids[0] ?? null }
+    get options() { return this.kids }
+    set textContent(v) { this.kids = [] }
+    appendChild(c) { c.parentNode?.removeChild(c); this.kids.push(c); c.parentNode = this; return c }
+    insertBefore(c, b) { c.parentNode?.removeChild(c); this.kids.splice(this.kids.indexOf(b), 0, c); c.parentNode = this; return c }
+    removeChild(c) { this.kids.splice(this.kids.indexOf(c), 1); c.parentNode = null; return c }
+    setAttribute() {} removeAttribute() {} addEventListener() {} removeEventListener() {} getAttribute() { return null } hasAttribute() { return false } focus() {}
+  }
+  const store = new Map()
+  const saved = { window: globalThis.window, document: globalThis.document, localStorage: globalThis.localStorage }
+  const doc = Object.assign(new El('#document'), { nodeType: 9, createElement: n => new El(n), createElementNS: (_, n) => new El(n), createTextNode: v => Object.assign(new El('#text'), { nodeType: 3, nodeValue: v }) })
+  doc.documentElement = new El('html'); doc.body = new El('body'); doc.activeElement = doc.body; doc.defaultView = globalThis
+  Object.assign(globalThis, {
+    window: globalThis, document: doc, HTMLIFrameElement: class {}, HTMLElement: El,
+    addEventListener() {}, removeEventListener() {},
+    api: { sendRemoteSeq() {}, libraryList: async () => [], logToFile() {} },
+  })
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) } })
+  if (!globalThis.navigator) globalThis.navigator = { userAgent: '' }
+  const ui = await import('file://' + uiBundle)
+  // toasts with the same key merge for 1.5 s; the ones that last 5 s are warnings and undos
+  const { now } = Date, { setTimeout: later } = globalThis
+  let skip = 0, longToasts = 0
+  Date.now = () => now() + skip
+  globalThis.setTimeout = (fn, ms, ...a) => { if (ms === 5000) longToasts++; return later(fn, ms, ...a) }
+  const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
+
+  const audio = { isRunning: false, mode: 'auto', midi: false, link: false, getBpmMode() { return this.mode }, hasMidiClock() { return this.midi }, hasProLink() { return this.link } }
+  const engine = {
+    ...fakeHost(), applied: [], audioAnalyzer: audio,
+    applyPreset(p) { this.applied.push(p.name) }, resetTrackChange() {}, onAudioFrame: () => () => {}, onTrackChange: () => () => {},
+    // a GIF takes its time to decode
+    async addOverlay(name, _d, id) { if (name.endsWith('.gif')) await tick(30); engine.items.push({ id, name }) },
+  }
+  const gfx = name => [{ kind: name.endsWith('.gif') ? 'gif' : 'image', name, dataUrl: 'data:image/png;base64,AAAA', opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }]
+  const seq = (name, steps, extra) => ({ name, mode: 'manual', loop: true, defaultHold: 8, steps: steps.map(n => ({ name: n, preset: look(n), hold: 8, overlays: gfx(n + '.png') })), ...extra })
+  let player, root, box
+  const Host = ({ panel }) => { player = ui.useSequencePlayer(engine); return ui.createElement('div', null, panel && ui.createElement(ui.PresetPanel, { engine, player }), ui.createElement(ui.Toasts)) }
+  const mount = async list => {
+    root?.unmount(); await tick()
+    store.set('djtographikz-playlists', JSON.stringify(list))
+    store.set('djtographikz-panels', '{"presets":false}')
+    box = new El('div'); root = ui.createRoot(box)
+    ui.flushSync(() => root.render(ui.createElement(Host, { panel: true })))
+    await tick(5)
+    await click('Mostra le scalette')
+    engine.applied.length = 0
+  }
+  const props = n => n[Object.keys(n).find(k => k.startsWith('__reactProps$'))] ?? {}
+  const all = (match, n = box) => [...(match(props(n), n) ? [props(n)] : []), ...n.kids.flatMap(k => all(match, k))]
+  const act = async fn => { ui.flushSync(fn); await tick(5) }
+  const by = what => all(p => p.title === what || p['aria-label'] === what || p.children === what)
+  const click = async (what, i = 0) => { const b = by(what)[i]; assert.ok(b && !b.disabled, `pulsante "${what}" ${i}`); await act(() => b.onClick({})) }
+  const names = () => by('Nome del passo').map(p => p.value)
+  const rename = v => act(() => by('Nome del passo')[0].onChange({ target: { value: v } }))
+  const wall = () => seqIds(engine).map(id => engine.items.find(o => o.id === id).name)
+  const onDisk = () => JSON.parse(store.get('djtographikz-playlists')).map(s => s.steps.map(x => x.name).join(''))
+  const errors = []
+  const group = async (name, fn) => { try { await fn() } catch (e) { errors.push(`${name}: ${e.message.split('\n').slice(0, 12).join(' ')}`) } }
+
+  await group('scaletta in onda salvata dall’editor', async () => {
+    await mount([seq('Uno', ['a', 'b']), seq('Due', ['c', 'd'])])
+    await act(() => player.start(player.sequences[1]))
+    await click("Apri nell'editor", 1)
+    await rename('c2')
+    await click('Salva')
+    assert.equal(player.sequences.indexOf(player.playingSeq), 1, 'quella in onda è quella in lista')
+    assert.deepEqual(engine.applied, ['c'], 'salvare non rifà il look del passo in onda')
+    await act(() => player.next()); await act(() => player.next())
+    assert.equal(player.step.name, 'c2', 'al giro dopo c’è la versione nuova')
+    await act(() => player.next())
+    await click('Togli il passo', 1); await click('Salva')
+    assert.equal(player.stepIndex, 0, 'il passo che non c’è più: si va all’ultimo')
+    await click('Elimina la scaletta', 1)
+    assert.equal(player.playing, false, 'eliminarla la ferma')
+    assert.deepEqual(wall(), [])
+    await mount([seq('Uno', ['a', 'b'], { mode: 'beats' })])
+    await act(() => player.start(player.sequences[0]))
+    // the text nodes, not the props: they are what is on screen
+    const text = n => (n.nodeValue ?? '') + n.kids.map(text).join('')
+    assert.match(text(box), /1\/2: a · 8b/)
+    await click("Apri nell'editor"); await click('Secondi')
+    await act(() => by('Secondi su questo passo')[0].onChange({ target: { value: '60' } }))
+    await click('Salva')
+    assert.equal(player.playingSeq.steps[0].hold, 60)
+    assert.match(text(box), /1\/2: a · 60s/, 'il riquadro mostra la durata che usa il timer')
+    await act(() => player.stop())
+  })
+  await group('ripresa dopo il PANIC', async () => {
+    await mount([seq('Uno', ['a', 'b'])])
+    await act(() => player.start(player.sequences[0], 1, true))
+    assert.deepEqual([engine.applied, wall()], [[], ['b.png']], 'le grafiche del passo, non il look')
+    await act(() => player.next())
+    assert.deepEqual(engine.applied, ['a'], 'dal passo dopo torna tutto')
+  })
+  await group('avviso di audio fermo', async () => {
+    const warns = async (mode, a) => {
+      await mount([seq('Uno', ['a'], { mode })])
+      Object.assign(audio, { isRunning: false, mode: 'auto', midi: false, link: false }, a)
+      longToasts = 0
+      await act(() => player.start(player.sequences[0]))
+      return longToasts > 0
+    }
+    const cases = [
+      ['beats', { midi: true }, true], ['beats', { mode: 'midi', midi: true }, false], ['beats', { mode: 'midi' }, true],
+      ['beats', { mode: 'manual' }, false], ['beats', { mode: 'tap' }, false], ['beats', { link: true }, true],
+      ['beats', { mode: 'prodjlink', link: true }, false], ['beats', { isRunning: true }, false],
+      ['track', { link: true }, false], ['track', { mode: 'manual' }, true], ['track', { midi: true }, true],
+    ]
+    for (const [mode, a, want] of cases) assert.equal(await warns(mode, a), want, `${mode} ${JSON.stringify(a)}`)
+  })
+  await group('prova di un passo con una GIF lenta', async () => {
+    const s = seq('Uno', ['a', 'b']); s.steps[0].overlays = gfx('lenta.gif')
+    await mount([s]); await click("Apri nell'editor")
+    await click('Prova questo passo'); await click('Prova questo passo'); await tick(50)
+    assert.deepEqual(wall(), [], 'prova tolta: la GIF non compare')
+    await click('Prova questo passo'); await click('Prova questo passo', 1); await tick(50)
+    assert.deepEqual(wall(), ['b.png'], 'provato un altro passo: resta solo la sua')
+    await click('Prova questo passo'); await act(() => root.render(ui.createElement(Host, { panel: false }))); await tick(50)
+    assert.deepEqual(wall(), [], 'pannello chiuso')
+  })
+  await group('selettore e prova quando i passi si spostano', async () => {
+    await mount([seq('Uno', ['a', 'b', 'c'])]); await click("Apri nell'editor")
+    const open = () => all(p => p.placeholder === 'Testo…').length
+    for (const [what, i, order] of [['Sposta il passo su', 1, 'bac'], ['Sposta il passo giù', 0, 'abc'], ['Duplica il passo', 0, 'aabc'], ['Togli il passo', 0, 'abc']]) {
+      await click('Aggiungi una grafica a questo passo', 1); await click('Prova questo passo', 1)
+      assert.equal(open(), 1)
+      await click(what, i)
+      assert.deepEqual([names().join(''), open(), wall()], [order, 0, []], what)
+    }
+    await click('Aggiungi una grafica a questo passo', 1)
+    const rows = all(p => p.onDrop)
+    await act(() => { rows[0].onDragStart(); rows[2].onDrop({ preventDefault() {} }) })
+    assert.deepEqual([names().join(''), open()], ['bca', 0], 'trascinamento')
+  })
+  await group('Annulla dell’editor', async () => {
+    const three = () => mount([seq('A', ['a']), seq('B', ['b']), seq('C', ['c'])])
+    await three()
+    await click("Apri nell'editor", 1); skip += 2000; await click("Apri nell'editor", 2)
+    const undo = all(p => p.children === 'Annulla').at(-1)
+    await click('Elimina la scaletta', 1)
+    await act(() => undo.onClick())
+    await click('Salva la scaletta')
+    assert.deepEqual(onDisk(), ['a', 'c', 'b'], 'B torna come nuova, C resta')
+    skip += 2000
+    await three()
+    await click("Apri nell'editor"); skip += 2000; await rename('mio')
+    await click("Apri nell'editor"); await click("Apri nell'editor")
+    assert.deepEqual(names(), ['a'])
+    await act(() => all(p => p.children === 'Annulla').at(-1).onClick())
+    assert.deepEqual(names(), ['mio'], 'due matite sulla stessa riga: le modifiche tornano')
+  })
+  root.unmount(); await tick()
+  Date.now = now; globalThis.setTimeout = later
+  assert.deepEqual(errors, [])
+  for (const [k, v] of Object.entries(saved)) Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v })
+  console.log('riproduzione ed editor: scaletta salvata in onda, prova, spostamenti, Annulla, avviso di audio fermo')
 }
 
 rmSync(out, { recursive: true, force: true })

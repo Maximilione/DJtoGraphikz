@@ -46,7 +46,7 @@ function fakeEngine(r) {
   const st = Object.fromEntries(r.params.map(p => [p.key, { value: p.default, source: 'none', depth: 0 }]))
   return {
     st, getParamDefs: () => r.params, getParamState: k => st[k], batch: fn => fn(), onState: () => () => {},
-    getCurrentEffect: () => 'tunnel', getCustomShaderSource: () => r.fragment,
+    getCurrentEffect: () => 'tunnel', isUsingCustomShader: () => true, getCustomShaderSource: () => r.fragment,
     setParamValue: (k, value) => { st[k].value = value },
     setParamMapping: (k, source, depth, lfoRate) => Object.assign(st[k], { source, depth, lfoRate }),
   }

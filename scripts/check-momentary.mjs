@@ -327,7 +327,7 @@ check('un post spento, tenuto e mollato, si spegne e lascia gli altri com\'erano
 }
 
 // The real hook, with a React that runs every effect once on given states
-// (sequences, playingSeq, stepIndex, playing: the order useState is called in).
+// (sequences, playingSeq, pos, playing: the order useState is called in).
 {
   const hook = await build({
     stdin: { contents: "export { useSequencePlayer } from './components/PresetPanel/useSequencePlayer'; export { momentary } from './momentary'", resolveDir: join(REPO, 'src/renderer') },
@@ -340,7 +340,7 @@ check('un post spento, tenuto e mollato, si spegne e lascia gli altri com\'erano
     } }],
   })
   const seq = { name: 's', mode: 'manual', loop: true, steps: [{ name: 'passo 4', hold: 8, preset: 'passo 4' }] }
-  globalThis.__states = [[seq], seq, 0, true]
+  globalThis.__states = [[seq], seq, { index: 0 }, true]
   globalThis.window = { addEventListener() {}, removeEventListener() {} }
   const { useSequencePlayer, momentary: m } =
     await import('data:text/javascript;base64,' + Buffer.from(hook.outputFiles[0].text).toString('base64'))

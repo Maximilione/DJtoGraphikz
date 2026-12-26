@@ -84,7 +84,7 @@ let kept: { draft: Sequence; index: number } | null = null
 let removals = 0
 
 function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
-  const { sequences, persist, playingSeq, stepIndex, playing, step, stop: stopSequence, next: seqNext, prev: seqPrev } = player
+  const { sequences, persist, playingSeq, stepIndex, playing, step, stop: stopSequence, replace, next: seqNext, prev: seqPrev } = player
   const [tab, setTab] = useState<'presets' | 'playlist' | 'plugin'>('presets')
 
   // Presets
@@ -224,25 +224,42 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   // start one with trialStep still set, and its overlays are 'seq:' too.
   const playingRef = useRef(playing); playingRef.current = playing
   const trialRef = useRef(trialStep); trialRef.current = trialStep
+  // which trial is the current one: a GIF still decoding when its trial ends
+  // came up on the wall afterwards, with no ■ left to take it down
+  const trialGen = useRef(0)
   const endTrial = useCallback(() => {
+    trialGen.current++
     if (trialRef.current >= 0 && engine && !playingRef.current) clearStepOverlays(engine)
     setTrialStep(-1)
   }, [engine])
-  useEffect(() => { if (playing) setTrialStep(-1) }, [playing])
-  useEffect(() => () => { if (trialRef.current >= 0 && engine && !playingRef.current) clearStepOverlays(engine) }, [engine])
+  useEffect(() => { if (playing) { trialGen.current++; setTrialStep(-1) } }, [playing])
+  useEffect(() => () => {
+    trialGen.current++
+    if (trialRef.current >= 0 && engine && !playingRef.current) clearStepOverlays(engine)
+    trialRef.current = -1   // the editor's undo toast outlives the panel
+  }, [engine])
+  // trialStep and pickerFor are positions: steps that move, or another draft,
+  // would leave them on the wrong step
+  const stepsMoved = useCallback(() => { setPickerFor(-1); endTrial() }, [endTrial])
+  const reorder = (from: number, to: number) => {
+    if (from < 0 || from === to) return
+    stepsMoved()
+    setDraft(d => ({ ...d, steps: moveStep(d.steps, from, to) }))
+  }
 
   // an export or import in progress: one at a time, and the buttons say so
   const [transfer, setTransfer] = useState<'' | 'export' | 'import'>('')
   const transferRef = useRef(false)
 
   const removeStep = useCallback((i: number) => {
-    endTrial()
+    stepsMoved()
     setDraft(d => ({ ...d, steps: d.steps.filter((_, j) => j !== i) }))
-  }, [endTrial])
+  }, [stepsMoved])
 
   const duplicateStep = useCallback((i: number) => {
+    stepsMoved()
     setDraft(d => ({ ...d, steps: [...d.steps.slice(0, i + 1), { ...d.steps[i] }, ...d.steps.slice(i + 1)] }))
-  }, [])
+  }, [stepsMoved])
 
   // ---- Step graphics ----
 
@@ -303,6 +320,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   const tryStep = useCallback((i: number) => {
     const st = draft.steps[i]
     if (!engine || !st) return
+    const gen = ++trialGen.current
     if (trialStep === i) {
       clearStepOverlays(engine)
       setTrialStep(-1)
@@ -310,7 +328,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
     }
     try {
       engine.applyPreset(st.preset, st.transition)
-      enterStep(engine, st, readStepImage, undefined, reportMissingGraphic)
+      enterStep(engine, st, readStepImage, () => trialGen.current === gen, reportMissingGraphic)
     } catch (e) {
       pushToast(`Passo non applicabile: ${(e as Error).message}`, 'step-try', undefined, 'err')
       return
@@ -330,25 +348,29 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
 
   // Svuota and ✎ threw a whole draft away with one click, next to 'Salva come nuova'
   const offerDraftUndo = useCallback(() => {
-    const prev = draft, idx = editingIndex
+    // the playlist, not its index: one deleted meanwhile shifts the others
+    const prev = draft, src = sequences[editingIndex]
     if (prev.steps.length === 0) return
-    pushToast('Editor sostituito', 'seq-draft', { label: 'Annulla', fn: () => { setDraft(prev); setEditingIndex(idx < sequencesRef.current.length ? idx : -1) } })
-  }, [draft, editingIndex])
+    pushToast('Editor sostituito', 'seq-draft', { label: 'Annulla', fn: () => { stepsMoved(); setDraft(prev); setEditingIndex(src ? sequencesRef.current.indexOf(src) : -1) } })
+  }, [draft, editingIndex, sequences, stepsMoved])
 
   const newDraft = useCallback(() => {
-    endTrial()
+    stepsMoved()
     offerDraftUndo()
     setDraft({ name: '', steps: [], loop: true, mode: 'timer', defaultHold: 8 })
     setEditingIndex(-1)
-  }, [endTrial, offerDraftUndo])
+  }, [stepsMoved, offerDraftUndo])
 
+  // the draft as ✎ opened it: a second press must not offer back an untouched one
+  // in place of the edits the first press replaced
+  const openedRef = useRef<Sequence | null>(null)
   /** Open a saved sequence in the editor — the whole point of this rewrite */
   const editSequence = useCallback((i: number) => {
-    endTrial()
-    if (i !== editingIndex) offerDraftUndo()
-    setDraft(migrate(sequences[i]))
+    stepsMoved()
+    if (i !== editingIndex || draft !== openedRef.current) offerDraftUndo()
+    setDraft(openedRef.current = migrate(sequences[i]))
     setEditingIndex(i)
-  }, [sequences, editingIndex, endTrial, offerDraftUndo])
+  }, [sequences, draft, editingIndex, stepsMoved, offerDraftUndo])
 
   const saveDraft = useCallback((asNew = false) => {
     const name = draft.name.trim()
@@ -356,13 +378,14 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
     const seq = { ...draft, name }
     if (!asNew && editingIndex >= 0) {
       if (!persist(sequences.map((s, i) => (i === editingIndex ? seq : s)))) return
+      replace(sequences[editingIndex], seq)
       pushToast(`Scaletta "${name}" aggiornata`, undefined, undefined, 'ok')
     } else {
       if (!persist([...sequences, seq])) return
       setEditingIndex(sequences.length)
       pushToast(`Scaletta "${name}" salvata`, undefined, undefined, 'ok')
     }
-  }, [draft, editingIndex, sequences, persist])
+  }, [draft, editingIndex, sequences, persist, replace])
 
   // ---- Playback ----
 
@@ -584,7 +607,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                 <div className="active-banner-label">In riproduzione: {playingSeq.name}</div>
                 <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-primary)', marginTop: '3px' }}>
                   {stepIndex + 1}/{playingSeq.steps.length}: {step.name}
-                  {usesHold(playingSeq.mode) && <span className="u-hint"> · {step.hold}{HOLD_LIMITS[playingSeq.mode].unit}</span>}
+                  {usesHold(playingSeq.mode) && <span className="u-hint"> · {playingSeq.steps[stepIndex]?.hold}{HOLD_LIMITS[playingSeq.mode].unit}</span>}
                   {step.overlays?.length ? <span className="u-hint"> · {step.overlays.length} grafiche</span> : null}
                 </div>
                 {playingSeq.mode === 'track' && (
@@ -648,7 +671,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                     onDragLeave={() => setDragOver(-1)}
                     onDrop={e => {
                       e.preventDefault()
-                      setDraft(d => ({ ...d, steps: moveStep(d.steps, dragFrom.current, i) }))
+                      reorder(dragFrom.current, i)
                       dragFrom.current = -1
                       setDragOver(-1)
                     }}
@@ -681,9 +704,9 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                       <button aria-pressed={trialStep === i} className={`btn btn-sm${trialStep === i ? ' is-armed' : ' btn-ghost'}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? <IconStop size={12} /> : 'Prova'}</button>
                       {/* riordino senza mouse: il drag era l'unico modo */}
                       <button className="btn btn-ghost btn-sm" title="Sposta su" aria-label="Sposta il passo su" disabled={i === 0}
-                        onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i - 1) }))}><IconArrowUp size={14} /></button>
+                        onClick={() => reorder(i, i - 1)}><IconArrowUp size={14} /></button>
                       <button className="btn btn-ghost btn-sm" title="Sposta giù" aria-label="Sposta il passo giù" disabled={i === draft.steps.length - 1}
-                        onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i + 1) }))}><IconArrowDown size={14} /></button>
+                        onClick={() => reorder(i, i + 1)}><IconArrowDown size={14} /></button>
                       <button className="btn btn-ghost btn-sm" title="Duplica il passo" onClick={() => duplicateStep(i)} aria-label="Duplica il passo"><IconDuplicate size={14} /></button>
                       <button className="btn btn-ghost btn-sm danger" title="Togli il passo" onClick={() => removeStep(i)} aria-label="Togli il passo"><IconClose size={14} /></button>
                     </div>
