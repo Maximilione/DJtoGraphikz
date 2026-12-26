@@ -1254,7 +1254,7 @@ export function App() {
     setOutputs(list.map(o => missing.includes(o) ? { ...o, displayId: null } : o))
 
     engine.setBrightness(v.brightness); setBrightness(v.brightness)
-    if (v.audio !== null) writeJson(AUDIO_STORE_KEY, v.audio)
+    if (v.audio !== null) { writeJson(AUDIO_STORE_KEY, v.audio); demo.roomLoaded?.() }
     if (v.dmx !== null) { writeJson(DMX_STORE_KEY, v.dmx); notifyDmxConfigChanged() }
     setPanelEpoch(e => e + 1)
     pushToast(`Posto "${v.name}" caricato${missing.length ? ` (${missing.length} schermo/i non collegati)` : ''}`)

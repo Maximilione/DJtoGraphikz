@@ -54,6 +54,27 @@ function saveChanges(a: AudioAnalyzer, saved: SavedAudioSettings): () => void {
 }
 
 /**
+ * Open the saved input `s`; resolves true if it had to be started.
+ *
+ * Listing inputs can wait on the permission dialog: anyone who started or
+ * stopped the analyser meanwhile (Onboarding, the Stop button) has the
+ * last word, and so does whoever makes `stale` true.
+ */
+export async function openSaved(a: AudioAnalyzer, s: SavedAudioSettings, stale = () => false): Promise<boolean> {
+  const gen = a.generation
+  // The saved id can be the built-in mic from a rehearsal: choose again
+  // from what is plugged in now, before starting on it. A saved input that is not
+  // plugged in is asked for anyway: the analyser falls back, flags it and takes
+  // it back when it shows up — picking the substitute here made it the choice.
+  const inputs = await listAudioInputs().catch(() => [] as MediaDeviceInfo[])
+  if (stale() || a.generation !== gen) return false
+  const id = savedInput(inputs, s)
+  if (a.currentDeviceId === id && a.isRunning) { a.acceptInput(); return false }
+  await a.restore(id, id === s.deviceId ? s.label : undefined)
+  return true
+}
+
+/**
  * Restore last session's audio: sensitivity, gain, BPM mode and tempo into
  * the analyser, and if audio was running on a saved device, start it again.
  *
@@ -91,22 +112,11 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
     const watch = () => { if (!stale) timer = window.setInterval(saveChanges(a, s), 250) }
     const cleanup = () => { stale = true; clearInterval(timer) }
     // A file under analysis is not a room's sound card: switching to the
-    // profile's input there would yank the track being tested.
+    // profile's input there would yank the track being tested. (The demo track
+    // opens it when it ends: roomLoaded in useDemoTrack.)
     if (!s.running || !s.deviceId || a.getSourceKind() === 'file') { watch(); return cleanup }
-    // Listing inputs can wait on the permission dialog: anyone who started or
-    // stopped the analyser meanwhile (Onboarding, the Stop button) has the
-    // last word, and so does a newer run of this hook.
-    const gen = a.generation
-    // The saved id can be the built-in mic from a rehearsal: choose again
-    // from what is plugged in now, before starting on it. A saved input that is not
-    // plugged in is asked for anyway: the analyser falls back, flags it and takes
-    // it back when it shows up — picking the substitute here made it the choice.
-    listAudioInputs().catch(() => [] as MediaDeviceInfo[]).then(inputs => {
-      if (stale || a.generation !== gen) return
-      const id = savedInput(inputs, s)
-      if (a.currentDeviceId === id && a.isRunning) { a.acceptInput(); return }
-      return a.restore(id, id === s.deviceId ? s.label : undefined).then(apply)
-    }).catch((err: unknown) => {
+    // A newer run of this hook has the last word
+    openSaved(a, s, () => stale).then(started => { if (started) apply() }).catch((err: unknown) => {
       console.warn('[Audio] ripristino ingresso fallito:', err)
       // Live has no Audio panel: a grey dot was the only sign
       pushToast('Ingresso audio non avviato: controlla la scheda o il permesso microfono', 'audio-restore', undefined, 'err')

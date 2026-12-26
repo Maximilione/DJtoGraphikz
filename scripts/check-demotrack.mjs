@@ -64,6 +64,8 @@ const hook = await build({
   } }],
 })
 globalThis.toasts = []
+// the room's own list of inputs, for a venue profile
+Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { enumerateDevices: async () => ['usb:Scheda', 'club:Mixer del club'].map(d => ({ kind: 'audioinput', deviceId: d.split(':')[0], label: d.split(':')[1] })) } } })
 globalThis.localStorage = { setItem() {}, removeItem() {} }
 const { demoRun } = await import('data:text/javascript;base64,' + Buffer.from(hook.outputFiles[0].text).toString('base64'))
 const SAVED = { deviceId: 'mixer', label: 'Mixer' }
@@ -72,7 +74,7 @@ function rig({ input = null, fallbackFrom = null, stopped = !input, opening = un
   const log = []
   let file = '', touches = 0
   const a = {
-    choices: 0, currentDeviceId: input ?? opening, currentLabel: 'Default - Scheda', fallbackFrom, isRunning: !!input, time: 0, loop: true,
+    choices: 0, generation: 0, currentDeviceId: input ?? opening, currentLabel: 'Default - Scheda', fallbackFrom, isRunning: !!input, time: 0, loop: true,
     isUserStopped: () => stopped, getSourceKind: () => file ? 'file' : 'device', getFileName: () => file,
     getCurrentTime: () => a.time, getDuration: () => file ? 48 : 0, setLooping: on => { a.loop = on },
     stop() { a.choices++; stopped = true; file = ''; a.isRunning = false; log.push('fermo') },
@@ -107,6 +109,26 @@ function rig({ input = null, fallbackFrom = null, stopped = !input, opening = un
   }
   r = rig({ stopped: false, opening: 'usb', saved: {} }); await r.demo.start(r.load); r.demo.stop()
   assert.match(r.log.at(-1), /^ingresso usb/, 'aperto per la prima volta, non ancora salvato')
+
+  // a venue profile loaded during the track: its input is opened at the end, not the one before
+  const CLUB = { deviceId: 'club', label: 'Mixer del club', running: true }
+  const load = (r, audio, later = {}) => {
+    localStorage.getItem = () => JSON.stringify(audio); r.demo.roomLoaded()
+    localStorage.getItem = () => JSON.stringify({ ...audio, ...later })   // what the saver writes while the file plays
+  }
+  const settle = () => new Promise(r => setTimeout(r, 5))
+  for (const end of [r => r.demo.stop(), r => { r.a.time = 48; r.demo.tick() }]) for (const input of ['usb', null]) {
+    r = rig({ input }); await r.demo.start(r.load); load(r, CLUB); end(r); await settle()
+    assert.deepEqual(r.log, ['VJ acceso', 'VJ spento', 'fermo', 'ingresso club (Mixer del club)'], 'il Posto caricato durante la demo resta')
+  }
+  r = rig({ input: 'usb' }); await r.demo.start(r.load); load(r, CLUB); load(r, { ...SAVED, deviceId: 'usb', running: true }); r.demo.stop(); await settle()
+  assert.match(r.log.at(-1), /^ingresso usb/, 'Annulla sul Posto: torna quello di prima')
+  r = rig({ input: 'usb' }); await r.demo.start(r.load); load(r, { ...CLUB, running: false }, { running: true }); r.demo.stop(); await settle()
+  assert.equal(r.log.at(-1), 'ingresso usb (Scheda)', 'un Posto con l\'audio spento non cambia ingresso, come senza demo')
+  r = rig({ input: 'usb' }); await r.demo.start(r.load); load(r, CLUB); r.demo.stop(); r.a.generation++; await settle()
+  assert.equal(r.log.at(-1), 'fermo', 'chi sceglie altro mentre si elencano gli ingressi vince')
+  r = rig({ input: 'usb' }); r.demo.roomLoaded(); load(r, CLUB); await r.demo.start(r.load); r.demo.stop(); await settle()
+  assert.equal(r.log.at(-1), 'ingresso usb (Scheda)', 'un Posto caricato prima della demo non conta')
 
   r = rig(); await r.demo.start(r.load); r.vj.set(true); r.demo.stop()
   assert.equal(r.vj.on, true, 'un Auto VJ toccato resta acceso')
