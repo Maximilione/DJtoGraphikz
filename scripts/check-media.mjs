@@ -48,6 +48,7 @@ const DL = join(TMP, 'download')
 mkdirSync(DL)
 globalThis.__electron = {
   app: { getPath: () => DL, getVersion: () => '1.0.0', isPackaged: true },
+  net: {},
   ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: picked }) },
 }
@@ -470,10 +471,10 @@ await check('aggiornamenti: la versione definitiva è più nuova della sua beta,
 })
 
 await check('aggiornamenti: senza rete si riprova dopo 10 minuti, dopo una risposta ogni 6 ore', async () => {
-  const el = globalThis.__electron, sent = [], waits = []
+  const { net } = globalThis.__electron, sent = [], waits = []
   const win = { isDestroyed: () => false, webContents: { on() {}, send: (ch, m) => sent.push(m.version) } }
   const replies = [() => { throw new Error('offline') }, () => ({ ok: false }), () => ({ ok: true, json: async () => ({ tag_name: 'v9.0.0' }) })]
-  el.net = { fetch: async () => (replies.length > 1 ? replies.shift() : replies[0])() }
+  net.fetch = async () => (replies.length > 1 ? replies.shift() : replies[0])()
   const real = globalThis.setTimeout, log = console.log
   let next = null
   globalThis.setTimeout = (fn, ms) => { waits.push(ms); next = fn }
