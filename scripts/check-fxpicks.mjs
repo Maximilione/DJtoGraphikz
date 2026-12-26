@@ -53,12 +53,18 @@ const start = async raw => {
   if (raw === undefined) delete mem[KEY]; else mem[KEY] = typeof raw === 'string' ? raw : JSON.stringify(raw)
   return import('data:text/javascript;base64,' + Buffer.from(`${prefsOut.outputFiles[0].text}\n//${nth++}`).toString('base64'))
 }
-const FACTORY = { excluded: [], lastGenre: null, keepColors: false, pace: 1, genrePicked: false }
+const FACTORY = { excluded: [], lastGenre: null, keepColors: false, pace: 1, genrePicked: false, clips: 'off' }
 const quiet = console.error
 console.error = () => {}
 for (const bad of [undefined, '{', 'null', '7', '[]', '"x"', { excluded: 'fire', lastGenre: 'polka' }, { excluded: [1, null, 'nope'], lastGenre: 7 }, { lastGenre: 'constructor' }, { keepColors: true, pace: 2, genrePicked: true }])
   assert.deepEqual((await start(bad)).getVjPrefs(), FACTORY, JSON.stringify(bad))
 console.error = quiet
+for (const [raw, clips] of [['"break"', 'break'], ['"scenes"', 'scenes'], ['"nope"', 'off'], ['7', 'off']]) {
+  mem['djtographikz-vj-clip'] = raw
+  assert.equal((await start(undefined)).getVjPrefs().clips, clips)
+}
+delete mem['djtographikz-vj-clip']
+{ const v = await start(undefined); v.setClips('break'); assert.equal(mem['djtographikz-vj-clip'], '"break"'); delete mem['djtographikz-vj-clip'] }
 let V = await start({ excluded: ['fire', 'nope', 'fire'], lastGenre: 'gabber' })
 assert.deepEqual(V.getVjPrefs(), { ...FACTORY, excluded: ['fire'], lastGenre: 'gabber' })
 assert.equal(V.proposedGenre(), 'gabber', 'finche\' nessuno sceglie, si propone l\'ultimo')

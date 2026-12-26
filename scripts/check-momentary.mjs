@@ -250,7 +250,7 @@ const rig = (scope = {}) => {
   }
   const known = {
     engine, engineRef: { current: engine }, momentary: m, postUndo, downAs: new Map(), useCallback: f => f,
-    preDriveRef: { current: null }, idleBeforeRef: { current: null }, vjRef: { current: { isEnabled: () => false, isHeld: () => false, setEnabled() {}, setHeld() {}, getGenre() {}, getPhase() {} } },
+    vjClips: { stop() {} }, preDriveRef: { current: null }, idleBeforeRef: { current: null }, vjRef: { current: { isEnabled: () => false, isHeld: () => false, setEnabled() {}, setHeld() {}, getGenre() {}, getPhase() {} } },
     HOTKEY_EFFECTS: ['a', 'b', 'tunnel'], HOTKEY_POSTS: { q: 'bloom', w: 'feedback' }, pickEffect: (e, id) => e.setEffect(id), window: {}, ...scope,
   }
   // `with` over a proxy: every other App identifier resolves to a no-op

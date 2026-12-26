@@ -7,7 +7,8 @@ import { effectLabel, postLabel } from '../../catalog'
 import { pushToast } from '../Toasts/Toasts'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT, type UserScene } from '../../userScenes'
 import { sceneLabel } from '../../vjScene'
-import { setExcluded, useVjPrefs } from '../../vjPrefs'
+import { CLIP_MODES, type ClipMode } from '../../vjClips'
+import { setClips, setExcluded, useVjPrefs } from '../../vjPrefs'
 import { IconClose } from '../Icons/Icons'
 
 // The AutoVJ instance lives in App (shared with Simple mode); this panel is just its Pro-view controls.
@@ -28,11 +29,18 @@ interface AutoVJPanelProps {
 
 
 function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onToggle, onGenre, onHold, onNext, onExclude }: AutoVJPanelProps) {
-  const { excluded, pace } = useVjPrefs()
+  const { excluded, pace, clips } = useVjPrefs()
+  const [hasClips, setHasClips] = useState(false)
   const config = GENRE_CONFIGS[vjGenre]
   const [mine, setMine] = useState<UserScene[]>(loadUserScenes)
   const [onlyMine, setOnlyMineState] = useState<boolean>(getOnlyMine)
   const [savePhase, setSavePhase] = useState<Phase | ''>('')
+
+  useEffect(() => {
+    if (!engine) return
+    setHasClips(engine.getVideoDeck().clips.length > 0)
+    return engine.onState(s => setHasClips(!!s.videoDeck?.clips.length))
+  }, [engine])
 
   // the phone can save a scene or flip the flag while this panel is open
   useEffect(() => {
@@ -77,6 +85,16 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
           held={vjHeld} onHold={onHold}
           onNext={onNext} onExclude={onExclude}
         />
+
+        {hasClips && (
+          <label className="u-col" style={{ gap: 4 }}>
+            <span className="label">Usa le mie clip</span>
+            <select style={{ width: '100%' }} value={clips} onChange={e => setClips(e.target.value as ClipMode)}
+              title="Le clip del deck B a tutto schermo mentre l'Auto VJ guida. Se tocchi il deck B, il crossfader o la fusione, comandi tu fino alla prossima fase">
+              {CLIP_MODES.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
+            </select>
+          </label>
+        )}
 
         {excluded.length > 0 && (
           <div className="u-col" style={{ gap: 4 }}>

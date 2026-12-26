@@ -86,7 +86,7 @@ const rig = () => {
     ...prefs, useCallback: f => f, GENRE_CONFIGS: new Proxy({}, { get: () => ({ preferredBpm: 1 }) }),
     vjRef: { current: { isEnabled: () => vj.on, setEnabled: on => { vj.on = on; log.push(on ? 'acceso' : 'spento') }, getGenre: () => vj.genre, setGenre: g => { vj.genre = g; log.push(g) }, getPhase: () => 'groove', setHeld: noop } },
     engineRef: { current: { audioAnalyzer: { setTempoPrior: () => log.push('bpm') }, getIntensity: () => 0, setIntensity: noop, getCamera: () => ({ push: 0 }), setCamera: noop } },
-    preDriveRef: { current: null }, idleBeforeRef: { current: null }, window: {},
+    vjClips: { stop: noop }, preDriveRef: { current: null }, idleBeforeRef: { current: null }, window: {},
   }
   const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : t[k] ?? noop })
   return { log, prefs, ...new Function('scope', `with (scope) { ${js}\nreturn { toggleVJ, changeVJGenre } }`)(scope) }

@@ -535,6 +535,62 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.applyPreset(old)
       ok(eng.getVideoDeck().enabled, 'un look vecchio, senza il campo, ha cambiato il deck B') }
 
+    // --- the Auto VJ's clip: pushes the mix to deck B, the user's fader and switch stay as they are
+    { const frame = eng.getWhiteTexture()
+      const wall: any = new Engine(mk(), { remote: true })
+      for (const e of [eng, wall]) e.tickDeckVideo = () => e.deckOnVideo() ? frame : null
+      const step = (e: any, fps: number, s: number) => { for (let i = 0; i < Math.round(fps * s); i++) e.stepClipShow(1 / fps) }
+      const near = (a: number, b: number) => Math.abs(a - b) < 0.01
+      eng.setVideoDeck({ enabled: false, clips: clipsOf(3), clip: 0 }); eng.setBlendMode('mix'); eng.setCrossfade(0.04)
+      wall.applyRemoteState(structuredClone(last)); eng.renderFrame(); wall.renderFrame()
+      const saved = () => JSON.stringify([eng.getCrossfade(), eng.getVideoDeck().enabled, eng.createPreset('x').crossfade, eng.createPreset('x').deckBVideo, last.crossfade, last.videoDeck.enabled])
+      const user = saved(), e0 = emits
+      eng.setClipShow(true, 2, 1)
+      eng.stepClipShow(1)
+      ok(eng.clipK === 0, 'clip non ancora pronta: la dissolvenza parte sul nero')
+      wall.applyRemoteState(structuredClone(last))
+      for (const e of [eng, wall]) e.clipFrame(128)
+      step(eng, 60, 1); step(wall, 30, 1)
+      ok(near(eng.clipK, 0.5) && near(wall.clipK, 0.5) && near(eng.deckMix(), 0.52), 'clip a meta\\' rampa: ' + eng.clipK + ' a 60 fps, ' + wall.clipK + ' a 30')
+      eng.renderFrame()
+      ok(eng.deckMixMaterial.uniforms.uMix.value > 0.5 && eng.getVideoDeck().clip === 1, 'la clip non arriva al mix')
+      ok(emits === e0 + 1, 'stati emessi per una rampa: ' + (emits - e0))
+      ok(saved() === user, 'la clip dell\\'Auto VJ e\\' entrata nei valori dell\\'utente: ' + saved())
+      const late: any = new Engine(mk(), { remote: true })
+      late.applyRemoteState(structuredClone(last))
+      ok(late.clipK === 1, 'uscita aperta a meta\\' clip: parte da ' + late.clipK)
+      step(eng, 60, 2)
+      const bar = eng.prevBarPhase, bars = eng.videoDeck
+      eng.videoDeck = { ...bars, enabled: true, barsPerClip: 1 }; eng.prevBarPhase = 0.99; eng.renderFrame()
+      ok(eng.videoDeck.clip === 1, 'le battute cambiano la clip scelta dall\\'Auto VJ')
+      eng.videoDeck = bars; eng.prevBarPhase = bar
+      eng.setClipShow(false, 0); eng.stepClipShow(0.016); eng.renderFrame()
+      ok(eng.clipK === 0 && !eng.deckOnVideo() && near(eng.deckMixMaterial.uniforms.uMix.value, 0.04), 'taglio: la clip resta sul muro')
+      wall.applyRemoteState(structuredClone(last)); wall.stepClipShow(0.016)
+      ok(wall.clipK === 0, 'taglio: la clip resta sul proiettore')
+      // whoever puts a hand on the deck, or a look: off at once, nothing left lit
+      let hands = 0
+      eng.onDeckHand = () => { hands++ }
+      const plain = eng.createPreset('x')
+      const { crossfade: _c, ...oldLook } = plain; void _c
+      const doors: [string, () => void][] = [
+        ['crossfader', () => eng.setCrossfade(0)], ['fusione', () => eng.setBlendMode('mix')], ['deck B', () => eng.setVideoDeck({ clip: 0 })],
+        ['look', () => eng.applyPreset(plain)], ['look senza crossfader', () => eng.applyPreset(oldLook)], ['sessione', () => eng.applySettings(structuredClone(last))],
+      ]
+      for (const [name, act] of doors) {
+        eng.setClipShow(true, 0, 1); eng.clipFrame(128); eng.stepClipShow(0.016)
+        ok(eng.clipK === 1 && !eng.getVideoDeck().enabled, name + ': la clip non era accesa')
+        wall.applyRemoteState(structuredClone(last)); wall.clipFrame(128); wall.stepClipShow(0.016)
+        const h = hands; act()
+        wall.applyRemoteState(structuredClone(last))
+        ok(eng.clipK === 0 && eng.getClipShow() === null && !eng.deckOnVideo() && hands > h, name + ' a meta\\' clip: deck B ancora acceso')
+        ok(wall.clipK === 0 && !wall.deckOnVideo(), name + ' a meta\\' clip: proiettore ancora sulla clip')
+      }
+      eng.onDeckHand = null
+      eng.tickDeckVideo = () => null
+      eng.setVideoDeck({ enabled: true, clips: clipsOf(2) }); eng.setCrossfade(1)   // as the cases below expect it
+      late.dispose(); wall.dispose() }
+
     // --- a 16:9 clip on a portrait wall keeps its proportions: the sides are cropped, not squeezed in
     { const c = document.createElement('canvas'); c.width = 320; c.height = 180
       const x = c.getContext('2d')!; x.fillStyle = '#f00'; x.fillRect(0, 0, 320, 180); x.fillStyle = '#00f'; x.fillRect(0, 0, 80, 180)

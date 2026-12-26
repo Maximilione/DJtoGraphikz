@@ -628,7 +628,7 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     eng.setParamValue('speed', 2.2); eng.setIntensity(0.45)
     eng.setCamera({ zoom: 1.4, rotation: 12 }); eng.setImpact({ intensity: 0.8, on: false })
     eng.setLineBoost(0.9); eng.setPresence(0.6); eng.setBrightness(0.65)
-    eng.setFlashLimit(false)
+    eng.setFlashLimit(false); eng.setClipShow(true, 1, 0)
     eng.setFreeze(true); eng.setBlackout(true)
     const stock = parity('parita\\' con effetto di serie')
     eng.setCustomShader('uniform sampler2D foto; uniform float quanto; void main() { gl_FragColor = texture2D(foto, vec2(quanto)); }',

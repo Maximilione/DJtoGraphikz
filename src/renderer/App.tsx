@@ -49,6 +49,7 @@ import { allPalettes, cycleFollower, onPalettes } from './palettes'
 import { remoteHoldKey, sanitizeCmd, stepPalette, type Known } from './phoneCmd'
 import { isfLibrary, onIsfLibrary, refreshIsfLibrary } from './isfLibrary'
 import { applyScene, sceneLabel } from './vjScene'
+import { VjClips, type ClipDeck, type ClipMove } from './vjClips'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
@@ -329,12 +330,17 @@ export function App() {
     const last = proposedGenre()
     if (last) vjRef.current.setGenre(last)
   }
+  // the user's clips under the Auto VJ: the rule decides, the engine shows
+  const [vjClips] = useState(() => new VjClips())
+  const runClip = useCallback((m: ClipMove | null) => {
+    if (m) engineRef.current?.setClipShow(m.on, m.seconds, m.on ? m.clip : undefined)
+  }, [])
   const vjPrefs = useVjPrefs()
   useEffect(() => {
     // a shader missing a moment ago (the library still loading, a file just imported) gets another chance
     const offLib = onIsfLibrary(() => vjRef.current.retryRefused())
     // not from the render: an exclusion must be in before the skip() that follows it
-    const apply = () => { const p = getVjPrefs(); vjRef.current.setExcluded(p.excluded); vjRef.current.setPace(p.pace) }
+    const apply = () => { const p = getVjPrefs(); vjRef.current.setExcluded(p.excluded); vjRef.current.setPace(p.pace); runClip(vjClips.setMode(p.clips)) }
     apply()
     const offPrefs = onVjPrefs(apply)
     return () => { offLib(); offPrefs() }
@@ -467,11 +473,11 @@ export function App() {
       // the last track, the app must come back with the look from before it
       const before = idleBeforeRef.current
       if (before && !latest.customShader && latest.activeEffect === idleFx) latest = { ...latest, ...before }
-      // paramDefs, the audio readings and the running transition are never
+      // paramDefs, the audio readings, the running transition and the Auto VJ's clip are never
       // read back by applySettings: out of the file, and out of the compare —
       // with `energy` in it no two snapshots were ever the same string
-      const { paramDefs, energy, beatPulse, bpm, transition, ...persist } = latest
-      void paramDefs; void energy; void beatPulse; void bpm; void transition
+      const { paramDefs, energy, beatPulse, bpm, transition, clipShow, ...persist } = latest
+      void clipShow; void paramDefs; void energy; void beatPulse; void bpm; void transition
       const snap = JSON.stringify({ ...persist, ...sessionDrive(latest, preDriveRef.current), ...sessionImages(latest, pendingImages) })
       latest = null
       lastWrite = performance.now()
@@ -511,7 +517,11 @@ export function App() {
       if (performance.now() - lastWrite > 5000) { whenIdle(); return }
       persistTimer = window.setTimeout(whenIdle, 400)
     }
-    eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split(/[\\/]/).pop()}`, 'deck-clip-err', undefined, 'err')
+    eng.onDeckClipError = path => {
+      pushToast(`Clip non leggibile: ${path.split(/[\\/]/).pop()}`, 'deck-clip-err', undefined, 'err')
+      runClip(vjClips.failed(path))
+    }
+    eng.onDeckHand = () => vjClips.hand()
     eng.onMediaError = name => pushToast(`Non riesco a caricare ${name}`, undefined, undefined, 'err')
     // the last look must survive a close: flush on the way out
     window.addEventListener('pagehide', flush)
@@ -614,6 +624,11 @@ export function App() {
 
     // Wire AutoVJ → engine
     const vj = vjRef.current
+    const clipDeck = (): ClipDeck => {
+      if (!vj.isEnabled() || vj.isHeld() || eng.getBlendMode() !== 'mix' || eng.getCrossfade() > 0.05) return null
+      const d = eng.getVideoDeck()
+      return { paths: d.clips.map(c => c.path), clip: d.clip }
+    }
     vj.onSceneChange = (scene, cut, phase) => {
       // one state change for the whole scene: effect + a setter per param used
       // to emit ~10 snapshots in the same frame, each one re-rendering panels
@@ -621,12 +636,13 @@ export function App() {
       eng.batch(() => { applied = applyScene(eng, scene, cut) })
       if (!applied) return false
       setVjStatus(prev => ({ effect: scene.shader ? null : scene.effect, label: sceneLabel(scene), mine: !!vj.getCurrentScene()?.mine, count: prev.count + 1, phase }))
+      runClip(vjClips.scene(phase, cut.seconds, clipDeck()))
       // the drop is the hard cut into peak — the reel (I4) may want it
       if (phase === 'peak' && cut.seconds === 0) reelRef.current?.drop()
       return true
     }
     vj.onPostChange = (posts, amounts) => eng.setActivePosts(posts, amounts)
-    vj.onPhaseChange = (phase) => setVjStatus(prev => ({ ...prev, phase }))
+    vj.onPhaseChange = (phase) => { setVjStatus(prev => ({ ...prev, phase })); runClip(vjClips.phase(phase, clipDeck())) }
     // A1: the phase sets Intensity and the camera push-in; a hand on them wins until the next phase
     vj.onDriveChange = (d) => { eng.setIntensity(d.intensity); setIntensity(d.intensity); eng.setCamera({ push: d.push }) }
     vj.onPaletteChange = (colors) => { if (!getVjPrefs().keepColors) eng.setColors(colors[0], colors[1], colors[2]) }
@@ -1107,6 +1123,7 @@ export function App() {
     if (eng && on && !vjRef.current.isEnabled()) preDriveRef.current = { intensity: eng.getIntensity(), push: eng.getCamera().push }
     const was = vjRef.current.isEnabled()
     vjRef.current.setEnabled(on)
+    if (!on) runClip(vjClips.stop())
     if (eng && !on && preDriveRef.current) {
       const p = preDriveRef.current
       eng.setIntensity(p.intensity); setIntensity(p.intensity); eng.setCamera({ push: p.push })
@@ -1123,6 +1140,7 @@ export function App() {
 
   const toggleVJHold = useCallback((held: boolean) => {
     vjRef.current.setHeld(held)
+    if (held) runClip(vjClips.stop())
     setVjHeld(held)
   }, [])
 
