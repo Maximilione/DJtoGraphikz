@@ -219,7 +219,8 @@
   .grid3 button { padding:12px 4px; min-height:60px; font-size:13px; }
   .grid3 button.thumb { min-height:56px; color:#fff; text-shadow:0 1px 3px #000; }
   .grid3 button.on { box-shadow:inset 0 0 0 2px var(--acc); border-color:var(--acc); color:#fff; }
-  #shaders button { overflow-wrap:anywhere; }
+  /* file names without a space (clips, shaders, palettes from a picture) widened the page */
+  .grid3 button, .palbtn .plabel, #seqlist button { overflow-wrap:anywhere; }
   #pwrap { margin-top:0; }
   #fxcats { display:flex; gap:6px; overflow-x:auto; padding:6px; scrollbar-width:none; }
   #fxcats::-webkit-scrollbar { display:none; }
@@ -231,11 +232,12 @@
   .prow input { flex:1; }
   .pval { width:48px; flex:none; text-align:right; font-size:12px;
     font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums; }
-  .maprow { display:flex; align-items:center; gap:var(--s3); margin:-6px 0 var(--s2) 0;
+  /* the depth slider full width under the menus, as .chainrow: next to an LFO rate it had 9px on a landscape iPad */
+  .maprow { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s3); margin:-6px 0 var(--s2) 0;
     padding-left:90px; }
   .maprow select { flex:none; width:96px; min-height:44px; padding:6px 8px; font-size:12px;
     border-radius:8px; }
-  .maprow input { flex:1; height:44px; }
+  .maprow input { order:3; flex:1 0 100%; height:44px; }
   .maprow select.lforate { width:64px; }
 
   /* ---- MIX ---- */
@@ -306,6 +308,12 @@
     main { padding:var(--s3) calc(112px + env(safe-area-inset-right)) var(--s4) calc(84px + env(safe-area-inset-left)); }
     .pin { bottom:0; margin-left:0; margin-right:0; }
     .lookgrid[data-d] { grid-template-columns:repeat(4,1fr); }
+    /* a running playlist on one line: the pin covered all of LIVE but 51px */
+    #seqnow { display:flex; align-items:center; gap:var(--s2); }
+    #seqname { display:none; }
+    .seqstep { flex:1; min-width:0; margin:0; font-size:14px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .seqnav { flex:none; }
+    .seqnav button { min-height:44px; padding:0 10px; font-size:13px; }
   }
   @media (max-height: 640px) and (orientation: portrait) {
     #strip button { min-height:56px; }
