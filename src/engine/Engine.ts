@@ -1436,7 +1436,7 @@ export class Engine {
   /** A clock's advance since `prev`. A leap is not motion (the output window's first sync, a restored clock): it must not land in a rate clock. */
   private clockDelta(now: number, prev: number): number {
     const d = now - prev
-    return Math.abs(d) > 4 ? 0 : d   // a frame is <= 0.25 s, so <= 0.75 of uTime and ~1.3 beats
+    return Math.abs(d) > 12 ? 0 : d   // a frame is <= 2 s, so <= 6 of uTime and 10 beats at 300 BPM
   }
 
   private createEffectMaterial(id: EffectId): THREE.ShaderMaterial {
@@ -3830,6 +3830,9 @@ export class Engine {
     const time = this.clock.getElapsedTime()
     // Frame delta from elapsed time — clock.getDelta() is consumed by getElapsedTime()
     const dt = Math.min(time - this.lastFrameTime, 0.25)
+    // The clocks run through a stall of this window alone (a shader being compiled):
+    // cut like the envelopes, the control's would come back late and pull the wall's back
+    const clockDt = Math.min(time - this.lastFrameTime, 2)
     this.lastFrameTime = time
     const k = dt * 60   // frames at 60Hz: per-frame constants below are tuned for 60fps
 
@@ -3892,10 +3895,10 @@ export class Engine {
 
     // Gated clocks: advance only while the band is actually playing, so a
     // breakdown freezes bass-driven motion and the drop restarts it
-    this.bassTime += dt * this.smoothBass
-    this.highTime += dt * this.smoothHigh
+    this.bassTime += clockDt * this.smoothBass
+    this.highTime += clockDt * this.smoothHigh
     // Beat clock for tempo-synced LFOs (works in remote mode too — bpm over IPC)
-    this.beatClock = stepBeatClock(this.beatClock, dt * ((bpm || 128) / 60), gridPhase)
+    this.beatClock = stepBeatClock(this.beatClock, clockDt * ((bpm || 128) / 60), gridPhase)
 
     // Deck B video: change clip on the bar, every N bars (control decides, output mirrors)
     if (!this.remote && this.videoDeck.enabled && barWrapped(this.prevBarPhase, this.barPhase)) {
@@ -3972,7 +3975,7 @@ export class Engine {
       this.effectTime = this.rollEffectBase + into * speed
       this.beatClock = this.rollBeatBase + into * ((bpm || 128) / 60)
     } else {
-      this.effectTime += dt * speed
+      this.effectTime += clockDt * speed
     }
     // Rate clocks follow what the two clocks did this frame, roll included
     this.dTime = this.clockDelta(this.effectTime, this.clockMark.time)

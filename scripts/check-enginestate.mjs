@@ -392,6 +392,11 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     bp = 0.5; packet(); packet(); run(0.05, () => out.renderFrame())
     ok(out.beatPhase === 0.5, 'uscita: la fase ferma della console avanza lo stesso: ' + out.beatPhase)
 
+    // --- a stall of the control alone: its clocks keep the time that went by, or they pull the output's back
+    const t1 = eng.effectTime, b1 = eng.beatClock
+    skew += 1000; eng.renderFrame()
+    ok(eng.effectTime - t1 > 0.99 && eng.beatClock - b1 > 1.9, 'console ferma 1 s: uTime avanza di ' + (eng.effectTime - t1).toFixed(2) + ' s, il beat di ' + (eng.beatClock - b1).toFixed(2))
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
