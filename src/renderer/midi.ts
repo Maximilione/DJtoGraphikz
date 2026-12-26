@@ -93,7 +93,7 @@ class MidiEngine {
   private listeners = new Set<() => void>()
   private dispatch: Dispatch | null = null
   private engine: Engine | null = null
-  /** last value per trigger binding, for CC-as-button edge detection */
+  /** last value per port and trigger binding, for CC-as-button edge detection */
   private lastCcValue = new Map<string, number>()
   /** a clock has ticked at least once — notify the UI the first time only */
   private clockSeen = false
@@ -131,8 +131,8 @@ class MidiEngine {
             // event of the others. The note-off of a pad held on it never comes, and
             // a CC left "pressed" would swallow the first press after the replug.
             input.onmidimessage = null
-            momentary.releaseWhere('midi:')
-            this.lastCcValue.clear()
+            momentary.releaseWhere(`midi:${input.id}:`)
+            for (const k of [...this.lastCcValue.keys()]) if (k.startsWith(`${input.id}:`)) this.lastCcValue.delete(k)
             if (input.id === this.clockPort) this.clockPortAt = -Infinity
           }
         })
@@ -218,7 +218,9 @@ class MidiEngine {
     else if (status === 0x80 || status === 0x90) { kind = 'note'; value = 0 } // note-off
     else return
 
-    // the name, not the id: the id can change between sessions
+    // Bindings hold the name (the id can change between sessions), presses the id
+    // (two identical devices share the name).
+    const portId = (e.target as MIDIInput | null)?.id ?? ''
     const port = (e.target as MIDIInput | null)?.name || undefined
 
     const msg = `${kind.toUpperCase()} ${num} ch${ch + 1}`
@@ -245,7 +247,7 @@ class MidiEngine {
 
     if (isTrigger(target)) {
       // Notes fire on note-on; CC-as-button fires crossing up through 0.5
-      const bkey = `${kind}:${ch}:${num}`
+      const bkey = `${portId}:${kind}:${ch}:${num}`
       const prev = this.lastCcValue.get(bkey) ?? 0
       this.lastCcValue.set(bkey, value)
       const pressed = kind === 'note' ? value === 1 : prev <= 0.5 && value > 0.5

@@ -393,6 +393,19 @@ check('porta staccata col pad premuto: FREEZE si rilascia, una volta sola', () =
   } finally { performance.now = realNow; A.state = 'connected'; access.onstatechange() }
 })
 
+check('staccare una porta non rilascia il pad tenuto sull\'altra', () => {
+  const realNow = performance.now.bind(performance)
+  let now = 1000
+  performance.now = () => now
+  try {
+    say(A, 1, 0xb0, 20, 127); assert.equal(wall.frozen, true)
+    now += 500
+    B.state = 'disconnected'; access.onstatechange()
+    assert.equal(wall.frozen, true, 'stacco di B, rilasciato il pad di A')
+    say(A, 2, 0xb0, 20, 0); assert.equal(wall.frozen, false, 'il rilascio vero non fa nulla')
+  } finally { performance.now = realNow; B.state = 'connected'; access.onstatechange() }
+})
+
 // Faders go out on a timer: send what is pending now
 const fader = (p, ...bytes) => { last = undefined; say(p, 1, ...bytes); midi.flushFaders(); return last }
 const learn = (id, p, ...bytes) => { midi.learn(id); say(p, 1, ...bytes) }
