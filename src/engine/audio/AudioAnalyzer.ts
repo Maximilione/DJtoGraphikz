@@ -58,6 +58,8 @@ const LIBRARY_MIN_COUNT = 8
 export const NOISE_GATE = 0.015
 /** RMS of the input before the gain under which it is hiss whatever the gain: -64 dBFS */
 export const GATE_FLOOR_RMS = 6.3e-4
+/** RMS of the input before the gain over which it is music whatever the spectrum average says: -34 dBFS */
+export const GATE_LOUD_RMS = 0.02
 
 /**
  * Noise gate, one frame. Open when the spectrum the analysis works on has
@@ -67,12 +69,16 @@ export const GATE_FLOOR_RMS = 6.3e-4
  * the gain. (The floor used to be taken off the spectrum average in dB: bins
  * under the analyser's -90 dB floor read 0 and cannot be shifted back, so any
  * gain above 1 on a quiet input kept the gate shut and the app deaf.)
- * Hysteresis on both: a level on the threshold switched the picture on and off
+ * A loud input is music even when only a handful of bins carry it: the average is
+ * over the whole spectrum, and a low-pass at 150 Hz or a sub on its own in a
+ * breakdown read as silence.
+ * Hysteresis on all: a level on the threshold switched the picture on and off
  * frame by frame.
  */
 export function gateStep(open: boolean, rawEnergy: number, rmsPostGain: number, inputGain: number): boolean {
   const k = open ? 0.7 : 1
-  return rawEnergy >= NOISE_GATE * k && rmsPostGain >= GATE_FLOOR_RMS * k * inputGain
+  return (rawEnergy >= NOISE_GATE * k || rmsPostGain > GATE_LOUD_RMS * k * inputGain)
+    && rmsPostGain >= GATE_FLOOR_RMS * k * inputGain
 }
 
 export class AudioAnalyzer {
@@ -1064,9 +1070,11 @@ export class AudioAnalyzer {
 
     // Noise gate — below this the signal is room noise, not music (see gateStep).
     this.analyser.getFloatTimeDomainData(this.gateBuf)
-    let sq = 0
-    for (let i = 0; i < this.gateBuf.length; i++) sq += this.gateBuf[i] * this.gateBuf[i]
-    this.gateOpen = gateStep(this.gateOpen, rawEnergy, Math.sqrt(sq / this.gateBuf.length), this.inputGain)
+    // Without the mean: a cheap card's DC offset is not sound, and it held the gate open on silence.
+    const gateN = this.gateBuf.length
+    let sq = 0, dc = 0
+    for (let i = 0; i < gateN; i++) { const v = this.gateBuf[i]; sq += v * v; dc += v }
+    this.gateOpen = gateStep(this.gateOpen, rawEnergy, Math.sqrt(Math.max(0, sq / gateN - (dc / gateN) ** 2)), this.inputGain)
     const gated = this.gateOpen ? 1 : 0
 
     this.data.bassRaw = gated * this.data.bass

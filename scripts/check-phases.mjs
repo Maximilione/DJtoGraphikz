@@ -24,10 +24,12 @@ import { writeFileSync } from 'node:fs'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const load = async (entry) => {
-  const out = await build({ entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform: 'neutral' })
+  const out = await build({ entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform: 'neutral',
+    alias: { 'realtime-bpm-analyzer': join(REPO, 'scripts/stub-bpm.mjs') } })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
 const { AutoVJ, PHASE, GENRE_CONFIGS } = await load('src/engine/AutoVJ.ts')
+const { gateStep } = await load('src/engine/audio/AudioAnalyzer.ts')
 const { BeatTracker } = await load('src/engine/audio/BeatTracker.ts')
 const { BandHits } = await load('src/engine/audio/BandHits.ts')
 const { KeyDetector, keyName } = await load('src/engine/audio/KeyDetector.ts')
@@ -153,7 +155,13 @@ vj.setGenre(genre)
 vj.setEnabled(true)
 
 let peakEnergy = 0.05
-const NOISE_GATE = 0.015
+let gateOpen = false
+/** the level the app's gate judges: RMS of the frame without its DC offset */
+function rms(end) {
+  let sq = 0, dc = 0
+  for (let i = Math.max(0, end - N); i < end; i++) { sq += pcm[i] * pcm[i]; dc += pcm[i] }
+  return Math.sqrt(Math.max(0, sq / N - (dc / N) ** 2))
+}
 let tNow = 0
 let lastPhase = vj.getPhase()
 const segments = [{ t: 0, phase: lastPhase }]
@@ -171,7 +179,8 @@ for (let f = 0; f * hop + N <= pcm.length; f++) {
   for (let i = 0; i < HALF; i++) { const w = i < HALF / 4 ? 2 : 1; sum += spec[i] * w; count += w }
   const rawEnergy = sum / count
   peakEnergy = Math.max(rawEnergy, peakEnergy * 0.998, 0.05)
-  const gated = rawEnergy < NOISE_GATE ? 0 : 1
+  gateOpen = gateStep(gateOpen, rawEnergy, rms(end), 1)
+  const gated = gateOpen ? 1 : 0
   const norm = (v) => gated * Math.min(1, v / peakEnergy)
   bass = norm(bass)
   const energy = norm(rawEnergy)

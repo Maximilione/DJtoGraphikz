@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
+import { audioContextOn, lowpass, noise, setLevel, track } from './stub-analyser.mjs'
 // private dir: two worktrees running this at once used to overwrite each other's bundle
 const BUNDLE = join(mkdtempSync(join(tmpdir(), 'djg-aa-')), 'aa.mjs')
 process.on('exit', () => rmSync(dirname(BUNDLE), { recursive: true, force: true }))
@@ -22,7 +23,7 @@ class AC {
   resume() { return Promise.resolve() }
   close() { this.state = 'closed'; return Promise.resolve() }
   // `level`: the peak sample a side-opened card shows (the signal check before a switch)
-  createAnalyser() { return { ...mkNode(), frequencyBinCount: 1024, fftSize: 2048, getFloatTimeDomainData: b => b.fill(level),
+  createAnalyser() { return { ...mkNode(), frequencyBinCount: 1024, fftSize: 2048, getFloatTimeDomainData: b => { for (let i = 0; i < b.length; i++) b[i] = i & 1 ? -level : level },
     getByteFrequencyData() {}, getByteTimeDomainData() {} } }
   createGain() { return mkNode() }
   createMediaStreamSource() { return mkNode() }
@@ -418,7 +419,7 @@ assert.ok(Math.abs(ph1.bpm - 140) < 1e-6)
   // and at gain 1 nothing opens that main kept shut
   for (const dbfs of [-50, -55, -60, -65]) { const g = gates(dbfs, 1); assert.ok(g.main > 0 || g.now === 0, `${dbfs} dBFS x1: chiuso come su main`) }
   // hysteresis: opens at the threshold, holds down to 70% of it
-  assert.equal(gateStep(false, NOISE_GATE * 0.8, 1, 1), false); assert.equal(gateStep(true, NOISE_GATE * 0.8, 1, 1), true); assert.equal(gateStep(true, NOISE_GATE * 0.6, 1, 1), false)
+  assert.equal(gateStep(false, NOISE_GATE * 0.8, 0.01, 1), false); assert.equal(gateStep(true, NOISE_GATE * 0.8, 0.01, 1), true); assert.equal(gateStep(true, NOISE_GATE * 0.6, 0.01, 1), false)
   // gain at 0 is the operator muting the input: shut, and no division by zero
   assert.equal(gateStep(false, 0, 0, 0), false)
 }
@@ -486,4 +487,31 @@ await locked(); a.setBpmMode('manual'); a.setManualBpm(100); a.update()
 streams.at(-1).t.onended(); await timers.shift()(); await tick()
 a.setBpmMode('auto'); a.setManualBpm(128); assert.equal(a.update().bpm, 128, 'il tempo manuale non passa per stimato')
 a.stop()
+
+// 26. the whole class on real samples (scripts/stub-analyser.mjs): what the gate and the hits make of a mix
+const listen = async (pcm, sr, gain = 1) => {
+  reset(); const st = { pos: 0, gain }; globalThis.AudioContext = audioContextOn(pcm, sr, st)
+  a = new AudioAnalyzer(); a.setInputGain(gain); await a.start('x')
+  let frames = 0, open = 0, kicks = 0, prev = 0
+  for (let f = 0; f * sr / 60 < pcm.length; f++) {
+    clock += 1000 / 60; st.pos = Math.floor(f * sr / 60); const d = a.update()
+    if (f < 60) { prev = d.bassHit; continue }
+    frames++; if (d.energyRaw > 0) open++
+    if (d.bassHit > 0.84 && prev <= 0.84) kicks++
+    prev = d.bassHit
+  }
+  a.stop(); globalThis.AudioContext = AC
+  return { open: open / frames, kicks }
+}
+// a low-pass closed on a track at full level, a sub on its own: loud, in a dozen bins out of 1024
+for (const sr of [48000, 96000]) for (const hz of [150, 250]) {
+  const r = await listen(lowpass(setLevel(track(sr, 3, 140), -15), sr, hz), sr)
+  assert.equal(r.open, 1, `passa-basso a ${hz} Hz, ${sr} Hz: gate aperto sul ${Math.round(r.open * 100)}% dei frame`)
+}
+const sub26 = db => setLevel(Float64Array.from({ length: 48000 * 3 }, (_, i) => Math.sin(2 * Math.PI * 50 * i / 48000)), db)
+assert.equal((await listen(sub26(-20), 48000)).open, 1, 'sub da solo a -20 dBFS: e\' musica')
+assert.equal((await listen(sub26(-43), 48000)).open, 0, 'ronzio a -43 dBFS: resta chiuso')
+// a DC offset is not sound: neither the hiss floor nor the loud branch may hear it
+const hiss26 = setLevel(noise(48000 * 3), -70)
+for (const [dc, gain] of [[0.00316, 10], [0.05, 1]]) assert.equal((await listen(hiss26.map(v => v + dc), 48000, gain)).open, 0, `continua ${dc} con guadagno ${gain}: gate chiuso`)
 console.log('audio recovery ok')
