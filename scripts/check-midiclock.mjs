@@ -434,4 +434,11 @@ check('learn di un fader a 14 bit che parte da zero: prende il byte alto', () =>
   assert.equal(midi.getBinding('motionblur').num, 52)
 })
 
+check('CC 64 e\' il centro esatto, gli estremi restano 0 e 1', () => {
+  midi.setBinding('cam:rotation', { kind: 'cc', ch: 0, num: 30 })
+  const rot = v => fader(A, 0xb0, 30, v).rotation
+  assert.equal(rot(64), 0); assert.equal(rot(0), -180); assert.equal(rot(127), 180)
+  assert.ok(rot(63) < 0 && rot(65) > 0)
+})
+
 console.log(`\n${checks} controlli passati`)

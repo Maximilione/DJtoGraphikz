@@ -297,7 +297,9 @@ class MidiEngine {
       // hundreds of messages a second and every one rebuilt the engine
       // snapshot: the last value per target goes once per frame. Timer, not
       // rAF: macOS pauses rAF for a window under the DJ software.
-      this.faderPending.set(target, value)
+      // CC 64 is the centre detent: exactly 0.5, or the camera never gets back to 0°.
+      const d = data[2] ?? 0
+      this.faderPending.set(target, kind === 'note' ? value : d <= 64 ? d / 128 : 0.5 + (d - 64) / 126)
       if (!this.faderTimer) this.faderTimer = window.setTimeout(this.flushFaders, 16)
     }
   }
