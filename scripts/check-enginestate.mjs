@@ -137,6 +137,21 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(!eng.isUsingCustomShader(), 'lo shader rotto e\\' andato in onda')
     ok(emits > e0 && last.activePost.includes('invert'), 'applyPreset con shader rotto non emette')
 
+    // --- a look out of somebody's file: every emit still works, quantities stay in range
+    eng.applyPreset(look({ post: Array(2000).fill('bloom'), postAmounts: { bloom: 9 }, motionBlur: 2, maskSoft: 50, grade: { contrast: -1000, saturation: 'x', vignette: 0.5 },
+      customShader: 'uniform vec3 uColor1;\\nvoid main() { gl_FragColor = vec4(uColor1, 1.0); }', customParams: 'abc', customImageInputs: 'abc' }))
+    ok(eng.isUsingCustomShader(), 'look ostile: lo shader valido non e\\' in onda')
+    let hostile = ''
+    try { eng.setBlackout(true); eng.createPreset('panic') } catch (e: any) { hostile = String(e?.message || e) }
+    ok(!hostile && last.blackout === true, 'look ostile: BLACK non arriva all\\'uscita ' + hostile)
+    eng.setBlackout(false)
+    ok(JSON.stringify(eng.getPostChain()) === '[{"id":"bloom","amount":1}]', 'look ostile: catena ' + eng.getPostChain().length)
+    const hg = eng.getGrade()
+    ok(eng.getMotionBlur() === 0.95 && eng.getMaskSoft() === 1 && hg.contrast === 0 && hg.saturation === 1.1 && hg.vignette === 0.5, 'look ostile: ' + eng.getMotionBlur() + ' ' + JSON.stringify(hg))
+    eng.applySettings({ activeEffect: 'tunnel', activePost: ['bloom', 'bloom'], motionBlur: 7, grade: { contrast: null, exposure: 99 } } as any)
+    ok(eng.getPostChain().length === 1 && eng.getMotionBlur() === 0.95 && eng.getGrade().contrast === 0 && eng.getGrade().exposure === 2, 'impostazioni salvate fuori scala: ' + JSON.stringify(eng.getGrade()))
+    eng.applySettings({ activeEffect: 'tunnel', activePost: [], motionBlur: 0, grade: { contrast: 1.05, saturation: 1.1, vignette: 0.25, lift: 0, exposure: 1.1 } } as any)
+
     // --- transition captured at start: the Auto VJ's cut survives the restore
     eng.setTransitionType('crossfade'); eng.setTransitionDuration(0.4)
     eng.batch(() => {

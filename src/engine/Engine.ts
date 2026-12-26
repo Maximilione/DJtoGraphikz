@@ -360,6 +360,8 @@ export interface Grade {
 }
 
 export const DEFAULT_GRADE: Grade = { contrast: 1.05, saturation: 1.1, vignette: 0.25, lift: 0, exposure: 1.1 }
+/** The sliders' ranges joined with what MIDI, OSC and the phone can send */
+const GRADE_RANGE: Record<keyof Grade, [number, number]> = { contrast: [0, 2], saturation: [0, 2], vignette: [0, 1.5], lift: [-0.5, 0.5], exposure: [0, 2] }
 
 export interface EngineState {
   activeEffect: EffectId
@@ -2235,7 +2237,7 @@ export class Engine {
 
   /** Replace the whole post-FX chain in one shot (order is preserved) */
   setActivePosts(ids: PostId[], amounts?: Partial<Record<PostId, number>>) {
-    this.postChain = ids
+    this.postChain = [...new Set(ids)]   // each post once, as togglePost: a list of 2000 was 2000 passes per frame
       .filter(id => this.postMaterials.has(id))
       .map(id => { const a = amounts?.[id]; return { id, amount: Number.isFinite(a) ? Math.max(0, Math.min(1, a!)) : 1 } })
     this.emitState()
@@ -2821,7 +2823,12 @@ export class Engine {
   getMotionBlur(): number { return this.motionBlur }
 
   setGrade(grade: Partial<Grade>) {
-    this.grade = { ...this.grade, ...grade }
+    // also out of files and saved settings: a contrast of -1000 or 'x' burned every output, and came back at every start
+    this.grade = { ...this.grade }
+    for (const key of Object.keys(GRADE_RANGE) as (keyof Grade)[]) {
+      const v = grade[key], [min, max] = GRADE_RANGE[key]
+      if (Number.isFinite(v)) this.grade[key] = Math.max(min, Math.min(max, v!))
+    }
     const u = this.masterMaterial.uniforms
     u.uContrast.value = this.grade.contrast
     u.uSaturation.value = this.grade.saturation
@@ -2863,7 +2870,7 @@ export class Engine {
     if (state.meshModel !== undefined) this.loadMeshModel(state.meshModel)
     if (state.imgbeatImages) this.loadImgbeat(state.imgbeatImages)
     if (typeof state.brightness === 'number') this.brightness = state.brightness
-    if (typeof state.motionBlur === 'number') this.motionBlur = state.motionBlur
+    if (typeof state.motionBlur === 'number') this.setMotionBlur(state.motionBlur)
     if (state.grade) this.setGrade(state.grade)
     if (state.effectParams) this.paramState = sanitizeEffectParams(state.effectParams)
     if (state.transitionType) this.transitionType = state.transitionType
@@ -3446,9 +3453,7 @@ export class Engine {
 
   /** applyPreset's body: whoever calls it does the emit */
   private recallPreset(preset: Preset) {
-    this.postChain = (Array.isArray(preset.post) ? preset.post : [])
-      .filter(p => this.postMaterials.has(p))
-      .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
+    this.setActivePosts(Array.isArray(preset.post) ? preset.post : [], preset.postAmounts)
     // a look without colours (the bank keeps those, see presetShapeOk) leaves the palette alone
     if (Array.isArray(preset.colors) && preset.colors.length >= 3) {
       this.targetColors[0].set(preset.colors[0])
@@ -3457,16 +3462,18 @@ export class Engine {
     }
 
     if (preset.grade) this.setGrade(preset.grade)
-    if (typeof preset.motionBlur === 'number') this.motionBlur = preset.motionBlur
+    if (typeof preset.motionBlur === 'number') this.setMotionBlur(preset.motionBlur)
     if (preset.deckBEffect && preset.deckBEffect !== this.deckBEffect) this.setDeckBEffect(preset.deckBEffect)
     if (typeof preset.crossfade === 'number') this.setCrossfade(preset.crossfade)
     if (preset.blendMode && BLEND_MODES.includes(preset.blendMode)) this.blendMode = preset.blendMode
-    if (typeof preset.maskSoft === 'number') this.maskSoft = preset.maskSoft
+    if (typeof preset.maskSoft === 'number') this.setMaskSoft(preset.maskSoft)
     if (preset.effectParams) this.paramState = sanitizeEffectParams(preset.effectParams)   // a fresh copy: the look keeps its own
 
     if (preset.customShader) {
       if (!this.usingCustom || preset.customShader !== this.customShaderSource) {
-        this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)
+        // a string here passed for a list until the first emit threw, and BLACK never reached the projector
+        const inputs = Array.isArray(preset.customImageInputs) ? preset.customImageInputs.filter(n => typeof n === 'string') : undefined
+        this.setCustomShader(preset.customShader, Array.isArray(preset.customParams) ? preset.customParams : [], inputs)
       }
       this.loadPresetImages(preset)
       return
