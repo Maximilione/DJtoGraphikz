@@ -175,7 +175,7 @@ for (const [name, set] of Object.entries(sources)) {
   check(`${name}: Auto VJ tenuto, al rilascio il ritorno che ha dato App e nessun secondo comando`, () => assert.deepEqual(hold(500), ['autovj', 'vj']))
 }
 check('learn di un pulsante gia\' assegnato: passa al nuovo comando, con avviso', () => {
-  toasts.length = 0; log = []
+  bind.gamepad('look:0'); toasts.length = 0; log = []
   gamepad.learn('tap'); pad = 1; frame(); pad = 0; frame()
   assert.equal(gamepad.getBinding('look:0'), undefined, 'il pannello mostra ancora il vecchio comando')
   assert.deepEqual(toasts, ['Pulsante 0 spostato da Look 1'])
