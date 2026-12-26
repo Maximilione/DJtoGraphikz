@@ -9,7 +9,15 @@ import { IconClose, IconEdit } from '../Icons/Icons'
 
 /** bare: the grid alone, no Panel — Live and Simple draw it full height. A Panel folded in Pro
  *  used to take the looks away from Live as well, body unmounted. */
-function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine; onManual?: () => (() => void) | undefined; bare?: boolean; compactEmpty?: boolean }) {
+function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
+  engine: Engine
+  onManual?: () => (() => void) | undefined
+  /** the last pad recalled, from any surface (-1: none): stays marked, honestly named — nothing knows whether it is still on the wall */
+  last: number
+  setLast: React.Dispatch<React.SetStateAction<number>>
+  bare?: boolean
+  compactEmpty?: boolean
+}) {
   // Simple: one empty slot is enough to show the gesture; the other fourteen were a wall of '+'
   const [showAll, setShowAll] = useState(false)
   const [looks, setLooks] = useState<(SavedLook | null)[]>(loadLooks)
@@ -19,8 +27,6 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
   const looksRef = useRef(looks)
   looksRef.current = looks
   const [active, setActive] = useState(-1)
-  // the last pad recalled: stays marked, honestly named — nothing knows whether it is still on the wall
-  const [last, setLast] = useState(-1)
   const activeTimer = useRef(0)
   // U3.3 — inline rename + drag&drop reorder
   const [renaming, setRenaming] = useState(-1)
@@ -96,6 +102,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
     const next = [...looksRef.current]
     next[i] = null
     if (!commit(next)) return
+    setLast(l => (l === i ? -1 : l))
     if (removed) {
       // U3.4 — undo: put the captured look back in its slot
       pushToast(`Look ${i + 1} eliminato`, `look-del-${i}`, {
@@ -110,7 +117,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
         },
       })
     }
-  }, [commit])
+  }, [commit, setLast])
 
   const renameLook = useCallback((i: number, name: string) => {
     const trimmed = name.trim()
@@ -126,8 +133,8 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
     if (a === b || a < 0 || b < 0) return
     const next = [...looksRef.current]
     ;[next[a], next[b]] = [next[b], next[a]]
-    commit(next)
-  }, [commit])
+    if (commit(next)) setLast(l => (l === a ? b : l === b ? a : l))
+  }, [commit, setLast])
 
   const trigger = useCallback((i: number) => {
     const look = looksRef.current[i]
@@ -139,7 +146,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
     clearTimeout(activeTimer.current)
     activeTimer.current = window.setTimeout(() => setActive(prev => (prev === i ? -1 : prev)), 600)
     return restoreVj
-  }, [engine, onManual])
+  }, [engine, onManual, setLast])
   useEffect(() => () => clearTimeout(activeTimer.current), [])
 
   // Shift+1..9, Shift+0 → slots 1-10. e.code so shifted symbol layouts don't break.
@@ -175,7 +182,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [trigger, engine, last])
+  }, [trigger, engine, last, setLast])
 
   const commitRename = useCallback(() => {
     if (renaming >= 0) renameLook(renaming, renameText)

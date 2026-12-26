@@ -253,6 +253,9 @@ export function App() {
     if (!readString(ONBOARDED_KEY)) { seedFactoryLooks(); writeString(ONBOARDED_KEY, '1') }
     return false
   })
+  /** the Look Bank slot recalled last, by click, key, pad, phone or OSC (-1: none) */
+  const [lastLook, setLastLook] = useState(-1)
+  const lastLookRef = useRef(lastLook); lastLookRef.current = lastLook
   /** which tab is open under the preview in Simple */
   const [simpleTab, setSimpleTab] = useState<SimpleTab>('look')
   // Simple's "ti sento": the frame listener below stamps a ref whenever there
@@ -1484,13 +1487,14 @@ export function App() {
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
-  // A look returns what puts the Auto VJ back, for a pad (MIDI, gamepad) that holds it.
+  // A look returns what puts the Auto VJ and the mark on its pad back, for a pad (MIDI, gamepad) that holds it.
   const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }): (() => void) | undefined => {
     if (!engine) return
     // phone, OSC and MIDI can send anything: nothing unvalidated reaches the engine
     const cmd = sanitizeCmd(raw, KNOWN)
     if (!cmd) return
     const v = cmd.value as any
+    const lookWas = lastLookRef.current
 
     // The phone sends a press and a release, so a look or a post-FX held with
     // a thumb behaves like a held key. `hold` names the press; `release`
@@ -1509,6 +1513,7 @@ export function App() {
         const before = engine.createPreset('prima del richiamo')
         const vjWas = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
         momentary.press(key, () => {
+          setLastLook(lookWas)
           engine.applyPreset(before)
           if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
         })
@@ -1582,6 +1587,9 @@ export function App() {
           if (vjRef.current.isEnabled()) restoreVj = () => { toggleVJ(true); if (heldWas) toggleVJHold(true) }
           toggleVJ(false)
           engine.applyPreset(slot.preset)
+          setLastLook(v)
+          const backVj = restoreVj
+          restoreVj = () => { backVj?.(); setLastLook(lookWas) }
           break
         }
         case 'seqStart': case 'seqNext': case 'seqPrev': case 'seqStop': seqCommand(cmd.type, v); break
@@ -2249,7 +2257,7 @@ export function App() {
           {engine && (
             // mounted in every mode, hidden under the other Simple tabs: it keeps the Shift+1-0 listener
             <div className="live-lookbank" hidden={mode === 'simple' && simpleTab !== 'look'}>
-              <PanelBoundary name="Look Bank"><LookBank engine={engine} onManual={onManual} bare={mode !== 'pro'} compactEmpty={mode === 'simple'} /></PanelBoundary>
+              <PanelBoundary name="Look Bank"><LookBank engine={engine} onManual={onManual} last={lastLook} setLast={setLastLook} bare={mode !== 'pro'} compactEmpty={mode === 'simple'} /></PanelBoundary>
             </div>
           )}
           </div>
