@@ -403,6 +403,9 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       ok(eng.setCustomShader(acc('IMG_PIXEL(tBufferA, vec2(0.5))'), []), 'shader con IMG_PIXEL rifiutato: ' + eng.getLastShaderError())
       rescale(1); eng.renderFrame(); rescale(0.7)
       ok(chainOf().frames === 0, 'IMG_PIXEL: la memoria va riscritta, non ricampionata')
+      ok(eng.setCustomShader(acc('texture2D(tBufferA, vec2(0.5, 1.5) / uResolution)'), []), 'shader con indirizzo fisso rifiutato: ' + eng.getLastShaderError())
+      rescale(1); eng.renderFrame(); rescale(0.7)
+      ok(chainOf().frames === 0, 'texture2D a un indirizzo fisso: la memoria va riscritta, non ricampionata')
       rescale(1); eng.setEffect('plasma', { immediate: true }) }
 
     // --- a freeze after a freeze: the target must follow the scale that moved meanwhile
