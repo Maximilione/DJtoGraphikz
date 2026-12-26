@@ -454,4 +454,12 @@ check('CC 64 e\' il centro esatto, gli estremi restano 0 e 1', () => {
   assert.ok(rot(63) < 0 && rot(65) > 0)
 })
 
+check('una porta persa si segnala anche se ne resta un\'altra', () => {
+  assert.deepEqual(midi.lostNames, [])
+  A.state = 'disconnected'; access.onstatechange()
+  assert.deepEqual(midi.lostNames, ['a'])
+  A.state = 'connected'; access.onstatechange()
+  assert.deepEqual(midi.lostNames, [])
+})
+
 console.log(`\n${checks} controlli passati`)

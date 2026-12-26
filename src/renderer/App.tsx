@@ -1710,12 +1710,10 @@ export function App() {
 
   // A controller whose cable drops goes quiet with no word anywhere but the
   // MIDI panel, collapsed and Pro-only. The bottom bar is in every mode.
-  const [midiLost, setMidiLost] = useState(false)
+  const [midiLost, setMidiLost] = useState('')
   useEffect(() => {
-    let seen = midi.deviceNames.length > 0
     const check = () => {
-      if (midi.deviceNames.length > 0) seen = true
-      setMidiLost(seen && midi.deviceNames.length === 0)   // same boolean = no re-render
+      setMidiLost(midi.lostNames.join(', '))   // same string = no re-render
     }
     const off = midi.onChange(check)
     check()
@@ -2366,7 +2364,7 @@ export function App() {
         {frozen && <><span>|</span><span style={{ color: 'var(--state-frozen)' }}>FREEZE</span></>}
         {beatRoll > 0 && <><span>|</span><span style={{ color: 'var(--warning)' }}>ROLL 1/{beatRoll}</span></>}
         {recording && <><span>|</span><span style={{ color: 'var(--danger)' }}>REC</span></>}
-        {midiLost && <><span>|</span><span style={{ color: 'var(--warning)' }}>MIDI scollegato</span></>}
+        {midiLost && <><span>|</span><span style={{ color: 'var(--warning)' }}>MIDI scollegato: {midiLost}</span></>}
         <div className="spacer" />
         <label className="beatflash-toggle tb-extra" title="Flash del bordo preview a ogni beat">
           <input

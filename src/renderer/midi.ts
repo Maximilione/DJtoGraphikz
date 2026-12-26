@@ -109,6 +109,9 @@ class MidiEngine {
 
   lastMessage = ''
   deviceNames: string[] = []
+  /** ports connected earlier in the session and gone now */
+  lostNames: string[] = []
+  private seenNames = new Set<string>()
   supported = typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator
 
   constructor() {
@@ -140,6 +143,8 @@ class MidiEngine {
             if (input.id === this.clockPort) this.clockPortAt = -Infinity
           }
         })
+        for (const n of this.deviceNames) this.seenNames.add(n)
+        this.lostNames = [...this.seenNames].filter(n => !this.deviceNames.includes(n))
         this.notify()
       }
       this.access.onstatechange = wireAll
