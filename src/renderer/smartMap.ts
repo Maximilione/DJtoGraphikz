@@ -129,8 +129,7 @@ export function smartMap(engine: Engine): SmartMapResult {
     for (const p of picks) {
       const st = engine.getParamState(p.key)
       const range = p.max - p.min
-      const isBool = p.min === 0 && p.max === 1
-      if (!isBool && st.value > p.min + 0.65 * range) {
+      if (st.value > p.min + 0.65 * range) {
         engine.setParamValue(p.key, p.min + 0.35 * range)
       }
       engine.setParamMapping(p.key, p.pick.source, p.pick.depth, p.pick.lfoRate)
