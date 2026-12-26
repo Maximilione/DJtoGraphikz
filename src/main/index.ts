@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, protocol, screen, session, systemPreferences } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, screen, session, systemPreferences } from 'electron'
 import { writeFileSync } from 'fs'
 
 // Menu/dock/notifications name (the bold macOS menu-bar name in dev still reads
@@ -819,6 +819,29 @@ app.whenReady().then(async () => {
     wc.on('before-input-event', (_ev, input) => { if (input.type === 'keyDown' && input.key === 'Escape') uncoverConsole() })
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   })
+
+  // Electron's own menu has Reload one key from R (audio, Auto VJ, MIDI and DMX
+  // stop, overlays leave the walls) and Close, which shuts a focused output
+  // without asking. Without a menu Windows and Linux keep copy and paste, macOS
+  // does not. No "Hide": it could take the walls with it.
+  if (app.isPackaged) {
+    Menu.setApplicationMenu(process.platform !== 'darwin' ? null : Menu.buildFromTemplate([
+      { label: 'DJtoGraphikz', submenu: [
+        { role: 'about', label: 'Informazioni su DJtoGraphikz' },
+        { type: 'separator' },
+        { role: 'quit', label: 'Esci da DJtoGraphikz' },
+      ] },
+      { label: 'Modifica', submenu: [
+        { role: 'undo', label: 'Annulla' },
+        { role: 'redo', label: 'Ripeti' },
+        { type: 'separator' },
+        { role: 'cut', label: 'Taglia' },
+        { role: 'copy', label: 'Copia' },
+        { role: 'paste', label: 'Incolla' },
+        { role: 'selectAll', label: 'Seleziona tutto' },
+      ] },
+    ]))
+  }
 
   // Under the release gate: no Dock icon, no app switch. Launching normally
   // makes macOS bring the app to the front and take the keyboard away from

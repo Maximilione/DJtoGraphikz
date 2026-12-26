@@ -463,4 +463,12 @@ await checkMain('main: un\'uscita nuova non prende la tastiera, e l\'app torna n
   assert.ok(r.calls.dock > 0)
 })
 
+await checkMain('main: nel pacchetto niente menu con Reload, DevTools e chiusura', async () => {
+  assert.equal((await room([L, A])).calls.menu, undefined)     // in sviluppo resta quello di Electron
+  assert.equal((await room([L, A], { packaged: true, platform: 'win32' })).calls.menu, null)
+  const roles = (await room([L, A], { packaged: true })).calls.menu.flatMap(m => m.submenu.map(i => i.role)).filter(Boolean)
+  for (const r of ['quit', 'copy', 'paste', 'cut', 'selectAll']) assert.ok(roles.includes(r), r)
+  for (const r of ['reload', 'forceReload', 'toggleDevTools', 'close', 'hide']) assert.ok(!roles.includes(r), r)
+})
+
 console.log(`\n${checks} controlli passati`)
