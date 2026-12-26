@@ -43,7 +43,7 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
           1. Scegli l'ingresso audio nel pannello Audio (line-in dal mixer è l'ideale).
           2. Attiva l'AutoVJ con un genere, oppure guida a mano: effetti con i tasti 1-0, post con Q/W/E/R.
           3. Quando qualcosa ti piace, salvalo come look. Da lì in poi il live è richiamare look a tempo.
-          Deck, Media, Uscite, Posti e MIDI sono in modalità PRO; LIVE mostra solo preview e Look Bank.
+          Deck, Media, Uscite, Posti e MIDI sono in modalità PRO; LIVE mostra preview, Look Bank e regia (tempo, Auto VJ, scalette).
         </p>
         <p style={pStyle}>
           Attenzione, epilessia fotosensibile: molti effetti, soprattutto Club & Strobo, lampeggiano a tutto schermo,
@@ -60,9 +60,9 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
 
         <h3 style={h3Style}>Effetti e parametri</h3>
         <p style={pStyle}>
-          Ogni effetto ha 2-3 parametri propri più Speed e React. Ogni parametro può essere mappato
-          all'audio (bass, mid, high, energy, beat) o a un LFO sincronizzato al BPM: scegli la sorgente
-          e regola la profondità. Depth negativa inverte il movimento. Rotella sul valore per regolarlo fine;
+          Ogni effetto ha 2-3 parametri propri più Velocità e Reazione. Ogni parametro può essere mappato
+          all'audio (BASSI, MEDI, ALTI, VOLUME, BATTITO) o a un LFO sincronizzato al BPM: scegli la sorgente
+          e regola la Profondità. Se è negativa, inverte il movimento. Rotella sul valore per regolarlo fine;
           doppio clic sul nome riporta al default. Tasto destro su un effetto: lo aggiungi ai preferiti.
         </p>
 
@@ -83,7 +83,7 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
         <p style={pStyle}>
           Il pulsante del telefono, in alto, mostra QR e codice: il telefono diventa un telecomando con look, blackout e master.
           OSC (spento di default: si accende nella stessa finestra) riceve su rete locale per integrarsi con altri software. Le superfici MIDI si mappano
-          dal pannello MIDI in learn mode: giri una manopola, clicchi il controllo, fatto.
+          dal pannello MIDI: premi Learn accanto al controllo, poi muovi la manopola o il pad.
         </p>
 
         <h3 style={h3Style}>ISF</h3>

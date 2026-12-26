@@ -1909,7 +1909,7 @@ export function App() {
               className={mode === 'live' ? 'active' : ''}
               aria-pressed={mode === 'live'}
               onClick={() => changeMode('live')}
-              title="Modalità Live — solo preview e Look Bank"
+              title="Modalità Live — preview, Look Bank e regia (tempo, Auto VJ, scalette)"
             >
               Live
             </button>
