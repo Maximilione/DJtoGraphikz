@@ -1769,14 +1769,22 @@ export function App() {
   // the list can shrink in Pro after the pick: the menu, the button and the start read the same row
   const liveIdx = Math.min(liveSeq, Math.max(0, seqPlayer.sequences.length - 1))
   const toolsRef = useRef<HTMLSpanElement>(null)
+  // The focus inside the menu goes back to its button: on <body>, Space would
+  // tap the tempo. Called before opening a modal, which gives it back there too.
+  const closeTools = useCallback(() => {
+    const box = toolsRef.current
+    if (box?.contains(document.activeElement)) box.querySelector('button')?.focus()
+    setToolsOpen(false)
+    setGifMenu(false)
+  }, [])
   useEffect(() => {
     if (!toolsOpen) return
     const onDown = (e: MouseEvent) => { if (!toolsRef.current?.contains(e.target as Node)) { setToolsOpen(false); setGifMenu(false) } }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setToolsOpen(false); setGifMenu(false) } }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeTools() }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
-  }, [toolsOpen])
+  }, [toolsOpen, closeTools])
 
   // The pieces that move between the top bar (Simple, Pro) and the Live rail:
   // one handler each, rendered in exactly one place per mode. beatDotRef is a
@@ -2003,7 +2011,7 @@ export function App() {
                   {!recording && (
                     <button className="btn btn-sm" onClick={toggleRecording} title="Registra la preview in WebM"><IconRecord /> Registra</button>
                   )}
-                  <button className="btn btn-sm" onClick={() => { setShowRemote(true); setToolsOpen(false) }} title="Remote dal telefono (QR + codice)"><IconPhone /> Telefono</button>
+                  <button className="btn btn-sm" onClick={() => { closeTools(); setShowRemote(true) }} title="Remote dal telefono (QR + codice)"><IconPhone /> Telefono</button>
                 </span>
                 <button className="btn btn-sm" disabled={!!gifBusy}
                   onClick={() => setGifMenu(m => !m)}
@@ -2029,7 +2037,7 @@ export function App() {
                         onChange={e => setGifOpt(o => ({ ...o, bars: e.target.checked }))} />
                       Loop a battuta
                     </label>
-                    <button className="btn btn-sm btn-primary" onClick={() => { startGif(); setToolsOpen(false) }}>Cattura GIF</button>
+                    <button className="btn btn-sm btn-primary" onClick={() => { closeTools(); startGif() }}>Cattura GIF</button>
                   </div>
                 )}
                 {reelArmed && (
@@ -2038,7 +2046,7 @@ export function App() {
                     <span style={{ color: 'var(--state-on)' }}>●</span> Salva reel
                   </button>
                 )}
-                <button className="btn btn-sm" onClick={() => { setShowSoundcheck(true); setToolsOpen(false) }} title="Soundcheck: ingresso, proiettore, fps, DMX, telefono e disco in pochi secondi">
+                <button className="btn btn-sm" onClick={() => { closeTools(); setShowSoundcheck(true) }} title="Soundcheck: ingresso, proiettore, fps, DMX, telefono e disco in pochi secondi">
                   Soundcheck
                 </button>
                 {displays.length > 1 && (
