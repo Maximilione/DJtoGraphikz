@@ -168,6 +168,13 @@ await check('uscita: un update arrivato durante la decodifica non va perso', asy
   on.OverlayRemove('gif')
 })
 
+await check('uscita: fusione, sopra gli effetti e BLACK arrivano col replay; senza, i predefiniti', async () => {
+  const of = () => list.map(({ blend, clean, overBlack, fade }) => [blend, clean, overBlack, fade])
+  add('t', 'text', { blend: 'screen', clean: true, overBlack: true, fade: 0.5 }); add('u', 'text'); await settle()
+  assert.deepEqual(of(), [['screen', true, true, 0.5], ['mix', false, false, 1]])
+  on.OverlayRemove('t'); on.OverlayRemove('u')
+})
+
 await check('uscita: GIF, poi PNG e testo: l\'ordine resta quello della console', async () => {
   add('gif'); add('png'); add('testo', 'text'); await settle()
   assert.equal(ids(), '')

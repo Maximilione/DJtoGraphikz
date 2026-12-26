@@ -281,6 +281,7 @@ export function App() {
   const [flow, setFlow] = useState<SimpleFlow>('fermo')
   /** the input is running and has been silent for SILENT_INPUT_MS: the banner outside Simple */
   const [silentInput, setSilentInput] = useState(false)
+  const [, setLogoOnBlack] = useState(false)
   const runningSinceRef = useRef(-1)
 
   // U2.1/U2.2 — menu aiuto + overlay scorciatoie/guida
@@ -867,6 +868,7 @@ export function App() {
     const dead = next === 'silenzio' && Math.min(quietMs, performance.now() - runningSinceRef.current) >= SILENT_INPUT_MS
       && !(a.getSourceKind() === 'file' && !a.isPlaying())
     setSilentInput(prev => (prev === dead ? prev : dead))
+    setLogoOnBlack(engine.hasOverBlack())
   }, engine ? 500 : null)
 
   // The control engine follows the projector's size from wherever it is set
@@ -1282,6 +1284,9 @@ export function App() {
   // output window closed means the preview is only a preview: saying IN ONDA
   // would be false. Black also with the master at zero, as the banner does.
   const wallState: WallState = !outputInfo?.open ? 'off' : blackout || brightness < 0.05 ? 'black' : frozen ? 'frozen' : 'air'
+
+  // read live: the state only brings the change here when BLACK is already on
+  const logoOnBlack = blackout && brightness >= 0.05 && !!engine?.hasOverBlack()
 
   const changeMode = useCallback((m: UIMode) => {
     setMode(m)
@@ -2220,7 +2225,7 @@ export function App() {
       {(blackout || brightness < 0.05) && (
         <div className="black-banner">
           <span>
-            <IconMonitorOff size={16} /> <strong>PROIETTORE NERO</strong> — {blackout ? 'blackout attivo (tasto B)' : 'master a 0%'}
+            <IconMonitorOff size={16} /> <strong>PROIETTORE NERO</strong> — {blackout ? `blackout attivo (tasto B)${logoOnBlack ? ', resta visibile il logo' : ''}` : 'master a 0%'}
           </span>
           <button
             className="btn btn-sm"
@@ -2324,7 +2329,7 @@ export function App() {
               <span className="preview-note">{flow === 'fermo' ? 'Audio fermo: premi Ascolta la musica' : 'Silenzio: fai partire un brano'}</span>
             )}
             <span className="preview-label">
-              {wallState !== 'air' && <span className={`air-tag ${wallState}`}>{WALL_LABEL[wallState]}</span>}
+              {wallState !== 'air' && <span className={`air-tag ${wallState}`}>{WALL_LABEL[wallState]}{wallState === 'black' && logoOnBlack && ' + logo'}</span>}
               {outputInfo?.open ? outputInfo.display : 'proiettore non collegato'}
             </span>
           </div>

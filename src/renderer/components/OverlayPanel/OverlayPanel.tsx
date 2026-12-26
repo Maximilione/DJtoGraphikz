@@ -1,13 +1,14 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
-import type { Engine, OverlayItem, GifSyncMode } from '@engine/Engine'
+import type { Engine, OverlayItem, OverlayBlend, GifSyncMode } from '@engine/Engine'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
 import { GifStill } from './GifStill'
 import { readJson } from '../../storage'
 import { migrateAll, sequencesUsing, STORAGE_KEY_PLAYLISTS } from '../PresetPanel/sequences'
-import { IMAGE_RE, MODEL_RE, imageMime } from '../../../shared/mediaFormats'
+import { IMAGE_RE, MODEL_RE } from '../../../shared/mediaFormats'
 import { SEQ_DEFAULT_FPS, SEQ_BEAT_CHOICES } from '../../../shared/imageSequence'
+import { addLibraryOverlay, addNewImage, addText as addTextOverlay, readLibraryImage, type LibraryItem } from '../../overlayLibrary'
 import { useVisibleInterval } from '../useVisibleInterval'
 import { IconClose, IconCube, IconFrames, IconImage, IconVideo, IconWebcam } from '../Icons/Icons'
 
@@ -23,6 +24,15 @@ const SYNC_MODES: { id: GifSyncMode; label: string }[] = [
   { id: 'free', label: 'Free' },
 ]
 
+const BLENDS: OverlayBlend[] = ['mix', 'add', 'screen']
+
+/** What the folded «Altro» of a card holds that is not the usual, in a word */
+const moreSummary = (o: OverlayItem) => [
+  o.blend && o.blend !== 'mix' && o.blend,
+  o.clean && 'sopra gli effetti',
+  o.clean && o.overBlack && 'resta con BLACK',
+].filter(Boolean).join(', ')
+
 function mediaBadge(overlay: OverlayItem): string {
   if (overlay._isGif) return 'GIF'
   if (overlay.source?.kind === 'webcam') return 'WEBCAM'
@@ -33,22 +43,6 @@ function mediaBadge(overlay: OverlayItem): string {
 }
 
 export { IMAGE_RE }
-
-const mimeFor = imageMime
-
-/** A library file → the data URL the Engine's addOverlay wants */
-export async function readLibraryImage(path: string, name: string): Promise<string> {
-  const bytes = await window.api.readFile(path)
-  const blob = new Blob([bytes], { type: mimeFor(name) })
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
-}
-
-export interface LibraryItem { name: string; path: string }
 
 /**
  * Library thumbnails come straight from disk over djg-media, the door the
@@ -72,7 +66,7 @@ const notSaved = (name: string, err: Error) =>
  * already hidden, and the click to hide it showed it again.
  */
 const cardSig = (list: OverlayItem[]) => list.map(o =>
-  [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats].join('|')).join('\n')
+  [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats, o.blend, o.clean, o.overBlack].join('|')).join('\n')
 
 function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
   const [overlays, setOverlays] = useState<OverlayItem[]>([])
@@ -126,8 +120,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
         // a corrupt image rejects; without this the failure is a silent
         // unhandled rejection and the user sees nothing happen
         try {
-          await engine.addOverlay(asset.name, asset.data)
-          await window.api?.librarySave(asset.name, asset.data).catch(err => notSaved(asset.name, err))
+          await addNewImage(engine, asset.name, asset.data, err => notSaved(asset.name, err))
         } catch (err) {
           console.error('[Overlay] import immagine fallito:', err)
           pushToast(`Non riesco a caricare ${asset.name}`, undefined, undefined, 'err')
@@ -192,16 +185,14 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     // busy: a big GIF decodes for seconds and a second click added a twin
     setBusy(IMAGE_RE.test(item.name) ? 'img' : 'video')
     try {
-      if (IMAGE_RE.test(item.name)) {
-        await engine.addOverlay(item.name, await readLibraryImage(item.path, item.name))
-      } else if (MODEL_RE.test(item.name)) {
+      if (MODEL_RE.test(item.name)) {
         // a 3D model is not an overlay: it becomes the `mesh` effect's model
         onManual?.()
         await engine.setMeshModelFile({ name: item.name, path: item.path })
         engine.setEffect('mesh')
         pushToast(`Effetto Mesh: ${item.name}`, 'mesh-model')
       } else {
-        await engine.addVideoOverlay(item.name, { kind: 'video', path: item.path })
+        await addLibraryOverlay(engine, item)
       }
       refresh()
     } catch (err) {
@@ -261,7 +252,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     if (!engine) return
     const text = textValue.trim()
     if (!text) return
-    engine.addTextOverlay(text, { color: textColor })
+    addTextOverlay(engine, text, { color: textColor })
     setTextValue('')
     refresh()
   }, [engine, textValue, textColor, refresh])
@@ -311,7 +302,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     refresh()
   }, [engine, refresh])
 
-  const updateOverlay = useCallback((id: string, updates: Partial<Pick<OverlayItem, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'visible' | 'gifSync' | 'displace' | 'seqFps' | 'seqBeats'>>) => {
+  const updateOverlay = useCallback((id: string, updates: Parameters<Engine['updateOverlay']>[1]) => {
     if (!engine) return
     engine.updateOverlay(id, updates)
     refresh()
@@ -484,11 +475,41 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
 
             {/* Displacement: the overlay warps the visuals instead of covering them */}
             <SliderRow
-              label="Displace" labelTitle="L'overlay deforma i visual invece di coprirli"
+              label="Displace" labelTitle={overlay.clean ? 'Non agisce con «Sopra gli effetti»' : "L'overlay deforma i visual invece di coprirli"}
+              disabled={overlay.clean}
               value={overlay.displace}
               min={0} max={0.5} step={0.01}
               onChange={v => updateOverlay(overlay.id, { displace: v })}
             />
+
+            <details className="audio-fold">
+              <summary>Altro{moreSummary(overlay) && <span className="u-hint" style={{ marginLeft: 'var(--s3)' }}>{moreSummary(overlay)}</span>}</summary>
+              <div className="u-col">
+                <div>
+                  <div className="label">Fusione</div>
+                  <select aria-label="Fusione" value={overlay.blend ?? 'mix'} onChange={e => updateOverlay(overlay.id, { blend: e.target.value as OverlayBlend })}>
+                    {BLENDS.map(b => <option key={b} value={b}>{b}</option>)}
+                  </select>
+                  <div className="u-hint">Con screen o add il fondo nero sparisce. Su scene chiare meglio screen.</div>
+                </div>
+                <div>
+                  <label className="check-row">
+                    <input type="checkbox" checked={!!overlay.clean} onChange={e => updateOverlay(overlay.id, { clean: e.target.checked })} />
+                    <span className="label">Sopra gli effetti</span>
+                  </label>
+                  <div className="u-hint">Il logo non viene deformato da camera e post-FX</div>
+                </div>
+                {overlay.clean && (
+                  <div>
+                    <label className="check-row">
+                      <input type="checkbox" checked={!!overlay.overBlack} onChange={e => updateOverlay(overlay.id, { overBlack: e.target.checked })} />
+                      <span className="label">Resta con BLACK</span>
+                    </label>
+                    <div className="u-hint">Con BLACK il muro è nero ma questo resta visibile. Per il nero totale porta il master a zero.</div>
+                  </div>
+                )}
+              </div>
+            </details>
           </div>
         ))}
       </div>

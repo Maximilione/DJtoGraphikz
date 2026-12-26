@@ -6,7 +6,7 @@
  * ever be built, never reopened. Old playlists still load: migrate() turns them
  * into sequences whose steps all inherit the list-wide interval.
  */
-import type { Preset, TransitionType, GifSyncMode } from '@engine/Engine'
+import type { Preset, TransitionType, GifSyncMode, OverlayBlend } from '@engine/Engine'
 import { presetShapeOk } from '@engine/EffectParams'
 import { imageMime, IMAGE_RE } from '../../../shared/mediaFormats'
 import { OVERLAY_DEFAULTS } from './sequencePlayer'
@@ -32,6 +32,10 @@ export interface StepOverlay {
   offsetX: number
   offsetY: number
   gifSync?: GifSyncMode
+  /** Absent = mix, in the scene, gone with BLACK: see OverlayItem */
+  blend?: OverlayBlend
+  clean?: boolean
+  overBlack?: boolean
 }
 
 export interface SequenceStep {
@@ -143,6 +147,9 @@ function cleanOverlay(o: unknown): StepOverlay | null {
     opacity: num(x.opacity, OVERLAY_DEFAULTS.opacity), scale: num(x.scale, OVERLAY_DEFAULTS.scale),
     offsetX: num(x.offsetX, OVERLAY_DEFAULTS.offsetX), offsetY: num(x.offsetY, OVERLAY_DEFAULTS.offsetY),
   }
+  if (x.blend === 'add' || x.blend === 'screen') ov.blend = x.blend
+  if (x.clean === true) ov.clean = true
+  if (x.overBlack === true) ov.overBlack = true
   if (x.kind === 'text') {
     if (str(x.text)) ov.text = x.text
     if (str(x.color)) ov.color = x.color
