@@ -2382,7 +2382,7 @@ export class Engine {
           : st.source === 'beat' ? this.beatPulse
           : 0
     }
-    const v = base + mod * st.depth * (def.max - def.min)
+    const v = base + mod * st.depth * (def.depthSpan ?? def.max - def.min)
     return Math.max(def.min, Math.min(def.max, v))
   }
 

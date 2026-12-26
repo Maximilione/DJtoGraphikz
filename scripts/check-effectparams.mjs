@@ -25,14 +25,11 @@ let checks = 0
 const check = (name, fn) => { fn(); checks++; console.log('  ok', name) }
 
 // pulsar.sim.frag saturates at `flow * 2.857 = 1`; the slider ran on to 1.5
-check('Flusso di Pulsar: tutta la corsa muove, il mapping salvato col vecchio range vale ancora', () => {
+check('Flusso di Pulsar: tutta la corsa muove, i mapping salvati non si toccano', () => {
   const def = EFFECT_PARAMS.pulsar.find(d => d.key === 'flow')
   const k = +readFileSync(join(REPO, 'src/engine/shaders/pulsar.sim.frag'), 'utf8').match(/min\(1\.0, flow \* ([\d.]+)\)/)[1]
   assert.ok(def.max * k < 1.01, `da ${(1 / k).toFixed(2)} a ${def.max} il cursore non fa nulla`)
-  const old = { pulsar: { flow: { value: 0.05, source: 'energy', depth: 0.3 } } }
-  assert.equal(sanitizeEffectParams(old).pulsar.flow.depth, 1)
-  assert.equal(old.pulsar.flow.depth, 0.3, 'l\'originale non si tocca')
-  const own = { pulsar: { flow: { value: 0.1, source: 'bass', depth: 0.3 } } }
+  const own = { pulsar: { flow: { value: 0.05, source: 'energy', depth: 0.3 } } }
   assert.deepEqual(sanitizeEffectParams(own), own)
 })
 

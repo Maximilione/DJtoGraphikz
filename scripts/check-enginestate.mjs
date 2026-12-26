@@ -85,6 +85,19 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.paramState.tunnel = { speed: { value: 1 }, reactivity: { value: 1, source: 3, depth: 1 } }
     ok(await frames() > 3, 'source non stringa nel bucket ferma i frame')
 
+    // --- Pulsar: a shorter Flusso slider, the same saved mapping, on the desk and on the wall
+    const flowOf = (e: any) => { e.smoothEnergy = 0.4; return e.effParamValue(e.getParamDefs().find((d: any) => d.key === 'flow')) }
+    const macro = eng.intensity
+    eng.setIntensity(0)
+    eng.setEffect('pulsar', { immediate: true })   // as an Auto VJ scene: setters, no sanitizer
+    eng.setParamValue('flow', 0.05)
+    eng.setParamMapping('flow', 'energy', 0.3)
+    out.applyRemoteState(structuredClone(last))
+    ok(Math.abs(flowOf(eng) - 0.23) < 1e-6, 'Flusso di Pulsar mappato: ' + flowOf(eng) + ', era 0.23')
+    ok(out.getParamState('flow').depth === 0.3 && flowOf(out) === flowOf(eng), 'Flusso di Pulsar diverso sul proiettore: ' + flowOf(out))
+    eng.setIntensity(macro)
+    eng.setEffect('tunnel', { immediate: true })
+
     // --- effect ids off the table's prototype
     const before = eng.getCurrentEffect(), deckB = eng.getDeckBEffect()
     for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) { eng.setEffect(id); eng.setDeckBEffect(id) }

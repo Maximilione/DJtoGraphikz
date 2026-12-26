@@ -22,6 +22,8 @@ export interface EffectParam {
   clock?: 'time' | 'beat' | 'bass'
   /** A selector, not an amount: the Intensity macro leaves it alone whatever its key weighs. */
   fixed?: boolean
+  /** What a mapping of depth 1 adds, when it is not max - min: a slider made shorter keeps the saved mappings as they were. */
+  depthSpan?: number
 }
 
 /** Uniform that carries the integral of a rate param */
@@ -81,10 +83,6 @@ export function sanitizeEffectParams(raw: unknown): Record<string, Record<string
     }
     out[fx] = b
   }
-  // pulsar.flow used to run to 1.5 with nothing past 0.35: depth is a share of
-  // the range, so the old recommended mapping would never open the bands past half
-  const flow = out.pulsar?.flow
-  if (flow?.source === 'energy' && flow.value === 0.05 && flow.depth === 0.3) flow.depth = 1
   return out
 }
 
@@ -895,7 +893,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   pulsar: [
     { key: 'lines', label: 'Linee', min: 16, max: 72, default: 46 },
     { key: 'peaks', label: 'Picchi', min: 0.2, max: 2.5, default: 1 },
-    { key: 'flow', label: 'Flusso', min: 0, max: 0.35, default: 0.35 },
+    { key: 'flow', label: 'Flusso', min: 0, max: 0.35, default: 0.35, depthSpan: 1.5 },   // the shader is full at 0.35; the slider ran to 1.5
   ],
 }
 
