@@ -251,6 +251,17 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       const got = e.rtA.width + 'x' + e.rtA.height
       ok(got === want, (e === out ? 'uscita ' : 'anteprima ') + w + 'x' + h + ': buffer ' + got + ', attesi ' + want)
     }
+    // --- reel armed: the preview canvas has the pixels of the scene, at the size of the panel
+    const panel = document.createElement('div'); panel.style.cssText = 'width:320px;height:180px'
+    canvas.replaceWith(panel); panel.append(canvas)
+    eng.setRenderSize(1920, 1080); eng.handleResize()
+    const plain = canvas.width + 'x' + canvas.height + ' ' + canvas.style.width
+    eng.setPreviewFullRes(true)
+    ok(plain === '320x180 320px' && canvas.width === 1920 && canvas.height === 1080 && canvas.style.width === '320px' && canvas.style.height === '180px',
+      'reel armato: canvas ' + canvas.width + 'x' + canvas.height + ' mostrato a ' + canvas.style.width + ', prima ' + plain)
+    eng.setPreviewFullRes(false)
+    ok(canvas.width + 'x' + canvas.height + ' ' + canvas.style.width === plain, 'reel spento: canvas ' + canvas.width + 'x' + canvas.height)
+    panel.replaceWith(canvas)
     // --- a LED ribbon must not ask for a grid wider than the GPU can make
     eng.setRenderSize(7680, 64)
     ok(eng.simSize(1, 360, 0)[0] <= eng.renderer.capabilities.maxTextureSize, 'nastro 7680x64: griglia larga ' + eng.simSize(1, 360, 0)[0])

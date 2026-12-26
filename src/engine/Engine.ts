@@ -916,6 +916,7 @@ export class Engine {
   // drawn at its own size, output / share, or the crop comes out stretched.
   private sliceW = 1
   private sliceH = 1
+  private previewFullRes = false
 
   private colors: THREE.Color[] = [
     new THREE.Color(DEFAULT_COLORS[0]),
@@ -1287,10 +1288,35 @@ export class Engine {
     let ph = boxH
     if (pw / ph > aspect) pw = Math.round(ph * aspect)
     else ph = Math.round(pw / aspect)
-    this.renderer.setSize(Math.max(2, pw), Math.max(2, ph))
+    pw = Math.max(2, pw)
+    ph = Math.max(2, ph)
+    if (this.previewFullRes) {
+      // Drawn at the size of the buffers, shown at the size of the panel. Without
+      // perfScale: the canvas must not change size at every step of it.
+      const bw = Math.max(pw, Math.round(this.outputWidth * this.capScale(this.outputWidth, this.outputHeight)))
+      this.renderer.setSize(bw, Math.round(bw / aspect), false)
+      this.canvas.style.width = `${pw}px`
+      this.canvas.style.height = `${ph}px`
+    } else this.renderer.setSize(pw, ph)
     // Preview keeps the OUTPUT resolution in uResolution, so what you see on the
     // preview is the same framing/scale that goes to the projector.
     this.setRenderSize(this.outputWidth, this.outputHeight)
+  }
+
+  /** The reel records the preview canvas: at the panel's size it was a 180 px crop blown up to 1080 */
+  setPreviewFullRes(on: boolean) {
+    if (on === this.previewFullRes) return
+    this.previewFullRes = on
+    this.handleResize()
+  }
+
+  /** How much a w × h scene shrinks to stay within the pixel ceiling and the GPU's largest texture */
+  private capScale(w: number, h: number): number {
+    // Preview renders at most 1080p worth of pixels, an output 4K — same look,
+    // less GPU. Pixels, not width: a wide wall fits where a tall one does not.
+    const cap = this.remote ? 3840 * 2160 : 1920 * 1080
+    const side = this.renderer.capabilities.maxTextureSize
+    return Math.min(1, Math.sqrt(cap / (w * h)), side / w, side / h)
   }
 
   /**
@@ -1308,13 +1334,9 @@ export class Engine {
     this.outputWidth = w
     this.outputHeight = h
 
-    // Preview renders at most 1080p worth of pixels, an output 4K — same look,
-    // less GPU. Pixels, not width: a wide wall fits where a tall one does not.
     // perfScale kicks in when the GPU can't hold the frame rate.
     const cw = w / this.sliceW, ch = h / this.sliceH
-    const cap = this.remote ? 3840 * 2160 : 1920 * 1080
-    const side = this.renderer.capabilities.maxTextureSize
-    const scale = Math.min(1, Math.sqrt(cap / (cw * ch)), side / cw, side / ch) * this.perfScale
+    const scale = this.capScale(cw, ch) * this.perfScale
     const bw = Math.max(2, Math.round(cw * scale))
     const bh = Math.max(2, Math.round(ch * scale))
     this.resolution.set(bw, bh)

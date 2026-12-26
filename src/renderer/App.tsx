@@ -1084,6 +1084,8 @@ export function App() {
     const un = onReelSettings(apply)
     return () => { un(); teardown?.(); reelRef.current = null }
   }, [engine])
+  // Not while REC runs: its track would change size mid-file.
+  useEffect(() => { if (!recording) engine?.setPreviewFullRes(reelArmed) }, [engine, reelArmed, recording])
 
   // A palette removed from the grid (or a plugin switched off) leaves the
   // running colour cycle at once. Here and not in the Effects panel: the cycle
