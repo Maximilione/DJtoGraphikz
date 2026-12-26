@@ -77,7 +77,7 @@ export async function openSaved(a: AudioAnalyzer, s: SavedAudioSettings, stale =
 
 /**
  * A venue profile loaded while a file plays: its input `s` opens when the file
- * ends or is stopped. Called a few times a second, true = nothing more to wait for.
+ * ends, is stopped or gives way to one that cannot be read. Called a few times a second, true = nothing more to wait for.
  */
 function afterFile(a: AudioAnalyzer, s: SavedAudioSettings): () => boolean {
   let demo = false
@@ -86,7 +86,7 @@ function afterFile(a: AudioAnalyzer, s: SavedAudioSettings): () => boolean {
       demo = a.getFileName() === DEMO_NAME   // it opens the input itself: roomLoaded in useDemoTrack
       if (demo || a.isLooping() || !(a.getDuration() > 0 && a.getCurrentTime() >= a.getDuration() - 0.05)) return false
       a.stop()
-    } else if (demo || !a.isUserStopped()) return true   // another input chosen meanwhile
+    } else if (!a.fileRefused && (demo || !a.isUserStopped())) return true   // another input chosen meanwhile
     openSaved(a, s).catch(notOpened)
     return true
   }

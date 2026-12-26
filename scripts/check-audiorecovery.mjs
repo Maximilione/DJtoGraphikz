@@ -676,6 +676,11 @@ for (const end of [an => an.stop(), an => { an.mediaEl.loop = false; an.mediaEl.
   file(); await mount(a, 2); await a.start('m'); poll(); await tick(5); assert.equal(a.currentDeviceId, 'm', 'un altro ingresso scelto a mano vince')
   file(); save({ deviceId: 'c', running: false }); await mount(a, 3); a.stop(); poll(); await tick(5); assert.equal(a.isRunning, false, 'Posto con l\'audio spento')
   file('Brano dimostrativo.wav'); save({ deviceId: 'c', running: true }); await mount(a, 4); poll(); a.stop(); poll(); await tick(5); assert.equal(a.isRunning, false, 'il brano demo apre da se\'')
+  // a file dropped over it by mistake: nothing plays and nobody chose another input
+  for (const [n, name] of [[5, 'mio.mp3'], [6, 'Brano dimostrativo.wav']]) {
+    file(name); save({ deviceId: 'c', running: true }); await mount(a, n); poll(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); poll(); await tick(5)
+    assert.deepEqual([a.isRunning, a.currentDeviceId], [true, 'c'], `${name}, poi un file illeggibile: ingresso del Posto`)
+  }
 }
 // 33. the card comes back at launch on another USB port, with a new id: found by its saved name
 await boot(null); await a.start('c'); poll(); assert.equal(saved().label, CARD.label, 'il nome si salva con l\'id')

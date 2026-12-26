@@ -185,6 +185,9 @@ export class AudioAnalyzer {
   /** Why automatic recovery gave up (permission denied), '' otherwise. */
   private fatal = ''
   get lastError() { return this.fatal }
+  /** The last file chosen could not be read and there was no input to go back to: nothing plays, nobody asked for silence. */
+  private refused = false
+  get fileRefused() { return this.refused }
 
   /** The input last opened by its id, and its name: what a fallback has to find again. */
   private opened: { deviceId: string; label: string } | null = null
@@ -753,6 +756,7 @@ export class AudioAnalyzer {
       this.teardown()
       // A photo dropped on the panel by mistake must not cost the live input
       if (prev) await this.switchBack(prev)
+      else this.refused = true
       throw err
     }
   }
@@ -889,6 +893,7 @@ export class AudioAnalyzer {
   private halt(): void {
     this.gen++
     this.userStopped = true
+    this.refused = false
     clearTimeout(this.restartTimer)
     this.restartTimer = 0
     clearTimeout(this.probeTimer)
