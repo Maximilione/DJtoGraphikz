@@ -65,6 +65,8 @@ eng.setColors('#ff3010', '#10ff60', '#2040ff')
 eng.setActivePosts([])
 eng.setEffect('plasma', { immediate: true })
 eng.start(); out.start()
+// on a busy machine the engine lowers its render size: frames compared bit by bit would differ by a level for that alone
+for (const e of [eng, out]) Object.defineProperty(e, 'perfScale', { get: () => 1, set() {} })
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 /** Final frame of one engine: mean luminance, spread, brightest channel, mean |r-g|+|g-b| (colour). */
