@@ -276,9 +276,10 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
 
   /** Files from disk go through the library first, so the step points at a path that survives restarts */
   const graphicFromFile = useCallback(async (i: number) => {
-    const assets = await window.api?.importAssets()
-    if (!assets?.length) return
-    for (const a of assets) {
+    const res = await window.api?.importAssets()
+    if (res?.skipped.length) pushToast(`Non importati: ${res.skipped.join(', ')}`, undefined, undefined, 'err')
+    if (!res?.items.length) return
+    for (const a of res.items) {
       try {
         graphicFromLibrary(i, await window.api.librarySave(a.name, a.data))
       } catch {

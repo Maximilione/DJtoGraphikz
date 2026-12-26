@@ -114,9 +114,9 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     if (!engine) return
     setBusy('img')
     try {
-      const assets = await window.api?.importAssets()
-      if (!assets || assets.length === 0) return
-      for (const asset of assets) {
+      const res = await window.api?.importAssets()
+      if (res?.skipped.length) pushToast(`Non importati: ${res.skipped.join(', ')}`, undefined, undefined, 'err')
+      for (const asset of res?.items ?? []) {
         // a corrupt image rejects; without this the failure is a silent
         // unhandled rejection and the user sees nothing happen
         try {

@@ -19,7 +19,7 @@ import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync, truncateSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
@@ -498,7 +498,7 @@ await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo 
   const pack = join(TMP, 'pacco.zip')
   writeFileSync(pack, zip([{ name: 'a/plasma.fs', data: Buffer.from('uno è') }, { name: 'b/plasma.fs', data: Buffer.from('due') }]))
   picked = [file, pack, file]
-  assert.deepEqual(await ipc['isf:import-file'](), [
+  assert.deepEqual((await ipc['isf:import-file']()).items, [
     { name: 'plasma-2', source: 'dal pacchetto' },
     { name: 'plasma-3', source: 'uno è' },
     { name: 'plasma-4', source: 'due' },
@@ -506,6 +506,21 @@ await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo 
   ])
   assert.equal(readFileSync(join(isf, 'plasma.fs'), 'utf8'), 'ritoccato a mano')
   assert.equal(readFileSync(join(isf, 'plasma-3.fs'), 'utf8'), 'uno è')
+})
+
+await check('import: ogni file scartato torna con nome e motivo, gli altri entrano', async () => {
+  const at = (name, data) => { const p = join(TMP, name); writeFileSync(p, data); return p }
+  picked = [at('rotto.zip', 'non uno zip'), at('senza.zip', zip([{ name: 'leggimi.txt', data: Buffer.from('x') }])), at('buono.fs', 'buono')]
+  const isf = await quiet(() => ipc['isf:import-file']())
+  assert.deepEqual(isf.items, [{ name: 'buono', source: 'buono' }])
+  assert.deepEqual(isf.skipped, ['rotto.zip (ZIP non valido)', 'senza.zip (nessuno shader nello ZIP)'])
+
+  const big = at('enorme.png', '')
+  truncateSync(big, 129 << 20)   // sparse
+  picked = [at('rotta.heic', 'non un heic'), big, join(TMP, 'sparita.png'), at('buona.png', 'x')]
+  const img = await quiet(() => ipc['asset:import']())
+  assert.deepEqual(img.items.map(a => a.name), ['buona.png'])
+  assert.deepEqual(img.skipped, [`rotta.heic (formato non ${process.platform === 'darwin' ? 'leggibile' : 'supportato'})`, 'enorme.png (oltre 128 MB)', 'sparita.png (file non leggibile)'])
 })
 
 await check('isf online: corpo interrotto o non valido → indice in cache, non un errore', async () => {

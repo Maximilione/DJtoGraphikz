@@ -439,15 +439,18 @@ export function setupIpcHandlers(
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Shader ISF', extensions: ['fs', 'frag', 'glsl', 'zip'] }]
     })
-    if (r.canceled) return []
     const imported: { name: string; source: string }[] = []
+    const skipped: string[] = []
+    if (r.canceled) return { items: imported, skipped }
     // per file: one broken zip skips itself, not the others picked with it
     for (const fp of r.filePaths) {
       try {
         if (/\.zip$/i.test(fp)) {
           // stat first: readFile on a multi-GB "zip" filled main's heap before anything looked at it
           if (await regularFileSize(fp) > ISF_ZIP_MAX) throw new Error('ZIP troppo grande')
-          for (const ent of unzipEntries(await readFile(fp), isShader)) {
+          const entries = unzipEntries(await readFile(fp), isShader)
+          if (!entries.length) throw new Error('nessuno shader nello ZIP')
+          for (const ent of entries) {
             const source = ent.data.toString('utf-8')
             imported.push({ name: await writeIsfFile(ISF_DIR, stripIsfExt(ent.name), source), source })
           }
@@ -458,9 +461,10 @@ export function setupIpcHandlers(
         }
       } catch (e) {
         console.error('[ISF] import saltato', fp, (e as Error)?.message)
+        skipped.push(`${basename(fp)} (${(e as Error)?.message})`)
       }
     }
-    return imported
+    return { items: imported, skipped }
   })
 
   // Video files are picked by path and read on demand — base64 over IPC would
@@ -569,28 +573,29 @@ export function setupIpcHandlers(
         { name: 'Immagini', extensions: process.platform === 'darwin' ? [...IMAGE_NATIVE, ...IMAGE_CONVERT] : IMAGE_NATIVE }
       ]
     })
-    if (result.canceled) return []
     const out: { name: string; ext: string; data: string }[] = []
+    const skipped: string[] = []
+    if (result.canceled) return { items: out, skipped }
     for (const filePath of result.filePaths) {
       let path = filePath
       let name = basename(filePath) || 'asset'
       // HEIC/TIFF/PSD/RAW...: Chromium can't decode them, macOS can. sips → PNG.
       if (CONVERT_RE.test(path)) {
-        if (process.platform !== 'darwin') continue
+        if (process.platform !== 'darwin') { skipped.push(`${name} (formato non supportato)`); continue }
         const png = tmpPng()
         try {
           await sips(['-s', 'format', 'png', path, '--out', png])
-        } catch { continue }
+        } catch { skipped.push(`${name} (formato non leggibile)`); continue }
         path = png
         name = name.replace(/\.[^.]+$/, '') + '.png'
       }
       // the picture crosses IPC as one base64 string: same ceiling as the way back (library:save)
       try {
-        if (await regularFileSize(path) > LIBRARY_SAVE_MAX) { console.error('[Asset] import saltato, file troppo grande:', name); continue }
-      } catch { continue }
-      const data = await readFile(path)
-      out.push({ name, ext: name.split('.').pop() || 'png', data: `data:${imageMime(name)};base64,${data.toString('base64')}` })
+        if (await regularFileSize(path) > LIBRARY_SAVE_MAX) { skipped.push(`${name} (oltre ${LIBRARY_SAVE_MAX >> 20} MB)`); continue }
+        const data = await readFile(path)
+        out.push({ name, ext: name.split('.').pop() || 'png', data: `data:${imageMime(name)};base64,${data.toString('base64')}` })
+      } catch { skipped.push(`${name} (file non leggibile)`) }
     }
-    return out
+    return { items: out, skipped }
   })
 }
