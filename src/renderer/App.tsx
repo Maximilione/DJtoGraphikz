@@ -1199,6 +1199,13 @@ export function App() {
   const panicUndoFn = useRef<() => void>(() => {})
   const seqNow = useRef(seqPlayer)
   seqNow.current = seqPlayer
+  // One click between Prec and Succ. Not inside stop(): PANIC has its own undo,
+  // the phone asks twice.
+  const stopSeq = useCallback(() => {
+    const { playingSeq: seq, stepIndex, stop } = seqNow.current
+    stop()
+    if (seq) pushToast('Scaletta fermata', 'seq-stop', { label: 'Riprendi', fn: () => seqNow.current.start(seq, stepIndex) })
+  }, [])
   const panic = useCallback(() => {
     if (!engine) return
     const now = performance.now()
@@ -1927,7 +1934,7 @@ export function App() {
           <button
             className="btn btn-sm"
             style={{ maxWidth: 180 }}
-            onClick={seqPlayer.stop}
+            onClick={stopSeq}
             title="Ferma la scaletta"
           >
             <IconStop size={12} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{seqPlayer.playingSeq.name} {seqPlayer.stepIndex + 1}/{seqPlayer.playingSeq.steps.length}</span>
@@ -2308,7 +2315,7 @@ export function App() {
                       className={`btn${seqPlayer.playing ? ' btn-primary' : ''}`}
                       style={{ flex: 1 }}
                       disabled={!seqPlayer.playing && !seqPlayer.sequences[liveIdx]}
-                      onClick={() => seqPlayer.playing ? seqPlayer.stop() : seqPlayer.start(seqPlayer.sequences[liveIdx])}
+                      onClick={() => seqPlayer.playing ? stopSeq() : seqPlayer.start(seqPlayer.sequences[liveIdx])}
                       title={seqPlayer.playing ? 'Ferma la scaletta' : 'Avvia la scaletta (spegne l\'Auto VJ)'}
                     >
                       {seqPlayer.playing && seqPlayer.playingSeq ? `Ferma · ${seqPlayer.stepIndex + 1}/${seqPlayer.playingSeq.steps.length}` : 'Avvia'}
