@@ -440,6 +440,26 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
         notes['ogni' + every] = starts + '/' + lit.length + ' contati, ' + on.length + ' passati in 2,5 s, ' + Math.round(fps) + ' fps'
       }
       eng.setBrightness(1)
+
+      // most of the frame flashes at 200 BPM, the right side comes on and stays on: full light within 1,5 s
+      beatMs = 300
+      ok(eng.setCustomShader('uniform float uBeatPhase; uniform float lit; varying vec2 vUv; void main() { gl_FragColor = vec4(vec3(vUv.x < 0.6 ? exp(-uBeatPhase * 4.0) : 0.9 * lit), 1.0); }',
+        [{ key: 'lit', label: 'lit', min: 0, max: 1, default: 0 }]), 'shader a due zone rifiutato')
+      await sleep(2500)
+      const zone = () => { const px = c.getImageData(24, 9, 1, 1).data; return px[0] / 255 }
+      const took: number[] = []
+      for (let k = 0; k < 6; k++) {
+        eng.setParamValue('lit', 0); await sleep(1000 + k * 53)
+        eng.setParamValue('lit', 1)
+        const T = performance.now()
+        let low = 0, top = 0
+        await watch(2200, () => { const v = zone(); top = Math.max(top, v); if (v < 0.8) low = performance.now() - T })
+        ok(eng.isFlashLimiting(), 'zona che resta accesa: il limitatore non sta agendo')
+        ok(top > 0.85 && low < 1500, 'zona che resta accesa: ancora scura dopo ' + Math.round(low) + ' ms')
+        took.push(Math.round(low))
+      }
+      notes.zona = took.join(' ') + ' ms per tornare piena'
+      beatMs = 60000 / 128
     }
 
     // 11. snapshot parity, stock effect first: every mirrored field off the value it had

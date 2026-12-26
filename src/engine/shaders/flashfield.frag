@@ -7,7 +7,7 @@ uniform sampler2D tDiffuse;
 uniform sampler2D tPrev;
 uniform bool uReduce;
 uniform bool uClosed;
-uniform bool uHot;
+uniform bool uHolding;
 uniform float uDt;      // seconds
 varying vec2 vUv;
 
@@ -29,6 +29,6 @@ void main() {
   float r = s;
   // same rule as FlashGate.allow() in flashLimit.ts
   vec2 prev = texture2D(tPrev, vUv).rg;
-  if (uClosed || (uHot && prev.r < prev.g)) r = min(s, max(0.05, prev.r + 0.15 * uDt));
+  if (uClosed || (uHolding && prev.r < prev.g)) r = min(s, max(0.05, prev.r + 0.15 * uDt));
   gl_FragColor = vec4(r, s, 0.0, 1.0);
 }

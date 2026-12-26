@@ -28,8 +28,8 @@ const F = 1000 / 60
 let seed = 1
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
 
-/** Runs `light(t, cell)` for `ms`; returns the frames: time, light in, light out, gate */
-function run(light, { ms = 12000, cells = 1, delay = 0, frame = F } = {}) {
+/** Runs `light(t, cell)` for `ms`; returns the frames: time, light in, light out, gate; zs and z are the mean of the cells in `zone` */
+function run(light, { ms = 12000, cells = 1, delay = 0, frame = F, zone = [0, 0] } = {}) {
   const gate = new FlashGate(cells), prev = new Float32Array(cells), was = new Float32Array(cells), queue = [], out = []
   for (let k = 0; k * frame < ms; k++) {
     const t = k * frame
@@ -38,13 +38,14 @@ function run(light, { ms = 12000, cells = 1, delay = 0, frame = F } = {}) {
     // no delay: the measure is in before the frame is drawn, as in the DMX sender
     if (!delay) gate.step(s, t)
     else queue.push({ k, t, s, open: !gate.closed })
-    let a = 0, b = 0
+    let a = 0, b = 0, zs = 0, z = 0
     for (let i = 0; i < cells; i++) {
       prev[i] = gate.allow(prev[i], was[i], s[i], frame / 1000)
       was[i] = s[i]
       a += s[i] / cells; b += prev[i] / cells
+      if (i >= zone[0] && i < zone[1]) { zs += s[i] / (zone[1] - zone[0]); z += prev[i] / (zone[1] - zone[0]) }
     }
-    out.push({ t, s: a, o: b, closed: gate.closed, limiting: gate.limiting })
+    out.push({ t, s: a, o: b, zs, z, closed: gate.closed, limiting: gate.limiting })
   }
   return out
 }
@@ -126,6 +127,33 @@ check('una luce che resta accesa torna piena entro 1,5 s', () => {
     const all = run(t => t < stop ? blink(t) : 1, { ms: 6000 })
     assert.ok(all.filter(f => f.t > stop + 1500).every(f => f.o === 1), `ferma a ${stop}`)
     assert.ok(all.some(f => f.closed), 'mai agganciato')
+  }
+})
+
+check('una zona che si accende e resta accesa mentre il resto lampeggia torna piena entro 1,5 s', () => {
+  for (const [what, blink] of [['200 BPM', kick(200)], ['240 BPM', kick(240)], ['300 BPM', kick(300)], ['5 Hz', square(5, 6)], ['10 Hz', square(10, 3)]])
+    for (const delay of [0, 3]) {
+      let shut = 0
+      for (let on = 4000; on < 5000; on += 50) {
+        const all = run((t, i) => i < 60 ? blink(t) : i < 80 && t >= on ? 0.9 : 0, { cells: 100, ms: 9000, delay, zone: [60, 80] })
+        const lit = all.filter(f => f.t >= on)
+        if (lit[0].closed) shut++
+        assert.ok(lit.every(f => f.t <= on + 1500 || f.z > 0.89), `${what}, ritardo ${delay}, accesa a ${on} ms: ancora scura`)
+        limited(all.map(f => ({ ...f, s: (f.s - f.zs * 0.2) / 0.6, o: (f.o - f.z * 0.2) / 0.6 })), `${what}, ritardo ${delay}, zona accesa a ${on} ms`, delay ? 3000 : 1500)
+      }
+      assert.ok(shut > 0, what + ': nessuna accensione a cancello chiuso')
+    }
+})
+
+check('forme che cambiano a ogni colpo: i colpi lasciati passare sono pieni ovunque', () => {
+  for (const bpm of [200, 300]) for (const delay of [0, 3]) {
+    const p = 60000 / bpm
+    // a pattern in black and white that swaps at every beat, all lit on the hit
+    const all = run((t, i) => { const b = Math.floor(t / p), x = t - b * p; return x < 67 || (i * 7 + b * 13) % 10 < 5 ? 0.95 : 0 }, { cells: 100, ms: 12000, delay }).filter(f => f.t > 3000)
+    const hits = []
+    for (const f of all) if (f.s > 0.94) { const b = Math.floor(f.t / p); hits[b] = Math.max(hits[b] ?? 0, f.o) }
+    const list = hits.filter(o => o !== undefined), full = list.filter(o => o > 0.94).length
+    assert.ok(full >= list.length * (bpm === 200 ? 0.66 : 0.45), `${bpm} BPM, ritardo ${delay}: pieni ${full} colpi su ${list.length}`)
   }
 })
 

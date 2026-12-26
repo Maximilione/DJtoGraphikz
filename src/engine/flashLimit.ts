@@ -8,7 +8,8 @@
  *
  * Grey zone: between about 178 and 186 BPM (wider at 30 fps) one flash per beat
  * may or may not trip it, as the frames fall. Before it trips, up to four
- * flashes go through.
+ * flashes go through. With flashes at uneven gaps and a measure 2-3 frames late,
+ * now and then a fourth slips into a second.
  *
  * shortcut: checkerboards that swap (as many cells up as down) and changes of
  * hue alone are not counted, nor is the stricter rule on long runs under 3 Hz
@@ -34,6 +35,8 @@ export class FlashGate {
   closed = false
   /** more than 3 flashes a second, now or within the last one. False: nothing is held down */
   hot = false
+  /** the gate is open again but no flash went through since: what was held down stays held */
+  holding = false
   /** the gate is closed, or was within the last second (for the label) */
   limiting = false
   private readonly ref: Float32Array     // last extreme of each cell
@@ -100,6 +103,7 @@ export class FlashGate {
       if (this.closed && !this.up && shown - this.passed[1 + this.leak] >= SECOND && shown - this.passed[3] >= MIN_GAP) this.closed = false
     }
     if (this.closed) this.closedAt = tMs
+    this.holding = this.hot && !this.closed && !(this.up && this.through)
     this.limiting = tMs - this.closedAt <= SECOND
   }
 
@@ -107,9 +111,11 @@ export class FlashGate {
    * Light to show for a cell at `s`, that was at `was` and shown at `shown`.
    * A cell being held down when the gate opens stays held until it is dark
    * again, or the rest of a dimmed flash would jump to full halfway through.
+   * The next flash let through frees it anyway: a light that came on and stays
+   * on goes back to full along with that flash, not as one more.
    */
   allow(shown: number, was: number, s: number, dt: number): number {
-    return this.closed || (this.hot && shown < was) ? stepCeiling(shown, s, dt) : s
+    return this.closed || (this.holding && shown < was) ? stepCeiling(shown, s, dt) : s
   }
 }
 

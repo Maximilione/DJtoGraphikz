@@ -4926,7 +4926,7 @@ export class Engine {
         fragmentShader: flashfieldFrag,
         uniforms: {
           tDiffuse: { value: null }, tPrev: { value: null },
-          uReduce: { value: true }, uClosed: { value: false }, uHot: { value: false }, uDt: { value: 0 },
+          uReduce: { value: true }, uClosed: { value: false }, uHolding: { value: false }, uDt: { value: 0 },
         },
       }),
     }
@@ -4958,7 +4958,7 @@ export class Engine {
     f.field = f.fieldPrev; f.fieldPrev = prev
     u.uReduce.value = false
     u.uClosed.value = f.gate.closed
-    u.uHot.value = f.gate.hot
+    u.uHolding.value = f.gate.holding
     u.uDt.value = (now - f.lastT) / 1000
     u.tDiffuse.value = sig.texture
     u.tPrev.value = prev.texture
