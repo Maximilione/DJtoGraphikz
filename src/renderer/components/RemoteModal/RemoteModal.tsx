@@ -116,7 +116,7 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
                 another computer. Second render: it costs GPU to whoever opens it. */}
             {[
               { to: obsLocal, label: 'OBS su questo computer:', title: "Copia l'indirizzo da incollare in OBS come Browser Source: resta valido anche cambiando rete" },
-              ...(noNetwork ? [] : [{ to: obsUrl, label: 'Altro computer:', title: "Copia l'indirizzo per OBS o un browser su un altro computer di questa rete" }]),
+              ...(obsUrl === obsLocal ? [] : [{ to: obsUrl, label: 'Altro computer:', title: "Copia l'indirizzo per OBS o un browser su un altro computer di questa rete" }]),
             ].map(({ to, label, title }) => (
               <div key={label} style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', gap: '6px', alignItems: 'center', maxWidth: '100%' }}>
                 <span style={{ whiteSpace: 'nowrap' }}>{label}</span>
