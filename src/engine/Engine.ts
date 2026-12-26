@@ -838,6 +838,9 @@ export class Engine {
   private blackout = false
   private frozen = false
   private freezeRequested = false
+  // Output window: what the console wants, and the earliest moment to capture it
+  private wantFrozen = false
+  private freezeNotBefore = 0
   private grade: Grade = { ...DEFAULT_GRADE }
 
   // Per-effect parameters (speed/reactivity + custom shader uniforms), audio-mappable
@@ -1226,10 +1229,10 @@ export class Engine {
       this.renderer.resetState()
       // every render target came back empty: a simulation must seed itself
       // again (uFrame 0), and the frozen frame is gone — holding it would
-      // hold black. On the output window the next snapshot freezes it again.
+      // hold black. The output window freezes again by itself (see followFreeze).
       for (const chain of this.chains.values()) chain.frames = 0
       this.dropPostHistory()
-      if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.emitState() }
+      if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.freezeNotBefore = performance.now() + 2000; this.emitState() }
     })
 
     this.handleResize()
@@ -2806,6 +2809,16 @@ export class Engine {
   }
   isFrozen(): boolean { return this.frozen }
 
+  /**
+   * Output window: freeze when the console is frozen, but not before this window
+   * has something worth holding. One opened during a freeze captured its first
+   * frame: video deck still black, no overlays, simulations at frame 0.
+   */
+  private followFreeze() {
+    if (this.wantFrozen === this.frozen || (this.wantFrozen && performance.now() < this.freezeNotBefore)) return
+    this.setFreeze(this.wantFrozen)
+  }
+
   /** Beat-roll: 4, 8 or 16 loops the effect clock over that fraction of a beat; 0 lets it run. */
   setBeatRoll(division: 0 | 4 | 8 | 16) {
     if (division === this.rollDivision) return
@@ -2973,6 +2986,12 @@ export class Engine {
     this.presence = sanitizePresence(state.presence)
     if (state.activePost) this.setActivePosts(state.activePost, state.postAmounts)
     if (state.colors) this.setColors(state.colors[0], state.colors[1], state.colors[2])
+    if (this.remoteStateCount === 1) {
+      // a window that just opened starts on the show's palette, no lerp from the defaults
+      for (let i = 0; i < 3; i++) this.colors[i].copy(this.targetColors[i])
+      // shortcut: a fixed 2 s for clips, pictures and simulations to arrive; wait on their loads if a slow disk needs more
+      this.freezeNotBefore = performance.now() + 2000
+    }
 
     if (state.deckBEffect && state.deckBEffect !== this.deckBEffect) this.setDeckBEffect(state.deckBEffect)
     if (typeof state.crossfade === 'number') this.setCrossfade(state.crossfade)
@@ -2984,7 +3003,7 @@ export class Engine {
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.blackout === 'boolean') this.blackout = state.blackout
     if (typeof state.motionBlur === 'number') this.motionBlur = state.motionBlur
-    if (typeof state.frozen === 'boolean' && state.frozen !== this.frozen) this.setFreeze(state.frozen)
+    if (typeof state.frozen === 'boolean') { this.wantFrozen = state.frozen; this.followFreeze() }
     if (state.grade) this.setGrade(state.grade)
   }
 
@@ -3817,7 +3836,7 @@ export class Engine {
   private renderFrame() {
     this.frameCounter++
     this.lastFrameAt = performance.now()
-    if (this.remote) this.ensureRemoteSize()
+    if (this.remote) { this.ensureRemoteSize(); this.followFreeze() }
     // blackout and freeze skip the pipeline: their empty frames read as headroom
     // and the scale climbed for a load that is not there. Clearing perfLastNow
     // keeps the first real frame from measuring the pause.

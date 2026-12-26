@@ -194,6 +194,22 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(last.cycle.palettes.length === 2, 'palette del ciclo non emesse')
     eng.applySettings({ ...kept, activeEffect: 'tunnel' })
 
+    // --- an output opened during a freeze: the show's palette at once, the capture only when things have arrived
+    { const late: any = new Engine(mk(), { remote: true })
+      const st = { ...structuredClone(last), frozen: true, colors: ['#ff0000', '#00ff00', '#0000ff'] }
+      late.applyRemoteState(st)
+      ok(String(late.getCurrentColors()) === String(st.colors), 'uscita nuova: palette ' + late.getCurrentColors())
+      late.renderFrame(); late.applyRemoteState(st); late.renderFrame()
+      ok(!late.isFrozen(), 'uscita nuova: congelato il primo fotogramma')
+      await sleep(2100)
+      late.renderFrame()
+      ok(late.isFrozen(), 'uscita nuova: FREEZE mai applicato')
+      late.applyRemoteState({ ...st, frozen: false })
+      ok(!late.isFrozen(), 'uscita nuova: FREEZE non si toglie')
+      late.applyRemoteState(st)
+      ok(late.isFrozen(), 'uscita gia\\' avviata: FREEZE in ritardo')
+      late.dispose() }
+
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)
     eng.setEffect('rings')
