@@ -38,6 +38,11 @@ function sameGrade(a: Grade, b: Grade): boolean {
 
 
 
+// fader on B: 'mix' and the masks leave no deck A, these four blends still show it
+function hidesDeckA(crossfade: number, blend = 'mix'): boolean {
+  return crossfade >= 0.999 && !['add', 'screen', 'multiply', 'difference'].includes(blend)
+}
+
 // the custom swatch is not in the palette list, so it cannot collide with the
 // user's own palettes that follow the factory ones
 const CUSTOM_INDEX = -1
@@ -138,7 +143,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     setCycleBeats(engine.getCycleBeatsPerSwitch())
     setCustomSrc(engine.getCustomShaderSource())
     setCustomImageInputs(engine.getCustomImageInputs())
-    setOnB(engine.getCrossfade() >= 0.999)
+    setOnB(hidesDeckA(engine.getCrossfade(), engine.getBlendMode()))
     // the engine restores its cycle list; the grid showed every palette lit
     const cyc = engine.getCyclePalettes().map(c => c.join())
     if (cyc.length >= 2) {
@@ -168,7 +173,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
       }
       setCustomSrc(state.customShader ?? '')
       setCustomImageInputs(prev => { const n = state.customImageInputs ?? []; return prev.length === n.length && prev.every((x, i) => x === n[i]) ? prev : n })
-      if (state.crossfade !== undefined) setOnB(state.crossfade >= 0.999)
+      if (state.crossfade !== undefined) setOnB(hidesDeckA(state.crossfade, state.blendMode))
     })
   }, [engine])
 
