@@ -622,7 +622,8 @@ function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | 
   // full CPU and GPU, so repeats back off and stop after a few in a minute.
   // 'Riapri uscita' (output:reopen) is the retry.
   win.webContents.on('render-process-gone', (_e, details) => {
-    console.error(`[Main] output ${id} renderer gone:`, details.reason)
+    console.error(`[Main] output ${out.id} renderer gone:`, details.reason)
+    const id = out.id   // may have changed since: removeOutput
     if (outputs.get(id) === out) outputs.delete(id)
     win.destroy()
     if (quitting || !controlWindow) return
@@ -656,12 +657,30 @@ function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | 
 
   win.on('closed', () => {
     stopHangTimer()
-    if (outputs.get(id) === out) outputs.delete(id)
+    if (outputs.get(out.id) === out) outputs.delete(out.id)
     notifyOutputChanged()
   })
 
   notifyOutputChanged()
   return out
+}
+
+/**
+ * An output taken off the list: the ones after it scale down by one, windows
+ * included. By position alone the last window closed instead, and the wall to
+ * switch off stayed on with the next one's crop.
+ */
+function removeOutput(id: number) {
+  const gone = outputs.get(id)
+  for (const m of [outputs, crashTimes, hangKilledAt, lostKills] as Map<number, unknown>[]) {
+    const rest = [...m].filter(([k]) => k !== id)
+    m.clear()
+    for (const [k, v] of rest) m.set(k > id ? k - 1 : k, v)
+  }
+  for (const [k, o] of outputs) o.id = k
+  wantedCfgs = wantedCfgs.filter((_, i) => i + 1 !== id)
+  waiting.clear()   // reconcile fills it again
+  if (gone && !gone.win.isDestroyed()) gone.win.destroy()
 }
 
 /**
@@ -1041,8 +1060,11 @@ app.whenReady().then(async () => {
   // The renderer owns the list of outputs; this is the only way in.
   // Checked again here: every field ends up in a window size, a crop or a
   // shader uniform, and each entry is a window (8 at most).
-  ipcMain.on('outputs:set', (_event, list: unknown) => {
-    if (Array.isArray(list)) reconcileOutputs(sanitizeOutputs(list))
+  ipcMain.on('outputs:set', (_event, list: unknown, removed?: unknown) => {
+    if (!Array.isArray(list)) return
+    // `removed`: position of the entry just taken off. Never 0, the projector stays
+    if (Number.isInteger(removed) && (removed as number) > 0 && list.length === wantedCfgs.length - 1) removeOutput((removed as number) + 1)
+    reconcileOutputs(sanitizeOutputs(list))
   })
 
   // Forward resolution change to the projector (the toolbar still drives it)

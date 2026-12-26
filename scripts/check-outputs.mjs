@@ -412,4 +412,27 @@ await checkMain('main: la finestra spostata a mano resta li\' finche\' non si sc
   r.set([3]); r.set([2]); r.covers(r.live()[0], 2)
 })
 
+await checkMain('main: togliere un\'uscita di mezzo spegne il suo muro, non l\'ultimo', async () => {
+  const r = await room([L, A, B, C])
+  r.set([null, null, null])
+  const [w1, w2, w3] = r.live()
+  assert.deepEqual(r.on(), [2, 3, 4])
+  r.set([null, { displayId: null, gamma: 2 }], 1)
+  assert.deepEqual(r.live(), [w1, w3])
+  assert.deepEqual(r.on(), [2, 4])
+  assert.equal(w3.sent.findLast(m => m[0] === 'output:slice')[1].gamma, 2)
+  // la finestra rinumerata e' l'uscita 2 a tutti gli effetti
+  r.toggle(2); assert.ok(!w3.top)
+  r.toggle(2)
+  r.crash(w3); r.painted()
+  assert.deepEqual(r.on(), [2, 4])
+  // quella tolta non aveva ancora uno schermo
+  const s = await room([L, A, B])
+  s.set([2, 9, 3]); assert.deepEqual(s.on(), [2, 3])
+  const last = s.live()[1]
+  s.set([2, 3], 1); assert.deepEqual(s.live()[1], last)
+  // un indice sbagliato non chiude niente: vale la lista
+  s.set([2, 3], 1); s.set([2, 3], 0); s.set([2, 3], 'x'); assert.deepEqual(s.on(), [2, 3])
+})
+
 console.log(`\n${checks} controlli passati`)

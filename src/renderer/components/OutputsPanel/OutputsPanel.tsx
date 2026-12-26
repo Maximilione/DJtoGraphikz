@@ -31,10 +31,10 @@ function loadOutputs(): OutputCfg[] {
 /** Saves and tells main in one move. Main hears about it even when the write
  * is refused (quota full): the UI already shows the change, and the projector
  * must follow it — only the next launch loses it. Null when not saved. */
-function saveOutputs(list: OutputCfg[]): OutputCfg[] | null {
+function saveOutputs(list: OutputCfg[], removed?: number): OutputCfg[] | null {
   const clean = sanitizeOutputs(list)
   const saved = writeJson(OUTPUTS_KEY, clean)
-  try { window.api?.setOutputs?.(clean) } catch { /* no api under a test page */ }
+  try { window.api?.setOutputs?.(clean, removed) } catch { /* no api under a test page */ }
   return saved ? clean : null
 }
 
@@ -42,7 +42,7 @@ interface OutputsPanelProps {
   displays: { id: number; label: string; primary: boolean }[]
   /** so the toolbar and this panel never show two different truths */
   outputs: OutputCfg[]
-  onChange: (list: OutputCfg[]) => void
+  onChange: (list: OutputCfg[], removed?: number) => void
 }
 
 const PRESETS: [string, number, number][] = [
@@ -80,7 +80,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
   const remove = (i: number) => {
     // Output 1 is the projector every other feature means — it cannot go.
     if (i === 0) return
-    onChange(outputs.filter((_, k) => k !== i))
+    onChange(outputs.filter((_, k) => k !== i), i)
     setOpen(0)
   }
 
@@ -217,9 +217,10 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
  * one event per pixel: each used to be a setItem plus an IPC round trip that
  * resized the output windows. The last value always lands.
  */
-export function useOutputs(): [OutputCfg[], (list: OutputCfg[]) => void] {
+export function useOutputs(): [OutputCfg[], (list: OutputCfg[], removed?: number) => void] {
   const [outputs, setOutputs] = useState<OutputCfg[]>(loadOutputs)
   const latest = useRef<OutputCfg[] | null>(null)
+  const removedAt = useRef<number | undefined>(undefined)
   const timer = useRef(0)
   const lastSave = useRef(0)
   const countRef = useRef(outputs.length)
@@ -229,9 +230,11 @@ export function useOutputs(): [OutputCfg[], (list: OutputCfg[]) => void] {
     const list = latest.current
     if (!list) return
     latest.current = null
+    const removed = removedAt.current
+    removedAt.current = undefined
     lastSave.current = performance.now()
     // the state is already on screen: a refused write has to be said out loud
-    if (!saveOutputs(list)) pushToast('Uscite non salvate: spazio esaurito', 'outputs-quota', undefined, 'err')
+    if (!saveOutputs(list, removed)) pushToast('Uscite non salvate: spazio esaurito', 'outputs-quota', undefined, 'err')
   }
   // the last change of a drag is never lost: flush on unmount and on close
   useEffect(() => {
@@ -242,13 +245,16 @@ export function useOutputs(): [OutputCfg[], (list: OutputCfg[]) => void] {
 
   // stable identity: it reaches the Outputs panel and the mapping tools as a
   // prop, and a new function per App render re-rendered them all
-  const change = useCallback((list: OutputCfg[]) => {
+  const change = useCallback((list: OutputCfg[], removed?: number) => {
+    // main closes that very window: it must know the list the position refers
+    // to, and hear of the removal before any later change
+    if (removed !== undefined) { clearTimeout(timer.current); flush(); removedAt.current = removed }
     const clean = sanitizeOutputs(list)
     setOutputs(clean)
     if (clean.length > 1 && clean.length !== countRef.current) pushToast(`${clean.length} uscite attive`, 'outputs-count')
     countRef.current = clean.length
     latest.current = clean
-    const wait = 33 - (performance.now() - lastSave.current)
+    const wait = removed !== undefined ? 0 : 33 - (performance.now() - lastSave.current)
     if (wait <= 0) { clearTimeout(timer.current); flush() }
     else if (!timer.current) timer.current = window.setTimeout(flush, wait)
     // flush reads refs only
