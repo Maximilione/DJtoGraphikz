@@ -3757,6 +3757,8 @@ export class Engine {
   }
 
   getCurrentEffect(): EffectId { return this.currentEffect }
+  /** The effect picked and waiting for the beat, null when none is */
+  getPendingEffect(): EffectId | null { return this.transitionPending }
   getActivePosts(): PostId[] { return this.postChain.map(p => p.id) }
   /** Live smoothed audio levels (already envelope-followed) — for DMX etc. */
   getAudioLevels(): { bass: number; mid: number; high: number; energy: number; beatPulse: number } {

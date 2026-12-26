@@ -132,7 +132,9 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setTransitionBeatSync(true)
     eng.setEffect('plasma')
     ok(eng.getCurrentEffect() === 'tunnel', 'con il beat sync la scelta a mano non e\\' in coda')
+    ok(eng.getPendingEffect() === 'plasma', 'la scelta in coda non si legge')
     eng.setEffect('rings', { immediate: true })
+    ok(eng.getPendingEffect() === null, 'coda letta anche dopo immediate')
     ok(eng.getCurrentEffect() === 'rings', 'immediate non salta la coda')
     eng.setParamValue('speed', 2.5)
     ok(eng.createPreset('p').effectParams.rings?.speed?.value === 2.5, 'il parametro della scena non e\\' sull\\'effetto nuovo')
@@ -281,6 +283,20 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setEffect('tunnel')
     ok(eng.getParamState('speed').value === 0.6, 'resetParams ha toccato un altro effetto')
     eng.resetParams?.()
+
+    // --- leaving an imported shader for the effect underneath it fades, on both windows
+    const wall: any = new Engine(mk(), { remote: true })
+    ok(eng.setCustomShader('void main() { gl_FragColor = vec4(1.0); }', [], []), 'lo shader di prova non compila')
+    wall.applyRemoteState(last)
+    ok(wall.isUsingCustomShader(), 'l\\'output non ha lo shader importato')
+    eng.setTransitionDuration(3)
+    eng.setEffect('tunnel', { immediate: true })
+    wall.applyRemoteState(last)
+    ok(eng.transitionProgress >= 0, 'dallo shader importato all\\'effetto sotto: taglio netto sulla console')
+    ok(wall.transitionProgress >= 0, 'dallo shader importato all\\'effetto sotto: taglio netto sull\\'output')
+    ok(!eng.isUsingCustomShader() && !wall.isUsingCustomShader(), 'lo shader importato e\\' rimasto in onda')
+    wall.dispose()
+    eng.setEffect('plasma'); eng.setTransitionDuration(0); eng.setEffect('tunnel')
 
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)

@@ -54,7 +54,7 @@ import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
-import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, type PendingImages } from './sessionResume'
+import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, lookOf, type LookBefore, type PendingImages } from './sessionResume'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
@@ -295,7 +295,7 @@ export function App() {
   // built one per render and threw it away.
   const vjRef = useRef<AutoVJ>(null!)
   // the look the idle-on-silence faded away from; a ref so toggleVJ can drop it too
-  const idleBeforeRef = useRef<EffectId | null>(null)
+  const idleBeforeRef = useRef<LookBefore | null>(null)
   /** A1: Intensity and push as the user left them when the Auto VJ took over; put back when it lets go */
   const preDriveRef = useRef<{ intensity: number; push: number } | null>(null)
   if (!vjRef.current) {
@@ -427,6 +427,10 @@ export function App() {
       persistTimer = 0
       idleQueued = false
       if (latest === null) return
+      // the calm look of the idle is nobody's choice: closed in the silence after
+      // the last track, the app must come back with the look from before it
+      const before = idleBeforeRef.current
+      if (before && !latest.customShader && latest.activeEffect === idleFx) latest = { ...latest, ...before }
       // paramDefs, the audio readings and the running transition are never
       // read back by applySettings: out of the file, and out of the compare —
       // with `energy` in it no two snapshots were ever the same string
@@ -441,9 +445,9 @@ export function App() {
     eng.onStateChange = (state) => {
       pending = state
       // another shader came up, or the input got a picture from elsewhere: the
-      // restored one is not wanted any more
+      // restored one is not wanted any more (the idle only borrows the wall: its shader comes back)
       if (pendingImages) {
-        if (state.customShader !== pendingImages.shader) pendingImages = null
+        if (state.customShader !== pendingImages.shader && (state.customShader || !idleBeforeRef.current)) pendingImages = null
         else for (const n of Object.keys(pendingImages.paths)) if (state.customImages?.[n]) delete pendingImages.paths[n]
       }
       const wait = 33 - (performance.now() - lastSent)
@@ -617,22 +621,32 @@ export function App() {
     // (talk, a door) ended the idle and 12s later it faded the pick away again.
     // The pick holds the idle off until real music has played for MUSIC_MS.
     const MUSIC_MS = 8000
-    let lastFx: EffectId | null = null      // effect seen last frame
+    let lastFx: string | null = null        // look seen last frame, or put up by the idle itself
     let idleFx: EffectId | null = null      // effect the idle itself faded to
     let userHold = false
     let musicSince = -1
     const fadeTo = (effect: EffectId, seconds: number) => {
-      idleFx = effect
+      lastFx = idleFx = effect
       const prevType = eng.getTransitionType(), prevSeconds = eng.getTransitionDuration()
       eng.setTransitionType('crossfade'); eng.setTransitionDuration(seconds)
       eng.setEffect(effect, { immediate: true })   // queued, it would start with the user's transition instead of this fade
       eng.setTransitionType(prevType); eng.setTransitionDuration(prevSeconds)
     }
+    // getCurrentEffect() stays on the stock effect under a custom shader: the source tells the look
+    const onAir = () => eng.getCustomShaderSource() || eng.getCurrentEffect()
+    const bringBack = () => {
+      const look = idleBeforeRef.current
+      idleBeforeRef.current = null
+      // only if nobody changed the picture in the meantime
+      if (!look || onAir() !== idleFx) return
+      // not applyPreset: it would undo the post, palette and grade touched in the silence
+      if (look.customShader && eng.setCustomShader(look.customShader, look.customParams, look.customImageInputs)) lastFx = look.customShader
+      else fadeTo(look.activeEffect, 1.5)
+    }
     const unIdle = onIdleSettings(s => {
       // idle switched off while the wall IS idle: bring the picture back, or
-      // the calm look stays up for the rest of the night. The old effect is
-      // read before the new settings replace it.
-      if (!s.enabled && idle.isIdle() && idleBeforeRef.current && eng.getCurrentEffect() === idleSettings.effect) fadeTo(idleBeforeRef.current, 1.5)
+      // the calm look stays up for the rest of the night.
+      if (!s.enabled && idle.isIdle()) bringBack()
       idleSettings = s
       idle.setSeconds(s.seconds)
       if (!s.enabled) { idle.reset(); idleBeforeRef.current = null }
@@ -653,22 +667,20 @@ export function App() {
         // lastFx is forgotten too: effects changed meanwhile by the Auto VJ/sequence are not a hand pick (N5).
         if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; lastFx = null; return }
         const nowMs = performance.now()
-        const cur = eng.getCurrentEffect()
-        if (lastFx !== null && cur !== lastFx && cur !== idleFx) { userHold = true; idleBeforeRef.current = null }
+        // a pick waiting for the beat counts from the click, not from when it goes on air
+        const cur = eng.getPendingEffect() ?? onAir()
+        if (lastFx !== null && cur !== lastFx) { userHold = true; idleBeforeRef.current = null }
         lastFx = cur
         musicSince = energyRaw > 0 ? (musicSince < 0 ? nowMs : musicSince) : -1
         if (userHold && musicSince >= 0 && nowMs - musicSince >= MUSIC_MS) userHold = false
         if (userHold) { idle.reset(); return }
         const ev = idle.update(energyRaw > 0, performance.now())
         if (ev) window.api?.logToFile?.('idle', `[Idle] ${ev} effect=${eng.getCurrentEffect()}`)
-        if (ev === 'enter' && eng.getCurrentEffect() !== idleSettings.effect) {
-          idleBeforeRef.current = eng.getCurrentEffect()
+        if (ev === 'enter' && cur !== idleSettings.effect) {
+          // `pending` is the last state emitted: the shader's fields are gone from the engine once the fade starts
+          idleBeforeRef.current = pending ? lookOf(pending) : { activeEffect: eng.getCurrentEffect() }
           fadeTo(idleSettings.effect, 3)
-        } else if (ev === 'exit' && idleBeforeRef.current) {
-          // only if nobody changed the picture in the meantime
-          if (eng.getCurrentEffect() === idleSettings.effect) fadeTo(idleBeforeRef.current, 1.5)
-          idleBeforeRef.current = null
-        }
+        } else if (ev === 'exit') bringBack()
       } catch (e) {
         const now = performance.now()
         if (now - listenerErrorAt < 5000) return   // one line every 5 s, not one per frame
@@ -1554,8 +1566,8 @@ export function App() {
           // only a shader of the loaded library, as the effect panel offers them
           const fx = isfLibrary().ok.find(f => f.name === v)
           if (!fx) break
-          toggleVJ(false)
-          if (!engine.setCustomShader(fx.frag, fx.params, fx.imageInputs, true)) pushToast(`Shader "${fx.name}": ${engine.getLastShaderError() || 'errore'}`, 'isf-phone', undefined, 'err')
+          if (engine.setCustomShader(fx.frag, fx.params, fx.imageInputs, true)) toggleVJ(false)
+          else pushToast(`Shader "${fx.name}": ${engine.getLastShaderError() || 'errore'}`, 'isf-phone', undefined, 'err')
           break
         }
         case 'post': engine.togglePost(v); break
@@ -1635,6 +1647,8 @@ export function App() {
           break
         }
         case 'saveScene': {
+          // as in the Auto VJ panel: a scene cannot carry a shader
+          if (engine.isUsingCustomShader()) { pushToast('Uno shader importato non può diventare una scena: salvalo come look', 'save-scene', undefined, 'err'); return }
           const vj = vjRef.current
           const list = [...loadUserScenes(), sceneFromLook(engine, vj.getGenre(), vj.getPhase())]
           if (!saveUserScenes(list)) {
@@ -1697,8 +1711,9 @@ export function App() {
       }
       if (r.seq) seqNow.current.start(seqNow.current.sequences[r.seq.index], r.seq.step)
       const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout'].filter(Boolean)
-      pushToast(`Console ripartita dopo un errore. Ripresi: ${back.join(', ')}`, 'resume', undefined, 'err')
-      window.api?.logToFile?.('resume', `[Resume] ripresi: ${back.join(', ')}`)
+      const said = [back.length && `Ripresi: ${back.join(', ')}`, r.overlays.length && `Overlay tolti dal muro, da rimettere: ${r.overlays.join(', ')}`].filter(Boolean).join('. ')
+      pushToast(`Console ripartita dopo un errore. ${said}`, 'resume', undefined, 'err')
+      window.api?.logToFile?.('resume', `[Resume] ${said}`)
     }
     // main keeps the last status across a reload: with nothing resumed the phone would go on showing the Auto VJ on
     try { window.api?.sendRemoteVj({ enabled: vjRef.current.isEnabled(), genre: vjRef.current.getGenre() }) } catch (_) {}
@@ -1716,6 +1731,8 @@ export function App() {
         vj: vj.isEnabled() ? { genre: vj.getGenre(), picked: genrePickedRef.current, held: vj.isHeld(), pre: preDriveRef.current } : null,
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
+        // the setlist puts its own back
+        overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).map(o => o.name),
       })
     }, 1000)
     return () => clearInterval(id)
