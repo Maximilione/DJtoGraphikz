@@ -133,6 +133,33 @@ check('nessun clock moltiplicato per un parametro', () => {
   for (const k of Object.keys(PRODUCT_ALLOWED)) assert.ok(seen.has(k), `eccezione '${k}' non piu' usata: toglierla da PRODUCT_ALLOWED`)
 })
 
+// The products above cannot see (a cell size, a phase that wraps, a hash seed):
+// the shader's own scalar expression, run here with chosen uniforms.
+const G = {
+  TAU: 2 * Math.PI, floor: Math.floor, sin: Math.sin, max: Math.max, min: Math.min,
+  mod: (a, b) => a - b * Math.floor(a / b), fract: a => a - Math.floor(a), clamp: (v, a, b) => Math.min(Math.max(v, a), b),
+  smoothstep: (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t) },
+}
+/** The expression captured by `re` in the shader, as a function of its variables */
+const formula = (id, re) => {
+  const m = sources(id).match(re)
+  assert.ok(m, `${id}: formula non trovata, aggiornare il test: ${re}`)
+  return vars => { const e = { ...G, ...vars }; return Function(...Object.keys(e), `return ${m[1]}`)(...Object.values(e)) }
+}
+/** distance between two phases of the same period */
+const gap = (a, b, period) => Math.abs((a - b) / period - Math.round((a - b) / period)) * period
+
+check('fine battuta: nessuna rotazione torna indietro', () => {
+  const at = b => ({ uBeatClock: b, uBarPhase: G.fract(b / 4), t: 0, speed: 0, dir: 1, h: 0, rotspeedClock: 0 })
+  for (const [id, re] of [
+    ['raymarch', /uv \* rot\(([^;]+)\), fov/], ['orbits', /float ang = ([^;]+);/],
+    ['moire', /vec2 c2 = .*rot\(([^;]+)\);/], ['inkflow', /inkscale \* rot\(([^;]+)\);/],
+  ]) {
+    const f = formula(id, re), step = f(at(4.001)) - f(at(3.999))
+    assert.ok(step >= 0 && step < 0.01, `${id}: salto di ${step.toFixed(3)} rad`)
+  }
+})
+
 // ---- uBeatClock on the kick ----
 const wrap = d => d - Math.round(d)
 

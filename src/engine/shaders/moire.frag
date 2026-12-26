@@ -7,7 +7,7 @@ uniform float uHigh;
 uniform float uEnergy;
 uniform float uBeat;
 uniform float uBeatPhase;
-uniform float uBarPhase;
+uniform float uBeatClock;
 uniform float uBassHit;
 uniform float uMidHit;
 uniform float uHighHit;
@@ -50,7 +50,7 @@ void main() {
   float ph = uBassTime * 1.2;
 
   vec2 c1 = vec2(-off, 0.0) * rot(rotspeedClock);
-  vec2 c2 = vec2(off, 0.0) * rot(-rotspeedClock * 0.7 + uBarPhase * TAU * 0.05);
+  vec2 c2 = vec2(off, 0.0) * rot(-rotspeedClock * 0.7 + uBeatClock * 0.25 * TAU * 0.05);
   vec2 c3 = vec2(0.0, off * 0.8) * rot(rotspeedClock * 0.4);
 
   float f1 = field(uv - c1, d, ph);

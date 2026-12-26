@@ -7,7 +7,7 @@ uniform float uHigh;
 uniform float uEnergy;
 uniform float uBeat;
 uniform float uBeatPhase;
-uniform float uBarPhase;
+uniform float uBeatClock;
 uniform float uBassHit;
 uniform float uMidHit;
 uniform float uHighHit;
@@ -69,7 +69,7 @@ void main() {
   vec2 uv = (gl_FragCoord.xy - uResolution * 0.5) / uResolution.y;
   float t = flowspdClock * 0.25 + uBassTime * 0.06;
 
-  vec2 p = uv * inkscale * rot(uBarPhase * 0.1);
+  vec2 p = uv * inkscale * rot(uBeatClock * 0.25 * 0.1);
   vec2 q = fbm2(p + vec2(0.0, t));
   vec2 r2 = fbm2(p + q * 1.7 + vec2(1.7, 9.2));
   float f = fbm(p + r2 * 1.9 - vec2(t * 0.5, 0.0));

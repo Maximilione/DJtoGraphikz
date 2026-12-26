@@ -8,6 +8,7 @@ uniform float uEnergy;
 uniform float uBeat;
 uniform float uBeatPhase;
 uniform float uBarPhase;
+uniform float uBeatClock;
 uniform float uBassHit;
 uniform float uMidHit;
 uniform float uHighHit;
@@ -63,7 +64,7 @@ void main() {
   // stay near the axis of the carved tube
   vec3 ro = vec3(0.18 * sin(t * 0.22), 0.15 * cos(t * 0.17), t * 0.9 + uBassTime * 0.9);
   float fov = camfov * (1.0 - uBassHit * 0.18);
-  vec3 rd = normalize(vec3(uv * rot(uBarPhase * TAU * 0.12 + t * 0.05), fov));
+  vec3 rd = normalize(vec3(uv * rot(uBeatClock * 0.25 * TAU * 0.12 + t * 0.05), fov));
 
   float dist = 0.0;
   float glow = 0.0;
