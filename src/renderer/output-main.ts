@@ -200,6 +200,7 @@ api.onOverlayAdd((data: any) => {
       offsetX: data.offsetX, offsetY: data.offsetY,
       visible: data.visible, gifSync: data.gifSync ?? 'beat',
       displace: data.displace ?? 0,
+      blend: data.blend ?? 'mix', clean: data.clean ?? false, overBlack: data.overBlack ?? false, fade: data.fade ?? 1,
       ...(data.source?.kind === 'sequence' && { seqFps: data.seqFps ?? data.source.fps, seqBeats: data.seqBeats ?? data.source.beats }),
     })
   }).catch(err => console.error('[Output] overlay add failed:', err))

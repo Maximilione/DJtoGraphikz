@@ -462,6 +462,160 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       beatMs = 60000 / 128
     }
 
+    // 10d. overlays: blend, clean and overBlack. The outputs get them the way main and output-main hand them over
+    {
+      const cache = new Map<string, any>(), feeds: any[] = [out]
+      const put = async (e: any, d: any) => {
+        const o = await e.addOverlay(d.name, d.dataUrl, d.id)
+        e.updateOverlay(o.id, { opacity: d.opacity, scale: d.scale, offsetX: d.offsetX, offsetY: d.offsetY, visible: d.visible, gifSync: d.gifSync,
+          displace: d.displace, blend: d.blend ?? 'mix', clean: d.clean ?? false, overBlack: d.overBlack ?? false, fade: d.fade ?? 1 })
+      }
+      Object.assign((window as any).api, {
+        sendOverlayAdd: (d: any) => { cache.set(d.id, structuredClone(d)); for (const e of feeds) put(e, structuredClone(d)) },
+        sendOverlayUpdate: (id: string, u: any) => { Object.assign(cache.get(id) ?? {}, u); for (const e of feeds) e.updateOverlay(id, structuredClone(u)) },
+        sendOverlayRemove: (id: string) => { cache.delete(id); for (const e of feeds) e.removeOverlay(id) },
+      })
+      const raw = async (e: any) => {
+        const bmp = await createImageBitmap(await e.screenshot())
+        const x = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!
+        x.drawImage(bmp, 0, 0)
+        return x.getImageData(0, 0, bmp.width, bmp.height)
+      }
+      const gap = (a: ImageData, b: ImageData) => a.width === b.width && a.height === b.height ? a.data.reduce((m, v, i) => Math.max(m, Math.abs(v - b.data[i])), 0) : 999
+      const same = (a: ImageData, b: ImageData) => gap(a, b) === 0
+      /** The preview and an output have canvases of different sizes: points on a grid, edges of the picture left out */
+      const apart = (a: ImageData, b: ImageData) => {
+        let m = 0
+        for (let v = 0.01; v < 1; v += 0.02) for (let u = 0.01; u < 1; u += 0.0123) {
+          const d = Math.max(Math.abs(u - 0.5) * 16 / 9, Math.abs(v - 0.5))
+          if (Math.abs(d - 0.125) < 0.02 || Math.abs(d - 0.25) < 0.02) continue
+          const p = at(a, u, v), q = at(b, u, v)
+          for (let i = 0; i < 3; i++) m = Math.max(m, Math.abs(p[i] - q[i]))
+        }
+        return m
+      }
+      const at = (im: ImageData, u: number, v: number) => { const i = (Math.floor(v * im.height) * im.width + Math.floor(u * im.width)) * 4; return [...im.data.slice(i, i + 3)] }
+      // 64x64: a red square, half as wide, on black. At scale 0.5 on 16:9 the file covers x 0.36..0.64, the square 0.43..0.57
+      const c = document.createElement('canvas'); c.width = c.height = 64
+      const g = c.getContext('2d')!; g.fillStyle = '#000'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#f00'; g.fillRect(16, 16, 32, 32)
+      const url = c.toDataURL()
+      /** [least red inside the square, most red outside it], the edge left out */
+      const red = (im: ImageData, dx = 0) => {
+        let inside = 255, outside = 0
+        for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
+          const px = Math.abs((x + 0.5) / im.width - 0.5 - dx) * 16 / 9, py = Math.abs((y + 0.5) / im.height - 0.5), d = Math.max(px, py), v = im.data[(y * im.width + x) * 4]
+          if (d < 0.115) inside = Math.min(inside, v); else if (d > 0.135) outside = Math.max(outside, v)
+        }
+        return [inside, outside]
+      }
+      const each = async (what: string, test: (im: ImageData, w: string) => void) => { for (const [e, w] of [[eng, 'controllo'], [out, 'output']] as const) test(await raw(e), w + ', ' + what) }
+      const set = async (u: object) => { eng.updateOverlay(logo.id, u); await sleep(200) }
+
+      eng.setActivePosts([]); eng.setMotionBlur(0); eng.setCrossfade(0); eng.setPresence(0); eng.setImpact({ on: false })
+      eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0, exposure: 1.1 })
+      ok(eng.setCustomShader('varying vec2 vUv; void main() { gl_FragColor = vec4(0.2 + 0.6 * vUv.x, 0.2 + 0.6 * vUv.y, 0.5, 1.0); }', []), 'overlay: shader fermo rifiutato')
+      await sleep(2500)   // the limiter is still letting go of the flashes above
+      const bare = [await raw(eng), await raw(out)]
+      const logo = await eng.addOverlay('logo.png', url, undefined, { scale: 0.5 })
+      await sleep(300)
+      const old = [await raw(eng), await raw(out)]
+      ok(!logo.clean && !logo.overBlack && !logo.blend && logo.fade === undefined, 'chiamata diretta al motore: l\\'overlay nasce diverso da prima')
+      for (const im of old) { near(at(im, 0.5, 0.5), RED, 'overlay normale, dentro'); near(at(im, 0.39, 0.5), BLACK, 'overlay normale, il fondo nero copre') }
+      ok(apart(old[0], old[1]) <= 3, 'overlay normale: anteprima e uscita diverse di ' + apart(old[0], old[1]))
+      for (const u of [{ blend: 'mix', clean: false, overBlack: false, fade: 1 }, { blend: 'boh', fade: NaN }, { blend: 'mix', overBlack: true, fade: undefined }]) {
+        await set(u)
+        ok(same(await raw(eng), old[0]) && same(await raw(out), old[1]), 'overlay: ' + canon(u) + ' non e\\' come i campi assenti')
+      }
+      await set({ fade: 0.5 }); const faded = await raw(eng)
+      await set({ fade: 1, opacity: 0.5 })
+      ok(same(faded, await raw(eng)) && !same(faded, old[0]), 'overlay: fade 0,5 non e\\' come opacita\\' 0,5')
+      await set({ fade: 0, opacity: 1 })
+      ok(same(await raw(eng), bare[0]), 'overlay: con fade 0 si vede ancora')
+      await set({ fade: 1, overBlack: false })
+
+      // the black of the file is nothing: outside the square the scene is untouched, bit for bit
+      for (const blend of ['screen', 'add']) {
+        await set({ blend })
+        for (const [i, e] of [eng, out].entries()) {
+          const im = await raw(e); let off = 0
+          for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
+            if (Math.max(Math.abs((x + 0.5) / im.width - 0.5) * 16 / 9, Math.abs((y + 0.5) / im.height - 0.5)) < 0.135) continue
+            const k = (y * im.width + x) * 4
+            for (let q = 0; q < 3; q++) off = Math.max(off, Math.abs(im.data[k + q] - bare[i].data[k + q]))
+          }
+          ok(off === 0, (i ? 'output' : 'controllo') + ', ' + blend + ': il fondo nero cambia il visual di ' + off)
+          const px = at(im, 0.5, 0.5), was = at(bare[i], 0.5, 0.5)
+          ok(px[0] >= 254 && Math.abs(px[1] - was[1]) <= 1 && Math.abs(px[2] - was[2]) <= 1, blend + ': il rosso non si somma alla scena ' + px + ' su ' + was)
+        }
+      }
+      await set({ blend: 'mix' })
+
+      // clean: a flat scene without red, everything that bends or smears on. Red outside the square = the logo got in there
+      eng.setCustomShader('void main() { gl_FragColor = vec4(0.0, 0.0, 0.4, 1.0); }', [])
+      eng.setActivePosts(['mirror', 'pixelate', 'feedback']); eng.setMotionBlur(0.8); eng.setCamera({ zoom: 1.3, rotation: 20 })
+      await sleep(600)
+      const dirty = red(await raw(eng))
+      ok(dirty[1] > 60, 'overlay nella scena: gli effetti non lo toccano, la prova non prova niente ' + dirty)
+      await set({ clean: true, displace: 0.4 }); await sleep(2500)   // the old trail has to die first
+      await each('logo pulito con gli effetti', (im, w) => { const [i, o] = red(im); ok(i >= 252 && o <= 2, w + ': dentro ' + i + ', fuori ' + o) })
+      eng.updateOverlay(logo.id, { offsetX: 0.25 }); await sleep(80)
+      await each('logo pulito spostato, senza scia', (im, w) => { const [i, o] = red(im, 0.25); ok(i >= 252 && o <= 2, w + ': dentro ' + i + ', fuori ' + o) })
+      // alive over the frozen frame, and not in it
+      eng.setFreeze(true); await sleep(200); await set({ offsetX: 0 })
+      await each('freeze con logo pulito', (im, w) => { const [i, o] = red(im); ok(i >= 252 && o <= 2, w + ': dentro ' + i + ', fuori ' + o) })
+      logo._isGif = true; logo._gifFrames = [0, 1, 2].map(() => ({ imageData: logo._texture.image, delay: 5 })); logo.gifSync = 'free'; logo._gifFrameIndex = 0
+      const seen = new Set<number>(), stop = eng.onFrameRendered(() => seen.add(logo._gifFrameIndex))
+      await sleep(300); stop(); logo._isGif = false
+      ok(seen.size > 1, 'freeze: la GIF pulita e\\' ferma')
+      await set({ visible: false })
+      await each('freeze, logo nascosto', (im, w) => { const [, o] = red(im); ok(o <= 2 && at(im, 0.5, 0.5)[0] <= 2, w + ': il logo e\\' rimasto nel fotogramma congelato') })
+      eng.setFreeze(false); eng.setActivePosts([]); eng.setMotionBlur(0); eng.setCamera({ zoom: 1, rotation: 0 }); await set({ visible: true, displace: 0 })
+
+      // BLACK
+      eng.setGrade({ lift: 0.3, vignette: 0.5, contrast: 0.7 }); eng.setPresence(1)
+      const zero = (im: ImageData) => im.data.every((v, i) => i % 4 === 3 || v === 0)
+      eng.setBlackout(true); await sleep(250)
+      ok(!eng.hasOverBlack(), 'BLACK: hasOverBlack senza la scelta')
+      await each('BLACK normale', (im, w) => ok(zero(im), w + ': non e\\' tutto zero'))
+      await set({ clean: false, overBlack: true })
+      ok(!eng.hasOverBlack(), 'BLACK: overBlack conta anche senza clean')
+      await each('BLACK, overBlack senza clean', (im, w) => ok(zero(im), w + ': non e\\' tutto zero'))
+      await set({ clean: true })
+      ok(eng.hasOverBlack() && eng.isBlackout() && eng.isFlashLimit(), 'BLACK con logo: stato ' + [eng.hasOverBlack(), eng.isBlackout(), eng.isFlashLimit()])
+      await each('BLACK con logo', (im, w) => {
+        const [i] = red(im); let o = 0
+        for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
+          if (Math.max(Math.abs((x + 0.5) / im.width - 0.5) * 16 / 9, Math.abs((y + 0.5) / im.height - 0.5)) < 0.135) continue
+          const k = (y * im.width + x) * 4; o = Math.max(o, im.data[k], im.data[k + 1], im.data[k + 2])
+        }
+        ok(i >= 252 && o === 0, w + ': logo ' + i + ', fuori ' + o)
+      })
+      // an output opened now: main replays the state and the overlays with the updates merged in
+      const late: any = new Engine(mk(), { remote: true })
+      late.setRenderSize(320, 180)
+      late.applyRemoteState(structuredClone(eng.stateSnapshot()))
+      for (const d of cache.values()) await put(late, structuredClone(d))
+      late.start(); await sleep(300)
+      const [mine, his, theirs] = [await raw(eng), await raw(out), await raw(late)]
+      ok(apart(mine, his) <= 3 && same(his, theirs), 'BLACK con logo: anteprima e uscita diverse di ' + apart(mine, his) + ', uscita aperta dopo di ' + gap(his, theirs))
+      late.dispose()
+      // freeze pressed in the dark draws one full frame: the logo must not blink off in it
+      const dark: number[] = [], lc = new OffscreenCanvas(16, 9).getContext('2d', { willReadFrequently: true })!
+      const off = eng.onFrameRendered((cv: any) => { lc.drawImage(cv, 0, 0, 16, 9); dark.push(lc.getImageData(8, 4, 1, 1).data[0]) })
+      eng.setFreeze(true); await sleep(200); off(); eng.setFreeze(false)
+      ok(dark.length > 3 && Math.min(...dark) > 200, 'freeze premuto con BLACK: il logo lampeggia ' + dark)
+      eng.setBrightness(0.5); await sleep(300)
+      near(at(await raw(out), 0.5, 0.5), [128, 0, 0], 'BLACK con logo, master a meta\\'')
+      eng.setBrightness(0); await sleep(300)
+      await each('BLACK con logo e master a zero', (im, w) => ok(zero(im), w + ': non e\\' tutto zero'))
+      eng.setBrightness(1); await set({ visible: false })
+      ok(!eng.hasOverBlack(), 'BLACK: un logo nascosto conta')
+      await each('BLACK, logo nascosto', (im, w) => ok(zero(im), w + ': non e\\' tutto zero'))
+      eng.setBlackout(false); eng.removeOverlay(logo.id)
+      eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0, exposure: 1.1 }); eng.setPresence(0); eng.setImpact({ on: true })
+      ok(!out.getOverlays().length, 'overlay rimasti sull\\'uscita')
+    }
+
     // 11. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
     eng.setEffect('rings', { immediate: true })
@@ -507,7 +661,7 @@ app.whenReady().then(async () => {
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })
   })
-  setTimeout(() => app.quit(), 90000)
+  setTimeout(() => app.quit(), 150000)
   await win.loadFile(path.join(__dirname, 'index.html'))
 })
 `)

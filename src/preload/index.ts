@@ -232,7 +232,7 @@ const api = {
   },
 
   // Overlay sync (control → output)
-  sendOverlayAdd: (data: { id: string; name: string; dataUrl: string; opacity: number; scale: number; offsetX: number; offsetY: number; visible: boolean; gifSync: string; displace: number; source?: unknown }) =>
+  sendOverlayAdd: (data: { id: string; name: string; dataUrl: string; opacity: number; scale: number; offsetX: number; offsetY: number; visible: boolean; gifSync: string; displace: number; blend?: string; clean?: boolean; overBlack?: boolean; source?: unknown }) =>
     ipcRenderer.send('overlay:add', data),
   sendOverlayRemove: (id: string) => ipcRenderer.send('overlay:remove', id),
   sendOverlayUpdate: (id: string, updates: Record<string, unknown>) => ipcRenderer.send('overlay:update', id, updates),

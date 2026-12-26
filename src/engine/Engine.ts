@@ -272,6 +272,8 @@ export const CAMERA_NEUTRAL: CameraState = {
 
 export type GifSyncMode = 'free' | 'beat' | 'bpm'
 
+export type OverlayBlend = 'mix' | 'add' | 'screen'
+
 export interface OverlayItem {
   id: string
   name: string
@@ -284,6 +286,14 @@ export interface OverlayItem {
   gifSync: GifSyncMode
   /** >0 turns the overlay into a displacement map instead of a layer */
   displace: number
+  /** How it lands on the picture; absent = mix. With add and screen the black of the media disappears */
+  blend?: OverlayBlend
+  /** Drawn over camera, posts and freeze, untouched by them (displace ignored) */
+  clean?: boolean
+  /** Stays on the wall with BLACK; only with `clean` */
+  overBlack?: boolean
+  /** 0..1, multiplies the opacity: for the automatic rules, never shown */
+  fade?: number
   /** width/height of the source (image/video/sequence/text canvas) — keeps `scale` from stretching non-square media */
   _aspect?: number
   /** Set for video/webcam/text overlays so the output window can recreate them */
@@ -310,7 +320,7 @@ export interface OverlayItem {
 }
 
 /** Values an overlay is born with: set later, the outputs would paint the defaults first */
-export type OverlayInit = Partial<Pick<OverlayItem, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'gifSync'>>
+export type OverlayInit = Partial<Pick<OverlayItem, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'gifSync' | 'blend' | 'clean' | 'overBlack'>>
 
 export type EffectId =
   | 'tunnel' | 'kaleidoscope' | 'warp' | 'plasma' | 'matrix' | 'voronoi'
@@ -530,6 +540,12 @@ export interface GeometryEffect {
     object: THREE.Object3D
   }
 }
+
+const fadeOf = (o: OverlayItem) => Number.isFinite(o.fade) ? Math.min(1, o.fade!) : 1
+// which overlays a pass draws (see drawOverlays)
+const inScene = (o: OverlayItem) => !o.clean
+const onTop = (o: OverlayItem) => !!o.clean
+const staysOnBlack = (o: OverlayItem) => !!o.clean && !!o.overBlack
 
 /** With the stack: the log file gets console arguments as text, and an Error is only its message there */
 const errorText = (e: unknown) => e instanceof Error ? e.stack ?? e.message : String(e)
@@ -1305,6 +1321,7 @@ export class Engine {
         uOverlayScale: { value: new THREE.Vector2(1, 1) },
         uOverlayOffset: { value: new THREE.Vector2(0, 0) },
         uDisplace: { value: 0 },
+        uBlend: { value: 0 },
       }
     })
 
@@ -3003,6 +3020,8 @@ export class Engine {
 
   setBlackout(on: boolean) { this.blackout = on; this.emitState() }
   isBlackout(): boolean { return this.blackout }
+  /** With BLACK on, some overlay is still to be seen (master aside) */
+  hasOverBlack(): boolean { return this.overlays.some(o => o.visible && staysOnBlack(o) && o.opacity * fadeOf(o) > 0.001) }
 
   /** On at every start: applySettings leaves the saved value alone. Looks, playlists and PANIC never touch it. */
   setFlashLimit(on: boolean) {
@@ -3394,6 +3413,7 @@ export class Engine {
       visible: true,
       gifSync: init?.gifSync ?? 'beat',
       displace: 0,
+      blend: init?.blend, clean: init?.clean, overBlack: init?.overBlack,
       _aspect: aspect,
       _texture: texture,
       _isGif: isGif,
@@ -3411,6 +3431,7 @@ export class Engine {
           id, name, dataUrl, opacity: overlay.opacity,
           scale: overlay.scale, offsetX: overlay.offsetX, offsetY: overlay.offsetY,
           visible: overlay.visible, gifSync: overlay.gifSync, displace: overlay.displace,
+          blend: overlay.blend, clean: overlay.clean, overBlack: overlay.overBlack,
         })
       } catch (_) {}
     }
@@ -3591,6 +3612,7 @@ export class Engine {
       opacity: init?.opacity ?? 1.0, scale: init?.scale ?? 0.3,
       offsetX: init?.offsetX ?? 0, offsetY: init?.offsetY ?? 0,
       visible: true, gifSync: init?.gifSync ?? 'free', displace: 0,
+      blend: init?.blend, clean: init?.clean, overBlack: init?.overBlack,
       source,
       _aspect: w / h,
       _texture: texture,
@@ -3602,6 +3624,7 @@ export class Engine {
         window.api?.sendOverlayAdd({
           id, name: text, dataUrl: '', opacity: overlay.opacity, scale: overlay.scale,
           offsetX: overlay.offsetX, offsetY: overlay.offsetY, visible: overlay.visible,
+          blend: overlay.blend, clean: overlay.clean, overBlack: overlay.overBlack,
           gifSync: overlay.gifSync, displace: overlay.displace, source,
         })
       } catch (_) {}
@@ -3644,7 +3667,7 @@ export class Engine {
     return this.overlays
   }
 
-  updateOverlay(id: string, updates: Partial<Pick<OverlayItem, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'visible' | 'gifSync' | 'displace' | 'seqFps' | 'seqBeats'>>) {
+  updateOverlay(id: string, updates: Partial<Pick<OverlayItem, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'visible' | 'gifSync' | 'displace' | 'seqFps' | 'seqBeats' | 'blend' | 'clean' | 'overBlack' | 'fade'>>) {
     const overlay = this.overlays.find(o => o.id === id)
     if (overlay) {
       Object.assign(overlay, updates)
@@ -4341,7 +4364,7 @@ export class Engine {
       // it leaves from the frame the room is looking at.)
       if (!this.frozen) this.advanceTransition(dt)
       this.tickDeckVideo(bpm)   // the bars go on in the dark: the clip due must be loaded when the light returns
-      this.renderMaster(this.rtA.texture) // masterMaterial outputs black when blackout
+      this.renderBlack(beatDetected)
       this.syncAudioToOutput(bpm, beatDetected)
       return
     }
@@ -4352,7 +4375,7 @@ export class Engine {
       // deck B is still what the room is looking at: a release right after a clip change holds it, no black
       if (this.frameCounter - this.deckBLastFrame === 1) this.deckBLastFrame = this.frameCounter
       if (this.frameCounter - this.bOnlyLastFrame === 1) this.bOnlyLastFrame = this.frameCounter
-      this.renderMaster(this.rtFreeze.texture)
+      this.renderMaster(this.drawOverlays(this.rtFreeze.texture, this.rtA, this.rtB, onTop, beatDetected))
       this.syncAudioToOutput(bpm, beatDetected)
       return
     }
@@ -4455,72 +4478,8 @@ export class Engine {
       swap()
     }
 
-    // Render overlays on top of the mixed image
-    let hasVisibleOverlays = false
-    for (const o of this.overlays) { if (o.visible && o._texture) { hasVisibleOverlays = true; break } }
-    if (hasVisibleOverlays) {
-      let src = cur
-      let dst = alt
-      for (const overlay of this.overlays) {
-        if (!overlay.visible || !overlay._texture) continue
-        // Advance GIF frames based on sync mode
-        if (overlay._isGif && overlay._gifFrames && overlay._gifFrames.length > 1) {
-          const now = performance.now()
-          const n = overlay._gifFrames.length
-          const shown = overlay._gifFrameIndex || 0
-          let next = shown
-
-          if (overlay.gifSync === 'beat') {
-            if (beatDetected) next = (shown + 1) % n
-            overlay._gifLastAdvance = now
-          } else if (overlay.gifSync === 'bpm') {
-            // one frame per beat, read off the shared clock and not counted here:
-            // no drift, and the output window is on the same frame
-            next = frameAtBeat(this.beatClock, n, n)
-            overlay._gifLastAdvance = now
-          } else {
-            // from when each frame was due, not from now: the rest of the frame was
-            // lost every time. Frames shorter than ours are skipped, or the GIF slows
-            // down. Far too late (window stalled, overlay just shown again): start over from now.
-            let at = overlay._gifLastAdvance || 0
-            if (now - at > 250 + overlay._gifFrames[shown].delay) { next = (shown + 1) % n; at = now }
-            else while (now >= at + overlay._gifFrames[next].delay) { at += overlay._gifFrames[next].delay; next = (next + 1) % n }
-            overlay._gifLastAdvance = at
-          }
-
-          if (next !== shown) {
-            overlay._gifFrameIndex = next
-            overlay._texture.image = overlay._gifFrames[next].imageData
-            overlay._texture.needsUpdate = true
-          }
-        }
-
-        if (overlay._seq) {
-          const n = overlay._seq.count
-          overlay._seq.show(overlay.seqBeats
-            ? frameAtBeat(this.beatClock, overlay.seqBeats, n)
-            : frameAtTime(performance.now() - (overlay._seqStart || 0), overlay.seqFps || SEQ_DEFAULT_FPS, n))
-        }
-
-        const ou = this.overlayMaterial.uniforms
-        ou.tDiffuse.value = src.texture
-        ou.tOverlay.value = overlay._texture
-        ou.uOpacity.value = overlay.opacity
-        // scale sets the overlay's height as a fraction of screen height; width follows the
-        // source's own aspect ratio corrected for the screen's — without this a non-square
-        // image/video is stretched to match the screen's aspect instead of keeping its own.
-        const screenAspect = this.resolution.x / this.resolution.y
-        ou.uOverlayScale.value.set(overlay.scale * (overlay._aspect || 1) / screenAspect, overlay.scale)
-        ou.uOverlayOffset.value.set(overlay.offsetX, overlay.offsetY)
-        ou.uDisplace.value = overlay.displace || 0
-
-        this.renderPass(this.overlayMaterial, dst)
-
-        // Swap
-        const tmp = src; src = dst; dst = tmp
-      }
-      cur = src; alt = dst
-    }
+    // Overlays that belong to the scene, on top of the mixed image: camera and posts bend them with it
+    if (this.drawOverlays(cur.texture, alt, cur, inScene, beatDetected) === alt.texture) swap()
 
     // Master camera — before the post chain, so everything downstream sees
     // the framing the VJ chose, and skipped completely when it is neutral.
@@ -4617,10 +4576,91 @@ export class Engine {
       finalTexture = this.rtFreeze.texture
     }
 
+    // Clean overlays, past camera, posts, histories and the frozen frame: none of them ever sees these.
+    // `write` and `read` are free by now, whatever target finalTexture belongs to.
     // Master stage: grade + brightness → screen
-    this.renderMaster(finalTexture)
+    if (this.blackout) this.renderBlack(beatDetected)
+    else this.renderMaster(this.drawOverlays(finalTexture, write, read, onTop, beatDetected))
 
     this.syncAudioToOutput(bpm, beatDetected)
+  }
+
+  /**
+   * Draws the overlays `pick` chooses over `texture`, in list order, and returns the
+   * texture with the result: `texture` itself when there is none. Writes `dst` first,
+   * then ping-pongs with `spare` (which may be the target `texture` belongs to).
+   */
+  private drawOverlays(texture: THREE.Texture, dst: THREE.WebGLRenderTarget, spare: THREE.WebGLRenderTarget, pick: (o: OverlayItem) => boolean, beatDetected: boolean): THREE.Texture {
+    const ou = this.overlayMaterial.uniforms
+    for (const overlay of this.overlays) {
+      if (!overlay.visible || !overlay._texture || !pick(overlay)) continue
+      const fade = fadeOf(overlay)
+      if (fade <= 0.001) continue
+      // Advance GIF frames based on sync mode
+      if (overlay._isGif && overlay._gifFrames && overlay._gifFrames.length > 1) {
+        const now = performance.now()
+        const n = overlay._gifFrames.length
+        const shown = overlay._gifFrameIndex || 0
+        let next = shown
+
+        if (overlay.gifSync === 'beat') {
+          if (beatDetected) next = (shown + 1) % n
+          overlay._gifLastAdvance = now
+        } else if (overlay.gifSync === 'bpm') {
+          // one frame per beat, read off the shared clock and not counted here:
+          // no drift, and the output window is on the same frame
+          next = frameAtBeat(this.beatClock, n, n)
+          overlay._gifLastAdvance = now
+        } else {
+          // from when each frame was due, not from now: the rest of the frame was
+          // lost every time. Frames shorter than ours are skipped, or the GIF slows
+          // down. Far too late (window stalled, overlay just shown again): start over from now.
+          let at = overlay._gifLastAdvance || 0
+          if (now - at > 250 + overlay._gifFrames[shown].delay) { next = (shown + 1) % n; at = now }
+          else while (now >= at + overlay._gifFrames[next].delay) { at += overlay._gifFrames[next].delay; next = (next + 1) % n }
+          overlay._gifLastAdvance = at
+        }
+
+        if (next !== shown) {
+          overlay._gifFrameIndex = next
+          overlay._texture.image = overlay._gifFrames[next].imageData
+          overlay._texture.needsUpdate = true
+        }
+      }
+
+      if (overlay._seq) {
+        const n = overlay._seq.count
+        overlay._seq.show(overlay.seqBeats
+          ? frameAtBeat(this.beatClock, overlay.seqBeats, n)
+          : frameAtTime(performance.now() - (overlay._seqStart || 0), overlay.seqFps || SEQ_DEFAULT_FPS, n))
+      }
+
+      ou.tDiffuse.value = texture
+      ou.tOverlay.value = overlay._texture
+      ou.uOpacity.value = overlay.opacity * fade   // the shader scales the displacement by it too
+      ou.uBlend.value = overlay.blend === 'add' ? 1 : overlay.blend === 'screen' ? 2 : 0
+      // scale sets the overlay's height as a fraction of screen height; width follows the
+      // source's own aspect ratio corrected for the screen's — without this a non-square
+      // image/video is stretched to match the screen's aspect instead of keeping its own.
+      const screenAspect = this.resolution.x / this.resolution.y
+      ou.uOverlayScale.value.set(overlay.scale * (overlay._aspect || 1) / screenAspect, overlay.scale)
+      ou.uOverlayOffset.value.set(overlay.offsetX, overlay.offsetY)
+      ou.uDisplace.value = overlay.clean ? 0 : overlay.displace || 0
+
+      this.renderPass(this.overlayMaterial, dst)
+      texture = dst.texture
+      const t = dst; dst = spare; spare = t
+    }
+    return texture
+  }
+
+  /** BLACK: nothing on the wall but the overlays that stay, on a true black (no lift, no presence) */
+  private renderBlack(beatDetected: boolean) {
+    if (!this.hasOverBlack()) { this.renderMaster(this.rtA.texture); return }   // masterMaterial outputs black when blackout
+    this.renderer.setRenderTarget(this.rtA)
+    this.renderer.setClearColor(0x000000, 1)
+    this.renderer.clear()
+    this.renderMaster(this.drawOverlays(this.rtA.texture, this.rtB, this.rtA, staysOnBlack, beatDetected), { brightness: this.brightness, neutral: true })
   }
 
   /** Feed the shared per-frame uniforms into an effect material */
