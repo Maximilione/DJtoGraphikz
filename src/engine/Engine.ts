@@ -3309,14 +3309,19 @@ export class Engine {
     ctx.font = font
     ctx.letterSpacing = letterSpacing
     const pad = Math.round(size * 0.25)
-    canvas.width = Math.max(2, Math.ceil(ctx.measureText(text).width) + pad * 2)
-    canvas.height = Math.ceil(size * 1.4)
+    const w = Math.max(2, Math.ceil(ctx.measureText(text).width) + pad * 2)
+    const h = Math.ceil(size * 1.4)
+    // a very long sentence is drawn smaller: past the GPU limit the upload fails and nothing shows
+    const fit = Math.min(1, this.renderer.capabilities.maxTextureSize / w)
+    canvas.width = Math.floor(w * fit)
+    canvas.height = Math.ceil(h * fit)
     // resizing the canvas resets the context state
+    ctx.scale(fit, fit)
     ctx.font = font
     ctx.letterSpacing = letterSpacing
     ctx.fillStyle = color
     ctx.textBaseline = 'middle'
-    ctx.fillText(text, pad, canvas.height / 2)
+    ctx.fillText(text, pad, h / 2)
 
     const texture = this.pictureTexture(ctx.getImageData(0, 0, canvas.width, canvas.height))
     texture.premultiplyAlpha = true
@@ -3327,7 +3332,7 @@ export class Engine {
       opacity: 1.0, scale: 0.3, offsetX: 0, offsetY: 0,
       visible: true, gifSync: 'free', displace: 0,
       source,
-      _aspect: canvas.width / canvas.height,
+      _aspect: w / h,
       _texture: texture,
     }
     this.overlays.push(overlay)

@@ -381,6 +381,11 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       const text = eng.addTextOverlay('Ago')
       ok(min(draw(text, 0xffffff)) >= 254, 'testo bianco su bianco: alone scuro, minimo ' + min(draw(text, 0xffffff)))
       eng.removeOverlay(text.id)
+      // wider than a texture can be: drawn smaller, same shape
+      const max = eng.renderer.capabilities.maxTextureSize, long = eng.addTextOverlay('█'.repeat(400)), lp = long._texture.image
+      ok(draw(long, 0).some((v, i) => i % 4 === 0 && v > 200), 'testo lunghissimo assente dal muro: ' + lp.width + ' px, limite ' + max)
+      ok(lp.width <= max && Math.abs(lp.width / lp.height / long._aspect - 1) < 0.02 && long.source.size === 120, 'testo lunghissimo: proporzioni ' + lp.width + 'x' + lp.height + ' / ' + long._aspect)
+      eng.removeOverlay(long.id)
       // lines 2 px thick every 64 on 2048 rows, drawn over a fraction of them: each one must leave a trace
       const c = document.createElement('canvas'); c.width = 64; c.height = 2048
       const x = c.getContext('2d')!; x.fillStyle = '#fff'
