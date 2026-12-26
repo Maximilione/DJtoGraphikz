@@ -794,13 +794,14 @@ export function setupRemoteServer(
     res.end()
   }
 
-  // Port may be taken (second instance, other apps) — walk forward a few.
+  // Port may be taken (second instance, other apps) or reserved by Windows
+  // (Hyper-V, WSL, Docker: EACCES) — walk forward a few.
   // One permanent 'error' listener: a `once` per attempt was consumed by the
   // first EADDRINUSE, and any error after that (a socket dying mid-set) had no
   // listener left, which in Node is an uncaught exception.
   let tryPort = BASE_PORT
   server.on('error', (err: NodeJS.ErrnoException) => {
-    if (err.code === 'EADDRINUSE' && !server.listening && tryPort < BASE_PORT + 10) server.listen(++tryPort, '0.0.0.0')
+    if ((err.code === 'EADDRINUSE' || err.code === 'EACCES') && !server.listening && tryPort < BASE_PORT + 10) server.listen(++tryPort, '0.0.0.0')
     else console.error('[Remote] server error:', err.message)
   })
   server.on('listening', () => {
@@ -876,6 +877,8 @@ export function setupRemoteServer(
   })
 
   ipcMain.handle('remote:info', () => {
+    // A QR towards a server that never started sent the operator looking at the wifi
+    if (!server.listening) throw new Error(`server non avviato, nessuna porta libera tra ${BASE_PORT} e ${BASE_PORT + 10}`)
     const urls = lanIps(networkInterfaces()).map(ip => `http://${ip}:${port}/`)
     return {
       url: urls[0],

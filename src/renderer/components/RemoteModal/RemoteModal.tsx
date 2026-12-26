@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { pushToast } from '../Toasts/Toasts'
-import { NO_NETWORK_HINT } from '../../soundcheck'
+import { NO_NETWORK_HINT, noPhoneNetwork } from '../../soundcheck'
 import { useModal } from '../../useModal'
 
 interface RemoteModalProps {
@@ -68,7 +68,7 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
       pushToast(`OSC non impostato: ${(e as Error).message}`, 'osc-set', undefined, 'err')
     })
   }
-  const noNetwork = !!info?.url && /\/\/127\./.test(info.url)
+  const noNetwork = !!info?.url && noPhoneNetwork(info.url)
 
   const dialog = useModal<HTMLDivElement>(onClose)
 

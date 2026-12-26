@@ -14,6 +14,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import http from 'node:http'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -307,6 +308,24 @@ await check('feed: nessun percorso di questo computer, ne\' dal replay ne\' dal 
   const [i, v, s, t] = c.of('overlay:add').map(f => f.args[0])
   assert.deepEqual([i, t], [overlays[0], overlays[3]])
   assert.equal(v.source.path, ''); assert.deepEqual(s.source.paths, [])
+})
+
+await check('porta riservata da Windows (EACCES): si passa alla dopo; nessuna porta: remote:info lo dice', async () => {
+  const real = net.Server.prototype.listen
+  const refuse = no => { net.Server.prototype.listen = function (port, ...a) {
+    if (!no(port)) return real.call(this, port, ...a)
+    process.nextTick(() => this.emit('error', Object.assign(new Error('listen EACCES'), { code: 'EACCES' })))
+    return this
+  } }
+  const err = console.error; console.error = () => {}
+  try {
+    refuse(p => p === 9666)
+    const a = await start()
+    assert.notEqual(new URL(a.url).port, '9666')
+    assert.equal((await fetch(a.url.replace(/\/\/[^:]+/, '//127.0.0.1').replace(/output.*/, ''))).status, 200)
+    refuse(() => true)
+    await assert.rejects(start(), /server non avviato/)
+  } finally { net.Server.prototype.listen = real; console.error = err }
 })
 
 console.log(`check-obs: ${checks} controlli ok`)
