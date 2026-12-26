@@ -48,7 +48,22 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
         <p style={pStyle}>
           Attenzione, epilessia fotosensibile: molti effetti, soprattutto Club & Strobo, lampeggiano a tutto schermo,
           e l'Auto VJ li sceglie da solo. Possono scatenare crisi nelle persone fotosensibili: avvisa il pubblico
-          all'ingresso. L'app non ha una modalità che elimini i lampi.
+          all'ingresso. Il limitatore dei lampi, in PRO &gt; Uscite, li riduce ma non elimina il rischio.
+        </p>
+
+        <h3 style={h3Style}>Collegare la musica</h3>
+        <p style={pStyle}>
+          <b>Mixer</b>: dall'uscita REC o BOOTH a un ingresso di linea della scheda audio. Poi scegli quell'ingresso nel pannello Audio.
+        </p>
+        <p style={pStyle}>
+          <b>Controller USB</b>: l'app non sente la sua uscita interna. Collega una sua uscita analogica a un ingresso audio
+          del computer. In alternativa usa un cavo audio virtuale, se il software DJ può usarlo come uscita.
+        </p>
+        <p style={pStyle}>
+          <b>Solo portatile</b>: usa il microfono, oppure carica un brano di prova dal pannello Audio.
+        </p>
+        <p style={pStyle}>
+          <b>CDJ con Pro DJ Link</b>: dalla rete arriva solo il tempo. Per far reagire i visual serve comunque il suono, dal mixer.
         </p>
 
         <h3 style={h3Style}>Look Bank</h3>
