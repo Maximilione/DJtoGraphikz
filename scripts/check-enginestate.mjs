@@ -22,6 +22,9 @@ const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
 
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+import { MappingPanel } from ${JSON.stringify(join(REPO, 'src/renderer/components/MappingPanel/MappingPanel'))}
+import { createElement } from ${JSON.stringify(join(REPO, 'node_modules/react'))}
+import { createRoot } from ${JSON.stringify(join(REPO, 'node_modules/react-dom/client'))}
 
 const mk = () => {
   const canvas = document.createElement('canvas')
@@ -270,13 +273,13 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setFreeze(true)
     await sleep(200)
     const gl = eng.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context')
-    ext.loseContext()
-    await sleep(300)
-    ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
     let leds = 0
     eng.setPixelMap({ cols: 8, rows: 2, fps: 60 }); eng.onPixelFrame = () => { leds++ }
     await sleep(200)
     ok(leds > 2, 'pixel map: nessun frame')
+    ext.loseContext()
+    await sleep(300)
+    ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
     if (chain) chain.frames = 999
     let histories: number[] = []
     canvas.addEventListener('webglcontextrestored', () => { histories = [eng.rgbDelayLastFrame, eng.feedbackLastFrame, eng.motionBlurLastFrame] }, { once: true })
@@ -287,9 +290,6 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.isFrozen() === false && last.frozen === false, 'freeze tenuto dopo il ripristino')
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
     ok(await frames() > 3, 'frame fermi dopo il ripristino')
-
-    // --- picture overlays: capped at 4096, shape kept, small ones untouched
-    for (const [w, h, cw, ch] of [[100, 50, 100, 50], [8192, 200, 4096, 100], [9000, 1, 4096, 1]]) {
     leds = 0; await sleep(300)
     ok(leds > 2, 'pixel map ferma dopo il ripristino del contesto')
 
@@ -320,6 +320,9 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       head.click(); await sleep(100)
       ok(!eng.isKeystoneActive(), 'keystone rimasto dopo aver chiuso Mapping')
       root.unmount(); host.remove() }
+
+    // --- picture overlays: capped at 4096, shape kept, small ones untouched
+    for (const [w, h, cw, ch] of [[100, 50, 100, 50], [8192, 200, 4096, 100], [9000, 1, 4096, 1]]) {
       const c = document.createElement('canvas'); c.width = w; c.height = h
       const x = c.getContext('2d')!; x.fillStyle = '#0f0'; x.fillRect(0, 0, w, h)
       const o = await eng.addOverlay('foto', c.toDataURL())
