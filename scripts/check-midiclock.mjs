@@ -495,8 +495,17 @@ check('stesso controller in un\'altra presa USB: i comandi rispondono ancora', (
   learn('master', nano, 0xb0, 9, 100); assert.equal(fader(moved, 0xb0, 9, 127), 1)
   learn('master', moved, 0xb0, 9, 100); assert.equal(fader(nano, 0xb0, 9, 127), 1)
   assert.equal(fader(A, 0xb0, 9, 127), undefined, 'risponde anche un altro dispositivo')
+  // Two equal devices, one goes: warned. Same one back under the other name: not.
+  moved.state = 'disconnected'; access.onstatechange()
+  assert.deepEqual(midi.lostNames, [nano.name], 'uno dei due uguali manca')
+  midi.seenNames.set(nano.name, 1); access.onstatechange()
+  assert.deepEqual(midi.lostNames, [])
+  nano.state = 'disconnected'; access.onstatechange()
+  assert.deepEqual(midi.lostNames, [nano.name])
+  moved.state = 'connected'; access.onstatechange()
+  assert.deepEqual(midi.lostNames, [], 'è tornato con il prefisso di Windows')
   ports.delete('n1'); ports.delete('n2')
-  midi.seenNames.delete(nano.name); midi.seenNames.delete(moved.name); access.onstatechange()
+  midi.seenNames.delete(nano.name); access.onstatechange()
 })
 
 check('learn di un fader a 14 bit che parte da zero: prende il byte alto', () => {

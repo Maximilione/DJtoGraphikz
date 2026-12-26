@@ -88,6 +88,9 @@ const CLOCK_PORT_MS = 1500
 const CC_PAIR_MS = 20
 const isTrigger = (t: MidiTarget) => TRIGGER_GROUPS.has(t.group)
 
+/** Windows numbers a device moved to another USB socket ("2- Name"): same device. */
+const deviceName = (portName: string) => portName.replace(/^\d+- /, '')
+
 class MidiEngine {
   private access: MIDIAccess | null = null
   private bindings: Record<string, MidiBinding> = {}
@@ -114,7 +117,8 @@ class MidiEngine {
   deviceNames: string[] = []
   /** ports connected earlier in the session and gone now */
   lostNames: string[] = []
-  private seenNames = new Set<string>()
+  /** device name -> most of them connected at once */
+  private seenNames = new Map<string, number>()
   supported = typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator
 
   constructor() {
@@ -147,8 +151,10 @@ class MidiEngine {
             if (input.id === this.clockPort) this.clockPortAt = -Infinity
           }
         })
-        for (const n of this.deviceNames) this.seenNames.add(n)
-        this.lostNames = [...this.seenNames].filter(n => !this.deviceNames.includes(n))
+        const here = new Map<string, number>()
+        for (const n of this.deviceNames.map(deviceName)) here.set(n, (here.get(n) ?? 0) + 1)
+        for (const [n, c] of here) this.seenNames.set(n, Math.max(c, this.seenNames.get(n) ?? 0))
+        this.lostNames = [...this.seenNames].filter(([n, c]) => (here.get(n) ?? 0) < c).map(([n]) => n)
         this.notify()
       }
       this.access.onstatechange = wireAll
@@ -241,8 +247,7 @@ class MidiEngine {
     // Bindings hold the name (the id can change between sessions), presses the id
     // (two identical devices share the name).
     const portId = (e.target as MIDIInput | null)?.id ?? ''
-    // Windows numbers a device moved to another USB socket ("2- Name"): same device.
-    const port = (e.target as MIDIInput | null)?.name?.replace(/^\d+- /, '') || undefined
+    const port = deviceName((e.target as MIDIInput | null)?.name ?? '') || undefined
 
     const msg = `${kind.toUpperCase()} ${num} ch${ch + 1}`
     const changed = msg !== this.lastMessage
