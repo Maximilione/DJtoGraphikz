@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * StagelinQ with no Denon on the desk: the parsers against bytes captured from
- * a real Prime 4 (published in the tests of github.com/icedream/go-stagelinq,
+ * StagelinQ with no Denon on the desk: the parsers against sample bytes from the
+ * tests of github.com/icedream/go-stagelinq (they name a "prime4",
  * MIT), and the listener against a fake player on real localhost sockets that
  * sends its answers cut in awkward places, malformed, or not at all.
  * A real player is the last test.

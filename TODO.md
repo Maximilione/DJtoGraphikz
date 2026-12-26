@@ -36,14 +36,15 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 - [ ] **iPad vero (T11, v0.97.0)** — 100dvh in Safari, margini di sicurezza, scorrimento per colonna, rotazione; in verticale LIVE/MIX forse bassi (alzare a ~60% se serve)
 - [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`). Il percorso è già provato da `scripts/check-keyboard.mjs`, resta la prova di una persona al buio: dalla griglia al Look Bank sono una sessantina di Tab
 - [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
-- [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
+- [ ] **I3 Pro DJ Link su CDJ veri** — tempo (v0.55.0), titolo e artista (v0.101): con un solo CDJ precedente al 3000 il titolo non arriva, e può mancare sui brani non analizzati con rekordbox
+- [ ] **I3b StagelinQ su un Denon vero** — provato solo contro un lettore finto: se il BPM comprende il pitch, se il battito 0 è l'inizio della battuta, quale deck risulta master, due lettori in rete
 - [ ] **Installer Windows** — header e sidebar NSIS fatti in v0.85.0 (`build/make-nsis-art.py`), mai visti su Windows
 - [ ] **Clip HAP vere sul deck video** — HapY, HapA, HapM, Hap7, HapH (v0.93.0) provate solo su frame sintetici: aprire clip di un pacchetto VJ, anche su Windows
 - [ ] **`/impeccable audit` di nuovo** — l'audit del 2026-12-17 è tutto chiuso: rifarlo per il punteggio nuovo, quando serve
 
 ## 4. DA COSTRUIRE, SENZA FRETTA
 
-- [ ] **I3b StagelinQ (Denon) e titolo del brano** — nessun codice StagelinQ in `src/`; il titolo vuole la sessione dbserver TCP che `prodjlink.ts` non apre · **L**
+Niente in lista.
 
 ## PARCHEGGIO — addon nativi
 
@@ -56,6 +57,7 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 
 ### Chiuse il 2026-12-26 (v0.101)
 
+- [x] **I3b StagelinQ (Denon) e titolo del brano**: tempo, battuta e titolo dai Denon, titolo e artista dai CDJ
 - [x] **Durata e indice nei WebM registrati**: REC e reel, scritti nello spazio lasciato in testa al file; il file di un crash si apre come prima
 - [x] **LED dei pad con nomi diversi**: uscita scelta a mano nel pannello MIDI
 - [x] **Posto caricato e poi brano demo**: a fine demo si apre l'ingresso del Posto
