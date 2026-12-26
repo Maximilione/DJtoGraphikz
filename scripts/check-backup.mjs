@@ -57,13 +57,20 @@ function fakeStorage(seed = {}, quota = Infinity) {
 let checks = 0
 const check = async (name, fn) => { await fn(); checks++; console.log('  ok', name) }
 
+globalThis.localStorage = fakeStorage()
+const R = await load(`export * from './renderer/backup'; export * from './renderer/storage'
+export { saveResume } from './renderer/sessionResume'; export { loadLooks } from './renderer/looks'; export { loadUserScenes } from './renderer/userScenes'
+export { userPalettes } from './renderer/palettes'; export { midi } from './renderer/midi'; export { gamepad } from './renderer/gamepad'
+export { sanitizeOutputs, migrateKeystone } from './shared/outputs'; export { sanitizeVenues, VENUES_KEY } from './renderer/venues'
+export { USER_SCENES_KEY } from './renderer/userScenes'; export { STORAGE_KEY_PLAYLISTS } from './renderer/components/PresetPanel/sequences'`, 'neutral')
+
 const K = k => `djtographikz-${k}`
 const preset = { name: 'x', effect: 'plasma', post: [], colors: ['#111111', '#222222', '#333333'] }
 const MINE = {
   [K('looks')]: JSON.stringify([{ name: 'Mio «è» 🎛', preset, thumb: 'data:image/jpeg;base64,AA' }, null]),
-  [K('scalette')]: '[ {"name":"Serata", "steps":[]} ]',
-  [K('posti')]: JSON.stringify([{ name: 'Club' }, { name: 'Bar' }]),
-  [K('user-scenes')]: '[]',
+  [R.STORAGE_KEY_PLAYLISTS]: '[ {"name":"Serata", "steps":[]} ]',
+  [R.VENUES_KEY]: JSON.stringify([{ name: 'Club' }, { name: 'Bar' }]),
+  [R.USER_SCENES_KEY]: '[]',
   [K('midi')]: '{"blackout":{"kind":"note","ch":0,"num":36}}',
   [K('settings')]: '{"activeEffect":"plasma"}',
   [K('ui-mode')]: 'pro',
@@ -74,11 +81,6 @@ const LOCAL = {
 }
 const only = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => k in keys))
 
-globalThis.localStorage = fakeStorage()
-const R = await load(`export * from './renderer/backup'; export * from './renderer/storage'
-export { saveResume } from './renderer/sessionResume'; export { loadLooks } from './renderer/looks'; export { loadUserScenes } from './renderer/userScenes'
-export { userPalettes } from './renderer/palettes'; export { midi } from './renderer/midi'; export { gamepad } from './renderer/gamepad'
-export { sanitizeOutputs, migrateKeystone } from './shared/outputs'; export { sanitizeVenues } from './renderer/venues'`, 'neutral')
 const copy = seed => R.exportAll(fakeStorage(seed), '1.0.0')
 const forged = over => JSON.stringify({ ...JSON.parse(copy(MINE)), ...over })
 
@@ -147,7 +149,9 @@ await check('copia automatica solo se c\'è qualcosa di tuo', () => {
   const factory = { [K('looks')]: JSON.stringify([{ name: 'Anyma', preset, thumb: '' }, null]) }
   assert.equal(R.hasOwnWork(fakeStorage()), false)
   assert.equal(R.hasOwnWork(fakeStorage(factory)), false)
-  assert.equal(R.hasOwnWork(fakeStorage({ ...factory, [K('scalette')]: '[{"name":"a"}]' })), true)
+  for (const key of [R.STORAGE_KEY_PLAYLISTS, R.VENUES_KEY, R.USER_SCENES_KEY]) {
+    assert.equal(R.hasOwnWork(fakeStorage({ ...factory, [key]: '[{"name":"a"}]' })), true, key)
+  }
   assert.equal(R.hasOwnWork(fakeStorage({ [K('looks')]: MINE[K('looks')] })), true)
 })
 

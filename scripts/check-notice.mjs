@@ -6,6 +6,7 @@
  *     yarn build && node scripts/check-notice.mjs
  *     DJG_SHOT_DIR=<dir> node scripts/check-notice.mjs   # photographs the notice too
  */
+import { build } from 'esbuild'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -18,6 +19,13 @@ const OUT = join(REPO, 'out/renderer')
 const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find(existsSync)
 if (!CHROME) { console.error('check:notice: Chrome non trovato'); process.exit(1) }
 if (!existsSync(join(OUT, 'index.html'))) { console.error('check:notice: manca out/renderer, lancia prima yarn build'); process.exit(1) }
+
+// the key the app really saves under, not a copy of it
+const { outputFiles } = await build({
+  stdin: { contents: "export { STORAGE_KEY_PLAYLISTS } from './renderer/components/PresetPanel/sequences'", resolveDir: join(REPO, 'src'), loader: 'ts' },
+  bundle: true, format: 'esm', write: false, alias: { '@engine': join(REPO, 'src/engine') },
+})
+const { STORAGE_KEY_PLAYLISTS } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'))
 
 // on* returns its unsubscribe, everything else answers nothing; lists are empty
 function fakeApi() {
@@ -37,7 +45,7 @@ function fakeApi() {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { if (window.noClip) throw new Error('no'); calls.push(t) } } })
 }
 
-async function drive() {
+async function drive(PLAYLISTS) {
   const KEY = 'djtographikz-avviso-lampi'
   const log = []
   const ok = (name, cond) => log.push([name, !!cond])
@@ -124,9 +132,10 @@ async function drive() {
   ok('copia: successo solo a scrittura fatta', menu.querySelector('[role=status]')?.textContent.startsWith('Copia salvata in Download. Non include') && copies().at(-1)[0] === 'manual')
   await pick('ciao'); ok('ripristino: file estraneo rifiutato', !ask() && /non è una copia/.test(menu.textContent))
   const mine = JSON.parse(copies().at(-1)[1])
-  const other = JSON.stringify({ ...mine, data: { ...mine.data, [LOOKS]: JSON.stringify([{ name: 'Dalla copia', preset: { name: 'a', effect: 'plasma', post: [], colors: ['#111111', '#222222', '#333333'] }, thumb: '' }]), 'djtographikz-beatflash': '1' } })
+  const other = JSON.stringify({ ...mine, data: { ...mine.data, [LOOKS]: JSON.stringify([{ name: 'Dalla copia', preset: { name: 'a', effect: 'plasma', post: [], colors: ['#111111', '#222222', '#333333'] }, thumb: '' }]), 'djtographikz-beatflash': '1',
+    [PLAYLISTS]: JSON.stringify(['Apertura', 'Chiusura'].map(name => ({ name, steps: [] }))) } })
   await pick(other)
-  ok('ripristino: la conferma dice cosa contiene', /1 look, 0 scalette, 0 posti, 0 scene/.test(ask()?.textContent) && /Sostituisce tutta la preparazione/.test(ask().textContent))
+  ok('ripristino: la conferma dice cosa contiene', /1 look, 2 scalette, 0 posti, 0 scene/.test(ask()?.textContent) && /Sostituisce tutta la preparazione/.test(ask().textContent))
   ok('ripristino: il fuoco è su Annulla', d.activeElement?.textContent === 'Annulla')
   await press('Escape'); ok('ripristino: Esc chiude solo la conferma', !ask() && d.querySelector('.help-menu'))
   const was = localStorage.getItem(LOOKS)
@@ -136,7 +145,7 @@ async function drive() {
   const page = d
   await click(ask().querySelector('.btn-danger'))
   await until(() => (d = f.contentDocument, w = f.contentWindow, d !== page && d?.querySelector('.btn-black'))); await sleep(600)
-  ok('ripristino: la console riparte con la copia', copies().some(([k]) => k === 'before') && JSON.parse(localStorage.getItem(LOOKS))[0].name === 'Dalla copia' && localStorage.getItem('djtographikz-beatflash') === '1')
+  ok('ripristino: la console riparte con la copia', copies().some(([k]) => k === 'before') && JSON.parse(localStorage.getItem(LOOKS))[0].name === 'Dalla copia' && JSON.parse(localStorage.getItem(PLAYLISTS)).length === 2 && localStorage.getItem('djtographikz-beatflash') === '1')
   ok('ripristino: l\'avviso resta accettato, niente ripresa da crash', !notice() && !/Console ripartita/.test(d.body.textContent))
   ok('copia automatica dopo l\'avvio', await until(() => copies().at(-1)[0] === 'daily'))
   w.wallFull = true; menu = await help(); await sleep(200)
@@ -166,7 +175,7 @@ const server = createServer((req, res) => {
   if (path === '/result') { let b = ''; req.on('data', c => { b += c }); req.on('end', () => { res.end(); finish(JSON.parse(b)) }); return }
   if (path === '/') {
     res.setHeader('content-type', 'text/html; charset=utf-8')
-    return res.end(`<!doctype html><meta charset="utf-8"><body><script>(${drive})().catch(e => [['errore: ' + (e.stack || e), false]]).then(r => fetch('/result', { method: 'POST', body: JSON.stringify(r) }))</script>`)
+    return res.end(`<!doctype html><meta charset="utf-8"><body><script>(${drive})('${STORAGE_KEY_PLAYLISTS}').catch(e => [['errore: ' + (e.stack || e), false]]).then(r => fetch('/result', { method: 'POST', body: JSON.stringify(r) }))</script>`)
   }
   const file = join(OUT, path.replace(/^\/app/, ''))
   if (!file.startsWith(OUT) || !existsSync(file)) { res.statusCode = 404; return res.end() }

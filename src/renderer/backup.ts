@@ -1,7 +1,10 @@
 import { BACKUP_FORMAT, BACKUP_MAX_BYTES } from '../shared/backupFormat'
+import { STORAGE_KEY_PLAYLISTS } from './components/PresetPanel/sequences'
 import { FACTORY_NAMES } from './factoryLooks'
 import { clearResume } from './sessionResume'
 import { SCHEMA_VERSION, suspendWrites } from './storage'
+import { USER_SCENES_KEY } from './userScenes'
+import { VENUES_KEY } from './venues'
 
 /**
  * The whole preparation in one file: every `djtographikz-*` value of
@@ -58,8 +61,8 @@ export function readBackup(text: string): BackupInfo {
   const count = (key: string) => { const l = parsed(data[key]); return Array.isArray(l) ? l.filter(Boolean).length : 0 }
   return {
     date: typeof b.date === 'string' && !Number.isNaN(Date.parse(b.date)) ? b.date : '',
-    looks: count('djtographikz-looks'), sequences: count('djtographikz-scalette'),
-    venues: count('djtographikz-posti'), scenes: count('djtographikz-user-scenes'),
+    looks: count('djtographikz-looks'), sequences: count(STORAGE_KEY_PLAYLISTS),
+    venues: count(VENUES_KEY), scenes: count(USER_SCENES_KEY),
     data,
   }
 }
@@ -105,7 +108,7 @@ export async function restore(s: Store, text: string, stillFree: () => boolean):
 export function hasOwnWork(s: Store): boolean {
   const list = (key: string) => { const l = parsed(s.getItem(key)); return Array.isArray(l) ? l.filter(Boolean) : [] }
   return list('djtographikz-looks').some(l => !!l.thumb || !FACTORY_NAMES.has(l.name))
-    || ['djtographikz-scalette', 'djtographikz-posti', 'djtographikz-user-scenes'].some(k => list(k).length > 0)
+    || [STORAGE_KEY_PLAYLISTS, VENUES_KEY, USER_SCENES_KEY].some(k => list(k).length > 0)
 }
 
 /** The automatic copy of the day, when the window has nothing better to do. */
