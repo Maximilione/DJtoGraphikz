@@ -9,6 +9,11 @@ export interface IsfResult {
   imageInputs: string[]
 }
 
+/** The param key for an input NAME as its author wrote it: bool and long inputs live under `NAME_f` */
+export function paramKeyFor(params: EffectParam[], name: string): string | undefined {
+  return (params.find(d => d.key === name) ?? params.find(d => d.key === `${name}_f`))?.key
+}
+
 // ponytail: generator-only ISF support (float/bool inputs). Filters and audio
 // inputs → clear error, add if ever needed. Multi-pass IS supported: each ISF
 // PASS becomes an engine buffer pass and the body is emitted once per pass with

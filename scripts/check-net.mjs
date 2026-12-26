@@ -7,7 +7,7 @@
  *   node scripts/check-net.mjs
  */
 import { build } from 'esbuild'
-import { mkdtempSync, rmSync, readFileSync } from 'fs'
+import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -24,9 +24,9 @@ async function load(entry) {
   await build({
     entryPoints: [join(REPO, entry)], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent',
     plugins: [{ name: 'no-electron', setup(b) {
-      // Vite's ?raw (the phone page, through remote-server.ts): the file's text
-      b.onResolve({ filter: /\?raw$/ }, a => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: 'raw' }))
-      b.onLoad({ filter: /.*/, namespace: 'raw' }, a => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' }))
+      // the engine state osc-server.ts reads comes from the phone remote's cache
+      b.onResolve({ filter: /\/remote-server$/ }, () => ({ path: 'remote-server', namespace: 'remote' }))
+      b.onLoad({ filter: /.*/, namespace: 'remote' }, () => ({ contents: 'exports.getLastEngineState = () => globalThis.djgState; exports.getRemoteDefs = () => null' }))
       b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
       b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
     } }],
@@ -52,6 +52,15 @@ await check('OSC: look fino a 16 e sequenze fino a 64, oltre non e\' un comando'
   assert.equal(toCmd('/djg/seq/start/65', [1]), null)
   assert.equal(toCmd('/djg/look/3', [0]), null, 'il rilascio del tasto non e\' un comando')
   assert.deepEqual(toCmd('/djg/brightness', [0.5]), { type: 'brightness', value: 0.5 })
+})
+
+await check('OSC: un parametro ISF bool o long risponde al nome scritto nello shader', () => {
+  const val = (key, f) => toCmd('/djg/param/' + key, [f])?.value
+  globalThis.djgState = { paramDefs: [{ key: 'invert_f', min: 0, max: 1 }, { key: 'k', min: 2, max: 4 }, { key: 'k_f', min: 0, max: 1 }] }
+  assert.deepEqual(val('invert', 1), { key: 'invert_f', value: 1 })
+  assert.deepEqual(val('invert_f', 1), { key: 'invert_f', value: 1 })
+  assert.deepEqual(val('k', 0.5), { key: 'k', value: 3 }, 'la chiave esatta vince')
+  assert.equal(val('zzz', 1), undefined)
 })
 
 await check('OSC: gli indirizzi validi sono un insieme finito (200000 indirizzi diversi, zero comandi)', () => {
