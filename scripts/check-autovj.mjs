@@ -101,7 +101,8 @@ check('la fase guida intensita\' e spinta della camera (A1)', () => {
   vj.onDriveChange = (d) => got.push(d)
   vj['setPhase']('peak'); assert.equal(got.length, 0, 'spento: niente drive')
   vj.setGenre('trance'); vj.setEnabled(true)
-  assert.deepEqual(got.at(-1), PHASE_DRIVE.groove, 'accensione: groove')
+  assert.deepEqual(got.at(-1), PHASE_DRIVE.peak, 'accensione: la fase seguita da spento')
+  vj['setPhase']('groove'); assert.deepEqual(got.at(-1), PHASE_DRIVE.groove)
   vj['setPhase']('break'); assert.deepEqual(got.at(-1), PHASE_DRIVE.break)
   vj['setPhase']('peak'); assert.deepEqual(got.at(-1), PHASE_DRIVE.peak)
   assert.ok(PHASE_DRIVE.peak.intensity > PHASE_DRIVE.groove.intensity && PHASE_DRIVE.groove.intensity > PHASE_DRIVE.break.intensity, 'pausa < groove < picco')
@@ -203,9 +204,10 @@ function run(genre, script) {
   vj.onSceneChange = (scene, cut, phase) => events.push({ t: clock, scene, cut, phase, beat: beats })
   vj.onPaletteChange = (p) => events.push({ t: clock, palette: p })
   vj.onPhaseChange = (p) => events.push({ t: clock, to: p })
+  vj.onDriveChange = (d) => events.push({ t: clock, drive: d })
+  let clock = 0, beats = 0, nextBeat = 0
   vj.setGenre(genre)
   vj.setEnabled(true)
-  let clock = 0, beats = 0, nextBeat = 0
   const beatMs = 60000 / bpm
   // raw bass: a bassline floor plus, while the kick plays, a sharp spike on
   // every beat that decays over ~120 ms. A break keeps the floor and loses the
@@ -535,6 +537,31 @@ check('un effetto solo nella sua famiglia non torna molto piu\' degli altri', ()
   const n = new Set(cfg.scenes.filter(sc => sc.phase === 'groove').map(sc => sc.effect)).size
   const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0]
   assert.ok(top[1] / 20000 < 2.4 / n, `${top[0]}: ${(top[1] / 200).toFixed(1)}%, quota equa ${(100 / n).toFixed(1)}%`)
+})
+
+// A key or a look held for a moment turns the Auto VJ off and on again: "let go
+// and it is as it was" has to include the phase it was following.
+check('spento e riacceso nel picco: resta picco, con la sua Intensita\' e le sue scene', () => {
+  const peak = { energy: 0.9, bass: 0.95, energyRaw: 0.5 }
+  const { events, vj, beatMs } = run('hard-tekno', [
+    { ms: 60000, energy: 0.5, bass: 0.6, energyRaw: 0.4 },
+    { ms: 15000, energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.2 },
+    { ms: 5000, ...peak },
+    { ms: 400, ...peak, enabled: false },
+    { ms: 20000, ...peak, enabled: true },
+  ])
+  const after = events.filter(e => e.t > 80000)
+  assert.deepEqual(after.filter(e => e.to).map(e => e.to), [], 'la fase e\' cambiata')
+  assert.equal(events.filter(e => e.drive).at(-1).drive.intensity, vj.getDrive('peak').intensity)
+  const sc = scenes(after)
+  assert.ok(sc.length && sc.every(e => e.scene.phase === 'peak'), sc.map(e => e.scene.phase).join())
+  // the picture put back on release stays for its half phrase
+  assert.ok(sc[0].t - 80400 > (GENRE_CONFIGS['hard-tekno'].phraseBars * 2 - 4) * beatMs, `scena nuova dopo ${(sc[0].t - 80400) | 0} ms`)
+  // on when it is already on (OSC, the phone): nothing starts over
+  const beats = vj['beatsSinceSwitch']
+  assert.ok(beats > 0)
+  vj.setEnabled(true)
+  assert.equal(vj['beatsSinceSwitch'], beats, 'acceso due volte: la frase riparte')
 })
 
 console.log(`\n${checks} controlli passati`)

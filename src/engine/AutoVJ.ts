@@ -1238,15 +1238,19 @@ export class AutoVJ {
   public onDriveChange: ((drive: Drive) => void) | null = null
 
   setEnabled(enabled: boolean) {
+    if (enabled === this.enabled) return   // on twice (OSC, the phone): the phrase goes on
     this.enabled = enabled
     if (!enabled) return
-    // the phase is tracked while off too: in a break a full reset() needed 7 s
-    // to find the break again, and a drop inside them went by without its cut
+    // the phase and its loudness mean are tracked while off too: wiping them
+    // lost the peak a key held for half a second had interrupted, and in a
+    // break the drop that came before it was found again
+    this.resetScheduling()
+    // the break's scene on the next downbeat, not a whole phrase later; in a
+    // peak the picture put back on release keeps its half phrase
     if (this.phase === 'break' || this.phase === 'build') {
-      this.resetScheduling()
-      this.armed = true   // the break's scene on the next downbeat, not a whole phrase later
+      this.armed = true
       this.armedAt = this.lastFrameAt
-    } else this.reset()
+    }
     this.drive()
   }
   isEnabled(): boolean { return this.enabled }
@@ -1282,7 +1286,7 @@ export class AutoVJ {
   setGenre(genre: Genre) {
     this.genre = genre
     // scheduling/palette only — see resetScheduling(). Switching genre mid-set
-    // used to call the full reset() below: phase snapped to 'groove' and
+    // used to wipe the detector too: phase snapped to 'groove' and
     // every kick/envelope timer was wiped, even if the track was mid-peak at
     // that exact moment, so the detector had to re-acquire from scratch right
     // when continuity mattered most. The music's state didn't change just
@@ -1307,7 +1311,7 @@ export class AutoVJ {
     try { fn() } catch (e) { console.error('[AutoVJ] callback', e) }
   }
 
-  /** recency memory + palette: the part of reset() that is genuinely genre-specific */
+  /** recency memory + palette: what belongs to the genre; the phase belongs to the music */
   private resetScheduling() {
     this.beatsSinceSwitch = 0
     this.armed = false
@@ -1317,25 +1321,6 @@ export class AutoVJ {
     this.switchesOnPalette = 0
     this.prevPalette = -1
     this.palette = Math.floor(Math.random() * GENRE_CONFIGS[this.genre].palettes.length)
-  }
-
-  private reset() {
-    this.phase = 'groove'
-    this.breakLoud = 0
-    this.resetScheduling()
-    this.bassSmooth = -1
-    this.swingRing = []
-    this.swing = 0
-    this.bassRing = []
-    this.kickLowSince = -1
-    this.kickBackSince = -1
-    this.loud = 0
-    this.loudMean = -1
-    this.loudHighSince = -1
-    this.peakHoldUntil = 0
-    this.elapsed = 0
-    this.lastBeatAt = 0
-    this.lastFrameAt = 0
   }
 
   /**
