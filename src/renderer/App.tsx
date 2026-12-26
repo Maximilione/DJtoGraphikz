@@ -669,7 +669,7 @@ export function App() {
         effects: ALL_EFFECTS.map(fx => ({ id: fx.id, label: fx.label, category: fx.category })),
         posts: REMOTE_POSTS,
         palettes: allPalettes(),
-        genres: (Object.keys(GENRE_CONFIGS) as Genre[]).map(id => ({ id, label: GENRE_CONFIGS[id].label })),
+        genres: GENRES.map(g => ({ id: g.id, label: g.label })),
         blendModes: BLEND_MODES,
         // the phone shows these: labels travel with the ids, never re-typed there
         blendLabels: { 'split-v': 'split V', 'split-h': 'split O', radial: 'radiale', luma: 'luma', audio: 'audio', difference: 'diff' },
@@ -1449,7 +1449,7 @@ export function App() {
     const ext = {
       bpmMode: engine.audioAnalyzer.getBpmMode(),
       manualBpm: engine.audioAnalyzer.getManualBpm(),
-      phase: vj.getPhase(),
+      phase: PHASE_LABEL[vj.getPhase()],
       onlyMine: getOnlyMine(),
       scenes: loadUserScenes().filter(sc => sc.genre === genre).length,
       favs: getFavs(),
