@@ -1245,12 +1245,6 @@ export class AutoVJ {
     // lost the peak a key held for half a second had interrupted, and in a
     // break the drop that came before it was found again
     this.resetScheduling()
-    // the break's scene on the next downbeat, not a whole phrase later; in a
-    // peak the picture put back on release keeps its half phrase
-    if (this.phase === 'break' || this.phase === 'build') {
-      this.armed = true
-      this.armedAt = this.lastFrameAt
-    }
     this.drive()
   }
   isEnabled(): boolean { return this.enabled }
@@ -1314,7 +1308,10 @@ export class AutoVJ {
   /** recency memory + palette: what belongs to the genre; the phase belongs to the music */
   private resetScheduling() {
     this.beatsSinceSwitch = 0
-    this.armed = false
+    // the break's scene on the next downbeat, not a whole phrase later; in a
+    // peak the picture put back on release keeps its half phrase
+    this.armed = this.phase === 'break' || this.phase === 'build'
+    this.armedAt = this.lastFrameAt
     this.recent = []
     this.recentFamilies = []
     this.shown.clear()

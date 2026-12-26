@@ -215,6 +215,7 @@ function run(genre, script) {
   for (const step of script) {
     const end = clock + step.ms
     if (step.enabled !== undefined) vj.setEnabled(step.enabled)
+    if (step.genre) vj.setGenre(step.genre)
     while (clock < end) {
       const beat = step.beats !== false && clock >= nextBeat
       if (beat) { nextBeat += beatMs; beats++ }
@@ -562,6 +563,19 @@ check('spento e riacceso nel picco: resta picco, con la sua Intensita\' e le sue
   assert.ok(beats > 0)
   vj.setEnabled(true)
   assert.equal(vj['beatsSinceSwitch'], beats, 'acceso due volte: la frase riparte')
+})
+
+check('cambio di genere in pausa: la scena del genere nuovo entro due battute', () => {
+  const quiet = { energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.12 }
+  const { events } = run('hard-tekno', [
+    { ms: 64000, energy: 0.5, bass: 0.6 },
+    { ms: 8000, ...quiet },
+    { ms: 20000, ...quiet, genre: 'trance' },
+  ])
+  const first = scenes(events).find(e => e.t >= 72000)
+  const bars = 8 * 60000 / GENRE_CONFIGS.trance.preferredBpm
+  assert.ok(first && first.t - 72000 < bars + 50, `prima scena dopo ${first ? (first.t - 72000) | 0 : '20000+'} ms`)
+  assert.ok(GENRE_CONFIGS.trance.scenes.includes(first.scene) && first.scene.phase === 'break')
 })
 
 console.log(`\n${checks} controlli passati`)
