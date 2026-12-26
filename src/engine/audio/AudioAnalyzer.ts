@@ -52,7 +52,7 @@ const PROBES_PER_MIN = 6
 export type BpmMode = 'auto' | 'manual' | 'tap' | 'midi' | 'prodjlink'
 
 /** Intervals behind the library's top tempo below which it is a fresh guess, not a reading. */
-const LIBRARY_MIN_COUNT = 8
+export const LIBRARY_MIN_COUNT = 8
 
 /** Spectrum average (0..1, after the input gain) under which there is no music */
 export const NOISE_GATE = 0.015
