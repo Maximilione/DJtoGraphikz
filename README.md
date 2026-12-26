@@ -22,7 +22,7 @@ Builds are not signed, so the OS warns on first launch:
 
 - **macOS** — "damaged" or "unidentified developer": on macOS 15 and later try to open the app once, then **System Settings → Privacy & Security → Open Anyway**; up to macOS 14 right-click the app → **Open** → **Open** again. If that is not enough: `xattr -cr /Applications/DJtoGraphikz.app` in Terminal.
 - **Windows** — SmartScreen: **More info** → **Run anyway**.
-- **Linux** — if double-click does nothing, run it from a terminal.
+- **Linux** — if double-click does nothing, run it from a terminal: the error shows there. Ubuntu 24.04 and later usually need `sudo apt install libfuse2t64` (`libfuse2` on 22.04) and a launch with `./DJtoGraphikz-X.Y.Z.AppImage --no-sandbox`, which turns the Chromium sandbox off; keeping it on takes an AppArmor profile with `userns`. Not yet tried on a real Ubuntu.
 
 On first launch the app asks for **microphone/audio input** access (to listen to the mixer) and, only if you use the webcam as a source, for the **camera**.
 

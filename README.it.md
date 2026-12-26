@@ -22,7 +22,7 @@ Le build non sono firmate, quindi al primo avvio il sistema avvisa:
 
 - **macOS** — "app danneggiata" o "sviluppatore non verificato": da macOS 15 prova ad aprire l'app una volta, poi **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**; fino a macOS 14 tasto destro sull'app → **Apri** → **Apri** di nuovo. Se non basta: `xattr -cr /Applications/DJtoGraphikz.app` nel Terminale.
 - **Windows** — SmartScreen: **Ulteriori informazioni** → **Esegui comunque**.
-- **Linux** — se il doppio click non fa niente, avvialo da terminale.
+- **Linux** — se il doppio click non fa niente, avvialo da terminale: l'errore si legge lì. Su Ubuntu 24.04 e successivi di solito servono `sudo apt install libfuse2t64` (su 22.04 `libfuse2`) e l'avvio con `./DJtoGraphikz-X.Y.Z.AppImage --no-sandbox`, che spegne la sandbox di Chromium; per tenerla accesa serve un profilo AppArmor con `userns`. Indicazioni non ancora provate su un Ubuntu vero.
 
 Al primo avvio l'app chiede accesso a **microfono/ingresso audio** (per ascoltare il mixer) e, solo se usi la webcam come sorgente, alla **camera**.
 
