@@ -3700,8 +3700,9 @@ export class Engine {
     }
   }
 
-  /** Refresh rate of the display the output window sits on (main sends it) */
+  /** Refresh rate of the display this window sits on (main sends it; a browser measures it) */
   setDisplayHz(hz: number) { this.framePeriodMs = 1000 / Math.min(60, Math.max(24, hz || 60)) }
+  get displayHz(): number { return 1000 / this.framePeriodMs }
 
   private lastFrameAt = 0
   private lastRafAt = 0

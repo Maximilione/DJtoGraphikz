@@ -361,6 +361,7 @@ export function App() {
     canvas.addEventListener('webglcontextlost', onLost)
     canvas.addEventListener('webglcontextrestored', onRestored)
     const eng = new Engine(canvas)
+    const offHz = window.api?.onOutputDisplayHz?.(hz => eng.setDisplayHz(hz))
     // a look's shader pictures come back from the library, through the same library-only reader as step graphics
     eng.readImage = readStepImage
     // the engine drops the freeze by itself when a lost context comes back
@@ -695,6 +696,7 @@ export function App() {
       clearInterval(dryRunTimer)
       unsubscribe()
       offFrozen()
+      offHz?.()
       unIdle()
       unDefs()
       vj.onSceneChange = null

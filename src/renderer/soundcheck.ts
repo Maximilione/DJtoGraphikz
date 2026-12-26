@@ -18,8 +18,9 @@ export interface Row {
 export const INPUT_WINDOW_S = 6
 export const INPUT_MIN_S = 3
 export const DISK_MIN_GB = 2
-export const FPS_OK = 50
-export const FPS_WARN = 30
+// share of the display's refresh rate: 50 and 30 fps at 60 Hz
+export const FPS_OK = 50 / 60
+export const FPS_WARN = 0.5
 // Same thresholds as scripts/check-output.py: the release gate and the in-app
 // check must agree on what "black" and "uniform" mean.
 export const FRAME_BLACK = 0.008
@@ -30,7 +31,15 @@ export interface FrameStats { mean: number; std: number; bright: number }
 /** What the output window answers to a probe: one frame's luma plus its pace */
 export interface OutputProbe extends FrameStats {
   fps: number
+  /** refresh rate of its display, 24-60 */
+  hz: number
   canvas: string
+}
+
+/** Refresh rate behind a run of requestAnimationFrame timestamps (median interval); 60 when there are too few. */
+export function rafHz(ticks: number[]): number {
+  const gaps = ticks.slice(1).map((t, i) => t - ticks[i]).sort((a, b) => a - b)
+  return gaps.length < 5 ? 60 : 1000 / gaps[gaps.length >> 1]
 }
 
 /** Luma mean/std and lit fraction of an rgba buffer; row order does not matter. */
@@ -71,16 +80,17 @@ export function judgeOutput(open: boolean, probe: OutputProbe | null): Row {
   return row('ok', `disegna a ${probe.canvas} · luce ${(probe.mean * 100).toFixed(0)}% · pixel accesi ${(probe.bright * 100).toFixed(0)}%`)
 }
 
-function fpsStatus(fps: number): Status {
-  return fps >= FPS_OK ? 'ok' : fps >= FPS_WARN ? 'warn' : 'err'
+function fpsStatus(fps: number, hz: number): Status {
+  return fps >= hz * FPS_OK ? 'ok' : fps >= hz * FPS_WARN ? 'warn' : 'err'
 }
 
-/** One row for both windows; the slower one sets the colour. */
-export function judgeFps(controlFps: number, outputFps: number | null, res: string): Row {
-  const worstFps = outputFps === null ? controlFps : Math.min(controlFps, outputFps)
+/** One row for both windows, each against its own display; the worse one sets the colour. */
+export function judgeFps(controlFps: number, outputFps: number | null, res: string, controlHz = 60, outputHz = 60): Row {
+  const statuses = [fpsStatus(controlFps, controlHz)]
+  if (outputFps !== null) statuses.push(fpsStatus(outputFps, outputHz))
   const parts = [`controllo ${Math.round(controlFps)} fps`]
   if (outputFps !== null) parts.push(`output ${Math.round(outputFps)} fps`)
-  return { id: 'fps', name: `Frame rate a ${res}`, status: fpsStatus(worstFps), detail: parts.join(' · ') }
+  return { id: 'fps', name: `Frame rate a ${res}`, status: worstStatus(statuses), detail: parts.join(' · ') }
 }
 
 export function judgeDmx(enabled: boolean, host: string, res: { ok: boolean; error?: string } | null): Row {
@@ -116,6 +126,8 @@ export function judgeDisk(freeBytes: number | null): Row {
 }
 
 /** The colour of the whole list: red if anything is red, then yellow, then green. */
-export function worst(rows: Row[]): Status {
-  return rows.some(r => r.status === 'err') ? 'err' : rows.some(r => r.status === 'warn') ? 'warn' : 'ok'
+export function worst(rows: Row[]): Status { return worstStatus(rows.map(r => r.status)) }
+
+function worstStatus(s: Status[]): Status {
+  return s.includes('err') ? 'err' : s.includes('warn') ? 'warn' : 'ok'
 }

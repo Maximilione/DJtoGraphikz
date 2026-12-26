@@ -247,13 +247,14 @@ function setOutputFullscreen(o: Output, on: boolean) {
   logLine('output', `uscita ${o.id}: proiezione=${on} su display ${d.id} ${JSON.stringify(win.getBounds())}`)
 }
 
-/** Tell an output window its display's refresh rate: the dynamic-resolution thresholds follow it */
-function sendDisplayHz(win: BrowserWindow) {
-  if (!win.isDestroyed()) win.webContents.send('output:display-hz', screen.getDisplayMatching(win.getBounds()).displayFrequency || 60)
+/** Tell a window its display's refresh rate: the dynamic-resolution thresholds follow it */
+function sendDisplayHz(win: BrowserWindow | null) {
+  if (win && !win.isDestroyed()) win.webContents.send('output:display-hz', screen.getDisplayMatching(win.getBounds()).displayFrequency || 60)
 }
 
 /** Put each projector back if it wandered off its display */
 function keepOutputOnItsDisplay() {
+  sendDisplayHz(controlWindow)   // the console renders too: at 30 or 50 Hz its preview dropped to 30%
   for (const o of liveOutputs()) {
     sendDisplayHz(o.win)
     if (o.displayId === null) continue

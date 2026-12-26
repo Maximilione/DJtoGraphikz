@@ -1,5 +1,5 @@
 import { Engine } from '@engine/Engine'
-import { frameStats } from './soundcheck'
+import { frameStats, rafHz } from './soundcheck'
 import type { ApiType } from '../preload/index'
 import { decodeEvent } from '../shared/obsWire'
 
@@ -43,7 +43,17 @@ const api: Feed = window.api ?? sseFeed()
 
 const canvas = document.getElementById('output-canvas') as HTMLCanvasElement
 const engine = new Engine(canvas, { remote: true })
-engine.start()
+if (window.api) engine.start()   // main sends the display's refresh rate
+else {
+  // OBS / browser: nobody tells the refresh rate, and an OBS source at 30 fps
+  // read as a GPU at half speed. Timed on an empty page, before the engine
+  // loads it. A hidden source gets no rAF: after a second it starts at 60.
+  const ticks: number[] = []
+  const go = () => { clearTimeout(limit); cancelAnimationFrame(raf); engine.setDisplayHz(rafHz(ticks)); engine.start() }
+  const limit = setTimeout(go, 1000)
+  const tick = (ts: number) => { ticks.push(ts); raf = requestAnimationFrame(tick); if (ticks.length > 30) go() }
+  let raf = requestAnimationFrame(tick)
+}
 // Main's liveness ping reads this. Quoted: the packaged renderer is obfuscated
 ;(window as any)['djgContextLost'] = () => engine.isContextLost()
 
@@ -75,7 +85,7 @@ window.api?.onOutputProbe?.(async (id: number) => {
       bmp.close()
     } catch (err) { console.error('[Soundcheck] frame illeggibile:', err) }
   }
-  window.api?.sendOutputProbe?.(id, { ...stats, fps, canvas: `${canvas.width}x${canvas.height}` })
+  window.api?.sendOutputProbe?.(id, { ...stats, fps, hz: engine.displayHz, canvas: `${canvas.width}x${canvas.height}` })
 })
 
 // Tell main we are actually painting, so it can enter fullscreen safely
@@ -201,5 +211,5 @@ api.onOutputResolution((w: number, h: number) => {
   // the letterbox depends on the output aspect — recompute it
   window.dispatchEvent(new Event('resize'))
 })
-// Electron only: browser/OBS outputs keep the 60Hz default
+// Electron only: browser/OBS outputs time it themselves before starting (see above)
 window.api?.onOutputDisplayHz?.((hz: number) => engine.setDisplayHz(hz))
