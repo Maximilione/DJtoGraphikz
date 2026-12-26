@@ -208,7 +208,10 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   const from = app.indexOf('const dispatchCmd = useCallback(')
   const to = app.indexOf('\n  }, [engine, pushPhoneExt', from)
   assert.ok(from > 0 && to > from, 'dispatchCmd non trovata in App.tsx')
-  const js = (await transform(`function make() {${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
+  const vjFrom = app.indexOf('const captureVJ = useCallback('), vjTo = app.indexOf('\n  }, [toggleVJ, toggleVJHold])', vjFrom)
+  assert.ok(vjFrom > 0 && vjTo > vjFrom, 'captureVJ non trovata in App.tsx')
+  const js = (await transform(`function make() {${app.slice(vjFrom, vjTo)}\n  }, [])
+${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
   const mBundle = join(out, 'momentary.cjs')
   execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/momentary.ts'),
     '--bundle', '--format=cjs', '--platform=node', `--outfile=${mBundle}`], { cwd: REPO, stdio: 'pipe' })
@@ -217,22 +220,24 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
 
   /** App's dispatchCmd over a fake engine; anything it does not need is a no-op */
   const rig = () => {
-    const s = { blackout: false, freeze: false, intensity: 0.2, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
+    const s = { blackout: false, freeze: false, intensity: 0.2, push: 0.4, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
     const timers = []
     const engine = {
       isBlackout: () => s.blackout, setBlackout: x => { s.blackout = x },
       setFreeze: x => { s.freeze = x },
       getIntensity: () => s.intensity, setIntensity: x => { s.intensity = x },
+      getCamera: () => ({ push: s.push }), setCamera: c => { s.push = c.push },
       getBeatRoll: () => s.roll, setBeatRoll: x => { s.roll = x },
       isPostActive: id => s.posts.has(id), togglePost: id => { s.posts.has(id) ? s.posts.delete(id) : s.posts.add(id) },
       getPostChain: () => [...s.posts].map(id => ({ id, amount: 1 })), batch: f => f(),
       createPreset: () => s.look, applyPreset: p => { s.look = p },
     }
     const known = {
-      engine, sanitizeCmd, remoteHoldKey, momentary, postUndo, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
+      engine, engineRef: { current: engine }, sanitizeCmd, remoteHoldKey, momentary, postUndo, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
       blackoutRef: { current: false }, frozenRef: { current: false }, intensityRef: { current: 0.2 },
       vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
-      toggleVJ: on => { s.vj = on; if (!on) s.held = false }, toggleVJHold: h => { s.held = h },
+      // as the real one: off gives back the user's Intensity and push, on without TIENI takes the phase's
+      toggleVJ: on => { s.vj = on; if (!on) { s.held = false; s.intensity = 0.1; s.push = 0 } else if (!s.held) { s.intensity = 0.35; s.push = 0.9 } }, toggleVJHold: h => { s.held = h },
       getLook: i => i === 9 ? null : ({ preset: 'richiamato' }), useCallback: f => f,
       EXT_STABLE: new Set(), cmdToastLabel: () => '',
       setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,

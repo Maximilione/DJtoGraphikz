@@ -1119,18 +1119,33 @@ export function App() {
     setVjHeld(held)
   }, [])
 
+  // Call it before toggleVJ(false), which spends all of this: what puts the
+  // Auto VJ back as it was, for a held key or pad that gets released. Undefined
+  // if it was off. TIENI goes on first: enabled without it, the Auto VJ writes
+  // the phase's Intensity and camera push over the ones being held.
+  const captureVJ = useCallback(() => {
+    const vj = vjRef.current, eng = engineRef.current
+    if (!vj.isEnabled()) return undefined
+    const held = vj.isHeld(), intensity = eng?.getIntensity() ?? 0, push = eng?.getCamera().push ?? 0
+    return () => {
+      if (vj.isEnabled()) return
+      if (held) toggleVJHold(true)
+      toggleVJ(true)
+      if (held && eng) { eng.setIntensity(intensity); setIntensity(intensity); eng.setCamera({ push }) }
+    }
+  }, [toggleVJ, toggleVJHold])
+
   // A pick from the Pro grid or a Look Bank click takes over from the Auto VJ,
   // as 1-0, the phone, MIDI and the Simple grid already did: otherwise the
   // next scene replaced it and the click looked broken.
   // Returns what puts it back, for a held look that gets released.
   const onManual = useCallback(() => {
-    if (!vjRef.current.isEnabled()) return undefined
-    const heldWas = vjRef.current.isHeld()
-    const restore = () => { toggleVJ(true); if (heldWas) toggleVJHold(true) }
+    const restore = captureVJ()
+    if (!restore) return undefined
     toggleVJ(false)
     pushToast('Auto VJ spento: scelta manuale', 'vj-manual', { label: 'Riattiva', fn: restore })
     return restore
-  }, [toggleVJ, toggleVJHold])
+  }, [toggleVJ, captureVJ])
 
   // The genre is not saved: at every start the Auto VJ is on its default
   // (hard-tekno) and nobody chose it. The tempo search stays on its neutral
@@ -1190,7 +1205,7 @@ export function App() {
   // survives a double P (the reflex in a panic), or the second one would
   // save the clean state and there would be nothing to go back to.
   const panicUndo = useRef<{
-    at: number; preset: Preset; vj: boolean; held: boolean; intensity: number; roll: number
+    at: number; preset: Preset; vj: boolean; held: boolean; intensity: number; push: number; roll: number
     brightness: number; blackout: boolean; frozen: boolean
     seq: { list: Sequence; step: number } | null
     /** Intensity and push the user had before the Auto VJ: toggleVJ(false) spends them */
@@ -1207,7 +1222,7 @@ export function App() {
       panicUndo.current = {
         at: now, preset: engine.createPreset('prima del panic'),
         vj: vjRef.current.isEnabled(), held: vjRef.current.isHeld(),
-        intensity: intensityRef.current, roll: engine.getBeatRoll() as 0 | 4 | 8 | 16,
+        intensity: intensityRef.current, push: engine.getCamera().push, roll: engine.getBeatRoll() as 0 | 4 | 8 | 16,
         brightness: engine.getBrightness(), blackout: engine.isBlackout(), frozen: engine.isFrozen(),
         seq: s.playing && s.playingSeq ? { list: s.playingSeq, step: s.stepIndex } : null,
         preDrive: preDriveRef.current,
@@ -1239,10 +1254,11 @@ export function App() {
         engine.setBlackout(u.blackout); setBlackout(u.blackout)
         engine.setFreeze(u.frozen); setFrozen(u.frozen)
         if (u.vj) {
+          if (u.held) toggleVJHold(true)   // before, as in captureVJ
           toggleVJ(true)
           // it has just taken the Auto VJ's own Intensity for the user's
           if (u.preDrive) preDriveRef.current = u.preDrive
-          if (u.held) toggleVJHold(true)
+          if (u.held) engine.setCamera({ push: u.push })
         }
         if (u.seq) seqNow.current.start(u.seq.list, u.seq.step)
         panicUndo.current = null   // spent: a later P must snapshot afresh
@@ -1366,7 +1382,7 @@ export function App() {
           // the effect's name does not say that a custom shader was on top of it
           const custom = engine.isUsingCustomShader() ? engine.createPreset('prima') : null
           // "held = momentary, let go and it comes back": the Auto VJ too
-          const vjWas = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
+          const restoreVj = captureVJ()
           toggleVJ(false)
           pickEffect(engine, effect)
           momentary.press(k, () => {
@@ -1378,7 +1394,7 @@ export function App() {
               engine.applyPreset({ ...now, customShader, customParams, customImageInputs, customImagePaths,
                 effectParams: { ...now.effectParams, ...(params ? { __custom__: params } : {}) } })
             } else engine.setEffect(before)
-            if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
+            restoreVj?.()
           }, 'scene')
         }
       } else if (k in HOTKEY_POSTS) {
@@ -1411,7 +1427,7 @@ export function App() {
       window.removeEventListener('blur', onBlur)
       momentary.clear()
     }
-  }, [engine, toggleVJ, toggleVJHold, panic, tapBpm])
+  }, [engine, toggleVJ, captureVJ, panic, tapBpm])
 
   // Focus left on a clicked control made the hotkeys deaf: B after the master
   // fader did nothing, and Space re-pressed the BLACK or PANIC just clicked
@@ -1511,10 +1527,10 @@ export function App() {
       remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(key) }, REMOTE_HOLD_MAX_MS))
       if (cmd.type === 'look' && getLook(v)?.preset) {
         const before = engine.createPreset('prima del richiamo')
-        const vjWas = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
+        const restoreVj = captureVJ()
         momentary.press(key, () => {
           engine.applyPreset(before)
-          if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
+          restoreVj?.()
         }, 'scene')
       } else if (cmd.type === 'post') {
         const id = v as PostId
@@ -1557,10 +1573,9 @@ export function App() {
         case 'blackout': blackoutRef.current = !!v; setBlackout(!!v); engine.setBlackout(!!v); break
         case 'freeze': frozenRef.current = !!v; setFrozen(!!v); engine.setFreeze(!!v); break
         case 'autovj': {
-          const was = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
           // a look picked meanwhile may have switched it off already
-          restoreVj = () => { if (vjRef.current.isEnabled() !== was) { toggleVJ(was); if (was && heldWas) toggleVJHold(true) } }
-          toggleVJ(v === '__toggle__' ? !was : !!v)
+          restoreVj = captureVJ() ?? (() => { if (vjRef.current.isEnabled()) toggleVJ(false) })
+          toggleVJ(v === '__toggle__' ? !vjRef.current.isEnabled() : !!v)
           break
         }
         case 'genre': changeVJGenre(v); break
@@ -1585,8 +1600,7 @@ export function App() {
           // triggers in silence.
           const slot = getLook(v)
           if (!slot?.preset) break
-          const heldWas = vjRef.current.isHeld()
-          if (vjRef.current.isEnabled()) restoreVj = () => { toggleVJ(true); if (heldWas) toggleVJHold(true) }
+          restoreVj = captureVJ()
           toggleVJ(false)
           engine.applyPreset(slot.preset)
           break
@@ -1669,7 +1683,7 @@ export function App() {
     if (cmd.source && cmd.type !== 'lookSave') pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
     if (!EXT_STABLE.has(cmd.type)) pushPhoneExt()
     return restoreVj
-  }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, changeVJGenre, panic, tapBpm])
+  }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, captureVJ, changeVJGenre, panic, tapBpm])
 
   // The Auto VJ and a playlist would fight for the wall: the playlist wins,
   // when it starts and if the Auto VJ is turned on under it, from any surface.
@@ -1689,9 +1703,9 @@ export function App() {
     if (r) {
       if (r.vj) {
         if (r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
+        if (r.vj.held) toggleVJHold(true)   // before, as in captureVJ
         toggleVJ(true)
         if (r.vj.pre) preDriveRef.current = r.vj.pre
-        if (r.vj.held) toggleVJHold(true)
       }
       if (r.seq) seqNow.current.start(seqNow.current.sequences[r.seq.index], r.seq.step)
       const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout'].filter(Boolean)

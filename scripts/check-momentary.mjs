@@ -279,6 +279,41 @@ check('un post spento, tenuto e mollato, si spegne e lascia gli altri com\'erano
   assert.deepEqual(r.s.chain, [{ id: 'mirror', amount: 0.35 }])
 })
 
+{
+  const vjOut = await build({ entryPoints: [join(REPO, 'src/engine/AutoVJ.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
+  const { AutoVJ } = await import('data:text/javascript;base64,' + Buffer.from(vjOut.outputFiles[0].text).toString('base64'))
+  const vjRig = () => {
+    const vj = new AutoVJ()
+    const r = rig({ vjRef: { current: vj } })
+    vj.onDriveChange = d => { r.s.intensity = d.intensity; r.s.push = d.push }
+    r.toggleVJ(true)
+    return { ...r, vj }
+  }
+  const ways = {
+    'tasto 1-0': r => { r.down('3'); return () => r.up('3') },
+    'look del Look Bank': r => r.onManual(),
+  }
+  for (const [name, press] of Object.entries(ways)) {
+    check(`${name} con TIENI: al rilascio tornano Intensita' e spinta regolate a mano`, () => {
+      const r = vjRig()
+      r.toggleVJHold(true)
+      r.s.intensity = 0.6; r.s.push = 0.4
+      const release = press(r)
+      assert.deepEqual([r.vj.isEnabled(), r.s.intensity, r.s.push], [false, 0.2, 0.1])
+      release()
+      assert.deepEqual([r.vj.isEnabled(), r.vj.isHeld(), r.s.intensity, r.s.push], [true, true, 0.6, 0.4])
+      r.toggleVJ(false)   // and the user's own, from before the Auto VJ, are still there
+      assert.deepEqual([r.s.intensity, r.s.push], [0.2, 0.1])
+    })
+    check(`${name} senza TIENI: al rilascio l'Auto VJ riprende con i valori della fase`, () => {
+      const r = vjRig(), drive = r.vj.getDrive()
+      r.s.intensity = 0.6
+      press(r)()
+      assert.deepEqual([r.vj.isEnabled(), r.vj.isHeld(), r.s.intensity], [true, false, drive.intensity])
+    })
+  }
+}
+
 // The real hook, with a React that runs every effect once on given states
 // (sequences, playingSeq, stepIndex, playing: the order useState is called in).
 {
