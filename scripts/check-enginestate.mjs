@@ -430,6 +430,24 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     }
     eng.setDisplayHz(60); eng.setActivePosts([]); eng.setMotionBlur(0); eng.setEffect('tunnel', { immediate: true })
 
+    // --- deck A's speed and reactivity stay on deck A: B in full view keeps its clock and its audio
+    eng.setEffect('tunnel', { immediate: true }); eng.setDeckBEffect('plasma'); eng.setCrossfade(1)
+    eng.setParamValue('speed', 0); eng.setParamValue('reactivity', 0)
+    eng.renderFrame()
+    const uB = eng.deckBMaterial.uniforms, tB = uB.uTime.value, tA = eng.effectTime
+    run(1, () => eng.renderFrame())
+    ok(Math.abs(uB.uTime.value - tB - 1) < 0.02 && uB.uBass.value > 0.3, 'Velocita\\' e Reazione di A a 0: il deck B avanza di ' + (uB.uTime.value - tB).toFixed(2) + ' s in 1 s, uBass ' + uB.uBass.value.toFixed(2))
+    ok(eng.effectTime === tA && eng.mainMaterial.uniforms.uBass.value === 0, 'il deck A non segue piu\\' i suoi cursori: ' + (eng.effectTime - tA))
+    eng.setBeatRoll(4)
+    const r0 = eng.deckB.effectTime
+    run(1, () => eng.renderFrame())
+    ok(eng.deckB.effectTime - r0 < 0.13, 'beat-roll: il deck B non si ripete, ' + (eng.deckB.effectTime - r0))
+    eng.setBeatRoll(0)
+    out.applyRemoteState(eng.stateSnapshot())
+    packet({ effectTime: 500, effectTimeB: 900 }); out.renderFrame()
+    ok(Math.abs(out.deckBMaterial.uniforms.uTime.value - 900) < 0.3, 'uscita: l\\'orologio del deck B non arriva, ' + out.deckBMaterial.uniforms.uTime.value)
+    eng.setParamValue('speed', 1); eng.setParamValue('reactivity', 1); eng.setCrossfade(0)
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0

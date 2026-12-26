@@ -504,6 +504,9 @@ export interface GeometryEffect {
   }
 }
 
+/** Longest stall the clocks run through, seconds; past it they lose the rest */
+const MAX_CLOCK_DT = 2
+
 /** A rate param of one material: `acc` is its `<key>Clock` uniform, `rate` its plain `<key>` one */
 interface RateClock { def: EffectParam; acc: THREE.IUniform; rate: THREE.IUniform }
 
@@ -890,6 +893,11 @@ export class Engine {
   private rollEffectBase = 0
   private rollBeatBase = 0
   private audioScale = 1     // reactivity multiplier applied to audio uniforms
+  // Deck B's own: its effect at default speed and reactivity, whatever deck A's
+  // sliders do. asDeckB puts them in place of deck A's while B is drawn.
+  private deckB = { effectTime: 0, dTime: 0, audioScale: 1, pipesEpoch: NaN, pipesN: 0 }
+  private deckBSpeed = 1
+  private rollDeckBBase = 0
 
   /**
    * The Intensity macro, 0..1. Zero is neutral — the scene is exactly what was
@@ -1002,7 +1010,7 @@ export class Engine {
   // is not drawn (deck B faded out, anything but deck A under blackout or
   // freeze) does not advance; deck A always does, like uTime.
   private rateClocks = new WeakMap<Record<string, THREE.IUniform>, RateClock[]>()
-  private clockMark = { time: 0, beat: 0, bass: 0 }   // effectTime / beatClock / bassTime at the last frame
+  private clockMark = { time: 0, timeB: 0, beat: 0, bass: 0 }   // effectTime / beatClock / bassTime at the last frame
   private dTime = 0   // their advance this frame: negative when a beat roll rewinds,
   private dBeat = 0   // and in the output window it includes the control's corrections
   private dBass = 0   // bassTime's advance: 'bass' rate clocks (N2)
@@ -2827,6 +2835,7 @@ export class Engine {
       // on what the room was looking at
       this.rollWallStart = performance.now()
       this.rollEffectBase = this.effectTime
+      this.rollDeckBBase = this.deckB.effectTime
       this.rollBeatBase = this.beatClock
     }   // changing the division mid-roll keeps the same start
     this.rollDivision = division
@@ -2907,7 +2916,7 @@ export class Engine {
   // ---- Remote (output window) API ----
 
   /** Feed audio received over IPC. Beats are latched so each one is consumed exactly once. */
-  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; bassTime?: number; highTime?: number; rateClocks?: { fx: string; v: number[] }; rateClocksB?: { fx: string; v: number[] }; spectrum?: Uint8Array; roll?: boolean }) {
+  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; effectTimeB?: number; bassTime?: number; highTime?: number; rateClocks?: { fx: string; v: number[] }; rateClocksB?: { fx: string; v: number[] }; spectrum?: Uint8Array; roll?: boolean }) {
     this.smoothBass = data.bass || 0
     this.smoothMid = data.mid || 0
     this.smoothHigh = data.high || 0
@@ -2924,29 +2933,31 @@ export class Engine {
     // a phase that stands still (closed gate) stays still here too
     this.phaseLiveUntil = this.barPhase !== this.sentBarPhase ? performance.now() + 60 : 0
     this.sentBarPhase = this.barPhase
-    const local = { beat: this.beatClock, effect: this.effectTime, bass: this.bassTime, high: this.highTime }
+    const local = { beat: this.beatClock, effect: this.effectTime, effectB: this.deckB.effectTime, bass: this.bassTime, high: this.highTime }
     if (typeof data.beatClock === 'number') this.beatClock = data.beatClock
     if (data.spectrum && data.spectrum.length === this.spectrumPixels.length) {
       this.spectrumPixels.set(data.spectrum)
       if (this.spectrumTex) this.spectrumTex.needsUpdate = true
     }
     if (typeof data.effectTime === 'number') this.effectTime = data.effectTime
+    if (typeof data.effectTimeB === 'number') this.deckB.effectTime = data.effectTimeB
     if (typeof data.bassTime === 'number') this.bassTime = data.bassTime
     if (typeof data.highTime === 'number') this.highTime = data.highTime
     // Deck A's rate clocks, when they are for the effect this window is on.
     // The next frame adds the whole advance since the last one, and the part
     // up to this snapshot is already inside the control's value: take it out.
-    this.applyRateClockSnapshot(data.rateClocks, this.mainMaterial, this.usingCustom ? '__custom__' : this.currentEffect)
+    this.applyRateClockSnapshot(data.rateClocks, this.mainMaterial, this.usingCustom ? '__custom__' : this.currentEffect, this.clockDelta(this.effectTime, this.clockMark.time))
     // Deck B the same way: integrated alone, an output opened mid-show would
     // start it at 0 against the control's accumulated phase.
-    this.applyRateClockSnapshot(data.rateClocksB, this.deckBMaterial, this.deckBEffect)
+    this.applyRateClockSnapshot(data.rateClocksB, this.deckBMaterial, this.deckBEffect, this.clockDelta(this.deckB.effectTime, this.clockMark.timeB))
     // After the rate clocks, which need the values as sent: the next frame's
     // delta then carries this correction into them too. A beat roll jumps on
     // purpose and is taken as it comes, or the wall would lose the stutter.
     if (!data.roll) {
-      const since = Math.max(0, this.clock.getElapsedTime() - this.lastFrameTime)
+      const since = Math.max(0, Math.min(this.clock.getElapsedTime() - this.lastFrameTime, MAX_CLOCK_DT))
       this.beatClock = steerClock(local.beat, data.beatClock, since, this.remoteBpm / 60)
       this.effectTime = steerClock(local.effect, data.effectTime, since, this.effectSpeed)
+      this.deckB.effectTime = steerClock(local.effectB, data.effectTimeB, since, this.deckBSpeed)
       this.bassTime = steerClock(local.bass, data.bassTime, since, this.smoothBass)
       this.highTime = steerClock(local.high, data.highTime, since, this.smoothHigh)
     }
@@ -2954,10 +2965,9 @@ export class Engine {
     if (data.beatDetected) this.pendingBeat = true
   }
 
-  private applyRateClockSnapshot(rc: { fx: string; v: number[] } | undefined, mat: THREE.ShaderMaterial | null, fx: string) {
+  private applyRateClockSnapshot(rc: { fx: string; v: number[] } | undefined, mat: THREE.ShaderMaterial | null, fx: string, dT: number) {
     const list = rc && mat && rc.fx === fx && this.rateClocks.get(mat.uniforms)
     if (!rc || !list || list.length !== rc.v.length) return
-    const dT = this.clockDelta(this.effectTime, this.clockMark.time)
     const dB = this.clockDelta(this.beatClock, this.clockMark.beat)
     const dS = this.clockDelta(this.bassTime, this.clockMark.bass)
     for (let i = 0; i < list.length; i++) list[i].acc.value = stepRateClock(rc.v[i], list[i].def, list[i].rate.value, -dT, -dB, -dS)
@@ -3850,7 +3860,7 @@ export class Engine {
     const dt = Math.min(time - this.lastFrameTime, 0.25)
     // The clocks run through a stall of this window alone (a shader being compiled):
     // cut like the envelopes, the control's would come back late and pull the wall's back
-    const clockDt = Math.min(time - this.lastFrameTime, 2)
+    const clockDt = Math.min(time - this.lastFrameTime, MAX_CLOCK_DT)
     this.lastFrameTime = time
     const k = dt * 60   // frames at 60Hz: per-frame constants below are tuned for 60fps
 
@@ -3985,21 +3995,26 @@ export class Engine {
       else if (def.key === 'reactivity') this.audioScale = this.effParamValue(def)
     }
     this.effectSpeed = speed
+    this.deckBSpeed = this.ownParams(this.deckBEffect).find(d => d.key === 'speed')?.default ?? 1
     this.applyParams(this.mainMaterial)
     if (this.rollDivision > 0) {
       // division 4 = a quarter of a beat (a sixteenth note), 8 an eighth, 16 a sixteenth
       const loopSec = (60 / (bpm || 128)) / this.rollDivision
       const into = ((performance.now() - this.rollWallStart) / 1000) % loopSec
       this.effectTime = this.rollEffectBase + into * speed
+      this.deckB.effectTime = this.rollDeckBBase + into * this.deckBSpeed
       this.beatClock = this.rollBeatBase + into * ((bpm || 128) / 60)
     } else {
       this.effectTime += clockDt * speed
+      this.deckB.effectTime += clockDt * this.deckBSpeed
     }
     // Rate clocks follow what the two clocks did this frame, roll included
     this.dTime = this.clockDelta(this.effectTime, this.clockMark.time)
     this.dBeat = this.clockDelta(this.beatClock, this.clockMark.beat)
     this.dBass = this.clockDelta(this.bassTime, this.clockMark.bass)
+    this.deckB.dTime = this.clockDelta(this.deckB.effectTime, this.clockMark.timeB)
     this.clockMark.time = this.effectTime
+    this.clockMark.timeB = this.deckB.effectTime
     this.clockMark.beat = this.beatClock
     this.clockMark.bass = this.bassTime
 
@@ -4047,8 +4062,10 @@ export class Engine {
       && !(this.transitionProgress >= 0 && this.transitionOldMaterial) && !this.chains.get(this.mainMaterial)?.defs.some(p => !p.stateless)
 
     if (bOnly) {
-      this.applyEffectUniforms(this.deckBMaterial!, time)
-      this.renderEffect(this.deckBMaterial!, this.rtA)
+      this.asDeckB(() => {
+        this.applyEffectUniforms(this.deckBMaterial!, time)
+        this.renderEffect(this.deckBMaterial!, this.rtA)
+      })
     } else {
       // Deck A → rtA (simulation passes first, then the quad or the geometry)
       this.renderEffect(this.mainMaterial, this.rtA)
@@ -4082,8 +4099,10 @@ export class Engine {
       if (deckVideoTex && deckVideoTex === this.deckHapTex && this.hapBlitMaterial) this.renderPass(this.hapBlitMaterial, this.rtDeckB)
       else if (deckVideoTex) this.blit(deckVideoTex, this.rtDeckB)
       else if (!videoMode) {
-        this.applyEffectUniforms(this.deckBMaterial!, time)
-        this.renderEffect(this.deckBMaterial!, this.rtDeckB)
+        this.asDeckB(() => {
+          this.applyEffectUniforms(this.deckBMaterial!, time)
+          this.renderEffect(this.deckBMaterial!, this.rtDeckB)
+        })
       } else if (this.frameCounter - this.deckBLastFrame > 1) {
         // no clip frame yet and deck B was not on screen last frame: what the
         // target holds is not "the last frame" but an old one — black instead
@@ -4104,7 +4123,7 @@ export class Engine {
       du.uBlend.value = bi < MASK_FIRST ? bi : 0
       du.uMaskMode.value = bi < MASK_FIRST ? 0 : bi - MASK_FIRST + 1
       du.uMaskSoft.value = this.maskSoft
-      this.applyEffectUniforms(this.deckMixMaterial, time)   // uBass/uBeat/uResolution for the masks
+      this.asDeckB(() => this.applyEffectUniforms(this.deckMixMaterial, time))   // uBass/uBeat/uResolution for the masks
       this.renderPass(this.deckMixMaterial, alt)
       swap()
     }
@@ -4297,6 +4316,17 @@ export class Engine {
       if (def.key === 'speed' && !def.clock) continue
       const u = mat.uniforms[def.key]
       if (u) u.value = this.effParamValue(def)
+    }
+  }
+
+  /** Run `fn` on deck B's clock and audio scale instead of deck A's (and its own pipe count, latched per screen) */
+  private asDeckB(fn: () => void) {
+    const { effectTime, dTime, audioScale, pipesEpoch, pipesN } = this
+    Object.assign(this, this.deckB)
+    try { fn() } finally {
+      this.deckB.pipesEpoch = this.pipesEpoch
+      this.deckB.pipesN = this.pipesN
+      Object.assign(this, { effectTime, dTime, audioScale, pipesEpoch, pipesN })
     }
   }
 
@@ -4589,6 +4619,7 @@ export class Engine {
         // value is the authority, local accumulation just fills the gaps
         beatClock: this.beatClock,
         effectTime: this.effectTime,
+        effectTimeB: this.deckB.effectTime,
         bassTime: this.bassTime,
         highTime: this.highTime,
         // deck A's rate clocks, same rule: integrated in both windows, the
