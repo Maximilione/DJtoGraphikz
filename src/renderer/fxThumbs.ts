@@ -38,6 +38,7 @@ export function onThumbs(fn: () => void): () => void {
 function frameIsClean(engine: Engine): boolean {
   return !engine.isUsingCustomShader()
     && engine.getCrossfade() < 0.05 // deck B would pollute the shot
+    && !engine.isClipOnAir() // so would the Auto VJ's clip, with the fader still on A
     && !engine.isBlackout()
     && !engine.isFrozen()
     && !engine.isTransitioning() // two effects blended
@@ -86,7 +87,7 @@ export async function captureThumb(engine: Engine): Promise<void> {
 /**
  * Shared by EffectPanel and SimplePanel: re-renders the grid when a thumb is
  * saved, and schedules one capture ~1.5s after each effect change (later if the
- * transition is still running), once per effect per session.
+ * transition is still running or an Auto VJ clip is on top), once per effect per session.
  */
 export function useFxThumbs(engine: Engine | null, activeEffect: string): void {
   const [, force] = React.useState(0)
@@ -94,7 +95,7 @@ export function useFxThumbs(engine: Engine | null, activeEffect: string): void {
   React.useEffect(() => {
     if (!engine || capturedThisSession.has(activeEffect)) return
     const shoot = () => {
-      if (engine.isTransitioning()) t = setTimeout(shoot, 500)
+      if (engine.isTransitioning() || engine.isClipOnAir()) t = setTimeout(shoot, 500)
       else void captureThumb(engine)
     }
     let t = setTimeout(shoot, 1500)

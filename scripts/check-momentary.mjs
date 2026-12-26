@@ -246,11 +246,11 @@ const rig = (scope = {}) => {
     setPostAmount: (id, amount) => { s.chain[at(id)].amount = amount },
     movePost: (id, d) => { const i = at(id), j = i + d; if (j < 0 || j >= s.chain.length) return; const [p] = s.chain.splice(i, 1); s.chain.splice(j, 0, p) },
     getIntensity: () => s.intensity, setIntensity: v => { s.intensity = v },
-    getCamera: () => ({ push: s.push }), setCamera: c => { s.push = c.push },
+    getCamera: () => ({ push: s.push }), setCamera: c => { s.push = c.push }, getTransitionDuration: () => 0,
   }
   const known = {
     engine, engineRef: { current: engine }, momentary: m, postUndo, downAs: new Map(), useCallback: f => f,
-    preDriveRef: { current: null }, idleBeforeRef: { current: null }, vjRef: { current: { isEnabled: () => false, isHeld: () => false, setEnabled() {}, setHeld() {}, getGenre() {}, getPhase() {} } },
+    vjClips: { stop() {} }, preDriveRef: { current: null }, idleBeforeRef: { current: null }, vjRef: { current: { isEnabled: () => false, isHeld: () => false, setEnabled() {}, setHeld() {}, getGenre() {}, getPhase() {} } },
     HOTKEY_EFFECTS: ['a', 'b', 'tunnel'], HOTKEY_POSTS: { q: 'bloom', w: 'feedback' }, pickEffect: (e, id) => e.setEffect(id), window: {}, ...scope,
   }
   // `with` over a proxy: every other App identifier resolves to a no-op

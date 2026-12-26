@@ -6,7 +6,7 @@
  */
 import type { Engine, Preset } from '@engine/Engine'
 import { presetShapeOk } from '@engine/EffectParams'
-import { grabFrame } from './fxThumbs'
+import { getThumb, grabFrame } from './fxThumbs'
 import { readJson, readString, writeJson } from './storage'
 
 export interface SavedLook {
@@ -82,7 +82,10 @@ export function persistLooks(looks: (SavedLook | null)[]): boolean {
  */
 export async function makeThumb(engine: Engine): Promise<string> {
   try {
-    return (await grabFrame(engine, 160, 90, 0.7)) ?? ''
+    const shot = await grabFrame(engine, 160, 90, 0.7)
+    // the look does not hold the Auto VJ's clip: the effect's own picture instead, or none
+    if (engine.isClipOnAir()) return engine.isUsingCustomShader() ? '' : getThumb(engine.getCurrentEffect()) ?? ''
+    return shot ?? ''
   } catch {
     return ''
   }

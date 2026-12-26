@@ -23,6 +23,8 @@ const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
 import { captureThumb, getThumb } from ${JSON.stringify(join(REPO, 'src/renderer/fxThumbs'))}
+import { makeThumb } from ${JSON.stringify(join(REPO, 'src/renderer/looks'))}
+import { applyScene } from ${JSON.stringify(join(REPO, 'src/renderer/vjScene'))}
 import { MappingPanel } from ${JSON.stringify(join(REPO, 'src/renderer/components/MappingPanel/MappingPanel'))}
 import { createElement } from ${JSON.stringify(join(REPO, 'node_modules/react'))}
 import { createRoot } from ${JSON.stringify(join(REPO, 'node_modules/react-dom/client'))}
@@ -534,6 +536,76 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.applyPreset(old)
       ok(eng.getVideoDeck().enabled, 'un look vecchio, senza il campo, ha cambiato il deck B') }
 
+    // --- the Auto VJ's clip: pushes the mix to deck B, the user's fader and switch stay as they are
+    { const frame = eng.getWhiteTexture()
+      const wall: any = new Engine(mk(), { remote: true })
+      for (const e of [eng, wall]) e.tickDeckVideo = () => e.deckOnVideo() ? frame : null
+      const step = (e: any, fps: number, s: number) => { for (let i = 0; i < Math.round(fps * s); i++) e.stepClipShow(1 / fps) }
+      const near = (a: number, b: number) => Math.abs(a - b) < 0.01
+      eng.setVideoDeck({ enabled: false, clips: clipsOf(3), clip: 0 }); eng.setBlendMode('mix'); eng.setCrossfade(0.04)
+      wall.applyRemoteState(structuredClone(last)); eng.renderFrame(); wall.renderFrame()
+      const saved = () => JSON.stringify([eng.getCrossfade(), eng.getVideoDeck().enabled, eng.createPreset('x').crossfade, eng.createPreset('x').deckBVideo, last.crossfade, last.videoDeck.enabled])
+      const user = saved(), e0 = emits
+      eng.setClipShow(true, 2, 1)
+      eng.stepClipShow(1)
+      ok(eng.clipK === 0, 'clip non ancora pronta: la dissolvenza parte sul nero')
+      wall.applyRemoteState(structuredClone(last))
+      for (const e of [eng, wall]) e.clipFrame(128)
+      step(eng, 60, 1); step(wall, 30, 1)
+      ok(near(eng.clipK, 0.5) && near(wall.clipK, 0.5) && near(eng.deckMix(), 0.52), 'clip a meta\\' rampa: ' + eng.clipK + ' a 60 fps, ' + wall.clipK + ' a 30')
+      eng.renderFrame()
+      ok(eng.deckMixMaterial.uniforms.uMix.value > 0.5 && eng.getVideoDeck().clip === 1, 'la clip non arriva al mix')
+      ok(emits === e0 + 1, 'stati emessi per una rampa: ' + (emits - e0))
+      ok(saved() === user, 'la clip dell\\'Auto VJ e\\' entrata nei valori dell\\'utente: ' + saved())
+      const late: any = new Engine(mk(), { remote: true })
+      late.applyRemoteState(structuredClone(last))
+      ok(late.clipK === 1, 'uscita aperta a meta\\' clip: parte da ' + late.clipK)
+      step(eng, 60, 2)
+      const bar = eng.prevBarPhase, bars = eng.videoDeck
+      eng.videoDeck = { ...bars, enabled: true, barsPerClip: 1 }; eng.prevBarPhase = 0.99; eng.renderFrame()
+      ok(eng.videoDeck.clip === 1, 'le battute cambiano la clip scelta dall\\'Auto VJ')
+      eng.videoDeck = bars; eng.prevBarPhase = bar
+      eng.setClipShow(false, 0); eng.stepClipShow(0.016); eng.renderFrame()
+      ok(eng.clipK === 0 && !eng.deckOnVideo() && near(eng.deckMixMaterial.uniforms.uMix.value, 0.04), 'taglio: la clip resta sul muro')
+      wall.applyRemoteState(structuredClone(last)); wall.stepClipShow(0.016)
+      ok(wall.clipK === 0, 'taglio: la clip resta sul proiettore')
+      // --- no picture is taken with the clip on it, on the ramps either: the fader still says A
+      const shot = getThumb('tunnel')
+      eng.setClipShow(true, 0, 1); eng.clipFrame(128); eng.stepClipShow(0.016)
+      ok(eng.getCrossfade() < 0.05 && eng.isClipOnAir() && eng.getCurrentEffect() === 'tunnel', 'miniature: la clip di prova non copre l\\'effetto')
+      await captureThumb(eng)
+      ok(getThumb('tunnel') === shot, 'miniatura catturata con la clip dell\\'Auto VJ sopra')
+      ok(await makeThumb(eng) === (shot ?? ''), 'look salvato con la clip dell\\'Auto VJ nella miniatura')
+      eng.setClipShow(false, 60); eng.stepClipShow(0.016)
+      await captureThumb(eng)
+      ok(eng.isClipOnAir() && getThumb('tunnel') === shot, 'miniatura catturata mentre la clip esce')
+      eng.setClipShow(false, 0); eng.stepClipShow(0.016)
+      await captureThumb(eng)
+      ok(getThumb('tunnel') && getThumb('tunnel') !== shot, 'miniatura mai catturata a clip tolta')
+      ok((await makeThumb(eng)).startsWith('data:image/jpeg'), 'look senza miniatura a clip tolta')
+      // whoever puts a hand on the deck, or a look: off at once, nothing left lit
+      let hands = 0
+      eng.onDeckHand = () => { hands++ }
+      const plain = eng.createPreset('x')
+      const { crossfade: _c, ...oldLook } = plain; void _c
+      const doors: [string, () => void][] = [
+        ['crossfader', () => eng.setCrossfade(0)], ['fusione', () => eng.setBlendMode('mix')], ['deck B', () => eng.setVideoDeck({ clip: 0 })],
+        ['look', () => eng.applyPreset(plain)], ['look senza crossfader', () => eng.applyPreset(oldLook)], ['sessione', () => eng.applySettings(structuredClone(last))],
+      ]
+      for (const [name, act] of doors) {
+        eng.setClipShow(true, 0, 1); eng.clipFrame(128); eng.stepClipShow(0.016)
+        ok(eng.clipK === 1 && !eng.getVideoDeck().enabled, name + ': la clip non era accesa')
+        wall.applyRemoteState(structuredClone(last)); wall.clipFrame(128); wall.stepClipShow(0.016)
+        const h = hands; act()
+        wall.applyRemoteState(structuredClone(last))
+        ok(eng.clipK === 0 && eng.getClipShow() === null && !eng.deckOnVideo() && hands > h, name + ' a meta\\' clip: deck B ancora acceso')
+        ok(wall.clipK === 0 && !wall.deckOnVideo(), name + ' a meta\\' clip: proiettore ancora sulla clip')
+      }
+      eng.onDeckHand = null
+      eng.tickDeckVideo = () => null
+      eng.setVideoDeck({ enabled: true, clips: clipsOf(2) }); eng.setCrossfade(1)   // as the cases below expect it
+      late.dispose(); wall.dispose() }
+
     // --- a 16:9 clip on a portrait wall keeps its proportions: the sides are cropped, not squeezed in
     { const c = document.createElement('canvas'); c.width = 320; c.height = 180
       const x = c.getContext('2d')!; x.fillStyle = '#f00'; x.fillRect(0, 0, 320, 180); x.fillStyle = '#00f'; x.fillRect(0, 0, 80, 180)
@@ -934,6 +1006,18 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setParamValue('reactivity', 0.75)
     ok(uni(eng, 'reactivity') === 0.75, 'l\\'ingresso reactivity non arriva allo shader: ' + uni(eng, 'reactivity'))
 
+    // --- an Auto VJ scene with an imported shader: refused on a drop until compiled, left with the fade asked for
+    { const src = HEAD + 'uniform float giro; void main() { gl_FragColor = vec4(giro, 0.2, 0.1, 1.0); }'
+      const mine: any = { effect: 'plasma', phase: 'break', posts: [], shader: { frag: src, params: def1('giro', 0, 2, 0.5) }, params: { giro: { value: 1.5, source: 'none' } } }
+      eng.setEffect('tunnel', { immediate: true })
+      ok(!applyScene(eng, mine, { type: 'crossfade', seconds: 0 }) && !eng.isUsingCustomShader(), 'scena con shader mai compilato entrata sul drop')
+      ok(applyScene(eng, mine, { type: 'crossfade', seconds: 1 }) && eng.getCustomShaderSource() === src && eng.getParamState('giro').value === 1.5, 'scena con shader non applicata')
+      const stock: any = { effect: 'tunnel', phase: 'groove', posts: [] }   // the effect that was under the shader
+      applyScene(eng, stock, { type: 'crossfade', seconds: 1 })
+      ok(!eng.isUsingCustomShader() && eng.transitionProgress === 0 && eng.transitionLive.duration === 1 && eng.transitionOldMaterial?.uniforms.giro, 'dallo shader all\\'effetto senza la dissolvenza chiesta')
+      ok(applyScene(eng, mine, { type: 'crossfade', seconds: 0 }), 'shader gia\\' compilato rifiutato sul drop')
+      ok(!applyScene(eng, { ...mine, shader: { frag: 'void main() { rotto ' } }, { type: 'crossfade', seconds: 1 }) && eng.getCustomShaderSource() === src, 'shader rotto: la scena e\\' passata') }
+
     // --- names three.js declares on its own, defined again by an imported shader, buffer passes included
     const own = HEAD + 'vec3 cameraPosition = vec3(0.0); bool isOrthographic = false; float luminance(vec3 c) { return c.g; } mat3 viewMatrix(vec3 a) { return mat3(a, a, a); } void main() { gl_FragColor = vec4(luminance(vec3(0.0, 1.0, 0.0)) + cameraPosition.x + viewMatrix(vec3(0.0))[0].x); }'
     ok(eng.setCustomShader(own, []), 'shader con luminance() e cameraPosition rifiutato: ' + eng.getLastShaderError())
@@ -993,6 +1077,21 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.customImages.foto === files['/a'], 'l\\'immagine del look rilasciato resta su quello a cui si e\\' tornati')
     eng.applyPreset(withPic('/b')); eng.setCustomImage('foto', files['/c'], '/c'); await flush()
     ok(eng.customImages.foto === files['/c'], 'l\\'immagine del look scavalca quella scelta a mano dopo')
+    // --- an Auto VJ scene saved without a picture: not the one of the shader before, same input name
+    { const wall: any = new Engine(mk(), { remote: true })
+      const sync = async () => { wall.applyRemoteState(structuredClone(eng.stateSnapshot())); await sleep(60) }
+      const shown = (e: any) => [e.customImages.foto ?? '', e.mainMaterial.uniforms.foto.value === e.getWhiteTexture(), e.customTextures.foto !== undefined].join()
+      await sync()
+      ok(shown(wall) === files['/c'] + ',false,true', 'uscita senza l\\'immagine: ' + shown(wall))
+      const other = foto + ' // un altro', scene = (path: string) => { eng.batch(() => applyScene(eng, { effect: 'plasma', phase: 'groove', posts: [], shader: { frag: other, params: [], images: { foto: path } } }, { type: 'crossfade', seconds: 1 })) }
+      scene(''); await sync()
+      ok(eng.getCustomShaderSource() === other && shown(eng) === ',true,false', 'scena senza immagine: resta ' + shown(eng))
+      ok(shown(wall) === ',true,false', 'scena senza immagine, sul proiettore: resta ' + shown(wall))
+      scene('/a'); scene(''); await flush()
+      ok(shown(eng) === ',true,false', 'immagine chiesta dalla scena prima arrivata su quella che non ne ha')
+      scene('/b'); await flush(); await sync()
+      ok(shown(eng) === files['/b'] + ',false,true' && shown(wall) === shown(eng), 'scena con immagine: ' + shown(eng))
+      wall.dispose() }
     // the browser's load events, handed back in reverse order
     const listen = HTMLImageElement.prototype.addEventListener, late: (() => void)[] = []
     HTMLImageElement.prototype.addEventListener = function (this: any, type: string, fn: any, ...a: any[]) {

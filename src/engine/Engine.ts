@@ -392,6 +392,9 @@ export const DEFAULT_GRADE: Grade = { contrast: 1.05, saturation: 1.1, vignette:
 /** The sliders' ranges joined with what MIDI, OSC and the phone can send */
 const GRADE_RANGE: Record<keyof Grade, [number, number]> = { contrast: [0, 2], saturation: [0, 2], vignette: [0, 1.5], lift: [-0.5, 0.5], exposure: [0, 2] }
 
+/** `at` counts the requests: two in a row, sent as one state, are still told apart */
+export interface ClipShow { on: boolean; seconds: number; at: number }
+
 export interface EngineState {
   activeEffect: EffectId
   activePost: PostId[]
@@ -444,6 +447,8 @@ export interface EngineState {
   maskSoft?: number
   /** Deck B as a video playlist (Q4): the output mirrors clip + clipStartBeat */
   videoDeck?: VideoDeck
+  /** The Auto VJ showing a clip on top of the user's fader. For the outputs only: never saved, never restored */
+  clipShow?: ClipShow | null
   /** 3D model of the `mesh` effect: the output loads the same file from the library */
   meshModel?: { name: string; path: string } | null
   /** Pictures of the `imgbeat` effect (max 8): the output loads the same library files */
@@ -890,6 +895,12 @@ export class Engine {
   // Deck B as video (Q4). One <video> per window; the control decides the clip,
   // the output mirrors it from the snapshot and seeks to the beat grid.
   private videoDeck: VideoDeck = { ...VIDEO_DECK_DEFAULT }
+  // The Auto VJ's clip: a push of the mix towards deck B, on top of `crossfade`
+  // and `videoDeck.enabled`, which stay what the user set (looks, settings, undo).
+  private clipShow: ClipShow | null = null
+  private clipAt = 0
+  private clipK = 0            // 0 = the user's mix, 1 = the clip alone
+  private clipReady = false    // the current clip has a frame to show
   private meshModel: { name: string; path: string } | null = null
   private meshLoading = ''
   private meshShown: { name: string; path: string } | null = null   // the last model that loaded
@@ -2163,7 +2174,7 @@ export class Engine {
    * Is this very shader already on air? The header counts too: MIN, MAX and
    * DEFAULT are not in the GLSL, and two versions of a plugin can differ only there.
    */
-  private hasCustomShader(source: string, params?: EffectParam[]): boolean {
+  hasCustomShader(source: string, params?: EffectParam[]): boolean {
     return this.usingCustom && source === this.customShaderSource
       && (!params || JSON.stringify(textLabels(params)) === JSON.stringify(this.customParamDefs))
   }
@@ -2215,6 +2226,7 @@ export class Engine {
         return false
       }
 
+      this.compiled.add(fragSource)
       // Cancel any in-progress transition
       this.cancelCurrentTransition()
       this.perfCeil = 1   // a new effect: the ceiling the old one hit is not its own (see startTransition)
@@ -2419,17 +2431,31 @@ export class Engine {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping
       this.customTextures[name]?.dispose()
       this.customTextures[name] = tex
-      if (this.usingCustom) {
-        // a multi-pass custom shader reads the picture in its buffer passes too
-        const chain = this.chains.get(this.mainMaterial)
-        for (const m of chain?.materials ?? []) {
-          const cu = m.uniforms[name]
-          if (cu) cu.value = tex
-        }
-        const u = (this.mainMaterial as THREE.ShaderMaterial).uniforms[name]
-        if (u) u.value = tex
-      }
+      this.bindCustomImage(name, tex)
     })
+    this.emitState()
+  }
+
+  private bindCustomImage(name: string, tex: THREE.Texture) {
+    if (!this.usingCustom) return
+    // a multi-pass custom shader reads the picture in its buffer passes too
+    const chain = this.chains.get(this.mainMaterial)
+    for (const m of chain?.materials ?? []) {
+      const cu = m.uniforms[name]
+      if (cu) cu.value = tex
+    }
+    const u = (this.mainMaterial as THREE.ShaderMaterial).uniforms[name]
+    if (u) u.value = tex
+  }
+
+  /** Back to no picture: they are kept by input name, so another shader's would show */
+  private clearCustomImage(name: string) {
+    if (!(name in this.customImages)) return
+    delete this.customImages[name]
+    delete this.customImagePaths[name]
+    this.bindCustomImage(name, this.getWhiteTexture())
+    this.customTextures[name]?.dispose()
+    delete this.customTextures[name]
     this.emitState()
   }
 
@@ -2512,6 +2538,8 @@ export class Engine {
 
   isUsingCustomShader(): boolean { return this.usingCustom }
   getCustomShaderSource(): string { return this.usingCustom ? this.customShaderSource : '' }
+  /** Picture on air per image input, as a data URL */
+  getCustomImages(): Record<string, string> { return this.usingCustom ? this.customImages : {} }
   getCustomImageInputs(): string[] { return this.usingCustom ? this.customImageInputs : [] }
 
   /** An effect's own params; hasOwn, or an id like `constructor` reads a function off the table's prototype */
@@ -2700,7 +2728,57 @@ export class Engine {
   }
   getDeckBEffect(): EffectId { return this.deckBEffect }
 
+  /**
+   * The Auto VJ puts a clip on, or takes it off, in `seconds` (0 = cut). One
+   * state per ramp: every window runs it on its own clock.
+   */
+  setClipShow(on: boolean, seconds: number, clip?: number) {
+    if (clip !== undefined) this.videoDeck = this.patchedDeck({ clip })
+    this.clipShow = { on, seconds, at: ++this.clipAt }
+    this.clipReady = false
+    this.emitState()
+  }
+  getClipShow(): ClipShow | null { return this.clipShow }
+  /** The frame just drawn has the Auto VJ's clip on it, ramps included: the user's crossfader does not say so */
+  isClipOnAir(): boolean { return this.clipK > 0 }
+  /** A hand on the deck: the Auto VJ's clip goes at once. App sets it to tell the rule. */
+  public onDeckHand: (() => void) | null = null
+  private dropClipShow() {
+    if (this.remote) return   // an output only follows the snapshot
+    this.clipShow = null
+    this.clipK = 0
+    this.onDeckHand?.()
+  }
+  /** The fader the picture gets: the user's, pushed to B by the Auto VJ's clip */
+  private deckMix(): number { return this.crossfade + (1 - this.crossfade) * this.clipK }
+  private deckOnVideo(): boolean { return this.videoDeck.enabled || this.clipK > 0 || !!this.clipShow?.on }
+
+  private stepClipShow(dt: number) {
+    const show = this.clipShow
+    if (!show || this.clipK === (show.on ? 1 : 0)) return
+    if (show.on && this.clipK === 0 && !this.clipReady) return   // no black while the file opens
+    const step = show.seconds > 0 ? dt / show.seconds : 1
+    this.clipK = show.on ? Math.min(1, this.clipK + step) : Math.max(0, this.clipK - step)
+  }
+
+  private syncClipShow(next: ClipShow | null) {
+    const prev = this.clipShow
+    this.clipShow = next
+    // a window that just opened starts where the ramp ends
+    if (this.remoteStateCount === 1) this.clipK = next?.on ? 1 : 0
+    else if (!next || (next.on && prev?.on && next.at !== prev.at)) this.clipK = 0
+    if (next?.at !== prev?.at) this.clipReady = false
+  }
+
+  /** The current clip's frame, for the picture and for stepClipShow */
+  private clipFrame(bpm: number): THREE.Texture | null {
+    const tex = this.tickDeckVideo(bpm)
+    this.clipReady = !!tex
+    return tex
+  }
+
   setCrossfade(v: number) {
+    this.dropClipShow()
     this.crossfade = Math.max(0, Math.min(1, v))
     if (this.crossfade > 0 && !this.deckBMaterial) {
       this.deckBMaterial = this.createEffectMaterial(this.deckBEffect)
@@ -2711,6 +2789,7 @@ export class Engine {
 
   setBlendMode(mode: BlendMode) {
     if (!BLEND_MODES.includes(mode)) return   // stale id from a preset/remote/settings
+    this.dropClipShow()
     this.blendMode = mode; this.emitState()
   }
   getBlendMode(): BlendMode { return this.blendMode }
@@ -2845,13 +2924,18 @@ export class Engine {
    * A bare `clip` (UI jump) starts that clip now, on the current beat.
    */
   setVideoDeck(patch: Partial<VideoDeck>) {
+    this.dropClipShow()
+    this.videoDeck = this.patchedDeck(patch)
+    this.emitState()
+  }
+
+  private patchedDeck(patch: Partial<VideoDeck>): VideoDeck {
     if (patch.clip !== undefined && patch.clipStartBeat === undefined) patch = { ...patch, clipStartBeat: this.beatClock, bars: 0 }
     const next = clampClip({ ...this.videoDeck, ...patch })
     if (patch.clips) { this.deckClipErrors.clear(); this.deckNotHap.clear() }   // a changed list may fix the clip: report again, probe again
     if (patch.clips && this.deckHap?.status === 'not-hap') this.teardownDeckHap()
     if (next.clip !== this.videoDeck.clip || next.clipStartBeat !== this.videoDeck.clipStartBeat) this.deckVideoSeek = true
-    this.videoDeck = next
-    this.emitState()
+    return next
   }
 
   /** Native BPM defaults to the BPM playing now, so a clip added live runs at rate 1. */
@@ -2978,7 +3062,7 @@ export class Engine {
     // decode and an upload in both windows. Keep a slow refresh, never none: a hard
     // cut to B shows for a frame or two a picture at most 250 ms old.
     const now = performance.now()
-    if (this.crossfade > 0.001 || !hap.frame || now - this.deckHapShownAt >= 250) { this.deckHapShownAt = now; hap.show(want) }
+    if (this.deckMix() > 0.001 || !hap.frame || now - this.deckHapShownAt >= 250) { this.deckHapShownAt = now; hap.show(want) }
     this.uploadHapTexture(hap)
     return this.deckHapTex
   }
@@ -2997,7 +3081,7 @@ export class Engine {
    */
   private tickDeckVideo(bpm: number): THREE.Texture | null {
     const d = this.videoDeck
-    const clip = d.enabled ? d.clips[d.clip] : undefined
+    const clip = this.deckOnVideo() ? d.clips[d.clip] : undefined
     if (!clip) {
       if (this.deckVideo && this.deckVideoPath) { this.deckVideo.pause(); this.deckVideo.removeAttribute('src'); this.deckVideoPath = '' }
       if (this.deckSeq) { this.deckSeq.dispose(); this.deckSeq = null; this.deckSeqKey = '' }
@@ -3132,6 +3216,7 @@ export class Engine {
 
   /** applySettings's body: whoever calls it does the emit */
   private restoreSettings(state: Partial<EngineState>) {
+    this.dropClipShow()
     const duration = this.transitionDuration
     this.transitionDuration = 0 // switch instantly while restoring
     if (state.customShader) {
@@ -3265,6 +3350,7 @@ export class Engine {
         }
       }
       if (state.customImages) {
+        for (const n of Object.keys(this.customImages)) if (!(n in state.customImages)) this.clearCustomImage(n)
         for (const [n, d] of Object.entries(state.customImages)) {
           if (this.customImages[n] !== d) this.setCustomImage(n, d)
         }
@@ -3296,6 +3382,7 @@ export class Engine {
     if (state.blendMode && BLEND_MODES.includes(state.blendMode)) this.blendMode = state.blendMode
     if (typeof state.maskSoft === 'number') this.maskSoft = state.maskSoft
     if (state.videoDeck) this.syncDeckVideo(state.videoDeck)
+    this.syncClipShow(state.clipShow ?? null)
     if (state.meshModel !== undefined) this.loadMeshModel(state.meshModel).catch(() => { /* logged there */ })
     if (state.imgbeatImages) this.loadImgbeat(state.imgbeatImages)
     if (typeof state.brightness === 'number') this.brightness = state.brightness
@@ -3774,16 +3861,17 @@ export class Engine {
   /**
    * A look's pictures, read back from the library. Asynchronous: a picture that
    * lands after another shader, look or pick by hand is thrown away, not put on
-   * the wrong one.
+   * the wrong one. An empty path (an Auto VJ scene) means no picture there.
    */
-  private loadPresetImages(preset: Preset) {
+  loadPresetImages(preset: Pick<Preset, 'customShader' | 'customImagePaths'>) {
     const paths = preset.customImagePaths
     const shader = preset.customShader
     // a shader that did not compile left the old one up: its inputs are not this look's
     if (!paths || !this.readImage || !this.usingCustom || this.customShaderSource !== shader) return
-    const gen = this.presetGen
+    const gen = ++this.presetGen   // the Auto VJ comes here without a look
     for (const [name, path] of Object.entries(paths)) {
       if (typeof path !== 'string' || !this.customImageInputs.includes(name) || this.customImagePaths[name] === path) continue
+      if (!path) { this.clearCustomImage(name); continue }
       const before = this.customImages[name]
       this.readImage(path, name)
         .then(url => { if (gen === this.presetGen && this.customImages[name] === before && this.usingCustom && this.customShaderSource === shader) this.setCustomImage(name, url, path) })
@@ -3807,6 +3895,7 @@ export class Engine {
   /** applyPreset's body: whoever calls it does the emit */
   private recallPreset(preset: Preset, transition?: TransitionType) {
     this.presetGen++
+    this.dropClipShow()
     this.setActivePosts(Array.isArray(preset.post) ? preset.post : [], preset.postAmounts)
     // a look without colours (the bank keeps those, see presetShapeOk) leaves the palette alone
     if (Array.isArray(preset.colors) && preset.colors.length >= 3) {
@@ -3883,6 +3972,7 @@ export class Engine {
       blendMode: this.blendMode,
       maskSoft: this.maskSoft,
       videoDeck: this.videoDeck,
+      clipShow: this.clipShow,
       meshModel: this.meshModel,
       imgbeatImages: this.imgbeatImages,
       brightness: this.brightness,
@@ -4005,8 +4095,9 @@ export class Engine {
 
   /** What the GPU is drawing besides the main effect: a scale that did not fit under one load may fit under another */
   private perfLoad(): string {
-    return [this.deckBEffect, this.crossfade > 0.001, this.crossfade >= 0.999, this.postChain.map(p => p.id), this.motionBlur > 0,
-      this.videoDeck.enabled, this.outputWidth, this.outputHeight, this.sliceW, this.sliceH].join('|')
+    const mix = this.deckMix()
+    return [this.deckBEffect, mix > 0.001, mix >= 0.999, this.postChain.map(p => p.id), this.motionBlur > 0,
+      this.deckOnVideo(), this.outputWidth, this.outputHeight, this.sliceW, this.sliceH].join('|')
   }
 
   private updatePerfScale() {
@@ -4089,6 +4180,9 @@ export class Engine {
   private lastFrameAt = 0
   // Which effects this window has drawn (a slow imported shader: its source), the materials
   // still to be drawn, and the first draws being timed. Empty but for the first set once the show runs.
+  private compiled = new Set<string>()
+  /** This imported shader was already on air in this session: bringing it back does not stall a drop */
+  wasCompiled(source: string): boolean { return this.compiled.has(source) }
   private drawnOnce = new Set<string>()
   private neverDrawn = new Map<THREE.ShaderMaterial, string>()
   private firstDraws: { id: string; ms: number; gap: number; at: number; frame: number }[] = []
@@ -4293,7 +4387,8 @@ export class Engine {
     if (this.phantomOnAir()) this.beatClock = Math.min(this.beatClock, this.rollBeatEnd)
 
     // Deck B video: change clip on the bar, every N bars (control decides, output mirrors)
-    if (!this.remote && this.videoDeck.enabled && barWrapped(this.prevBarPhase, this.barPhase)) {
+    // Not under the Auto VJ: its clip stays the one it chose.
+    if (!this.remote && this.videoDeck.enabled && !this.clipShow?.on && barWrapped(this.prevBarPhase, this.barPhase)) {
       const next = onBar(this.videoDeck, this.beatClock)
       if (next.clipStartBeat !== this.videoDeck.clipStartBeat) { this.videoDeck = next; this.deckVideoSeek = true; this.emitState() }
       else this.videoDeck = next
@@ -4304,6 +4399,7 @@ export class Engine {
     for (const fn of this.audioFrameListeners) {
       fn(beatDetected, this.smoothEnergy, this.smoothBass, this.barPhase, this.bassRaw, this.energyRaw, this.key)
     }
+    this.stepClipShow(dt)   // after them: a drop takes the clip off on the frame of its cut
     // after the listeners: App has just pushed this frame's phase
     if (!this.remote) {
       const a = this.audioAnalyzer
@@ -4403,7 +4499,7 @@ export class Engine {
       // not start fading from the old one on the drop. (Frozen, the fade waits:
       // it leaves from the frame the room is looking at.)
       if (!this.frozen) this.advanceTransition(dt)
-      this.tickDeckVideo(bpm)   // the bars go on in the dark: the clip due must be loaded when the light returns
+      this.clipFrame(bpm)   // the bars go on in the dark: the clip due must be loaded when the light returns
       this.renderBlack(beatDetected)
       this.syncAudioToOutput(bpm, beatDetected)
       return
@@ -4411,7 +4507,7 @@ export class Engine {
 
     // Frozen: keep showing the captured frame, skip the whole pipeline
     if (this.frozen && !this.freezeRequested) {
-      this.tickDeckVideo(bpm)
+      this.clipFrame(bpm)
       // deck B is still what the room is looking at: a release right after a clip change holds it, no black
       if (this.frameCounter - this.deckBLastFrame === 1) this.deckBLastFrame = this.frameCounter
       if (this.frameCounter - this.bOnlyLastFrame === 1) this.bOnlyLastFrame = this.frameCounter
@@ -4437,8 +4533,9 @@ export class Engine {
     // A deck A with simulation chains keeps running: skipped, it would hold
     // its last state and jump when the fader comes back. Passes without memory
     // (stateless) have nothing to keep, and are skipped like a plain effect.
-    const videoMode = this.videoDeck.enabled && this.videoDeck.clips.length > 0
-    const bOnly = this.crossfade >= 0.999 && this.blendMode === 'mix' && !!this.deckBMaterial && !videoMode
+    const mix = this.deckMix()
+    const videoMode = this.deckOnVideo() && this.videoDeck.clips.length > 0
+    const bOnly = mix >= 0.999 && this.blendMode === 'mix' && !!this.deckBMaterial && !videoMode
       && !(this.transitionProgress >= 0 && this.transitionOldMaterial) && !this.chains.get(this.mainMaterial)?.defs.some(p => !p.stateless)
 
     if (bOnly) {
@@ -4475,8 +4572,8 @@ export class Engine {
     // target, so blends and masks see no difference between effect and video.
     // Out of video mode it also runs while a clip is still loaded, fader on A
     // included: tickDeckVideo is what stops it, or it decodes unseen for hours.
-    const deckVideoTex = (this.crossfade > 0.001 || videoMode || this.deckVideoPath || this.deckSeq || this.deckHap) ? this.tickDeckVideo(bpm) : null
-    if (!bOnly && this.crossfade > 0.001 && (this.deckBMaterial || videoMode)) {
+    const deckVideoTex = (mix > 0.001 || videoMode || this.deckVideoPath || this.deckSeq || this.deckHap) ? this.clipFrame(bpm) : null
+    if (!bOnly && mix > 0.001 && (this.deckBMaterial || videoMode)) {
       // Only a HAP clip has a transparency of its own: effects write any alpha, and
       // the clear below is meant black. Holding the last frame holds its flag too.
       const du = this.deckMixMaterial.uniforms
@@ -4508,7 +4605,7 @@ export class Engine {
 
       du.tDeckA.value = cur.texture
       du.tDeckB.value = this.rtDeckB.texture
-      du.uMix.value = this.crossfade
+      du.uMix.value = mix
       const bi = Math.max(0, BLEND_MODES.indexOf(this.blendMode))
       du.uBlend.value = bi < MASK_FIRST ? bi : 0
       du.uMaskMode.value = bi < MASK_FIRST ? 0 : bi - MASK_FIRST + 1
