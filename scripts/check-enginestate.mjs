@@ -1053,6 +1053,45 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     skew += 1000; eng.renderFrame()
     ok(eng.effectTime - t1 > 0.99 && eng.beatClock - b1 > 1.9, 'console ferma 1 s: uTime avanza di ' + (eng.effectTime - t1).toFixed(2) + ' s, il beat di ' + (eng.beatClock - b1).toFixed(2))
 
+    // --- the first draw of an effect: one line in the log when it is slow, none when it is not. Clock by hand: it only moves where the test says
+    { const now = performance.now, api = window.api, lines: string[] = [], validate = eng.validateMaterial, drawFx = eng.drawEffect
+      let t = now(), cost = 0
+      performance.now = () => t
+      window.api = { ...api, logToFile: (tag: string, m: string) => lines.push(tag + ' ' + m) }
+      const said = () => lines.splice(0).join(' | ')
+      const run = (e: any, gaps: number[]) => { for (const g of gaps) { t += g; e.rafDriven = true; e.renderFrame() } }
+      eng.validateMaterial = function (m: any) { t += cost; return validate.call(this, m) }
+      eng.drawEffect = function (m: any, rt: any) { t += cost; cost = 0; return drawFx.call(this, m, rt) }
+      const src = (c: string) => '//!DJG_BUFFER A\\nvoid main() { gl_FragColor = vec4(' + c + '); }'
+      try {
+        eng.setActivePosts([]); eng.setCrossfade(0); run(eng, [16, 16, 16]); lines.length = 0
+        cost = 30   // two passes of 30 ms: over the threshold only together
+        eng.setCustomShader(src('0.1'), []); cost = 0; run(eng, [16, 16, 16])
+        let l = said()
+        ok(l === 'firstdraw [FirstDraw] custom 60 ms, console', 'shader importato pesante: ' + l)
+        cost = 30; eng.setCustomShader(src('0.1'), [])
+        cost = 10; eng.setCustomShader(src('0.2'), []); cost = 0; run(eng, [16, 16, 16])
+        l = said(); ok(!l, 'shader ricaricato o leggero: ' + l)
+        const show = (e: any, id: string, js: number, gaps: number[]) => {
+          e.drawnOnce.delete(id); e.setEffect(id, { immediate: true }); cost = js; run(e, gaps); return said() }
+        eng.setTransitionDuration(0)
+        l = show(eng, 'plasma', 5, [16, 16, 16, 200]); ok(!l, 'effetto leggero: ' + l)
+        l = show(eng, 'waves', 80, [16, 16, 16]); ok(l.startsWith('firstdraw [FirstDraw] waves 80 ms') && !l.includes('|'), 'primo disegno lento: ' + l)
+        l = show(eng, 'rings', 5, [16, 16, 120, 16]); ok(l === 'firstdraw [FirstDraw] rings 5 ms, fotogramma più lungo 120 ms, console', 'GPU in ritardo: ' + l)
+        eng.setEffect('plasma', { immediate: true }); eng.setEffect('rings', { immediate: true }); cost = 80; run(eng, [16, 200, 16])
+        l = said(); ok(!l, 'secondo disegno dello stesso effetto: ' + l)
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+        l = show(eng, 'moire', 80, [16, 200, 16]); ok(!l, 'finestra nascosta: ' + l)
+        delete (document as any).hidden
+        ok(!eng.firstDraws.length && !eng.neverDrawn.size, 'dopo il terzo fotogramma resta da misurare ' + eng.firstDraws.length + ', da disegnare ' + eng.neverDrawn.size)
+        out.drawEffect = eng.drawEffect
+        out.setBlackout(false); l = show(out, 'moire', 80, [16, 16, 16]); ok(l.startsWith('output/firstdraw ') && l.endsWith(', uscita'), 'uscita: ' + l)
+        delete out.drawEffect
+      } finally {
+        delete eng.validateMaterial; delete eng.drawEffect; window.api = api
+        skew = t - realNow(); performance.now = () => realNow() + skew
+      } }
+
     // --- 30 Hz display: what has a memory runs two steps a frame, so trails and simulations keep their 60 Hz speed
     const steps30 = (id: string, isf = false) => {
       eng.setEffect(id, { immediate: true })

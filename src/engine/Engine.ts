@@ -534,6 +534,9 @@ export interface GeometryEffect {
 /** With the stack: the log file gets console arguments as text, and an Error is only its message there */
 const errorText = (e: unknown) => e instanceof Error ? e.stack ?? e.message : String(e)
 
+/** A first draw past this, ms, is a hitch the room can see: one line in the log */
+const SLOW_FIRST_DRAW = 50
+
 /** Longest stall the clocks run through, seconds; past it they lose the rest */
 const MAX_CLOCK_DT = 2
 
@@ -1607,6 +1610,7 @@ export class Engine {
         uniforms,
       })
     }
+    if (!this.drawnOnce.has(id)) this.neverDrawn.set(mat, id)
     if (passes.length) {
       this.chains.set(mat, this.createPassChain(passes, (b, size) => this.effectUniforms(id, b, size)))
     }
@@ -1737,6 +1741,7 @@ export class Engine {
   /** Dispose an effect material together with the simulation buffers it owns */
   private disposeEffectMaterial(mat: THREE.ShaderMaterial | null) {
     if (!mat) return
+    this.neverDrawn.delete(mat)
     const chain = this.chains.get(mat)
     if (chain) {
       for (const m of chain.materials) m.dispose()
@@ -2178,8 +2183,11 @@ export class Engine {
         m.defines = Object.fromEntries(own.map(n => [n, 'djg_' + n]))
         m.fragmentShader = own.map(n => `#undef ${n}\n`).join('') + m.fragmentShader
       }
+      const t0 = performance.now()
       this.lastShaderError = this.validateMaterial(mat)
         || (chain ? chain.materials.map(m => this.validateMaterial(m)).find(e => e) ?? null : null)
+      const ms = performance.now() - t0
+      if (ms > SLOW_FIRST_DRAW && !this.drawnOnce.has(fragSource)) { this.drawnOnce.add(fragSource); this.logFirstDraw('custom', ms) }
       if (this.lastShaderError) {
         console.error('[Engine] Custom shader rejected:', this.lastShaderError)
         mat.dispose()
@@ -4056,6 +4064,11 @@ export class Engine {
   get displayHz(): number { return 1000 / this.framePeriodMs }
 
   private lastFrameAt = 0
+  // Which effects this window has drawn (a slow imported shader: its source), the materials
+  // still to be drawn, and the first draws being timed. Empty but for the first set once the show runs.
+  private drawnOnce = new Set<string>()
+  private neverDrawn = new Map<THREE.ShaderMaterial, string>()
+  private firstDraws: { id: string; ms: number; gap: number; at: number; frame: number }[] = []
   private lastRafAt = 0
   private lastDrawnTs = 0
   private watchdogId = 0
@@ -4173,6 +4186,7 @@ export class Engine {
   private renderFrame() {
     this.frameCounter++
     this.lastFrameAt = performance.now()
+    if (this.firstDraws.length) this.watchFirstDraws()
     if (this.remote) { this.ensureRemoteSize(); this.followFreeze() }
     // blackout and freeze skip the pipeline: their empty frames read as headroom
     // and the scale climbed for a load that is not there. Clearing perfLastNow
@@ -4740,6 +4754,43 @@ export class Engine {
    * effect during a transition.
    */
   private renderEffect(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget) {
+    const first = this.neverDrawn.size > 0 ? this.neverDrawn.get(mat) : undefined
+    if (first === undefined) return this.drawEffect(mat, target)
+    this.neverDrawn.delete(mat)
+    const t0 = performance.now()
+    this.drawEffect(mat, target)
+    if (this.drawnOnce.has(first)) return   // the other deck drew it before
+    this.drawnOnce.add(first)
+    if (this.drawIsTimed()) this.firstDraws.push({ id: first, ms: performance.now() - t0, gap: 0, at: this.lastFrameAt, frame: this.frameCounter })
+  }
+
+  /** Only a window on screen, on its own rAF and with a live context says anything about the GPU */
+  private drawIsTimed(): boolean { return this.rafDriven && !document.hidden && !this.isContextLost() }
+
+  /**
+   * Start of a frame: the two after a first draw tell what the GPU did after the
+   * JS returned (no gl.finish here: the measure must not cost what it measures).
+   */
+  private watchFirstDraws() {
+    const timed = this.drawIsTimed()
+    this.firstDraws = this.firstDraws.filter(d => {
+      if (!timed) return false
+      d.gap = Math.max(d.gap, this.lastFrameAt - d.at)
+      d.at = this.lastFrameAt
+      if (this.frameCounter - d.frame < 2) return true
+      if (Math.max(d.ms, d.gap) > SLOW_FIRST_DRAW) this.logFirstDraw(d.id, d.ms, d.gap)
+      return false
+    })
+  }
+
+  private logFirstDraw(id: string, ms: number, gap?: number) {
+    try {
+      window.api?.logToFile?.(this.remote ? 'output/firstdraw' : 'firstdraw',
+        `[FirstDraw] ${id} ${Math.round(ms)} ms${gap === undefined ? '' : `, fotogramma più lungo ${Math.round(gap)} ms`}, ${this.remote ? 'uscita' : 'console'}`)
+    } catch { /* no bridge */ }
+  }
+
+  private drawEffect(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget) {
     this.runChain(mat)
     const geo = this.geometries.get(mat)
     this.renderer.setRenderTarget(target)
