@@ -664,6 +664,23 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
     await act(() => { rows[0].onDragStart(); rows[2].onDrop({ preventDefault() {} }) })
     assert.deepEqual([names().join(''), open()], ['bca', 0], 'trascinamento')
   })
+  await group('Annulla dell’editor', async () => {
+    const three = () => mount([seq('A', ['a']), seq('B', ['b']), seq('C', ['c'])])
+    await three()
+    await click("Apri nell'editor", 1); skip += 2000; await click("Apri nell'editor", 2)
+    const undo = all(p => p.children === 'Annulla').at(-1)
+    await click('Elimina la scaletta', 1)
+    await act(() => undo.onClick())
+    await click('Salva la scaletta')
+    assert.deepEqual(onDisk(), ['a', 'c', 'b'], 'B torna come nuova, C resta')
+    skip += 2000
+    await three()
+    await click("Apri nell'editor"); await rename('mio')
+    await click("Apri nell'editor"); await click("Apri nell'editor")
+    assert.deepEqual(names(), ['a'])
+    await act(() => all(p => p.children === 'Annulla').at(-1).onClick())
+    assert.deepEqual(names(), ['mio'], 'due matite sulla stessa riga: le modifiche tornano')
+  })
   root.unmount(); await tick()
   Date.now = now; globalThis.setTimeout = later
   assert.deepEqual(errors, [])

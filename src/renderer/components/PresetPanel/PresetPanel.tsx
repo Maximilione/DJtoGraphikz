@@ -348,10 +348,11 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
 
   // Svuota and ✎ threw a whole draft away with one click, next to 'Salva come nuova'
   const offerDraftUndo = useCallback(() => {
-    const prev = draft, idx = editingIndex
+    // the playlist, not its index: one deleted meanwhile shifts the others
+    const prev = draft, src = sequences[editingIndex]
     if (prev.steps.length === 0) return
-    pushToast('Editor sostituito', 'seq-draft', { label: 'Annulla', fn: () => { stepsMoved(); setDraft(prev); setEditingIndex(idx < sequencesRef.current.length ? idx : -1) } })
-  }, [draft, editingIndex, stepsMoved])
+    pushToast('Editor sostituito', 'seq-draft', { label: 'Annulla', fn: () => { stepsMoved(); setDraft(prev); setEditingIndex(src ? sequencesRef.current.indexOf(src) : -1) } })
+  }, [draft, editingIndex, sequences, stepsMoved])
 
   const newDraft = useCallback(() => {
     stepsMoved()
@@ -360,13 +361,16 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
     setEditingIndex(-1)
   }, [stepsMoved, offerDraftUndo])
 
+  // the draft as ✎ opened it: a second press must not offer back an untouched one
+  // in place of the edits the first press replaced
+  const openedRef = useRef<Sequence | null>(null)
   /** Open a saved sequence in the editor — the whole point of this rewrite */
   const editSequence = useCallback((i: number) => {
     stepsMoved()
-    if (i !== editingIndex) offerDraftUndo()
-    setDraft(migrate(sequences[i]))
+    if (i !== editingIndex || draft !== openedRef.current) offerDraftUndo()
+    setDraft(openedRef.current = migrate(sequences[i]))
     setEditingIndex(i)
-  }, [sequences, editingIndex, stepsMoved, offerDraftUndo])
+  }, [sequences, draft, editingIndex, stepsMoved, offerDraftUndo])
 
   const saveDraft = useCallback((asNew = false) => {
     const name = draft.name.trim()
