@@ -194,6 +194,14 @@ check('scintille sugli hat: l`argomento di sin() resta piccolo a ogni durata', (
   }
 })
 
+check('macromosh e scanlines: stesso disegno a ogni risoluzione', () => {
+  const at = y => ({ uResolution: { y }, uLineBoost: 0.5 })
+  const bs = formula('macromosh', /\n  bs = ([^;]+);/), base = formula('scanlines', /float period = ([^;]+);/), k = formula('scanlines', /period \*= ([^;]+);/)
+  const blocks = y => y / bs({ ...at(y), ps: y / 1080, bs: 20 * 1.1 }), rows = y => y / (base(at(y)) * k(at(y)))
+  for (const y of [2160, 1944, 972]) near(blocks(y), blocks(1080), `file di blocchi a ${y}`)
+  for (const y of [2160, 1944]) near(rows(y), rows(1080), `righe a ${y}`)
+})
+
 // ---- uBeatClock on the kick ----
 const wrap = d => d - Math.round(d)
 
