@@ -150,6 +150,20 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.transitionProgress > 0.2 && eng.transitionProgress < 0.7, 'durata letta dal vivo: progress ' + eng.transitionProgress)
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
 
+    // --- interrupted transition: the side that weighs more stays on the wall, the one just dropped does not flash up
+    eng.setTransitionDuration(3)
+    eng.setEffect('plasma')
+    await sleep(300)
+    { const a = eng.transitionOldMaterial
+      eng.setEffect('rings')
+      ok(a && eng.transitionOldMaterial === a && eng.transitionProgress === 0 && last.transition?.fromEffect === 'tunnel', 'transizione interrotta all\\'inizio: il muro salta sull\\'effetto scartato')
+      eng.transitionProgress = 0.7
+      const b = eng.mainMaterial
+      eng.setEffect('plasma')
+      ok(eng.transitionOldMaterial === b && last.transition?.fromEffect === 'rings', 'transizione interrotta oltre la meta\\': deve uscire l\\'effetto entrato') }
+    eng.setTransitionDuration(0); eng.setEffect('tunnel')
+    ok(!eng.transitionOldMaterial && eng.transitionProgress === -1, 'taglio secco a transizione in corso: resta l\\'effetto uscente')
+
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)
     eng.setEffect('rings')

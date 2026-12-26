@@ -1849,8 +1849,7 @@ export class Engine {
   }
 
   private startTransition(id: EffectId) {
-    // Always cancel existing transition first
-    this.cancelCurrentTransition()
+    this.transitionPending = null
 
     // perfScale is global, not per-effect: a heavy effect can crash it to 30%
     // and the slow climb-back (updatePerfScale) leaves the NEXT effect stuck
@@ -1867,11 +1866,10 @@ export class Engine {
     // Built before anything below changes: if it throws, currentEffect and
     // mainMaterial still describe what is on screen.
     const next = this.createEffectMaterial(id)
-    const fromEffect = this.currentEffect
-    this.transitionFrom = fromEffect
 
     if (this.transitionDuration <= 0 || id === this.currentEffect) {
       // Instant switch
+      this.cancelCurrentTransition()
       this.currentEffect = id
       this.disposeEffectMaterial(this.mainMaterial)
       this.mainMaterial = next
@@ -1880,8 +1878,16 @@ export class Engine {
       return
     }
 
-    // Start transition: keep old material, create new
-    this.transitionOldMaterial = this.mainMaterial
+    // Start transition: keep old material, create new. Interrupting one that has
+    // not reached half way, the wall still shows mostly the effect it was leaving:
+    // that one stays the outgoing side, or the one just dropped flashed up whole.
+    if (this.transitionOldMaterial && this.transitionProgress < 0.5) {
+      this.disposeEffectMaterial(this.mainMaterial)
+    } else {
+      this.disposeEffectMaterial(this.transitionOldMaterial)
+      this.transitionOldMaterial = this.mainMaterial
+      this.transitionFrom = this.currentEffect
+    }
     this.mainMaterial = next
     this.quad.material = this.mainMaterial
     this.currentEffect = id
