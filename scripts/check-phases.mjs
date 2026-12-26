@@ -154,7 +154,8 @@ function onLibrary({ type, data }) {
   lib.bpm = Math.round(top.tempo)
   lib.confidence = top.count > 20 ? 0.8 : top.count / 25
 }
-tracker.tempoPrior = GENRE_CONFIGS[genre].preferredBpm
+// --tempoPrior 126: the app's own before a genre is picked
+tracker.tempoPrior = Number(opt('tempoPrior', GENRE_CONFIGS[genre].preferredBpm))
 const tempoLog = []
 let lockedAt = -1
 const bandHits = new BandHits()

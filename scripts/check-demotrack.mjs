@@ -64,19 +64,21 @@ const hook = await build({
   } }],
 })
 globalThis.toasts = []
-globalThis.localStorage = { getItem: () => JSON.stringify({ deviceId: 'mixer', label: 'Mixer' }), setItem() {}, removeItem() {} }
+globalThis.localStorage = { setItem() {}, removeItem() {} }
 const { demoRun } = await import('data:text/javascript;base64,' + Buffer.from(hook.outputFiles[0].text).toString('base64'))
-function rig({ input = null, fallbackFrom = null } = {}) {
+const SAVED = { deviceId: 'mixer', label: 'Mixer' }
+function rig({ input = null, fallbackFrom = null, stopped = !input, opening = undefined, saved = SAVED } = {}) {
+  localStorage.getItem = () => JSON.stringify(saved)
   const log = []
   let file = '', touches = 0
   const a = {
-    generation: 0, currentDeviceId: input, currentLabel: 'Default - Scheda', fallbackFrom, isRunning: !!input, time: 0, loop: true,
-    getStatus: () => a.isRunning ? 'running' : 'stopped', getSourceKind: () => file ? 'file' : 'device', getFileName: () => file,
+    choices: 0, currentDeviceId: input ?? opening, currentLabel: 'Default - Scheda', fallbackFrom, isRunning: !!input, time: 0, loop: true,
+    isUserStopped: () => stopped, getSourceKind: () => file ? 'file' : 'device', getFileName: () => file,
     getCurrentTime: () => a.time, getDuration: () => file ? 48 : 0, setLooping: on => { a.loop = on },
-    stop() { a.generation++; file = ''; a.isRunning = false; log.push('fermo') },
+    stop() { a.choices++; stopped = true; file = ''; a.isRunning = false; log.push('fermo') },
     async restore(id, label) { a.isRunning = true; log.push(`ingresso ${id} (${label})`) },
     async start() { a.isRunning = true; log.push('ingresso predefinito') },
-    play(name) { a.generation++; file = name; a.isRunning = true; a.time = 0 },
+    play(name) { a.choices++; stopped = false; file = name; a.isRunning = true; a.time = 0 },
   }
   const vj = { on: false, set(on) { touches++; vj.on = on; log.push(on ? 'VJ acceso' : 'VJ spento') } }
   const r = { log, a, vj, allowed: true, playing: [], load: async f => a.play(f.name) }
@@ -98,6 +100,14 @@ function rig({ input = null, fallbackFrom = null } = {}) {
   r = rig({ input: 'webcam', fallbackFrom: 'Mixer' }); await r.demo.start(r.load); r.demo.stop()
   assert.equal(r.log.at(-1), 'ingresso mixer (Mixer)', 'da un ripiego torna l\'ingresso scelto')
 
+  // an input still opening is not "no input": a slow card, or the launch still listing the inputs
+  for (const opts of [{ stopped: false }, { saved: { ...SAVED, running: true } }]) {
+    r = rig(opts); await r.demo.start(r.load); r.demo.stop()
+    assert.equal(r.log.at(-1), 'ingresso mixer (Mixer)', 'l\'ingresso che si stava aprendo torna')
+  }
+  r = rig({ stopped: false, opening: 'usb', saved: {} }); await r.demo.start(r.load); r.demo.stop()
+  assert.match(r.log.at(-1), /^ingresso usb/, 'aperto per la prima volta, non ancora salvato')
+
   r = rig(); await r.demo.start(r.load); r.vj.set(true); r.demo.stop()
   assert.equal(r.vj.on, true, 'un Auto VJ toccato resta acceso')
 
@@ -107,9 +117,9 @@ function rig({ input = null, fallbackFrom = null } = {}) {
   r = rig({ input: 'usb' }); await r.demo.start(async () => {})   // refused: loadFile says why, the analyser goes back by itself
   assert.deepEqual([r.log, r.playing, r.vj.on], [['VJ acceso', 'VJ spento'], [true, false], false])
 
-  for (const meanwhile of [r => r.a.play('mio.mp3'), r => { r.allowed = false }]) {
+  for (const meanwhile of [r => r.a.play('mio.mp3'), r => r.a.stop(), r => { r.allowed = false }]) {
     r = rig(); const made = r.demo.start(r.load); meanwhile(r); await made
-    assert.deepEqual([r.log, r.playing], [[], []], 'cambiato qualcosa mentre si preparava: non parte')
+    assert.deepEqual([r.log.filter(l => l !== 'fermo'), r.playing], [[], []], 'cambiato qualcosa mentre si preparava: non parte')
   }
   r = rig(); await r.demo.start(async f => { r.a.play(f.name); r.demo.stop() })
   assert.deepEqual([r.playing, r.vj.on, r.a.isRunning], [[true, false], false, false], 'Ferma mentre si apre')
@@ -121,12 +131,12 @@ function rig({ input = null, fallbackFrom = null } = {}) {
 const out = mkdtempSync(join(tmpdir(), 'djg-demotrack-'))
 const run = promisify(execFile)
 /** `lead`: seconds of silence before it — in the app the Auto VJ has been listening to nothing until the click */
-async function replay(genre, lead) {
-  const file = join(out, `${genre}-${lead}.wav`), csv = file + '.csv', cues = file + '.cues'
+async function replay(genre, lead, prior) {
+  const file = join(out, `${genre}-${lead}-${prior}.wav`), csv = file + '.csv', cues = file + '.cues'
   writeFileSync(file, await toWav(Float32Array.from({ length: lead * SR + pcm.length }, (_, i) => pcm[i - lead * SR] ?? 0), SR))
   writeFileSync(cues, `0:${lead + DEMO_CUES.break} break\n0:${lead + DEMO_CUES.drop} drop\n`)
   // a PATH with no ffmpeg on it: the WAV must be read without
-  const { stdout } = await run(process.execPath, [join(REPO, 'scripts/check-phases.mjs'), file, '--genre', genre, '--cues', cues, '--csv', csv], { env: { ...process.env, PATH: out }, maxBuffer: 1 << 24 })
+  const { stdout } = await run(process.execPath, [join(REPO, 'scripts/check-phases.mjs'), file, '--genre', genre, '--cues', cues, '--csv', csv, ...(prior ? ['--tempoPrior', prior] : [])], { env: { ...process.env, PATH: out }, maxBuffer: 1 << 24 })
   const changes = []
   let was = ''
   for (const line of readFileSync(csv, 'utf8').trim().split('\n').slice(1)) {
@@ -134,7 +144,7 @@ async function replay(genre, lead) {
     if (phase !== was && t > 0) changes.push({ t, phase })
     was = phase
   }
-  const say = `${genre}, silenzio ${lead} s: ${changes.map(c => `${c.t.toFixed(1)} ${c.phase}`).join(', ')}`
+  const say = `${genre}${prior ? `, tempo atteso ${prior}` : ''}, silenzio ${lead} s: ${changes.map(c => `${c.t.toFixed(1)} ${c.phase}`).join(', ')}`
   const bpm = Number(/tempo stimato (\d+) BPM/.exec(stdout)[1])
   const [, drops, breaks] = /(\d+) drop \(taglio secco\), (\d+) entrate in pausa/.exec(stdout).map(Number)
   assert.match(stdout, /2\/2 cue colti/, say)
@@ -156,5 +166,5 @@ async function replay(genre, lead) {
   console.log(`OK: ${say}; ${bpm} BPM`)
 }
 try {
-  await Promise.all(['hard-tekno', 'minimal-hypnotic', 'trance'].map(async g => { await replay(g, 0); await replay(g, 10) }))
+  await Promise.all(['hard-tekno', 'minimal-hypnotic', 'trance'].map(async g => { await replay(g, 0); await replay(g, 10); await replay(g, 10, '126') }))   // 126: no genre picked yet, as in the app
 } finally { rmSync(out, { recursive: true, force: true }) }
