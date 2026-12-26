@@ -10,6 +10,7 @@
  */
 import { useEffect } from 'react'
 import type { Engine } from '@engine/Engine'
+import { FlashGate } from '@engine/flashLimit'
 import { readJson, writeJson } from './storage'
 import { DMX_STORE_KEY } from './venues'
 import { PIXEL_MAP_DEFAULTS, movedUniverse, packUniverses, sanitizePixelMap, type PixelMapConfig } from './pixelmap'
@@ -92,6 +93,9 @@ export function useDmxOutput(engine: Engine | null): void {
     // one buffer, resized only when the rig changes: a fresh number[] a frame
     // was a clone per element over IPC and garbage at 30 Hz
     let values = new Uint8Array(0)
+    // flash limiter: the same rule as the screens, on the one level the fixtures share
+    const gate = new FlashGate(1), light = new Float32Array(1)
+    let shown = 0, was = 0
 
     // 30Hz sender driven by the engine's audio frame (already ticking at 60)
     const unFrame = engine.onAudioFrame(guardListener('dmx', (beat) => {
@@ -99,6 +103,7 @@ export function useDmxOutput(engine: Engine | null): void {
       if (!c.enabled) return
       const now = performance.now()
       if (now - last < 33 && !beat) return
+      const dt = (now - last) / 1000
       last = now
 
       // only palette colour 1 drives the fixtures
@@ -111,7 +116,15 @@ export function useDmxOutput(engine: Engine | null): void {
         : c.dimmerSource === 'beat' ? audio.beatPulse
         : audio.energy
       const strobe = c.strobeOnBeat && beat ? 1 : 0
-      const level = Math.min(1, Math.max(strobe, dim))
+      let level = Math.min(1, Math.max(strobe, dim))
+      if (engine.isFlashLimit()) {
+        light[0] = level
+        gate.step(light, now)
+        const asked = level
+        level = gate.allow(shown, was, asked, dt)
+        shown = level
+        was = asked
+      }
 
       const chPerFixture = c.hasDimmer ? 4 : 3
       const size = rigSize(c)

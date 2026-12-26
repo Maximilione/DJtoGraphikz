@@ -22,6 +22,9 @@ uniform vec2 uSrcScale;
 // wall.
 uniform float uGamma;
 uniform float uOutBright;
+// Flash limiter: 1 only while it has flashes to hold down. r = light allowed, g = light there is
+uniform float uLimitAmt;
+uniform sampler2D tLimit;
 varying vec2 vUv;
 
 // interleaved gradient noise, static per pixel (no time term: nothing shimmers on a LED wall or in a recording)
@@ -71,6 +74,12 @@ void main() {
   // (log2 + exp2 each) on every pixel of every frame when it is
   if (uGamma != 1.0) c = pow(c, vec3(1.0 / uGamma));
   c *= uOutBright;
+
+  // on the screen's own uv: the field was measured there, after crop and keystone
+  if (uLimitAmt > 0.0) {
+    vec2 lim = texture2D(tLimit, vUv).rg;
+    if (lim.r < lim.g) c *= pow(lim.r / lim.g, 1.0 / 2.2);
+  }
 
   // the grade (vignette, exposure, presence, gamma) makes gradients finer than
   // 8 bit: dither them. Under half a step, so black stays exactly black and a
