@@ -46,7 +46,7 @@ import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
 import { isBuiltInLabel } from '../shared/audioInput'
-import { shouldIgnoreHotkey } from './hotkeys'
+import { selectGivesBack, shouldIgnoreHotkey } from './hotkeys'
 import { momentary } from './momentary'
 import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
@@ -1415,8 +1415,8 @@ export function App() {
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.detail === 0) return
-      const btn = (e.target as HTMLElement | null)?.closest?.('button')
-      if (btn && btn === document.activeElement) btn.blur()
+      const btn = (e.target as HTMLElement | null)?.closest?.('button, summary')
+      if (btn instanceof HTMLElement && btn === document.activeElement) btn.blur()
       // a checkbox owns Space too; a click on its label focuses it only after
       // this capture listener, hence the deferred read
       setTimeout(() => {
@@ -1429,9 +1429,20 @@ export function App() {
       const el = e.target
       if (el instanceof HTMLSelectElement && !el.matches(':focus-visible')) el.blur()
     }
+    // nor when it closes without a pick, which fires no change: see selectGivesBack
+    let clicked: HTMLSelectElement | null = null
+    const onDown = (e: MouseEvent) => { clicked = e.target instanceof HTMLSelectElement ? e.target : null }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') clicked = null
+      else if (selectGivesBack(e, clicked)) { e.preventDefault(); clicked?.blur() }
+    }
+    window.addEventListener('mousedown', onDown, true)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('click', onClick, true)
     window.addEventListener('change', onChange, true)
     return () => {
+      window.removeEventListener('mousedown', onDown, true)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('click', onClick, true)
       window.removeEventListener('change', onChange, true)
     }
