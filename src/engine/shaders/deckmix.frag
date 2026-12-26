@@ -5,6 +5,7 @@ precision highp float;
 // (0 = all A, 1 = all B), not the amount; uMaskSoft widens the edge.
 uniform sampler2D tDeckA;
 uniform sampler2D tDeckB;
+uniform float uBAlpha;     // 1 = B's alpha counts (HAP clip with transparency), 0 = B opaque
 uniform float uMix;        // 0 = full A, 1 = full B
 uniform int uBlend;        // 0 mix, 1 add, 2 screen, 3 multiply, 4 difference
 uniform int uMaskMode;     // 0 none, 1 split-v, 2 split-h, 3 radial, 4 luma, 5 audio
@@ -23,7 +24,8 @@ float edge(float x, float pos, float w) {
 
 void main() {
   vec3 a = texture2D(tDeckA, vUv).rgb;
-  vec3 b = texture2D(tDeckB, vUv).rgb;
+  vec4 tb = texture2D(tDeckB, vUv);
+  vec3 b = tb.rgb;
 
   vec3 blended;
   if (uBlend == 1) {
@@ -64,5 +66,6 @@ void main() {
     }
   }
 
+  m *= mix(1.0, tb.a, uBAlpha);
   gl_FragColor = vec4(mix(a, blended, m), 1.0);
 }

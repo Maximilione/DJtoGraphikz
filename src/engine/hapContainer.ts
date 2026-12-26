@@ -75,13 +75,42 @@ export function declaredSamples(moov: Uint8Array): number {
 }
 
 /**
+ * Blanks, in place, every track of the moov that says it is not video: a PCM
+ * track declares one sample per audio instant, 48000 a second, and past ten
+ * seconds a sound clip was refused by MAX_SAMPLES. Lengths stay as they are
+ * (offsets into the moov are used later); a track with no readable handler
+ * is left alone, so the limit still holds on it.
+ */
+function dropOtherTracks(moov: Uint8Array) {
+  const boxes = (from: number, to: number) => {
+    const out: { type: string; start: number; end: number }[] = []
+    for (let p = from; p + 8 <= to;) {
+      const size = u32(moov, p)
+      if (size < 8 || p + size > to) break
+      out.push({ type: fourccAt(moov, p + 4), start: p, end: p + size })
+      p += size
+    }
+    return out
+  }
+  for (const trak of boxes(8, moov.length)) {
+    if (trak.type !== 'trak') continue
+    const mdia = boxes(trak.start + 8, trak.end).find(b => b.type === 'mdia')
+    const hdlr = mdia && boxes(mdia.start + 8, mdia.end).find(b => b.type === 'hdlr')
+    // header 8, version and flags 4, pre_defined (component type) 4, then the handler
+    if (!hdlr || hdlr.start + 20 > hdlr.end || fourccAt(moov, hdlr.start + 16) === 'vide') continue
+    moov.fill(0, trak.start + 8, trak.end)
+    moov.set([0x66, 0x72, 0x65, 0x65], trak.start + 4)   // 'free'
+  }
+}
+
+/**
  * Walks the top-level boxes by their headers alone (16 bytes each) and
  * returns the moov, whole. null when this is not a QuickTime/MP4 file, or
- * when it is one nobody should feed to a parser.
+ * when it is one nobody should feed to a parser. Throws when the file cannot
+ * be read: that says nothing about what it is.
  */
 async function readMoov(path: string): Promise<Uint8Array | null> {
-  let res: Response
-  try { res = await fetchRangeRes(path, 0, 15) } catch { return null }
+  const res = await fetchRangeRes(path, 0, 15)
   const size = Number((res.headers.get('content-range') ?? '').split('/')[1])
   let head: Uint8Array = new Uint8Array(await res.arrayBuffer())
   if (!(size >= 16) || head.length < 16 || !CONTAINER_MAGIC.has(fourccAt(head, 4))) return null
@@ -116,6 +145,52 @@ export interface HapTrack {
   frameAt(timeSec: number): Promise<HapFrame>
 }
 
+/**
+ * One decoder worker per window, shared by every clip: Snappy on a 4K HapY
+ * frame takes 20 ms and more, longer than a 60 fps frame. undefined = not
+ * started yet, null = not available (node, or it failed to start): decoded here.
+ */
+let worker: Worker | null | undefined
+let lastJob = 0
+const jobs = new Map<number, { resolve: (f: HapFrame) => void; reject: (e: Error) => void }>()
+
+function startWorker(): Worker | null {
+  if (typeof Worker === 'undefined') return null
+  try {
+    const w = new Worker(new URL('./hap.worker.ts', import.meta.url), { type: 'module' })
+    w.onmessage = (e: MessageEvent<{ id: number; frame?: HapFrame; error?: string }>) => {
+      const { id, frame, error } = e.data
+      const job = jobs.get(id)
+      jobs.delete(id)
+      if (frame) job?.resolve(frame)
+      else job?.reject(new Error(error))
+    }
+    // nobody waits for ever: the frames in flight fail, the next ones are decoded here
+    const fail = (e: Event) => {
+      e.preventDefault()
+      w.terminate()
+      worker = null
+      for (const job of jobs.values()) job.reject(new Error('HAP: decodificatore in background non disponibile'))
+      jobs.clear()
+    }
+    w.onerror = fail
+    w.onmessageerror = fail
+    return w
+  } catch { return null }
+}
+
+/** `raw` must own its buffer: it is moved to the worker, not copied. */
+async function decodeFrame(raw: Uint8Array, fourcc: HapFourcc, width: number, height: number): Promise<HapFrame> {
+  if (worker === undefined) worker = startWorker()
+  const w = worker
+  if (!w) return decodeHapFrame(raw, fourcc, width, height)
+  return new Promise((resolve, reject) => {
+    const id = ++lastJob
+    jobs.set(id, { resolve, reject })
+    w.postMessage({ id, raw, fourcc, width, height }, [raw.buffer])
+  })
+}
+
 /** Rightmost sample whose cts is <= target — frames are all-intra, so any one is a valid seek target. */
 function sampleIndexAt(samples: HapSample[], cts: number): number {
   let lo = 0, hi = samples.length - 1
@@ -139,7 +214,9 @@ function sampleIndexAt(samples: HapSample[], cts: number): number {
  */
 export async function probeHapTrack(path: string): Promise<HapTrack | null> {
   const moov = await readMoov(path)
-  if (!moov || declaredSamples(moov) > MAX_SAMPLES) return null
+  if (!moov) return null
+  dropOtherTracks(moov)
+  if (declaredSamples(moov) > MAX_SAMPLES) return null
 
   // mp4box gets the moov and nothing else, as if the file started there: the
   // sample table holds absolute file offsets, so they come out right anyway,
@@ -187,7 +264,7 @@ export async function probeHapTrack(path: string): Promise<HapTrack | null> {
       const cts = Math.max(0, timeSec) * timescale
       const s = samples[sampleIndexAt(samples, cts)]
       const raw = await fetchRange(path, s.offset, s.offset + s.size - 1)
-      return decodeHapFrame(raw, fourcc as HapFourcc, width, height)
+      return decodeFrame(raw, fourcc as HapFourcc, width, height)
     },
   }
 }
@@ -213,6 +290,8 @@ export class HapPlayer {
   bufferTime = -1
   /** 'pending' while the probe is in flight; the caller shows nothing meanwhile, same as a sequence's first frame. */
   status: 'pending' | 'hap' | 'not-hap' | 'error' = 'pending'
+  /** 'not-hap' only because the probe could not read or parse the file: worth asking again later. */
+  probeFailed = false
   private track: HapTrack | null = null
   private pending = false
   private lastRequested = -1
@@ -235,6 +314,7 @@ export class HapPlayer {
       }
       // the probe is a detour for HAP, never a gate in front of <video>
       console.warn('[HAP] probe fallito, si prova con <video>:', this.path, err)
+      this.probeFailed = true
       if (!this.dead) this.status = 'not-hap'
     }
   }
@@ -255,6 +335,7 @@ export class HapPlayer {
       this.failures = 0
       if (!this.dead) { this.frame = buf; this.bufferTime = timeSec }
     }).catch(err => {
+      if (this.dead) return
       this.pending = false
       this.lastRequested = -1   // retry on the next tick: a still or a paused clip would stay blank
       // ...but not forever: a file gone or corrupt used to be fetched and logged 60 times a second

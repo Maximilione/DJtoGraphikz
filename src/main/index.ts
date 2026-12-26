@@ -28,6 +28,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
+import { restoreFrames, type VideoDeck } from '../engine/videoDeck'
 import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, adoptsPlugged, compositionSize, hangVerdict, lostVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 import { stat } from 'fs/promises'
 import { mediaResponse } from './mediaRange'
@@ -964,11 +965,14 @@ app.whenReady().then(async () => {
   // (see sendState in App.tsx): the replay copy keeps the last ones it got,
   // so a window or a browser that connects later still gets the whole look.
   ipcMain.on('engine:state-update', (_event, state) => {
-    const prev = lastEngineState as { customShader?: string; customImages?: unknown } | null
+    const prev = lastEngineState as { customShader?: string; customImages?: unknown; videoDeck?: VideoDeck } | null
     const next = state as { customShader?: string; customImages?: unknown } | null
     lastEngineState = next && next.customShader && !next.customImages && prev?.customImages && prev.customShader === next.customShader
       ? { ...next, customImages: prev.customImages }
       : state
+    // same for the frame lists of the deck B sequences
+    const deck = (lastEngineState as { videoDeck?: VideoDeck } | null)?.videoDeck
+    if (deck) lastEngineState = { ...(lastEngineState as object), videoDeck: restoreFrames(deck, prev?.videoDeck) }
     showRev++
     broadcastOutputs('engine:state-update', state)
   })

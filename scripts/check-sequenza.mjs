@@ -130,7 +130,12 @@ async function play(count, latencyMs, seconds, fps = 30) {
     still = Math.max(still, (f - last) / 60)
   }
   assert.ok(open.size <= cacheCap(3840, 2160), `${open.size} bitmap aperti`)
+  // removed with frames in flight: they land, are closed, and ask for nothing more
+  p.show((prev + (count >> 1)) % count)
+  await flush()
   p.dispose()
+  await tick(clock + 1e6)
+  assert.strictEqual(jobs.length, 0, 'sequenza tolta: continua a caricare')
   assert.strictEqual(open.size, 0, 'bitmap mai chiusi')
   return { fps: drawn.length / seconds, still }
 }
@@ -144,6 +149,33 @@ for (const [count, latency, minFps] of [
   const r = await play(count, latency, 20)
   console.log(`  ${count} fotogrammi 4K, decodifica ${latency} ms: ${r.fps.toFixed(1)} fps, fermo massimo ${r.still.toFixed(2)} s`)
   assert.ok(r.fps >= minFps && r.still <= 0.7, `${count} fotogrammi a ${latency} ms: ${r.fps.toFixed(1)} fps, fermo ${r.still.toFixed(1)} s`)
+}
+
+// The disk goes away and comes back: said once, and the frames missed are asked for again.
+{
+  let clock = 0, gone = false, drawn = 0, told = 0, logged = 0
+  const realNow = performance.now, realError = console.error
+  performance.now = () => clock
+  console.error = () => logged++
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({ clearRect() {}, drawImage() { drawn++ } }) }) }
+  globalThis.fetch = async () => ({ ok: !gone, blob: async () => 0 })
+  globalThis.createImageBitmap = async () => ({ width: 3840, height: 2160, close() {} })
+  const { SequencePlayer } = await import('file://' + bundlePlayer).then(m => m.default ?? m)
+  const p = new SequencePlayer(Array.from({ length: 100 }, (_, i) => String(i)))
+  p.onError = () => told++
+  let f = 0
+  const run = async seconds => { drawn = 0; for (let i = 0; i < seconds * 30; i++) { clock += 1000 / 30; p.show(f++ % 100); await flush() } }
+  await p.ready()
+  for (const outage of [1, 2]) {
+    gone = false
+    await run(8)
+    assert.ok(drawn > 100, `disco presente: ${drawn} fotogrammi`)
+    gone = true
+    await run(10)
+    assert.deepStrictEqual([told, logged], [outage, outage], 'un avviso e una riga di log per guasto')
+  }
+  p.dispose()
+  performance.now = realNow; console.error = realError
 }
 
 rmSync(out, { recursive: true, force: true })

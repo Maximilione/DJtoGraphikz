@@ -395,6 +395,114 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     }
     eng.setCrossfade(0)
 
+    // --- deck B on a clip still loading: what was on screen stays; black only if nothing was
+    const clipsOf = (k: number) => Array.from({ length: k }, (_, i) => ({ path: '/c' + i + '.webm', name: 'c' + i, bpm: 128 }))
+    const deckLit = () => { const px = new Uint8Array(4 * 64 * 64); eng.renderer.readRenderTargetPixels(eng.rtDeckB, 0, 0, 64, 64, px); return px.some((v, i) => i % 4 !== 3 && v > 8) }
+    let ticks = 0
+    eng.setEffect('tunnel'); eng.setDeckBEffect('plasma'); eng.setCrossfade(1)
+    eng.tickDeckVideo = () => { ticks++; return null }
+    eng.renderFrame()
+    eng.setVideoDeck({ enabled: true, clips: clipsOf(2) })
+    eng.renderFrame()
+    ok(deckLit(), 'fader tutto su B, da Effetto a Video: nero finche\\' la clip non e\\' pronta')
+    eng.setFreeze(true); eng.renderFrame()
+    ticks = 0
+    for (let i = 0; i < 5; i++) eng.renderFrame()
+    ok(ticks === 5, 'FREEZE: la clip corrente non si carica durante la pausa, ' + ticks + ' su 5')
+    eng.setFreeze(false); eng.renderFrame()
+    ok(deckLit(), 'rilascio del FREEZE con la clip in caricamento: nero')
+    eng.setBlackout(true); ticks = 0; eng.renderFrame()
+    ok(ticks === 1, 'BLACK: la clip corrente non si carica durante la pausa')
+    eng.setBlackout(false); eng.renderFrame()
+    ok(!deckLit(), 'rilascio del BLACK: torna il fotogramma vecchio del deck B')
+
+    // --- a look remembers whether deck B was on the effect or on the clips
+    { const onClip = eng.createPreset('clip')
+      eng.setVideoDeck({ enabled: false })
+      const onEffect = eng.createPreset('effetto')
+      eng.applyPreset(onClip)
+      ok(eng.getVideoDeck().enabled && eng.getVideoDeck().clips.length === 2, 'look salvato in Video richiamato in Effetto')
+      eng.applyPreset(onEffect)
+      ok(!eng.getVideoDeck().enabled, 'look salvato in Effetto richiamato in Video')
+      eng.setVideoDeck({ enabled: true })
+      const { deckBVideo, ...old } = onEffect; void deckBVideo
+      eng.applyPreset(old)
+      ok(eng.getVideoDeck().enabled, 'un look vecchio, senza il campo, ha cambiato il deck B') }
+
+    // --- a 16:9 clip on a portrait wall keeps its proportions: the sides are cropped, not squeezed in
+    { const c = document.createElement('canvas'); c.width = 320; c.height = 180
+      const x = c.getContext('2d')!; x.fillStyle = '#f00'; x.fillRect(0, 0, 320, 180); x.fillStyle = '#00f'; x.fillRect(0, 0, 80, 180)
+      const o = await eng.addOverlay('clip', c.toDataURL())
+      const left = () => { const px = new Uint8Array(4); eng.renderer.readRenderTargetPixels(eng.rtDeckB, 4, 20, 1, 1, px); return String([...px.slice(0, 3)]) }
+      const [w, h] = [eng.outputWidth, eng.outputHeight]
+      eng.setRenderSize(1080, 1920); eng.blitDeckClip(o._texture)
+      const tall = left()
+      eng.setRenderSize(w, h); eng.blitDeckClip(o._texture)
+      const s = eng.passthroughMaterial.uniforms.uScale.value
+      ok(tall === '255,0,0' && left() === '0,0,255' && s.x === 1 && s.y === 1, 'clip 16:9 in verticale: a sinistra ' + tall + ', in 16:9 ' + left() + ', scala lasciata a ' + s.x + ',' + s.y)
+      eng.removeOverlay(o.id) }
+
+    // --- transparency of a HAP clip: deck A shows through; an effect on B stays opaque whatever alpha it writes
+    if (eng.renderer.extensions.get('WEBGL_compressed_texture_s3tc')) {
+      const clear = new Uint8Array(16 * 16)
+      for (let i = 0; i < 16; i++) clear.set([0, 0, 0, 0, 0, 0, 0, 0, 0xe0, 0x07], i * 16)   // DXT5: alpha 0 over green
+      const hap: any = { frame: { format: 'dxt5', data: clear }, bufferTime: 1, width: 16, height: 16, status: 'hap', dispose() {} }
+      eng.teardownDeckHap(); eng.deckHap = hap; eng.uploadHapTexture(hap)
+      eng.setCrossfade(1)
+      eng.tickDeckVideo = () => eng.deckHapTex
+      eng.renderFrame()
+      const mixed = () => { eng.renderPass(eng.deckMixMaterial, eng.rtTransition); const px = new Uint8Array(4); eng.renderer.readRenderTargetPixels(eng.rtTransition, 20, 20, 1, 1, px); return px[1] }
+      eng.renderer.setRenderTarget(eng.rtA); eng.renderer.clear()
+      eng.deckMixMaterial.uniforms.tDeckA.value = eng.rtA.texture
+      const seen = mixed()
+      ok(seen === 0, 'clip HAP trasparente: copre il deck A, verde ' + seen)
+      eng.tickDeckVideo = () => null
+      eng.renderFrame()
+      ok(eng.deckMixMaterial.uniforms.uBAlpha.value === 1, 'ultimo fotogramma HAP tenuto: la trasparenza cambia')
+      eng.setVideoDeck({ enabled: false }); eng.setCrossfade(0.5); eng.renderFrame()
+      ok(eng.deckMixMaterial.uniforms.uBAlpha.value === 0, 'effetto sul deck B: il suo alpha buca il deck')
+      eng.teardownDeckHap()
+    }
+    delete eng.tickDeckVideo
+    eng.setVideoDeck({ enabled: false, clips: [] }); eng.setCrossfade(0)
+
+    // --- a seek slower than 250 ms: it must finish, not start again at every frame
+    { const v: any = { seeking: true, readyState: 1, duration: 20, currentTime: 3, playbackRate: 1, paused: false, pause() {}, removeAttribute() {} }
+      const clip = { path: '/lenta.mp4', name: 'l', bpm: 128 }
+      eng.videoDeck = { ...eng.videoDeck, enabled: true, clips: [clip], clip: 0, clipStartBeat: eng.beatClock - 20 }
+      eng.deckVideo = v; eng.deckVideoPath = clip.path; eng.deckNotHap.add(clip.path); eng.deckVideoSeek = true
+      eng.tickDeckVideo(128)
+      ok(v.currentTime === 3 && eng.deckVideoSeek, 'seek in corso riavviato a ' + v.currentTime)
+      v.seeking = false; eng.tickDeckVideo(128)
+      ok(Math.abs(v.currentTime - 20 * 60 / 128) < 0.1 && !eng.deckVideoSeek, 'seek finito: la clip non si aggancia, ' + v.currentTime)
+      eng.videoDeck = { ...eng.videoDeck, enabled: false, clips: [] }
+      eng.deckVideo = null; eng.deckVideoPath = ''; eng.deckNotHap.clear() }
+
+    // --- a sequence folder imported again: same path, new files, new player
+    { const seqClip = (dir: string) => ({ path: '/seq', name: 's', bpm: 128, fps: 30, frames: [dir + '/1.png', dir + '/2.png'] })
+      eng.tickDeckSeq(seqClip('/a')); const first = eng.deckSeq
+      eng.tickDeckSeq(seqClip('/a')); ok(eng.deckSeq === first, 'sequenza: lettore ricreato a ogni fotogramma')
+      eng.tickDeckSeq(seqClip('/b')); ok(eng.deckSeq !== first, 'cartella reimportata: resta il lettore vecchio')
+      eng.tickDeckVideo(128) }
+
+    // --- a clip that could not be read is not "not HAP": it is probed again
+    { const clips = [{ path: '/staccata.mov', name: 'x', bpm: 128 }]
+      eng.setVideoDeck({ enabled: true, clips, clip: 0 }); eng.tickDeckVideo(128)
+      await sleep(200)
+      const p = eng.deckHap
+      ok(p?.status === 'not-hap' && !eng.deckNotHap.size, 'disco scollegato: clip segnata non HAP, ' + p?.status)
+      eng.setVideoDeck({ clips }); eng.tickDeckVideo(128)
+      ok(eng.deckHap && eng.deckHap !== p, 'lista cambiata: la clip non viene risondata')
+      eng.setVideoDeck({ enabled: false, clips: [] }); eng.tickDeckVideo(128) }
+
+    // --- the output keeps the frame list it already has when a snapshot leaves it out
+    { const frames = ['/s/1.png', '/s/2.png'], deck = { ...eng.getVideoDeck(), clips: [{ path: '/s', name: 's', bpm: 128, frames }] }
+      out.applyRemoteState({ ...last, videoDeck: deck })
+      out.applyRemoteState({ ...last, videoDeck: { ...deck, clips: [{ ...deck.clips[0], bpm: 140, frames: [] }] } })
+      const c = out.getVideoDeck().clips[0]
+      ok(c.bpm === 140 && c.frames.length === 2, 'uscita: elenco dei fotogrammi perso, ' + JSON.stringify(c))
+      out.applyRemoteState({ ...last }) }
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)
@@ -825,7 +933,13 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(byTimer <= 1, 'fotogrammi saltati: il timer crede rAF fermo, ' + byTimer)
     // rAF suspended (occluded window): the timer takes over
     byTimer = 0
+    const video = () => { let uploads = 0; return { set needsUpdate(v: boolean) { uploads++ }, get uploads() { return uploads }, dispose() {} } }
+    const deckTex = video(), layerTex = video()
+    eng.deckVideo = { readyState: 4, pause() {}, removeAttribute() {} }; eng.deckVideoTex = deckTex
+    eng.overlays.push({ id: 'v', visible: true, _texture: layerTex, _video: { readyState: 4 } })
     await sleep(1100)
+    ok(deckTex.uploads === byTimer && layerTex.uploads === byTimer, 'rAF fermo: video caricati ' + deckTex.uploads + ' e ' + layerTex.uploads + ' volte su ' + byTimer + ' fotogrammi')
+    eng.overlays.pop(); eng.deckVideo = eng.deckVideoTex = null
     ok(byTimer >= 10, 'rAF fermo: il timer ha disegnato solo ' + byTimer + ' fotogrammi in un secondo')
     window.requestAnimationFrame = realRaf
     ;(window as any).__done = { n, fails, sim: !!chain, hapSkipped }

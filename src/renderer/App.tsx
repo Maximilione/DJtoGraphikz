@@ -1,4 +1,5 @@
 import './styles/features.css'
+import { withoutSentFrames } from '@engine/videoDeck'
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { AudioPanel } from './components/AudioPanel/AudioPanel'
 import { Splitter, resetSize } from './components/Splitter/Splitter'
@@ -385,6 +386,8 @@ export function App() {
     // it replays to a window or a browser that connects later.
     let sentImgs: Record<string, string> | undefined
     let sentShader: string | undefined
+    // same for the frame lists of the deck B sequences
+    let sentFrames: (string[] | undefined)[] | undefined
     const sendState = () => {
       ipcTimer = 0
       lastSent = performance.now()
@@ -402,6 +405,11 @@ export function App() {
       } else {
         sentImgs = imgs ? { ...imgs } : undefined
         sentShader = out?.customShader
+      }
+      if (out?.videoDeck) {
+        const frames = out.videoDeck.clips.map(c => c.frames)
+        out = { ...out, videoDeck: withoutSentFrames(out.videoDeck, sentFrames) }
+        sentFrames = frames
       }
       try { window.api?.sendEngineState(out) } catch (_) {}
     }
@@ -463,7 +471,7 @@ export function App() {
       if (performance.now() - lastWrite > 5000) { whenIdle(); return }
       persistTimer = window.setTimeout(whenIdle, 400)
     }
-    eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split('/').pop()}`, 'deck-clip-err', undefined, 'err')
+    eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split(/[\\/]/).pop()}`, 'deck-clip-err', undefined, 'err')
     // the last look must survive a close: flush on the way out
     window.addEventListener('pagehide', flush)
     eng.start()
@@ -715,10 +723,10 @@ export function App() {
   // A webcam unplugged or a video gone mid-show: the engine says so, the wall just loses the layer
   useEffect(() => {
     const onOverlayLost = (e: Event) => {
-      const { name, kind } = (e as CustomEvent<{ name: string; kind: 'webcam' | 'video' }>).detail
+      const { name, kind } = (e as CustomEvent<{ name: string; kind: 'webcam' | 'video' | 'sequence' }>).detail
       pushToast(kind === 'webcam'
         ? `Webcam scollegata: ${name}. Ricollegala e aggiungi di nuovo l'overlay`
-        : `Video non più leggibile: ${name}`, `overlay-lost-${name}`, undefined, 'err')
+        : `${kind === 'sequence' ? 'Sequenza' : 'Video'} non più leggibile: ${name}`, `overlay-lost-${name}`, undefined, 'err')
     }
     window.addEventListener('djg:overlay-lost', onOverlayLost)
     return () => window.removeEventListener('djg:overlay-lost', onOverlayLost)

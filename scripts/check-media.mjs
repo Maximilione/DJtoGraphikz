@@ -166,11 +166,12 @@ const MATRIX = [...be32(0x10000), ...zeros(12), ...be32(0x10000), ...zeros(12), 
 const hapFrame = i => Uint8Array.from([8, 0, 0, 0xab, i + 1, 0xf8, 0, 0, 0, 0, 0, 0])
 
 /** A minimal QuickTime file: N frames of `fourcc`, 1 s each. `stsz` replaces the sample size table. */
-function mov({ fourcc = 'Hap1', frames = 3, width = 4, height = 4, moovFirst = true, stsz } = {}) {
+function mov({ fourcc = 'Hap1', frames = 3, width = 4, height = 4, moovFirst = true, stsz, audio } = {}) {
   const ftyp = box('ftyp', 'qt  ', be32(0), 'qt  ')
   const mdatBody = Buffer.concat(Array.from({ length: frames }, (_, i) => hapFrame(i)))
   const moov = mdatOffset => box('moov',
     full('mvhd', be32(0), be32(0), be32(1000), be32(frames * 1000), be32(0x10000), be16(0x100), zeros(10), MATRIX, zeros(24), be32(2)),
+    audio ?? [],
     box('trak',
       full('tkhd', be32(0), be32(0), be32(1), be32(0), be32(frames * 1000), zeros(8), be16(0), be16(0), be16(0), be16(0), MATRIX, be32(width << 16), be32(height << 16)),
       box('mdia',
@@ -236,6 +237,9 @@ await check('hap: un file non QuickTime (webm) non viene letto oltre i primi 16 
 await check('hap: un mp4 non HAP (avc1) dà null, cioè <video>', async () => {
   serve(mov({ fourcc: 'avc1' }))
   assert.equal(await probeHapTrack('/x/clip.mp4'), null)
+  const p = new HapPlayer('/x/clip.mp4')
+  await p.ready()
+  assert.deepEqual([p.status, p.probeFailed], ['not-hap', false], 'letta bene: non è HAP e basta')
 })
 
 await check('hap: una tabella campioni da 4 miliardi di voci non arriva al parser', async () => {
@@ -249,6 +253,16 @@ await check('hap: una tabella campioni da 4 miliardi di voci non arriva al parse
   serve(Buffer.concat([box('ftyp', 'qt  ', be32(0)), box('moov', box('udta', bomb))]))
   assert.equal(await probeHapTrack('/x/bomba2.mov'), null)
   assert.ok(Date.now() - t < 2000, 'nessun giro a vuoto')
+})
+
+await check('hap: una traccia audio PCM lunga non fa rifiutare la clip, senza handler il limite resta', async () => {
+  const track = (...hdlr) => box('trak', box('mdia', ...hdlr, box('minf', box('stbl', full('stsz', be32(4), be32(48000 * 11))))))
+  serve(mov({ audio: track(full('hdlr', be32(0), 'soun', zeros(12), 's\0')) }))
+  const t = await probeHapTrack('/x/pcm.mov')
+  assert.deepEqual([t?.fourcc, t?.width, t?.height, t?.durationSec], ['Hap1', 4, 4, 3])
+  assert.deepEqual([...(await t.frameAt(1)).data], [...hapFrame(1).subarray(4)])
+  serve(mov({ audio: track() }))
+  assert.equal(await probeHapTrack('/x/ostile.mov'), null)
 })
 
 await check('hap: scatole senza fine o in loop non fanno girare il probe', async () => {
@@ -265,6 +279,7 @@ await check('hap: probe fallito su un file non HAP → not-hap (si prova <video>
     serve(mov({ fourcc: 'avc1' }), mode)
     const p = new HapPlayer('/x/clip.mp4')
     await quiet(() => p.ready())
+    assert.equal(p.probeFailed, true, 'illeggibile non vuol dire non HAP')
     assert.equal(p.status, 'not-hap', `djg-media ${mode === 'whole' ? 'che risponde 200 a un Range' : 'che risponde 404'}`)
   }
   // garbage after a valid first box: whatever the parser does with it, <video> gets its turn
@@ -306,6 +321,45 @@ await check('hap: frame illeggibili → errore segnalato una volta dopo N tentat
   assert.equal(p.status, 'error')
   assert.equal(reported, 1)
   assert.ok(stats.requests >= 2 && stats.requests <= 30, `${stats.requests} tentativi`)
+})
+
+await check('hap: decodifica nel worker, errori come rifiuto, ripiego se il worker muore', async () => {
+  // the real worker file behind a Worker that moves buffers the way the browser does
+  const bundle = async (file, name) => {
+    const outfile = join(TMP, name)
+    await build({ entryPoints: [join(REPO, file)], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent', define: { 'import.meta.url': '"file:///x/"' } })
+    return 'file://' + outfile
+  }
+  let w = null, inWorker = 0, dies = false
+  globalThis.self = { postMessage(msg, { transfer = [] } = {}) { const data = structuredClone(msg, { transfer }); setImmediate(() => w.onmessage({ data })) } }
+  globalThis.Worker = class {
+    constructor(url) { assert.match(String(url), /hap\.worker\.ts$/); w = this }
+    terminate() { this.dead = true }
+    postMessage(msg, transfer) {
+      const data = structuredClone(msg, { transfer })
+      setImmediate(() => { if (dies) return this.onerror({ preventDefault() {} }); inWorker++; globalThis.self.onmessage({ data }) })
+    }
+  }
+  try {
+    await import(await bundle('src/engine/hap.worker.ts', 'hap_worker.cjs'))
+    const { probeHapTrack: probe, HapPlayer: Player } = await import(await bundle('src/engine/hapContainer.ts', 'hap_in_worker.cjs'))
+    serve(mov())
+    const track = await probe('/x/clip.mov')
+    assert.deepEqual([...(await track.frameAt(1)).data], [...hapFrame(1).subarray(4)], 'vista su un buffer spostato')
+    assert.equal(inWorker, 1)
+    serve(mov({ fourcc: 'HapY' }))
+    await assert.rejects((await probe('/x/y.mov')).frameAt(0), /non combacia/)
+    serve(mov())
+    const p = new Player('/x/clip.mov')
+    await p.ready()
+    dies = true
+    await quiet(async () => { p.show(0); await new Promise(r => setTimeout(r, 10)) })
+    assert.ok(w.dead && !p.frame, 'worker caduto: fotogramma rifiutato, non in attesa per sempre')
+    p.show(0)
+    await new Promise(r => setTimeout(r, 10))
+    assert.deepEqual([...p.frame.data], [...hapFrame(0).subarray(4)], 'e poi decodificato qui')
+    assert.equal(inWorker, 2)
+  } finally { delete globalThis.Worker; delete globalThis.self }
 })
 
 // ---------------------------------------------------------------- GIF

@@ -14,7 +14,7 @@ import { splitCustomPasses } from './customPasses'
 import { SequencePlayer } from './SequencePlayer'
 import { imageMime } from '../shared/mediaFormats'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
-import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip } from './videoDeck'
+import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip, coverScale, restoreFrames } from './videoDeck'
 import { stepBeatClock, steerClock } from './beatClock'
 import { HapPlayer } from './hapContainer'
 import type { HapFormat } from './hap'
@@ -224,8 +224,9 @@ const HAP_BLIT_MODE: Record<HapFormat, number> = { dxt1: 0, dxt5: 0, bc7: 0, bc6
 const PASSTHROUGH_FRAG = `
 precision highp float;
 uniform sampler2D tDiffuse;
+uniform vec2 uScale;   // 1,1 except for a deck B clip (cover fit)
 varying vec2 vUv;
-void main() { gl_FragColor = texture2D(tDiffuse, vUv); }
+void main() { gl_FragColor = texture2D(tDiffuse, (vUv - 0.5) * uScale + 0.5); }
 `
 
 /**
@@ -438,6 +439,8 @@ export interface Preset {
   blendMode?: BlendMode
   /** Mask edge softness 0..1 (only matters for the mask blend modes) */
   maskSoft?: number
+  /** Deck B in video mode (the clip list stays global). Absent in old looks, which leave the mode alone */
+  deckBVideo?: boolean
   /** Per-effect param values + audio mappings — a look isn't a look without them */
   effectParams?: Record<string, Record<string, ParamState>>
   customShader?: string
@@ -783,6 +786,7 @@ export class Engine {
   private feedbackLastFrame = -2
   private motionBlurLastFrame = -2
   private deckBLastFrame = -2
+  private bOnlyLastFrame = -2     // last frame drawn by deck B alone: straight to rtA, rtDeckB untouched
 
   // Post processing
   private postScene: THREE.Scene
@@ -1154,7 +1158,7 @@ export class Engine {
     this.passthroughMaterial = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: PASSTHROUGH_FRAG,
-      uniforms: { tDiffuse: { value: null } }
+      uniforms: { tDiffuse: { value: null }, uScale: { value: new THREE.Vector2(1, 1) } }
     })
 
     // Post scene. renderPass() swaps postQuad.material on every pass, so it
@@ -1189,7 +1193,7 @@ export class Engine {
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: deckmixFrag,
       uniforms: {
-        tDeckA: { value: null }, tDeckB: { value: null },
+        tDeckA: { value: null }, tDeckB: { value: null }, uBAlpha: { value: 0 },
         uMix: { value: 0 }, uBlend: { value: 0 },
         uMaskMode: { value: 0 }, uMaskSoft: { value: 0.25 },
         uResolution: { value: this.resolution }, uBass: { value: 0 }, uBeat: { value: 0 },
@@ -2740,6 +2744,7 @@ export class Engine {
     if (patch.clip !== undefined && patch.clipStartBeat === undefined) patch = { ...patch, clipStartBeat: this.beatClock, bars: 0 }
     const next = clampClip({ ...this.videoDeck, ...patch })
     if (patch.clips) { this.deckClipErrors.clear(); this.deckNotHap.clear() }   // a changed list may fix the clip: report again, probe again
+    if (patch.clips && this.deckHap?.status === 'not-hap') this.teardownDeckHap()
     if (next.clip !== this.videoDeck.clip || next.clipStartBeat !== this.videoDeck.clipStartBeat) this.deckVideoSeek = true
     this.videoDeck = next
     this.emitState()
@@ -2762,13 +2767,16 @@ export class Engine {
   /** Sequence clip on deck B: the player lives while the clip is current. */
   private tickDeckSeq(clip: VideoClip & { frames: string[] }): THREE.Texture | null {
     if (this.deckVideo && this.deckVideoPath) { this.deckVideo.pause(); this.deckVideo.removeAttribute('src'); this.deckVideoPath = '' }
-    if (!this.deckSeq || this.deckSeqKey !== clip.path) {
+    // the frames too: a folder imported again has the same path and new converted files
+    const key = `${clip.path}|${clip.frames[0]}|${clip.frames.length}`
+    if (!this.deckSeq || this.deckSeqKey !== key) {
       this.deckSeq?.dispose()
       const p = new SequencePlayer(clip.frames)
       this.deckSeq = p
-      this.deckSeqKey = clip.path
+      this.deckSeqKey = key
       // was console-only: the wall went blank with no word in the UI
       p.ready().catch(err => this.reportDeckClipError(clip.path, err))
+      p.onError = err => this.reportDeckClipError(clip.path, err)
     }
     const p = this.deckSeq
     if (!p.hasFrame) return null
@@ -2778,7 +2786,7 @@ export class Engine {
 
   private syncDeckVideo(state: VideoDeck) {
     const wasStart = this.videoDeck.clipStartBeat
-    this.videoDeck = state
+    this.videoDeck = restoreFrames(state, this.videoDeck)
     if (state.clipStartBeat !== wasStart) this.deckVideoSeek = true
   }
 
@@ -2848,7 +2856,7 @@ export class Engine {
     const m = this.hapBlitMaterial ??= new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: hapBlitFrag,
-      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 }, uCrop: { value: new THREE.Vector2(1, 1) } },
+      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 }, uCrop: { value: new THREE.Vector2(1, 1) }, uScale: { value: new THREE.Vector2(1, 1) } },
     })
     m.uniforms.uCrop.value.set(hap.width / w, hap.height / h)
     m.uniforms.tDiffuse.value = this.deckHapTex
@@ -2905,7 +2913,7 @@ export class Engine {
         // frames unreadable past the player's retry limit (file gone mid-set)
         p.onError = err => this.reportDeckClipError(clip.path, err)
         p.ready()
-          .then(() => { if (p.status === 'not-hap') this.deckNotHap.add(clip.path) })
+          .then(() => { if (p.status === 'not-hap' && !p.probeFailed) this.deckNotHap.add(clip.path) })
           .catch(err => this.reportDeckClipError(clip.path, err))
       }
       const hap = this.deckHap!
@@ -2922,8 +2930,8 @@ export class Engine {
     const v = this.deckVideo!
     if (v.readyState >= 1 && v.duration > 0) {
       const want = clipTime(this.beatClock, d.clipStartBeat, clip.bpm, v.duration)
-      followClip(v, want, bpm, clip.bpm, this.deckVideoSeek)
-      this.deckVideoSeek = false
+      // a seek under way finishes first: restarting it every 250 ms never showed a frame on a slow decoder
+      if (!v.seeking) { followClip(v, want, bpm, clip.bpm, this.deckVideoSeek); this.deckVideoSeek = false }
       if (v.paused) v.play().catch(() => {})
     }
     return v.readyState >= 2 ? this.deckVideoTex : null
@@ -3439,6 +3447,8 @@ export class Engine {
     this.overlays.push(overlay)
 
     if (!this.remote) {
+      // left visible, unlike watchVideoOverlay: hidden, it would never ask for its frames again
+      seq.onError = () => window.dispatchEvent(new CustomEvent('djg:overlay-lost', { detail: { name: overlay.name, kind: 'sequence' } }))
       try {
         window.api?.sendOverlayAdd({
           id, name, dataUrl: '', opacity: overlay.opacity, scale: overlay.scale,
@@ -3587,6 +3597,7 @@ export class Engine {
       crossfade: this.crossfade,
       blendMode: this.blendMode,
       maskSoft: this.maskSoft,
+      deckBVideo: this.videoDeck.enabled,
       effectParams: JSON.parse(JSON.stringify(this.paramState)),
       customShader: this.usingCustom ? this.customShaderSource : undefined,
       customParams: this.usingCustom ? this.customParamDefs : undefined,
@@ -3658,6 +3669,7 @@ export class Engine {
     if (preset.grade) this.setGrade(preset.grade)
     if (typeof preset.motionBlur === 'number') this.motionBlur = preset.motionBlur
     if (preset.deckBEffect && preset.deckBEffect !== this.deckBEffect) this.setDeckBEffect(preset.deckBEffect)
+    if (typeof preset.deckBVideo === 'boolean' && preset.deckBVideo !== this.videoDeck.enabled) this.setVideoDeck({ enabled: preset.deckBVideo })
     if (typeof preset.crossfade === 'number') this.setCrossfade(preset.crossfade)
     if (preset.blendMode && BLEND_MODES.includes(preset.blendMode)) this.blendMode = preset.blendMode
     if (typeof preset.maskSoft === 'number') this.maskSoft = preset.maskSoft
@@ -3947,6 +3959,9 @@ export class Engine {
       const now = performance.now()
       if (now - this.lastRafAt < 100 || now - this.lastFrameAt < 40) return
       this.rafDriven = false   // timer frames must not be read as GPU overload
+      // three uploads a <video> from requestVideoFrameCallback, suspended together with rAF
+      if (this.deckVideoTex && this.deckVideo && this.deckVideo.readyState >= 2) this.deckVideoTex.needsUpdate = true
+      for (const o of this.overlays) if (o._texture && o._video && o._video.readyState >= 2) o._texture.needsUpdate = true
       try { this.renderFrame() } catch (e) { console.error('[Engine] watchdog frame error:', errorText(e)) }
     }, 8)
   }
@@ -4220,6 +4235,7 @@ export class Engine {
       // not start fading from the old one on the drop. (Frozen, the fade waits:
       // it leaves from the frame the room is looking at.)
       if (!this.frozen) this.advanceTransition(dt)
+      this.tickDeckVideo(bpm)   // the bars go on in the dark: the clip due must be loaded when the light returns
       this.renderMaster(this.rtA.texture) // masterMaterial outputs black when blackout
       this.syncAudioToOutput(bpm, beatDetected)
       return
@@ -4227,6 +4243,10 @@ export class Engine {
 
     // Frozen: keep showing the captured frame, skip the whole pipeline
     if (this.frozen && !this.freezeRequested) {
+      this.tickDeckVideo(bpm)
+      // deck B is still what the room is looking at: a release right after a clip change holds it, no black
+      if (this.frameCounter - this.deckBLastFrame === 1) this.deckBLastFrame = this.frameCounter
+      if (this.frameCounter - this.bOnlyLastFrame === 1) this.bOnlyLastFrame = this.frameCounter
       this.renderMaster(this.rtFreeze.texture)
       this.syncAudioToOutput(bpm, beatDetected)
       return
@@ -4258,6 +4278,7 @@ export class Engine {
         this.applyEffectUniforms(this.deckBMaterial!, time)
         this.renderEffect(this.deckBMaterial!, this.rtA)
       })
+      this.bOnlyLastFrame = this.frameCounter
     } else {
       // Deck A → rtA (simulation passes first, then the quad or the geometry)
       this.renderEffect(this.mainMaterial, this.rtA)
@@ -4284,16 +4305,23 @@ export class Engine {
 
     // Deck B + crossfader. In video mode the clip is blitted into the same
     // target, so blends and masks see no difference between effect and video.
-    // ponytail: the blit stretches to the deck's aspect; a 9:16 clip on a 16:9
-    // output gets squashed — add a cover-fit UV in passthrough if it matters.
     // Out of video mode it also runs while a clip is still loaded, fader on A
     // included: tickDeckVideo is what stops it, or it decodes unseen for hours.
     const deckVideoTex = (this.crossfade > 0.001 || videoMode || this.deckVideoPath || this.deckSeq || this.deckHap) ? this.tickDeckVideo(bpm) : null
     if (!bOnly && this.crossfade > 0.001 && (this.deckBMaterial || videoMode)) {
-      // HAP goes through hapblit.frag: YCoCg/alpha-only frames aren't RGB as stored
-      if (deckVideoTex && deckVideoTex === this.deckHapTex && this.hapBlitMaterial) this.renderPass(this.hapBlitMaterial, this.rtDeckB)
-      else if (deckVideoTex) this.blit(deckVideoTex, this.rtDeckB)
+      // Only a HAP clip has a transparency of its own: effects write any alpha, and
+      // the clear below is meant black. Holding the last frame holds its flag too.
+      const du = this.deckMixMaterial.uniforms
+      const held = !deckVideoTex && videoMode && this.frameCounter - this.deckBLastFrame <= 1
+      if (!held) du.uBAlpha.value = deckVideoTex && deckVideoTex === this.deckHapTex ? 1 : 0
+      if (deckVideoTex) this.blitDeckClip(deckVideoTex)
       else if (!videoMode) {
+        this.asDeckB(() => {
+          this.applyEffectUniforms(this.deckBMaterial!, time)
+          this.renderEffect(this.deckBMaterial!, this.rtDeckB)
+        })
+      } else if (this.frameCounter - this.bOnlyLastFrame === 1 && this.deckBMaterial) {
+        // the effect was on screen alone, drawn straight into rtA: hold it here until the clip has a frame
         this.asDeckB(() => {
           this.applyEffectUniforms(this.deckBMaterial!, time)
           this.renderEffect(this.deckBMaterial!, this.rtDeckB)
@@ -4310,7 +4338,6 @@ export class Engine {
       // ponytail: that hold is ~100-300 ms on a local file; preload the next clip
       // in a second <video> if it reads as a hiccup.
 
-      const du = this.deckMixMaterial.uniforms
       du.tDeckA.value = cur.texture
       du.tDeckB.value = this.rtDeckB.texture
       du.uMix.value = this.crossfade
@@ -4637,6 +4664,24 @@ export class Engine {
     this.renderer.setRenderTarget(target)
     // no clear: the opaque fullscreen quad overwrites every pixel
     this.renderer.render(this.postScene, this.camera)
+  }
+
+  /** Clip → rtDeckB, filling the output without deforming it: what does not fit is cropped, centred. */
+  private blitDeckClip(texture: THREE.Texture) {
+    // HAP goes through hapblit.frag: YCoCg/alpha-only frames aren't RGB as stored
+    const hap = texture === this.deckHapTex ? this.deckHap : null
+    const src = hap ?? texture.image as { videoWidth?: number; videoHeight?: number; width: number; height: number }
+    const [w, h] = 'videoWidth' in src ? [src.videoWidth!, src.videoHeight!] : [src.width, src.height]
+    const scale = coverScale(w, h, this.resolution.x, this.resolution.y)
+    if (hap && this.hapBlitMaterial) {
+      this.hapBlitMaterial.uniforms.uScale.value.set(...scale)
+      this.renderPass(this.hapBlitMaterial, this.rtDeckB)
+      return
+    }
+    const u = this.passthroughMaterial.uniforms.uScale.value
+    u.set(...scale)
+    this.blit(texture, this.rtDeckB)
+    u.set(1, 1)   // every other blit shares this material
   }
 
   private blit(texture: THREE.Texture, target: THREE.WebGLRenderTarget | null) {

@@ -198,6 +198,12 @@ await check('Decode Instructions che non coprono il frame, frame oltre 8K: error
   assert.throws(() => decodeHapFrame(section(0xab, new Uint8Array(8)), 'Hap5', 16384, 16384), /8192x8192/)
 })
 
+await check('Decode Instructions con chunk sovrapposti: errore al secondo, non dopo averli scritti tutti', () => {
+  const n = 100, chunk = SnappyJS.compress(tile(DXT1_RED, NB))
+  const container = section(0x01, cat(section(0x02, Array(n).fill(0x0b)), section(0x03, le32s(Array(n).fill(chunk.length))), section(0x04, le32s(Array(n).fill(0)))))
+  assert.throws(() => decodeHapFrame(section(0xcb, cat(container, ...Array(n).fill(chunk))), 'Hap1', W, H), /chunk 1$/)
+})
+
 await check('dxtBufferSize arrotonda i blocchi per eccesso (10x6, 5x5)', () => {
   assert.equal(dxtBufferSize('dxt1', 10, 6), 3 * 2 * 8)
   assert.equal(dxtBufferSize('rgtc1', 10, 6), 3 * 2 * 8)
@@ -339,6 +345,7 @@ try {
     if (c.alpha) upload(1, GLF.alpha, c.alpha, tw, th); else { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t) }   // as the Engine: tAlpha = the colour texture
     gl.uniform1i(gl.getUniformLocation(prog, 'tDiffuse'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'tAlpha'), 1); gl.uniform1i(gl.getUniformLocation(prog, 'uMode'), c.mode)
     gl.uniform2f(gl.getUniformLocation(prog, 'uCrop'), c.w / tw, c.h / th)
+    gl.uniform2f(gl.getUniformLocation(prog, 'uScale'), 1, 1)
     gl.clearColor(0, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     const px = new Uint8Array(4), read = (x, y) => { gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px] }

@@ -6,6 +6,7 @@ import { readFile } from 'fs/promises'
 import { readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { AUDIO_SOURCES } from '../engine/EffectParams'
+import type { VideoDeck } from '../engine/videoDeck'
 import { encodeEvent, feedStalled, tokenFromRequest, type FeedMark } from '../shared/obsWire'
 // The phone's page (vanilla, no build step): one file, served as is. Catalogs are built at runtime from /defs.
 import REMOTE_PAGE from './remote-page.html?raw'
@@ -327,15 +328,18 @@ function feedWrite(res: ServerResponse, frame: string, droppable = false): boole
   return true
 }
 
+const hasFrames = (st: Record<string, unknown>) =>
+  !!(st.videoDeck as VideoDeck | undefined)?.clips?.some(c => c.frames?.length)
+
 /** Same signature as `broadcastOutputs` in index.ts: the browsers are outputs too. */
 export function publishOutput(channel: string, ...args: unknown[]) {
   if (feedClients.size === 0) return
   const frame = encodeEvent(channel, args)
-  // A state carrying the ISF images is never skipped: App sends them only when
-  // they change, so the next frame would not bring them back
+  // A state carrying the ISF images or the frames of a sequence is never skipped:
+  // App sends them only when they change, so the next frame would not bring them back
   const st = args[0] as Record<string, unknown> | null | undefined
   const droppable = channel === 'audio:data' ||
-    (channel === 'engine:state-update' && !(st && typeof st === 'object' && 'customImages' in st))
+    (channel === 'engine:state-update' && !(st && typeof st === 'object' && ('customImages' in st || hasFrames(st))))
   for (const res of feedClients.keys()) feedWrite(res, frame, droppable)
 }
 
