@@ -65,7 +65,9 @@ const NODE_PLUGIN_FS: PluginFs = {
 
 function ensureDirs() {
   for (const dir of [USER_DATA_DIR, ASSETS_DIR, ISF_DIR, PLUGINS_DIR, SEQ_DIR]) {
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    // a throw here stopped the rest of the startup: no state or audio to the outputs, no remote
+    try { if (!existsSync(dir)) mkdirSync(dir, { recursive: true }) }
+    catch (e) { console.error('[Main] cartella non creabile:', dir, (e as Error)?.message) }
   }
 }
 

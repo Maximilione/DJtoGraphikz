@@ -19,7 +19,7 @@ import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
@@ -392,6 +392,16 @@ await check('library:save-copy: un file omonimo non viene sovrascritto', async (
   await assert.rejects(copyToLibrary(L, 'x.html', join(A, 'intro.mp4')), /non ammesso/)
   await assert.rejects(copyToLibrary(L, 'x.mp4', join(A, 'manca.mp4')))
   await assert.rejects(copyToLibrary(L, 'x.mp4', A + '.mp4'))
+})
+
+await check('avvio: una cartella dati non creabile (link a un disco staccato) non ferma gli altri canali', async () => {
+  const assets = join(HOME, '.djtographikz', 'assets')
+  mkdirSync(dirname(assets))
+  symlinkSync(join(TMP, 'disco-staccato', 'assets'), assets, 'junction')
+  await quiet(() => setupIpcHandlers())
+  rmSync(assets)
+  assert.ok(ipc['asset:import'], 'canali registrati')
+  assert.ok(existsSync(join(HOME, '.djtographikz', 'sequences')), 'le cartelle dopo quella rotta ci sono')
 })
 
 await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le cartelle vecchie in tmpdir non si cancellano', async () => {
