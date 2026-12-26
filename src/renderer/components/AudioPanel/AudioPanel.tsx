@@ -698,6 +698,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             {BPM_MODES.map(mode => (
               <button
                 key={mode.id}
+                aria-pressed={bpmMode === mode.id}
                 className={`pill${bpmMode === mode.id ? ' active' : ''}`}
                 title={mode.hint}
                 onClick={() => handleBpmMode(mode.id)}

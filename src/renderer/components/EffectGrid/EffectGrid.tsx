@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import type { EffectId } from '@engine/Engine'
 import { ALL_EFFECTS, EFFECT_CATEGORIES, EFFECT_PALETTE_USE } from '../../catalog'
 import { getThumb, onThumbs, thumbBackground } from '../../fxThumbs'
@@ -42,6 +42,15 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
   const [, force] = useState(0)
   useEffect(() => onThumbs(() => force(n => n + 1)), [])
   useEffect(() => onPicks(() => force(n => n + 1)), [])
+  // "Adatti ora" follows the music: when the focused effect leaves the row the
+  // focus fell to <body>, and Space there taps the tempo. Its first one takes it.
+  const suggested = useRef<HTMLDivElement>(null)
+  const focused = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return
+    focused.current = null
+    if (document.activeElement === document.body) suggested.current?.querySelector('button')?.focus()
+  })
   const q = search.trim().toLowerCase()
   // the filter was computed twice per render (once for "no results", once per category)
   const shownByCat = useMemo(
@@ -57,6 +66,7 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
     return (
       <button
         key={row + fx.id}
+        aria-pressed={isActive}
         onClick={() => onPick(fx.id)}
         onContextMenu={e => { e.preventDefault(); toggleFav(fx.id) }}
         // S for stella: free among the global hotkeys, and stopped here so a
@@ -91,15 +101,21 @@ export const EffectGrid = memo(function EffectGrid({ activeId, onPick, size = 's
   // pointer. Capped at SUGGESTED_MAX and padded with hidden buttons, so the
   // row keeps its height; the user's own lists come first.
   const quick = q ? [] : ([
-    [FAV_ROW, getFavs(), false],
-    ['Recenti', getRecent(), false],
-    [`Adatti ora · ${PHASE_LABEL[getPhase()]}`, suggestedNow().slice(0, SUGGESTED_MAX), true],
-  ] as [string, EffectId[], boolean][]).filter(([, ids]) => ids.length > 0)
-  const quickRows = quick.map(([name, ids, pad]) => (
-    <div key={name} className="fx-quick">
+    [FAV_ROW, FAV_ROW, getFavs(), false],
+    ['Recenti', 'Recenti', getRecent(), false],
+    // a fixed key: with the phase in it every change remounted the whole row
+    ['Adatti', `Adatti ora · ${PHASE_LABEL[getPhase()]}`, suggestedNow().slice(0, SUGGESTED_MAX), true],
+  ] as [string, string, EffectId[], boolean][]).filter(([, , ids]) => ids.length > 0)
+  const quickRows = quick.map(([key, name, ids, pad]) => (
+    <div key={key} className="fx-quick"
+      {...(pad && {
+        ref: suggested,
+        onFocus: (e: FocusEvent<HTMLElement>) => { focused.current = e.target },
+        onBlur: () => { focused.current = null },
+      })}>
       <div className="cat-label">{name}</div>
       <div className={`fx-grid${size === 'lg' ? ' fx-grid-lg' : ''}`}>
-        {ids.map(id => BY_ID.get(id)).filter(fx => !!fx).map(fx => button(fx!, name))}
+        {ids.map(id => BY_ID.get(id)).filter(fx => !!fx).map(fx => button(fx!, key))}
         {pad && Array.from({ length: SUGGESTED_MAX - ids.length }, (_, i) => (
           <div key={`pad${i}`} className="fx-btn" style={{ visibility: 'hidden' }} aria-hidden="true" />
         ))}

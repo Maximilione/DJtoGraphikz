@@ -12,6 +12,8 @@ interface SliderRowProps {
   /** A read-only percentage instead of the editable number field. */
   percent?: boolean
   suffix?: string
+  /** See NumberInput: whose value this is, when the row is reused for another */
+  owner?: string
   /** Tooltip for the label, when the short label needs explaining. */
   labelTitle?: string
   /** Double-click on the label goes back to this value — on the label, not the range: the first click of a double on the range moves the live value. */
@@ -36,7 +38,7 @@ interface SliderRowProps {
  */
 export function SliderRow({
   label, value, min, max, step, onChange, title, percent = false, suffix = '',
-  labelTitle, reset, children,
+  labelTitle, reset, owner, children,
 }: SliderRowProps) {
   const hint = labelTitle ?? label
   return (
@@ -55,7 +57,7 @@ export function SliderRow({
       />
       {percent
         ? <span className="u-value">{Math.round(value * 100)}%</span>
-        : <NumberInput value={value} min={min} max={max} step={step} onChange={onChange} suffix={suffix} label={label} />}
+        : <NumberInput value={value} min={min} max={max} step={step} onChange={onChange} suffix={suffix} label={label} owner={owner} />}
       {children}
     </div>
   )

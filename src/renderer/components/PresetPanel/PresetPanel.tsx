@@ -501,13 +501,13 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
       <div className="u-col" style={{ gap: '10px' }}>
         {/* Tab switcher */}
         <div style={{ display: 'flex', gap: '4px' }}>
-          <button className={`pill${tab === 'presets' ? ' active' : ''}`} title="Mostra i preset salvati" onClick={() => setTab('presets')}>
+          <button aria-pressed={tab === 'presets'} className={`pill${tab === 'presets' ? ' active' : ''}`} title="Mostra i preset salvati" onClick={() => setTab('presets')}>
             Preset ({presets.length})
           </button>
-          <button className={`pill${tab === 'playlist' ? ' active' : ''}`} title="Mostra le scalette" onClick={() => setTab('playlist')}>
+          <button aria-pressed={tab === 'playlist'} className={`pill${tab === 'playlist' ? ' active' : ''}`} title="Mostra le scalette" onClick={() => setTab('playlist')}>
             Scalette ({sequences.length})
           </button>
-          <button className={`pill${tab === 'plugin' ? ' active' : ''}`} title="Plugin di terze parti (solo dati)" onClick={() => setTab('plugin')}>
+          <button aria-pressed={tab === 'plugin'} className={`pill${tab === 'plugin' ? ' active' : ''}`} title="Plugin di terze parti (solo dati)" onClick={() => setTab('plugin')}>
             Plugin
           </button>
         </div>
@@ -678,7 +678,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                         title="Nome del passo"
                         style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}
                       />
-                      <button className={`btn btn-sm${trialStep === i ? ' is-armed' : ' btn-ghost'}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? <IconStop size={12} /> : 'Prova'}</button>
+                      <button aria-pressed={trialStep === i} className={`btn btn-sm${trialStep === i ? ' is-armed' : ' btn-ghost'}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? <IconStop size={12} /> : 'Prova'}</button>
                       {/* riordino senza mouse: il drag era l'unico modo */}
                       <button className="btn btn-ghost btn-sm" title="Sposta su" aria-label="Sposta il passo su" disabled={i === 0}
                         onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i - 1) }))}><IconArrowUp size={14} /></button>
@@ -814,7 +814,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
             <div className="label">Avanzamento</div>
             <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
               {(Object.keys(MODE_LABELS) as SequenceMode[]).map(m => (
-                <button key={m} className={`pill${draft.mode === m ? ' active' : ''}`} onClick={() => setMode(m)} title={
+                <button key={m} aria-pressed={draft.mode === m} className={`pill${draft.mode === m ? ' active' : ''}`} onClick={() => setMode(m)} title={
                   m === 'timer' ? 'Le durate sono in secondi'
                     : m === 'beats' ? 'Le durate sono in beat, agganciate alla musica'
                       : m === 'track' ? 'Un passo per canzone: avanza quando il DJ cambia traccia'
@@ -823,7 +823,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                   {MODE_LABELS[m]}
                 </button>
               ))}
-              <button className={`pill${draft.loop ? ' active' : ''}`} style={{ marginLeft: 'auto' }} title="Alla fine ricomincia da capo" onClick={() => setDraft(d => ({ ...d, loop: !d.loop }))}>
+              <button aria-pressed={draft.loop} className={`pill${draft.loop ? ' active' : ''}`} style={{ marginLeft: 'auto' }} title="Alla fine ricomincia da capo" onClick={() => setDraft(d => ({ ...d, loop: !d.loop }))}>
                 Loop
               </button>
             </div>

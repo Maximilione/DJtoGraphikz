@@ -100,6 +100,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
               {(Object.entries(GENRE_CONFIGS) as [Genre, typeof GENRE_CONFIGS[Genre]][]).map(([id, cfg]) => (
                 <button
                   key={id}
+                  aria-pressed={genre === id}
                   className={`btn onboarding-genre${genre === id ? ' active' : ''}`}
                   onClick={() => setGenre(id)}
                 >

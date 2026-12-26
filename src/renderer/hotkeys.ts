@@ -1,3 +1,5 @@
+const MODAL = '[aria-modal="true"]'
+
 /**
  * The one guard that decides whether a global hotkey may fire.
  *
@@ -16,7 +18,7 @@
  *   changed the effect. Escape is not a hotkey: useModal.ts closes the modal.
  */
 export function shouldIgnoreHotkey(e: KeyboardEvent): boolean {
-  if (document.querySelector('[aria-modal="true"]')) return true
+  if (document.querySelector(MODAL)) return true
 
   // a synthetic event on window/document has no element target: nothing to
   // inspect, and `hasAttribute` below would throw inside the global listener
@@ -41,7 +43,10 @@ export function shouldIgnoreHotkey(e: KeyboardEvent): boolean {
     if (t === 'checkbox' || t === 'radio' || t === 'color') return e.key === ' ' || e.key === 'Enter'
     return true
   }
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (tag === 'TEXTAREA') return true
+  // a select that has just handed the key back (below) is still the target of
+  // the event, but no longer has the focus
+  if (tag === 'SELECT') return document.activeElement === el
   if (el.isContentEditable) return true
 
   // A focusable that is not a button owns the plain keys: the user is inside a
@@ -49,8 +54,20 @@ export function shouldIgnoreHotkey(e: KeyboardEvent): boolean {
   if (tag !== 'BUTTON' && el.hasAttribute('tabindex')) return true
 
   // A focused button owns its own activation keys, and only those — `B` and
-  // `F` must still black out and freeze with a button focused.
-  if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return true
+  // `F` must still black out and freeze with a button focused. The header of a
+  // folding section is one too: Space opens it, it does not tap the tempo.
+  if ((tag === 'BUTTON' || tag === 'SUMMARY') && (e.key === ' ' || e.key === 'Enter')) return true
 
   return false
+}
+
+/**
+ * A select opened with the mouse and closed on the same option fires no
+ * `change` and keeps the focus: P then picked "Psytrance" instead of running
+ * PANIC. True when the key belongs to the show and not to the select. Reached
+ * with Tab it keeps its search by initial, and so it does inside a modal.
+ */
+export function selectGivesBack(e: KeyboardEvent, clicked: HTMLSelectElement | null): boolean {
+  return clicked !== null && e.target === clicked && e.key.length === 1
+    && !e.metaKey && !(e.ctrlKey && !e.altKey) && !document.querySelector(MODAL)
 }

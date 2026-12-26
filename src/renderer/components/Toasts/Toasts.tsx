@@ -36,6 +36,27 @@ let nextId = 1
 let toasts: Toast[] = []
 let listener: ((t: Toast[]) => void) | null = null
 const timers = new Map<number, number>()
+// under the pointer or with the focus: it does not leave while its button is being reached
+const held = new Set<number>()
+
+// an error read off the mixer, not the screen, needs the longer life too
+const lifeOf = (t: Toast) => (t.action || t.level === 'err' ? ACTION_DISMISS_MS : DISMISS_MS)
+
+function arm(t: Toast) {
+  clearTimeout(timers.get(t.id))
+  if (!held.has(t.id)) timers.set(t.id, window.setTimeout(() => remove(t.id), lifeOf(t)))
+}
+
+function hold(t: Toast) {
+  held.add(t.id)
+  clearTimeout(timers.get(t.id))
+}
+
+function release(t: Toast, el: HTMLElement) {
+  if (el.matches(':hover') || el.contains(document.activeElement)) return   // the other one still holds it
+  held.delete(t.id)
+  arm(t)
+}
 
 function remove(id: number) {
   // a toast pushed out by slice(-MAX) or closed by its button still had a
@@ -43,6 +64,7 @@ function remove(id: number) {
   const h = timers.get(id)
   if (h !== undefined) clearTimeout(h)
   timers.delete(id)
+  held.delete(id)
   const next = toasts.filter(t => t.id !== id)
   if (next.length === toasts.length) return
   toasts = next
@@ -55,16 +77,16 @@ function remove(id: number) {
 // lives 5s instead of 2.5s.
 export function pushToast(msg: string, key = msg, action?: ToastAction, level: ToastLevel = 'info') {
   const now = Date.now()
-  // an error read off the mixer, not the screen, needs the longer life too
-  const dismissMs = action || level === 'err' ? ACTION_DISMISS_MS : DISMISS_MS
   const existing = toasts.find(t => t.key === key && now - t.ts < COLLAPSE_MS)
   if (existing) {
     existing.msg = msg
     existing.ts = now
-    existing.action = action
+    // the first way back is the one to the original: a double click offered to
+    // undo only the second. A toast with no action still takes it away.
+    existing.action = action && existing.action ? existing.action : action
+    if (!action) held.delete(existing.id)   // no button left to reach
     existing.level = level
-    clearTimeout(timers.get(existing.id))
-    timers.set(existing.id, window.setTimeout(() => remove(existing.id), dismissMs))
+    arm(existing)
     toasts = [...toasts]
   } else {
     const t: Toast = { id: nextId++, key, msg, ts: now, level, action }
@@ -73,8 +95,9 @@ export function pushToast(msg: string, key = msg, action?: ToastAction, level: T
     for (const old of all.slice(0, all.length - toasts.length)) {
       clearTimeout(timers.get(old.id))
       timers.delete(old.id)
+      held.delete(old.id)
     }
-    timers.set(t.id, window.setTimeout(() => remove(t.id), dismissMs))
+    arm(t)
   }
   listener?.(toasts)
 }
@@ -89,7 +112,12 @@ export function Toasts() {
   return (
     <div className="toast-stack" role="status" aria-live="polite">
       {list.map(t => (
-        <div key={t.id} className={`toast toast-${t.level}${t.action ? ' toast-action' : ''}`}>
+        <div key={t.id} className={`toast toast-${t.level}${t.action ? ' toast-action' : ''}`}
+          {...(t.action && {
+            onMouseEnter: () => hold(t), onFocus: () => hold(t),
+            onMouseLeave: (e: React.MouseEvent<HTMLElement>) => release(t, e.currentTarget),
+            onBlur: (e: React.FocusEvent<HTMLElement>) => release(t, e.currentTarget),
+          })}>
           {t.msg}
           {t.action && (
             <button

@@ -56,6 +56,16 @@
   z-index: 1000;
   pointer-events: none;
 }
+/* Live: in that corner it covered PANIC, and "Annulla" took the second click of
+   a double one. Over the preview, which has no controls, below .banner-stack */
+.mode-live .toast-stack {
+  right: auto;
+  left: 12px;
+  top: 100px;
+  bottom: auto;
+  align-items: flex-start;
+  max-width: calc(var(--live-mon) - 24px);
+}
 .toast {
   background: var(--bg-card);
   border: 1px solid var(--border);
