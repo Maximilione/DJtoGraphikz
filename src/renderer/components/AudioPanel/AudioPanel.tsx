@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { writeJson } from '../../storage'
 import { loadAudioSettings, type SavedAudioSettings } from '../../useAudioRestore'
 import { pushToast } from '../Toasts/Toasts'
-import { listAudioInputs, pickInput, savedInput } from '../../audioDevices'
+import { audioErrorHelp, listAudioInputs, pickInput, savedInput } from '../../audioDevices'
 import { findExternal, inputName, isBuiltInLabel } from '../../../shared/audioInput'
 import type { Engine } from '@engine/Engine'
 import type { BpmMode } from '@engine/audio/AudioAnalyzer'
@@ -45,19 +45,8 @@ function mmss(seconds: number): string {
 
 const PHASES: Phase[] = ['break', 'build', 'groove', 'peak']
 
-/** What went wrong with the input, and what to do about it — not the raw DOMException text. */
-function audioErrorHelp(err: any, prefix: string): string {
-  switch (err?.name) {
-    case 'NotAllowedError': case 'SecurityError':
-      return 'Accesso audio negato. Consenti il microfono a DJtoGraphikz in Impostazioni di Sistema > Privacy e sicurezza > Microfono, poi premi Riprova.'
-    case 'NotFoundError': case 'OverconstrainedError':
-      return 'Nessun ingresso audio trovato. Collega la scheda audio o il mixer e premi Riprova.'
-    case 'NotReadableError':
-      return 'L\'ingresso audio e\' occupato da un\'altra app. Chiudila (o scegli un altro dispositivo) e premi Riprova.'
-    default:
-      return `${prefix}: ${err?.message ?? err}. Premi Riprova.`
-  }
-}
+/** Every error here is shown next to a Riprova button. */
+const errorHelp = (err: unknown, prefix: string) => `${audioErrorHelp(err, prefix)} Premi Riprova.`
 
 const agoLabel = (ms: number) => ms < 60000 ? `${Math.max(0, Math.round(ms / 1000))} s fa` : `${Math.round(ms / 60000)} min fa`
 
@@ -167,7 +156,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     } catch (err: any) {
       if (my !== devicesReq.current) return
       console.error('Failed to enumerate devices:', err)
-      setError(audioErrorHelp(err, 'Non riesco a leggere gli ingressi audio'))
+      setError(errorHelp(err, 'Non riesco a leggere gli ingressi audio'))
     }
   }
   const retryDevices = () => { void refreshDevices(true) }
@@ -219,7 +208,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       }
       // automatic recovery gave up (permission denied): say why instead of "Audio fermo"
       const fatal = engine.audioAnalyzer.lastError
-      if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? audioErrorHelp({ name: fatal.split(':')[0], message: fatal.replace(/: $/, '') }, 'Errore audio'))
+      if (fatal && !engine.audioAnalyzer.isRunning) setError(prev => prev ?? errorHelp({ name: fatal.split(':')[0], message: fatal.replace(/: $/, '') }, 'Errore audio'))
       const lbl = engine.audioAnalyzer.currentLabel
       setActiveLabel(prev => (prev === lbl ? prev : lbl))
       setFallbackFrom(engine.audioAnalyzer.fallbackFrom)
@@ -315,7 +304,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
       startDraw()
     } catch (err: any) {
       console.error('Failed to start audio:', err)
-      setError(audioErrorHelp(err, 'Errore audio'))
+      setError(errorHelp(err, 'Errore audio'))
     }
   }
 
@@ -499,7 +488,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             <span className="u-hint" style={{ minWidth: 0, flex: 1 }}>Stai usando il microfono di sistema.</span>
             <button className="btn btn-sm" title={externalCard.label} onClick={() => {
               setSelectedDevice(externalCard.deviceId); setPreferred(externalCard.deviceId)
-              engine?.audioAnalyzer.start(externalCard.deviceId).catch(err => setError(audioErrorHelp(err, 'Errore audio')))
+              engine?.audioAnalyzer.start(externalCard.deviceId).catch(err => setError(errorHelp(err, 'Errore audio')))
             }}>Usa {externalCard.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '')}</button>
           </div>
         )}
@@ -571,7 +560,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
               if (!audioActive) writeJson(AUDIO_STORE_KEY, { ...loadAudioSettings(), deviceId: id, label: inputName(e.target.selectedOptions[0]?.label ?? '') })
               // with the audio on, the menu said B while the analysis stayed on A
               if (audioActive) engine?.audioAnalyzer.start(id).catch(err => {
-                setError(audioErrorHelp(err, 'Errore audio'))
+                setError(errorHelp(err, 'Errore audio'))
                 // the analyser went back to the input that was playing: the menu and the saved choice follow it
                 setSelectedDevice(engine.audioAnalyzer.currentDeviceId ?? was.selected); setPreferred(was.preferred)
               })
