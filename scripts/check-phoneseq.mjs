@@ -26,7 +26,7 @@ const { validSeqIndex, manualStep } = createRequire(import.meta.url)(bundle)
 const resumeBundle = join(out, 'resume.cjs')
 execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/sessionResume.ts'),
   '--bundle', '--format=cjs', '--platform=node', `--outfile=${resumeBundle}`], { cwd: REPO, stdio: 'pipe' })
-const { sessionImages, missingImages, parseResume, takeResume, saveResume } = createRequire(import.meta.url)(resumeBundle)
+const { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume } = createRequire(import.meta.url)(resumeBundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -89,6 +89,12 @@ check('snapshot vecchio con le foto in base64: niente da rileggere', () => {
   assert.equal(missingImages({ customShader: 'S', customImages: { tex: 'data:A' }, customImagePaths: { tex: '/lib/a.png' } }), null)
   for (const bad of [{}, { customShader: 'S' }, { customShader: 'S', customImagePaths: 'x' }, { customShader: 'S', customImagePaths: { a: 7, b: '' } }, { customImagePaths: { a: '/x' } }])
     assert.equal(missingImages(bad), null, JSON.stringify(bad))
+})
+
+check('chiusura con l\'Auto VJ acceso: nello snapshot Intensita\' e push dell\'utente', () => {
+  const s = { intensity: 0.75, camera: { zoom: 1.2, push: 0.35 } }
+  assert.deepEqual({ ...s, ...sessionDrive(s, { intensity: 0, push: 0.1 }) }, { intensity: 0, camera: { zoom: 1.2, push: 0.1 } })
+  assert.deepEqual({ ...s, ...sessionDrive(s, null) }, s, 'Auto VJ spento: niente cambia')
 })
 
 // ---- the console reloaded after a crash ----

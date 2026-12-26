@@ -52,7 +52,7 @@ import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
-import { sessionImages, missingImages, parseResume, takeResume, saveResume, type PendingImages } from './sessionResume'
+import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, type PendingImages } from './sessionResume'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
@@ -421,7 +421,7 @@ export function App() {
       // with `energy` in it no two snapshots were ever the same string
       const { paramDefs, energy, beatPulse, bpm, transition, ...persist } = latest
       void paramDefs; void energy; void beatPulse; void bpm; void transition
-      const snap = JSON.stringify({ ...persist, ...sessionImages(latest, pendingImages) })
+      const snap = JSON.stringify({ ...persist, ...sessionDrive(latest, preDriveRef.current), ...sessionImages(latest, pendingImages) })
       latest = null
       lastWrite = performance.now()
       if (snap === lastSnap) return

@@ -37,6 +37,11 @@ export function missingImages(saved: Partial<ImageState>): PendingImages | null 
   return missing.length ? { shader: saved.customShader, paths: Object.fromEntries(missing) } : null
 }
 
+/** With the Auto VJ on, Intensity and push are its own: the snapshot keeps the user's (`pre`), as switching it off does */
+export function sessionDrive(state: Pick<EngineState, 'camera'>, pre: { intensity: number; push: number } | null): Partial<EngineState> {
+  return pre ? { intensity: pre.intensity, ...(state.camera && { camera: { ...state.camera, push: pre.push } }) } : {}
+}
+
 // ---- the console reloaded after a crash ----
 // The look comes back from the settings; who was driving the wall did not. The
 // record lives in sessionStorage, which survives a crash and its reload and is
