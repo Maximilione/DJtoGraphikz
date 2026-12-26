@@ -1,18 +1,15 @@
 # DJtoGraphikz — TODO
 
-Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Aggiornato il 2026-12-26: v0.100.0-beta rilasciata, resta solo quanto segue.
+Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Aggiornato il 2026-12-27: v0.101.0-beta rilasciata, resta solo quanto segue.
 Taglie: S = ore, M = un giorno o due, L = di più.
 
 ## 1. SERATA — quello che si vede mentre si suona
 
-- [ ] **Colori delle palette più scuri sul muro** — three.js converte i colori scelti in lineare e nessuno li riporta indietro, quindi a schermo escono più scuri e un po' diversi. La correzione è una riga (`THREE.ColorManagement.enabled = false` in `Engine.ts`), ma cambia l'aspetto di tutti gli effetti e le scene già tarati: guardare prima un confronto affiancato · **S** più il confronto, decisione tua
 - [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` e gli override `drive` dei generi · **S**, serve la registrazione
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp, la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
 
 ## 2. CODICE — non si vede, ma costa
 
-- [ ] **Regola per i tag** — aggiungere `yarn check:enginestate` e `yarn check:render` ai controlli obbligatori di `CLAUDE.md`: la CI non può lanciarle · **S**, decisione tua
-- [ ] **Release in bozza finché le tre build non sono finite** — oggi la release diventa pubblica con la prima build pronta, e un avvio a mano della Action da un branch pubblica lo stesso · **S**, decisione tua
 - [ ] **Beat a 150 BPM e 30 fps con uno stab in sincope** — 69% dei kick con un beat e 15% dei beat fuori (soglie 85% e 15%): il battito dura 12 fotogrammi esatti e lo stab cade sul bordo della finestra. A 60 e 100 fps, e a 128 e 170 BPM anche a 30 fps, è sopra il 95%. Sei correzioni in `BeatTracker.ts` provate e scartate. Causa trovata il 2026-12-26: la finestra legge la fase al picco, il PLL la azzera alla conferma, un fotogramma dopo. Correggere il riferimento risolve questo caso ma rompe il battere (`slotStrength`, `maybeRotateDownbeat` contano su quel fotogramma) e peggiora la musica vera (Burobu da 93% a 87–90% di intervalli giusti): vanno ritarati insieme, giudicando prima sulla musica. Da guardare anche: a 100 e 144 fps il banco sintetico dà celle deboli, non verificato con la musica. `check:beat` lo stampa come avviso · **M**
 - [ ] **Unire l'aggiornamento di Electron**, obbligatorio prima della vendita — pronto sul ramo locale `chore/electron-aggiornato` e provato su macOS: Electron 44.13.3 (fisso: dalla 45 il main in bytecode non parte, electron-vite issue 940), electron-vite 6, electron-builder 26. Prima di unire: in `release.yml` Node 22 nei due job e, solo su Linux, `xvfb-run -a yarn build` con `ELECTRON_DISABLE_SANDBOX=1` (proposta non provata); Node 22 anche su questo computer; «macOS 13 o successivo» nei README. Da provare: Windows (build, installer, proiettore, MIDI, MP4, HAP), Linux (AppImage, due schermi su X11 e Wayland), macOS (clip, HAP e sequenze nell'app installata, controller vero) · **M**, più le prove sui tre sistemi
 - [ ] **Scatto alla prima comparsa di un effetto** — ora si misura (righe `[FirstDraw]` nel log): valutare `compileAsync` solo se i log di una serata mostrano il problema · **M**
@@ -54,6 +51,12 @@ Niente in lista.
 - Pixel sorting come post: rimandato, costoso e di nicchia.
 
 ## ARCHIVIO — fatto
+
+### Chiuse il 2026-12-27 (v0.101.1)
+
+- [x] **Release solo completa**: esce quando ci sono i tre installer; avviata a mano da un branch la Action non pubblica
+- [x] **Regola per i tag**: `yarn check:enginestate` e `yarn check:render` obbligatorie in `CLAUDE.md`
+- [x] **Colori delle palette più scuri sul muro**: restano come sono, scene ed effetti sono tarati così. La riga per cambiarli: `THREE.ColorManagement.enabled = false` in `Engine.ts`
 
 ### Chiuse il 2026-12-26 (v0.101)
 

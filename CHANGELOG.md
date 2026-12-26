@@ -4,6 +4,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.101.1-beta] — 2026-12-27
+
+### Changed
+- Solo pubblicazione, l'app è identica alla 0.101.0: la release esce quando ci sono gli installer di macOS, Windows e Linux, non più con il primo pronto. Avviare la Action a mano da un branch non pubblica niente
+- Prima di ogni tag sono obbligatorie anche `yarn check:enginestate` e `yarn check:render`
+
 ## [0.101.0-beta] — 2026-12-26
 
 ### Added
