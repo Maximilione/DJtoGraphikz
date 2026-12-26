@@ -177,6 +177,22 @@ import soundwallFrag from './shaders/soundwall.frag?raw'
 import luckycatsFrag from './shaders/luckycats.frag?raw'
 import mirrorballFrag from './shaders/mirrorball.frag?raw'
 import twistcubeFrag from './shaders/twistcube.frag?raw'
+import rollingmillFrag from './shaders/rollingmill.frag?raw'
+import ladleFrag from './shaders/ladle.frag?raw'
+import gearworksFrag from './shaders/gearworks.frag?raw'
+import weldbotsFrag from './shaders/weldbots.frag?raw'
+import panopticonFrag from './shaders/panopticon.frag?raw'
+import hourglassFrag from './shaders/hourglass.frag?raw'
+import anchorchainFrag from './shaders/anchorchain.frag?raw'
+import zipperFrag from './shaders/zipper.frag?raw'
+import splitflapFrag from './shaders/splitflap.frag?raw'
+import rotopressFrag from './shaders/rotopress.frag?raw'
+import dominoFrag from './shaders/domino.frag?raw'
+import countdownFrag from './shaders/countdown.frag?raw'
+import ferrofluidFrag from './shaders/ferrofluid.frag?raw'
+import chladniFrag from './shaders/chladni.frag?raw'
+import serpentFrag from './shaders/serpent.frag?raw'
+import mothFrag from './shaders/moth.frag?raw'
 import motionblurFrag from './shaders/motionblur.frag?raw'
 import cameraFrag from './shaders/camera.frag?raw'
 
@@ -295,6 +311,10 @@ export type EffectId =
   | 'airdancers'
   | 'eyewall'
   | 'pendulums' | 'soundwall' | 'luckycats' | 'mirrorball' | 'twistcube'
+  | 'rollingmill' | 'ladle' | 'gearworks' | 'weldbots'
+  | 'panopticon' | 'hourglass' | 'anchorchain' | 'zipper'
+  | 'splitflap' | 'rotopress' | 'domino' | 'countdown'
+  | 'ferrofluid' | 'chladni' | 'serpent' | 'moth'
 export type PostId = 'bloom' | 'rgb-split' | 'chromatic' | 'feedback' | 'filmgrain' | 'scanlines' | 'pixelate' | 'mirror' | 'invert'
   | 'rgb-delay' | 'displace' | 'frame-glitch' | 'outline'
   | 'anamorphic' | 'tiltshift' | 'cinegrade' | 'godrays' | 'halation'
@@ -647,6 +667,22 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   luckycats: luckycatsFrag,
   mirrorball: mirrorballFrag,
   twistcube: twistcubeFrag,
+  rollingmill: rollingmillFrag,
+  ladle: ladleFrag,
+  gearworks: gearworksFrag,
+  weldbots: weldbotsFrag,
+  panopticon: panopticonFrag,
+  hourglass: hourglassFrag,
+  anchorchain: anchorchainFrag,
+  zipper: zipperFrag,
+  splitflap: splitflapFrag,
+  rotopress: rotopressFrag,
+  domino: dominoFrag,
+  countdown: countdownFrag,
+  ferrofluid: ferrofluidFrag,
+  chladni: chladniFrag,
+  serpent: serpentFrag,
+  moth: mothFrag,
   fluxlines: fluxlinesFrag,
   ribbons: ribbonsFrag,
   storm: stormFrag,
