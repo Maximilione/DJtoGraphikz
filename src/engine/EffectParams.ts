@@ -82,7 +82,7 @@ export function sanitizeEffectParams(raw: unknown): Record<string, Record<string
     out[fx] = b
   }
   // pulsar.flow used to run to 1.5 with nothing past 0.35: depth is a share of
-  // the range, so the old recommended mapping would swell the bands by a third
+  // the range, so the old recommended mapping would never open the bands past half
   const flow = out.pulsar?.flow
   if (flow?.source === 'energy' && flow.value === 0.05 && flow.depth === 0.3) flow.depth = 1
   return out
