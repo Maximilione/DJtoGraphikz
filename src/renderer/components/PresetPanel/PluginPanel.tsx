@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Engine, Preset } from '@engine/Engine'
 import { presetShapeOk, type AudioSource } from '@engine/EffectParams'
-import { loadISF } from '@engine/IsfLoader'
+import { loadISF, paramKeyFor } from '@engine/IsfLoader'
 import { getPlugins, isPluginEnabled, onPlugins, refreshPlugins, setPluginEnabled } from '../../plugins'
 import { migrateAll, type Sequence } from './sequences'
 import { pushToast } from '../Toasts/Toasts'
@@ -36,8 +36,9 @@ export function PluginPanel({ engine, sequences, persist, onManual }: Props) {
       onManual?.()   // solo ora: uno shader rifiutato non spegne l'Auto VJ
       // mapping consigliati dal plugin per questo effetto
       for (const m of p.mappings.filter(m => m.effect === fx.id)) {
-        for (const [key, v] of Object.entries(m.params)) {
-          if (!res.params.some(d => d.key === key)) continue
+        for (const [name, v] of Object.entries(m.params)) {
+          const key = paramKeyFor(res.params, name)
+          if (!key) continue
           if (typeof v.value === 'number') engine.setParamValue(key, v.value)
           engine.setParamMapping(key, v.source as AudioSource, v.depth, v.lfoRate)
         }

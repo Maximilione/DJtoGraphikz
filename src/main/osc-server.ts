@@ -102,11 +102,12 @@ function effectIdByIndex(n: number): string | null {
   return typeof id === 'string' ? id : null
 }
 
-function paramDefByKey(key: string): { min: number; max: number } | null {
+function paramDefByKey(key: string): { key: string; min: number; max: number } | null {
   const st = getLastEngineState() as { paramDefs?: { key?: unknown; min?: unknown; max?: unknown }[] } | null
-  const d = st?.paramDefs?.find(p => p.key === key)
-  return d && typeof d.min === 'number' && typeof d.max === 'number'
-    ? { min: d.min, max: d.max }
+  // ISF bool and long inputs live under `NAME_f` (IsfLoader): the controller may know them by NAME
+  const d = st?.paramDefs?.find(p => p.key === key) ?? st?.paramDefs?.find(p => p.key === `${key}_f`)
+  return d && typeof d.key === 'string' && typeof d.min === 'number' && typeof d.max === 'number'
+    ? { key: d.key, min: d.min, max: d.max }
     : null
 }
 
@@ -180,7 +181,7 @@ export function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | n
     if (f === null) return null
     const d = paramDefByKey(m[1])
     // engine expects the def's min..max — OSC sends 0..1; drop if def unknown
-    return d === null ? null : { type: 'param', value: { key: m[1], value: d.min + f * (d.max - d.min) } }
+    return d === null ? null : { type: 'param', value: { key: d.key, value: d.min + f * (d.max - d.min) } }
   }
 
   return null

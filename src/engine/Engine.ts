@@ -485,6 +485,8 @@ export interface EffectPass {
    * across the whole grid a frame at a time.
    */
   nearest?: boolean
+  /** Reads past the edge stop there instead of wrapping around */
+  clamp?: boolean
   /** Rewritten whole every frame, reading neither tBuffer* nor uFrame: nothing is lost
    *  if deck A is not drawn while the fader is hard on B (see bOnly). Off = has memory. */
   stateless?: boolean
@@ -750,6 +752,9 @@ function ownThreeNames(frag: string): string[] {
   return THREE_NAMES.filter(n => new RegExp(`(\\w\\s+|[\\],]\\s*)${n}\\b`).test(top)
     || new RegExp(`#[ \\t]*define[ \\t]+${n}\\b`).test(code))
 }
+
+/** Somebody else's file (ISF, plugin, preset, set): a label that is not text throws in React */
+const textLabels = (defs: EffectParam[]) => defs.map(d => typeof d.label === 'string' ? d : { ...d, label: String(d.key) })
 
 export class Engine {
   private renderer: THREE.WebGLRenderer
@@ -1553,9 +1558,10 @@ export class Engine {
       const rows = pass.rows ?? 0
       const cols = pass.cols ?? 0
       const near = pass.nearest ?? false
+      const wrap = pass.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping
       chain.buffers.set(pass.buffer, {
-        read: this.createSimTarget(scale, rows, cols, near),
-        write: this.createSimTarget(scale, rows, cols, near),
+        read: this.createSimTarget(scale, rows, cols, near, wrap),
+        write: this.createSimTarget(scale, rows, cols, near, wrap),
         scale, rows, cols,
       })
     }
@@ -1579,7 +1585,7 @@ export class Engine {
    * through 8-bit targets quantises a little every frame, and the error
    * compounds until the pattern dies or explodes.
    */
-  private createSimTarget(scale: number, rows: number, cols: number, nearest: boolean): THREE.WebGLRenderTarget {
+  private createSimTarget(scale: number, rows: number, cols: number, nearest: boolean, wrap: THREE.Wrapping): THREE.WebGLRenderTarget {
     const [w, h] = this.simSize(scale, rows, cols)
     const filter = nearest ? THREE.NearestFilter : THREE.LinearFilter
     return new THREE.WebGLRenderTarget(w, h, {
@@ -1587,8 +1593,8 @@ export class Engine {
       magFilter: filter,
       format: THREE.RGBAFormat,
       type: THREE.HalfFloatType,
-      wrapS: THREE.RepeatWrapping,
-      wrapT: THREE.RepeatWrapping,
+      wrapS: wrap,
+      wrapT: wrap,
       depthBuffer: false,
     })
   }
@@ -2059,7 +2065,7 @@ export class Engine {
    */
   private hasCustomShader(source: string, params?: EffectParam[]): boolean {
     return this.usingCustom && source === this.customShaderSource
-      && (!params || JSON.stringify(params) === JSON.stringify(this.customParamDefs))
+      && (!params || JSON.stringify(textLabels(params)) === JSON.stringify(this.customParamDefs))
   }
 
   /**
@@ -2069,10 +2075,10 @@ export class Engine {
    */
   setCustomShader(fragSource: string, params?: EffectParam[], imageInputs?: string[], fresh = false): boolean {
     try {
-      const defs = params ?? this.customParamDefs
+      const defs = params ? textLabels(params) : this.customParamDefs
       const imgs = imageInputs ?? this.customImageInputs
       const parts = splitCustomPasses(fragSource)
-      const bufPasses: EffectPass[] = parts.slice(0, -1).map(p => ({ frag: p.frag, buffer: p.buffer }))
+      const bufPasses: EffectPass[] = parts.slice(0, -1).map(p => ({ frag: p.frag, buffer: p.buffer, clamp: p.clamp }))
       const bufNames = bufPasses.map(p => p.buffer)
 
       const mat = new THREE.ShaderMaterial({

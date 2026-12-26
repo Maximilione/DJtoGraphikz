@@ -143,7 +143,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
       )}
       {defs.map(def => {
         const st = engine.getParamState(def.key)
-        const step = (def.max - def.min) / 100
+        const step = (def.max - def.min) / 100 || 0.01   // min = max is legal in an ISF, a step of 0 throws in NumberInput
         const meta = SOURCE_META[st.source] ?? SOURCE_META.none
         const open = openKey === def.key
         const mapped = st.source !== 'none'

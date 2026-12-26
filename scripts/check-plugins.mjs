@@ -12,7 +12,7 @@ const out = await build({ entryPoints: [join(REPO, 'src/shared/plugins.ts')], bu
 const { loadAllPlugins, sanitizePluginPath, LIMITS } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 const loaderOut = await build({ entryPoints: [join(REPO, 'src/engine/IsfLoader.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
-const { loadISF } = await import('data:text/javascript;base64,' + Buffer.from(loaderOut.outputFiles[0].text).toString('base64'))
+const { loadISF, paramKeyFor } = await import('data:text/javascript;base64,' + Buffer.from(loaderOut.outputFiles[0].text).toString('base64'))
 
 const fs = {
   readdir: d => readdirSync(d),
@@ -49,6 +49,14 @@ try {
     for (const k of Object.keys(p.mappings[0].params)) assert.ok(r.params.some(d => d.key === k), `param ${k}`)
   })
 
+  check('mapping su input bool e long: valgono con il NAME scritto nello shader', () => {
+    const r = loadISF('/*{"INPUTS":[{"NAME":"invert","TYPE":"bool"},{"NAME":"mode","TYPE":"long","VALUES":[0,1,2]},{"NAME":"k","TYPE":"float"}]}*/\nvoid main(){ gl_FragColor = vec4(k); }')
+    assert.ok(!('error' in r), r.error)
+    for (const [name, key] of [['invert', 'invert_f'], ['invert_f', 'invert_f'], ['mode', 'mode_f'], ['mode_f', 'mode_f'], ['k', 'k'], ['zzz', undefined]])
+      assert.equal(paramKeyFor(r.params, name), key, name)
+    // il pannello Plugin deve passare da qui
+    assert.match(readFileSync(join(REPO, 'src/renderer/components/PresetPanel/PluginPanel.tsx'), 'utf-8'), /paramKeyFor\(res\.params, name\)/)
+  })
   check('manifest valido: id con prefisso plugin:<id>/', () => {
     const x = make({ 'a.fs': SHADER }, base({ effects: [{ id: 'fx', name: 'Fx', file: 'a.fs' }], palettes: [{ id: 'pal', name: 'P', colors: ['#fff000', '#000fff', '#00ff00'] }] }))
     const [p] = load(x)
