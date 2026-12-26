@@ -282,7 +282,6 @@ export interface OverlayItem {
   _seq?: SequencePlayer
   _seqStart?: number
   _texture?: THREE.Texture
-  _canvas?: HTMLCanvasElement
   _isGif?: boolean
   _isVideo?: boolean
   _video?: HTMLVideoElement
@@ -1229,6 +1228,8 @@ export class Engine {
       // hold black. On the output window the next snapshot freezes it again.
       for (const chain of this.chains.values()) chain.frames = 0
       this.dropPostHistory()
+      for (const o of this.overlays) o._seq?.restore()
+      this.deckSeq?.restore()
       if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.emitState() }
     })
 
@@ -2597,10 +2598,9 @@ export class Engine {
         const s = Math.min(CELL / w, CELL / h)
         ctx.drawImage(img, (i % 4) * CELL + (CELL - w * s) / 2, Math.floor(i / 4) * CELL + (CELL - h * s) / 2, w * s, h * s)
       })
-      const tex = new THREE.CanvasTexture(canvas)
+      const tex = this.pictureTexture(ctx.getImageData(0, 0, canvas.width, canvas.height))
       tex.flipY = false
       tex.generateMipmaps = false
-      tex.minFilter = tex.magFilter = THREE.LinearFilter
       u.tImgs.value = tex
       u.uImgCount.value = imgs.length
       if (old && old !== this.whiteTexture) old.dispose()
@@ -3073,12 +3073,23 @@ export class Engine {
 
   // ---- Overlay API ----
 
+  /**
+   * A picture drawn once. From its pixels and not from the canvas: a 2D canvas
+   * lives in the GPU process, and after a GPU crash three uploaded it again blank.
+   */
+  private pictureTexture(pixels: ImageData): THREE.Texture {
+    const texture = new THREE.Texture(pixels)
+    texture.minFilter = THREE.LinearFilter
+    texture.magFilter = THREE.LinearFilter
+    texture.needsUpdate = true
+    return texture
+  }
+
   async addOverlay(name: string, dataUrl: string, existingId?: string): Promise<OverlayItem> {
     const id = existingId || `overlay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const isGif = dataUrl.includes('image/gif')
 
-    const canvas = document.createElement('canvas')
-    let texture: THREE.CanvasTexture
+    let texture: THREE.Texture
     let gifFrames: GifFrame[] | undefined
     let aspect = 0
 
@@ -3086,19 +3097,8 @@ export class Engine {
       const decoder = new GifDecoder()
       await decoder.decode(dataUrl)
       gifFrames = decoder.frames
-      canvas.width = decoder.width
-      canvas.height = decoder.height
-      aspect = canvas.width / canvas.height
-
-      // Draw first frame
-      if (gifFrames.length > 0) {
-        const ctx = canvas.getContext('2d')!
-        ctx.putImageData(gifFrames[0].imageData, 0, 0)
-      }
-
-      texture = new THREE.CanvasTexture(canvas)
-      texture.minFilter = THREE.LinearFilter
-      texture.magFilter = THREE.LinearFilter
+      aspect = decoder.width / decoder.height
+      texture = this.pictureTexture(gifFrames[0].imageData)
     } else {
       const img = new Image()
       img.src = dataUrl
@@ -3109,16 +3109,22 @@ export class Engine {
       // 4096 covers a full-screen 4K output. A 48 MP photo cost ~200 MB of canvas
       // plus as much of texture, per window; past the canvas limit nothing was drawn.
       const nw = img.naturalWidth, nh = img.naturalHeight
-      const s = Math.min(1, 4096 / Math.max(nw, nh))
-      canvas.width = nw && Math.max(1, Math.round(nw * s))
-      canvas.height = nh && Math.max(1, Math.round(nh * s))
+      if (!nw || !nh) throw new Error('immagine senza dimensioni: ' + name)
+      const side = Math.max(nw, nh)
+      // an SVG is drawn large whatever size it declares: 150 px stretched over the wall were a blur
+      const s = Math.min(dataUrl.startsWith('data:image/svg+xml') ? Math.max(1, 2048 / side) : 1, 4096 / side)
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(nw * s))
+      canvas.height = Math.max(1, Math.round(nh * s))
       aspect = nw / nh
       const ctx = canvas.getContext('2d')!
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-      texture = new THREE.CanvasTexture(canvas)
-      texture.minFilter = THREE.LinearFilter
-      texture.magFilter = THREE.LinearFilter
+      texture = this.pictureTexture(ctx.getImageData(0, 0, canvas.width, canvas.height))
+      canvas.width = 0   // up to 64 MB, not needed any more
+      // drawn at 0.3 of the screen a big logo skips most of its texels: thin strokes broke up
+      texture.minFilter = THREE.LinearMipmapLinearFilter
     }
+    texture.premultiplyAlpha = true
 
     const overlay: OverlayItem = {
       id,
@@ -3133,7 +3139,6 @@ export class Engine {
       displace: 0,
       _aspect: aspect,
       _texture: texture,
-      _canvas: canvas,
       _isGif: isGif,
       _gifFrames: gifFrames,
       _gifFrameIndex: 0,
@@ -3196,6 +3201,7 @@ export class Engine {
     const texture = new THREE.VideoTexture(video)
     texture.minFilter = THREE.LinearFilter
     texture.magFilter = THREE.LinearFilter
+    texture.premultiplyAlpha = true
 
     const overlay: OverlayItem = {
       id, name, dataUrl: '',
@@ -3255,6 +3261,7 @@ export class Engine {
     const id = existingId || `overlay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const seq = new SequencePlayer(source.paths)
     try { await seq.ready() } catch (err) { seq.dispose(); throw err }
+    seq.texture!.premultiplyAlpha = true   // here, not in the player: deck B draws its own as it is
 
     const overlay: OverlayItem = {
       id, name, dataUrl: '',
@@ -3306,9 +3313,8 @@ export class Engine {
     ctx.textBaseline = 'middle'
     ctx.fillText(text, pad, canvas.height / 2)
 
-    const texture = new THREE.CanvasTexture(canvas)
-    texture.minFilter = THREE.LinearFilter
-    texture.magFilter = THREE.LinearFilter
+    const texture = this.pictureTexture(ctx.getImageData(0, 0, canvas.width, canvas.height))
+    texture.premultiplyAlpha = true
 
     const source = { kind: 'text' as const, text, font: opts?.font, color, size }
     const overlay: OverlayItem = {
@@ -3318,7 +3324,6 @@ export class Engine {
       source,
       _aspect: canvas.width / canvas.height,
       _texture: texture,
-      _canvas: canvas,
     }
     this.overlays.push(overlay)
 
@@ -3350,10 +3355,10 @@ export class Engine {
     overlay._seq?.dispose()
     overlay._texture?.dispose()
     // the add* methods hand the OverlayItem to the caller, who may keep it:
-    // drop the decoded GIF frames (tens of MB) and the canvas now, not when
+    // drop the pixels and the decoded GIF frames (tens of MB) now, not when
     // the last reference goes
     overlay._gifFrames = undefined
-    if (overlay._canvas) { overlay._canvas.width = 0; overlay._canvas.height = 0 }
+    overlay._texture = undefined
   }
 
   removeOverlay(id: string) {
@@ -4096,7 +4101,7 @@ export class Engine {
       for (const overlay of this.overlays) {
         if (!overlay.visible || !overlay._texture) continue
         // Advance GIF frames based on sync mode
-        if (overlay._isGif && overlay._gifFrames && overlay._gifFrames.length > 1 && overlay._canvas) {
+        if (overlay._isGif && overlay._gifFrames && overlay._gifFrames.length > 1) {
           const now = performance.now()
           const n = overlay._gifFrames.length
           const shown = overlay._gifFrameIndex || 0
@@ -4124,9 +4129,8 @@ export class Engine {
 
           if (next !== shown) {
             overlay._gifFrameIndex = next
-            const ctx2d = overlay._canvas.getContext('2d')!
-            ctx2d.putImageData(overlay._gifFrames[next].imageData, 0, 0)
-            overlay._texture!.needsUpdate = true
+            overlay._texture.image = overlay._gifFrames[next].imageData
+            overlay._texture.needsUpdate = true
           }
         }
 

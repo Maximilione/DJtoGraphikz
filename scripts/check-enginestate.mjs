@@ -284,13 +284,46 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
     ok(await frames() > 3, 'frame fermi dopo il ripristino')
 
+    // --- the GPU process itself dies: pictures drawn once must come back too. WEBGL_lose_context
+    // leaves the 2D canvases alone, this does not
+    { const fill = (color: string) => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d')!; x.fillStyle = color; x.fillRect(0, 0, 32, 32); return c }
+      const png = await (await new Promise<Blob>(r => fill('#0f0').toBlob(b => r(b!)))).arrayBuffer()
+      const w = window as any, api = w.api, realFetch = window.fetch
+      w.api = { readFile: async () => png }
+      window.fetch = async () => new Response(png)
+      const on: any = { foto: await eng.addOverlay('foto', fill('#0f0').toDataURL()), testo: eng.addTextOverlay('████', { color: '#00ff00' }),
+        sequenza: await eng.addSequenceOverlay('seq', { kind: 'sequence', paths: ['/1.png'], fps: 25, beats: 0 }),
+        sequenza2: await eng.addSequenceOverlay('seq2', { kind: 'sequence', paths: ['/1.png', '/2.png', '/3.png'], fps: 25, beats: 0 }) }
+      on.gif = await eng.addOverlay('gif', fill('#0f0').toDataURL())
+      Object.assign(on.gif, { _isGif: true, gifSync: 'free', _gifFrames: [0, 1].map(() => ({ imageData: fill('#0f0').getContext('2d')!.getImageData(0, 0, 32, 32), delay: 40 })) })
+      eng.setImgbeatImages([{ name: 'i.png', path: '/i.png' }]); await sleep(200)
+      const shows = (tex: any) => {
+        const u = eng.overlayMaterial.uniforms, { width, height } = eng.rtB
+        eng.renderer.setRenderTarget(eng.rtA); eng.renderer.setClearColor(0, 1); eng.renderer.clear(); eng.renderer.setRenderTarget(null)
+        u.tDiffuse.value = eng.rtA.texture; u.tOverlay.value = tex; u.uOpacity.value = 1; u.uOverlayScale.value.set(1, 1); u.uOverlayOffset.value.set(0, 0); u.uDisplace.value = 0
+        eng.renderPass(eng.overlayMaterial, eng.rtB)
+        const px = new Uint8Array(width * height * 4); eng.renderer.readRenderTargetPixels(eng.rtB, 0, 0, width, height, px)
+        return px.some((v, i) => i % 4 === 1 && v > 200)
+      }
+      const all = () => Object.entries({ ...on, imgbeat: { _texture: eng.imgbeatU.tImgs.value } }).filter(([, o]: any) => !shows(o._texture)).map(([k]) => k)
+      ok(!all().length, 'prima della caduta della GPU gia\\' assenti: ' + all())
+      let back = false
+      canvas.addEventListener('webglcontextrestored', () => { back = true }, { once: true })
+      console.log('KILL_GPU')
+      for (let i = 0; i < 100 && !back; i++) await sleep(100)
+      await sleep(1000)
+      ok(back, 'il contesto non e\\' tornato dopo la caduta della GPU')
+      ok(!all().length, 'dopo la caduta della GPU spariti: ' + all())
+      for (const o of Object.values(on) as any[]) eng.removeOverlay(o.id)
+      eng.setImgbeatImages([]); w.api = api; window.fetch = realFetch }
+
     // --- picture overlays: capped at 4096, shape kept, small ones untouched
     for (const [w, h, cw, ch] of [[100, 50, 100, 50], [8192, 200, 4096, 100], [9000, 1, 4096, 1]]) {
       const c = document.createElement('canvas'); c.width = w; c.height = h
       const x = c.getContext('2d')!; x.fillStyle = '#0f0'; x.fillRect(0, 0, w, h)
       const o = await eng.addOverlay('foto', c.toDataURL())
-      const px = o._canvas.getContext('2d').getImageData(cw - 2, ch - 1, 1, 1).data
-      ok(o._canvas.width === cw && o._canvas.height === ch && o._aspect === w / h && px[1] > 250 && px[3] > 250, 'immagine ' + w + 'x' + h + ': canvas ' + o._canvas.width + 'x' + o._canvas.height + ', proporzioni ' + o._aspect + ', angolo ' + [...px])
+      const pic = o._texture.image, px = pic.data.slice(-8, -4)
+      ok(pic.width === cw && pic.height === ch && o._aspect === w / h && px[1] > 250 && px[3] > 250, 'immagine ' + w + 'x' + h + ': ' + pic.width + 'x' + pic.height + ', proporzioni ' + o._aspect + ', angolo ' + [...px])
       eng.removeOverlay(o.id)
     }
 
@@ -325,6 +358,44 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
         'imgbeat: immagine illeggibile in elenco ' + said + ' / ' + eng.getImgbeatImages().map((i: any) => i.name))
       eng.setImgbeatImages([]); await eng.setMeshModelFile(null)
       eng.onMediaError = null; w.api = api }
+
+    { const svg = await eng.addOverlay('logo', 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 5"><path d="M0 0h10v5H0z" fill="lime"/></svg>'))
+      const p = svg._texture.image
+      ok(p.width === 2048 && p.height === 1024 && p.data[1] > 250, 'SVG senza dimensioni: ' + p.width + 'x' + p.height)
+      eng.removeOverlay(svg.id) }
+
+    // --- the overlay pass itself, on a flat background
+    { const W = eng.rtA.width, H = eng.rtA.height, u = eng.overlayMaterial.uniforms
+      const draw = (o: any, bg: number, over: object = {}, tex = null as any) => {
+        eng.renderer.setRenderTarget(eng.rtA); eng.renderer.setClearColor(bg, 1); eng.renderer.clear(); eng.renderer.setRenderTarget(null)
+        const s = { opacity: 1, scale: 1, displace: 0, ...over }
+        u.tDiffuse.value = tex ?? eng.rtA.texture; u.tOverlay.value = o._texture
+        u.uOpacity.value = s.opacity; u.uOverlayScale.value.set(s.scale, s.scale); u.uOverlayOffset.value.set(0, 0); u.uDisplace.value = s.displace
+        eng.renderPass(eng.overlayMaterial, eng.rtB)
+        const px = new Uint8Array(W * H * 4); eng.renderer.readRenderTargetPixels(eng.rtB, 0, 0, W, H, px); return px
+      }
+      const min = (px: Uint8Array) => { let m = 255; for (let i = 0; i < px.length; i += 4) m = Math.min(m, px[i]); return m }
+      const text = eng.addTextOverlay('Ago')
+      ok(min(draw(text, 0xffffff)) >= 254, 'testo bianco su bianco: alone scuro, minimo ' + min(draw(text, 0xffffff)))
+      eng.removeOverlay(text.id)
+      // lines 2 px thick every 64 on 2048 rows, drawn over a fraction of them: each one must leave a trace
+      const c = document.createElement('canvas'); c.width = 64; c.height = 2048
+      const x = c.getContext('2d')!; x.fillStyle = '#fff'
+      for (let y = 20; y < 2048; y += 64) x.fillRect(0, y, 64, 2)
+      const lines = await eng.addOverlay('righe', c.toDataURL()), out1 = draw(lines, 0, { scale: 0.2 })
+      let seen = 0
+      const row = (k: number) => Math.floor(H * (0.4 + 0.2 * k / 32))
+      for (let k = 0; k < 32; k++) { let m = 0; for (let y = row(k); y < row(k + 1); y++) m = Math.max(m, out1[(y * W + (W >> 1)) * 4]); if (m >= 6) seen++ }
+      ok(seen === 32, 'logo rimpicciolito: righe sottili rimaste ' + seen + ' su 32')
+      eng.removeOverlay(lines.id)
+      // displace follows the opacity
+      const g = document.createElement('canvas'); g.width = 64; g.height = 1
+      const gx = g.getContext('2d')!; for (let i = 0; i < 64; i++) { gx.fillStyle = 'rgb(' + i * 4 + ',0,0)'; gx.fillRect(i, 0, 1, 1) }
+      const ramp = await eng.addOverlay('rampa', g.toDataURL())
+      const flat = draw(ramp, 0, { opacity: 0, displace: 0 }, ramp._texture), mid = (H >> 1) * W * 4 + (W >> 2) * 4
+      const bent = draw(ramp, 0, { displace: 1 }, ramp._texture), faded = draw(ramp, 0, { displace: 1, opacity: 0 }, ramp._texture)
+      ok(Math.abs(bent[mid] - flat[mid]) > 4 && Math.abs(faded[mid] - flat[mid]) <= 1, 'displace con opacita\\' 0: ' + [flat[mid], bent[mid], faded[mid]])
+      eng.removeOverlay(ramp.id) }
 
     // --- webcam unplugged / video file gone while on air: hidden and announced once, by the console only
     const streamOf = () => { const c = document.createElement('canvas'); c.width = c.height = 16; c.getContext('2d')!.fillRect(0, 0, 16, 16); return c.captureStream(30) }
@@ -455,6 +526,7 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 340, height: 220, show: false, paintWhenInitiallyHidden: true,
     webPreferences: { backgroundThrottling: false } })
   win.webContents.on('console-message', (_e, _l, msg) => {
+    if (msg === 'KILL_GPU') process.kill(app.getAppMetrics().find(m => m.type === 'GPU').pid, 'SIGKILL')
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })
   })

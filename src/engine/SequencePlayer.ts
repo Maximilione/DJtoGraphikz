@@ -11,7 +11,7 @@ const CONCURRENT_LOADS = 4
  * Alpha survives: the canvas is cleared before every draw.
  */
 export class SequencePlayer {
-  readonly canvas = document.createElement('canvas')
+  canvas = document.createElement('canvas')
   /** Created with the first frame, so its size is final (WebGL textures are immutable-sized). */
   texture: THREE.CanvasTexture | null = null
   private ctx = this.canvas.getContext('2d')!
@@ -58,6 +58,18 @@ export class SequencePlayer {
     }
     const bmp = this.cache.get(idx)
     if (bmp && this.shown !== idx) this.draw(idx, bmp)
+  }
+
+  /** After a GPU crash the canvas is blank and stays so whatever is drawn on it: go on with a new one. */
+  restore() {
+    if (!this.texture) return
+    const { width, height } = this.canvas
+    this.canvas = document.createElement('canvas')
+    this.canvas.width = width
+    this.canvas.height = height
+    this.ctx = this.canvas.getContext('2d')!
+    this.texture.image = this.canvas
+    this.shown = -1
   }
 
   /** `i` is newer than the picture on screen and not past the one due, around the loop. */
