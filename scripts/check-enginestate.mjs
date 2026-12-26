@@ -448,6 +448,21 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(Math.abs(out.deckBMaterial.uniforms.uTime.value - 900) < 0.3, 'uscita: l\\'orologio del deck B non arriva, ' + out.deckBMaterial.uniforms.uTime.value)
     eng.setParamValue('speed', 1); eng.setParamValue('reactivity', 1); eng.setCrossfade(0)
 
+    // --- beat roll on Phantom: the loop never holds the swap of light and dark; other effects keep the loop they had
+    const rollSpan = (fx: string, frac: number, div: number) => {
+      eng.setEffect(fx, { immediate: true }); eng.beatClock = 40 + frac
+      eng.setBeatRoll(div)
+      let lo = Infinity, hi = -Infinity
+      run(1, () => { eng.renderFrame(); lo = Math.min(lo, eng.beatClock); hi = Math.max(hi, eng.beatClock) })
+      eng.setBeatRoll(0)
+      return [lo - 40, hi - 40]
+    }
+    for (const frac of [0, 0.02, 0.5, 0.9, 0.95]) for (const div of [4, 8, 16]) {
+      const [lo, hi] = rollSpan('opticon', frac, div)
+      ok(lo >= 0.3 - 1e-9 && hi < 1, 'Phantom, roll 1/' + div + ' premuto a ' + frac + ': il ciclo va da ' + lo.toFixed(2) + ' a ' + hi.toFixed(2))
+    }
+    ok(rollSpan('tunnel', 0.95, 4)[1] > 1.1, 'roll su un altro effetto: il ciclo non doveva cambiare')
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0

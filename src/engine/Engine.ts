@@ -4003,7 +4003,13 @@ export class Engine {
       const into = ((performance.now() - this.rollWallStart) / 1000) % loopSec
       this.effectTime = this.rollEffectBase + into * speed
       this.deckB.effectTime = this.rollDeckBBase + into * this.deckBSpeed
-      this.beatClock = this.rollBeatBase + into * ((bpm || 128) / 60)
+      // Phantom swaps its light and dark at the start of the beat, one swap a beat for
+      // photosensitivity: a loop holding that moment would flash up to 10 times a second.
+      // 0.3 is the longest swap (flipW in opticon.frag). The others keep the kick in the loop.
+      const phantom = (!this.usingCustom && this.currentEffect === 'opticon') || (this.crossfade > 0.001 && this.deckBEffect === 'opticon')
+      const beat = Math.floor(this.rollBeatBase), frac = this.rollBeatBase - beat
+      const base = phantom ? beat + Math.min(Math.max(frac, 0.3), 1 - 1 / this.rollDivision) : this.rollBeatBase
+      this.beatClock = base + into * ((bpm || 128) / 60)
     } else {
       this.effectTime += clockDt * speed
       this.deckB.effectTime += clockDt * this.deckBSpeed
