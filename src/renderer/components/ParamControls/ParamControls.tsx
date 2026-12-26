@@ -153,7 +153,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
           <div key={def.key} className="pm-row">
             <SliderRow
               label={def.label} labelTitle={`${def.label} · ${def.key}`} reset={def.default}
-              value={st.value} min={def.min} max={def.max} step={step}
+              value={st.value} min={def.min} max={def.max} step={step} owner={fx}
               onChange={v => { engine.setParamValue(def.key, v); force() }}
             >
               <button
