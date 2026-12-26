@@ -29,6 +29,8 @@
  *   While Pro DJ Link is talking the audio side stays quiet: 30 s after each
  *   new track id, and for as long as the frames say the link is alive
  *   (`proLinkAlive`) plus 30 s. It would only echo what the deck already said.
+ *   A link that has never named a track (beats get through, status does not;
+ *   tracks without a rekordbox id) has said nothing: the audio side works.
  *
  * Pure, clock in milliseconds (`performance.now()` in the app, the frame
  * clock in `scripts/check-phases.mjs`), so `scripts/check-trackchange.mjs`
@@ -55,7 +57,7 @@ export interface TrackChangeFrame {
   bpmConfidence: number
   key: Key | null
   phase: Phase
-  /** Pro DJ Link beats are arriving: the deck names the track changes, the audio side keeps quiet */
+  /** Pro DJ Link beats are arriving: once it has named a track, the audio side keeps quiet */
   proLinkAlive?: boolean
 }
 
@@ -77,6 +79,9 @@ export const TRACK_CHANGE = {
   /** the key analyser must stand this far above the runner-up */
   keyConfidence: 0.5,
   keyHoldMs: 20000,
+  /** a candidate nobody confirmed for this long starts its hold over (tempo: the BPM library's confidence drops to zero every 10 s) */
+  bpmGapMs: 12000,
+  keyGapMs: 5000,
   /** a break shorter than this followed by a drop is the same track's drop */
   breakMinMs: 20000,
   // The header's own figure: a mix changes track every 2–6 minutes. A pause as
@@ -86,6 +91,8 @@ export const TRACK_CHANGE = {
   breakMaxMs: 120000,
   /** a tempo/key change held for the drop comes out after this long anyway */
   holdMaxMs: 45000,
+  /** this much music must have played first: the silence before the first track is no breakdown (its fake groove lasts ~3 s) */
+  musicMinMs: 10000,
   audioCooldownMs: 60000,
   prolinkQuietMs: 30000,
 }
@@ -98,11 +105,16 @@ export class TrackChangeDetector {
   private refBpmSince = 0
   private candBpm = 0
   private candBpmSince = 0
+  private candBpmSeen = 0
   private refKey: Key | null = null
   private candKey: Key | null = null
   private candKeySince = 0
+  private candKeySeen = 0
   private lastPhase: Phase = 'groove'
   private pauseSince = -1
+  /** ms outside a break since the last reset */
+  private musicMs = 0
+  private lastT = 0
   private quietUntil = -Infinity
   /** a tempo/key change that matured inside a break, waiting for the break to end */
   private held: string | null = null
@@ -124,8 +136,15 @@ export class TrackChangeDetector {
     this.candKey = null
     this.lastPhase = 'groove'
     this.pauseSince = -1
+    this.musicMs = 0
     this.quietUntil = -Infinity
     this.held = null
+  }
+
+  /** The tempo now comes from elsewhere (another mode, a clock that woke up): the next one is a first lock, not a change. */
+  resetTempo(): void {
+    this.refBpm = 0
+    this.candBpm = 0
   }
 
   /** Call every frame. Returns the event the frame produced, or null. */
@@ -137,7 +156,7 @@ export class TrackChangeDetector {
     const bpm = this.trackBpm(f)
     const key = this.trackKey(f)
     const drop = this.trackDrop(f)
-    if (f.proLinkAlive) {
+    if (f.proLinkAlive && this.lastTrackId) {
       this.quietUntil = Math.max(this.quietUntil, f.t + TRACK_CHANGE.prolinkQuietMs)
       this.held = null
     }
@@ -159,6 +178,9 @@ export class TrackChangeDetector {
   /** A status packet named this rekordbox id on the followed deck. 0 = nothing loaded. */
   feedProLink(trackId: number, t: number): TrackChangeEvent | null {
     if (!trackId || trackId === this.lastTrackId) return null
+    // The link joined with music already playing: this names the song on air, it does not change it.
+    // refBpm alone misses it: picking Pro DJ Link as the tempo source has just zeroed it (resetTempo).
+    const joined = !this.lastTrackId && (this.refBpm > 0 || this.musicMs >= TRACK_CHANGE.musicMinMs)
     this.lastTrackId = trackId
     this.quietUntil = Math.max(this.quietUntil, t + TRACK_CHANGE.prolinkQuietMs)
     this.held = null
@@ -169,6 +191,7 @@ export class TrackChangeDetector {
     this.candBpm = 0
     this.refKey = null
     this.candKey = null
+    if (joined) return null
     return (this.last = { at: t, source: 'prolink', reason: 'Pro DJ Link', trackId })
   }
 
@@ -179,7 +202,9 @@ export class TrackChangeDetector {
     // ponytail: an octave flip (128 → 64) is the tracker misreading the same
     // tempo, not a new track; a real halftime switch is lost with it
     if (near(f.bpm, this.refBpm * 2) || near(f.bpm, this.refBpm / 2)) return null
-    if (!this.candBpm || !near(f.bpm, this.candBpm)) { this.candBpm = f.bpm; this.candBpmSince = f.t; return null }
+    const stale = f.t - this.candBpmSeen > TRACK_CHANGE.bpmGapMs
+    this.candBpmSeen = f.t
+    if (!this.candBpm || stale || !near(f.bpm, this.candBpm)) { this.candBpm = f.bpm; this.candBpmSince = f.t; return null }
     if (f.t - this.candBpmSince < TRACK_CHANGE.bpmHoldMs) return null
     // the new tempo has held: it is the reference now. It is a track change
     // only if the old one had settled; an estimator still hunting is not news.
@@ -196,7 +221,9 @@ export class TrackChangeDetector {
     if (!k) return null
     if (!this.refKey) { this.refKey = k; return null }
     if (sameKey(k, this.refKey)) { this.candKey = null; return null }
-    if (!sameKey(k, this.candKey)) { this.candKey = k; this.candKeySince = f.t; return null }
+    const stale = f.t - this.candKeySeen > TRACK_CHANGE.keyGapMs
+    this.candKeySeen = f.t
+    if (stale || !sameKey(k, this.candKey)) { this.candKey = k; this.candKeySince = f.t; return null }
     if (f.t - this.candKeySince < TRACK_CHANGE.keyHoldMs) return null
     const reason = `tonalità ${keyName(this.refKey)} → ${keyName(k)}`
     this.refKey = k
@@ -208,10 +235,12 @@ export class TrackChangeDetector {
     const paused = f.phase === 'break' || f.phase === 'build'
     const wasPaused = this.lastPhase === 'break' || this.lastPhase === 'build'
     this.lastPhase = f.phase
+    if (!paused) this.musicMs += Math.min(100, Math.max(0, f.t - this.lastT))   // capped: a stalled frame is not music
+    this.lastT = f.t
     if (paused && !wasPaused) { this.pauseSince = f.t; return null }
     if (paused || !wasPaused) return null
     const held = this.pauseSince >= 0 ? f.t - this.pauseSince : 0
     this.pauseSince = -1
-    return f.phase === 'peak' && held >= TRACK_CHANGE.breakMinMs ? `drop dopo ${Math.round(held / 1000)} s di pausa` : null
+    return f.phase === 'peak' && held >= TRACK_CHANGE.breakMinMs && this.musicMs >= TRACK_CHANGE.musicMinMs ? `drop dopo ${Math.round(held / 1000)} s di pausa` : null
   }
 }

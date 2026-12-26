@@ -1105,6 +1105,7 @@ export class Engine {
   // Track change (Pro DJ Link id or audio heuristics) — the playlist turns its page on it
   private trackChange = new TrackChangeDetector()
   private trackChangeGen = 0
+  private trackChangeTempo = ''
   private trackChangeListeners = new Set<(e: TrackChangeEvent) => void>()
   /** the Auto VJ's phase, pushed by App every frame (the Auto VJ lives there) */
   private phase: Phase = 'groove'
@@ -1115,6 +1116,8 @@ export class Engine {
     return () => { this.trackChangeListeners.delete(fn) }
   }
   getLastTrackChange(): TrackChangeEvent | null { return this.trackChange.last }
+  /** A playlist starts: a pause or a change from before it must not turn its first page. */
+  resetTrackChange(): void { this.trackChange.reset() }
   notePhase(phase: Phase): void { this.phase = phase }
   /** A Pro DJ Link status named this rekordbox id on the followed deck. */
   noteProLinkTrack(trackId: number): void {
@@ -4210,10 +4213,14 @@ export class Engine {
       // every start/stop/source change bumps the analyser's generation: the
       // detector must not carry a pause or a cooldown across it
       if (a.generation !== this.trackChangeGen) { this.trackChangeGen = a.generation; this.trackChange.reset() }
+      const mode = a.getBpmMode(), measured = a.tempoIsMeasured()
+      const tempo = `${mode} ${measured}`
+      if (tempo !== this.trackChangeTempo) { this.trackChangeTempo = tempo; this.trackChange.resetTempo() }
       const ev = this.trackChange.update({
         t: this.lastFrameAt, bpm, phase: this.phase, key: this.key,
-        bpmConfidence: a.getBpmMode() === 'auto' ? a.getBpmConfidence() : 1,
-        // with a CDJ on the link the deck says when the track changes; audio would only echo it
+        // a tempo typed or tapped says nothing about the song
+        bpmConfidence: mode === 'auto' ? a.getBpmConfidence() : measured ? 1 : 0,
+        // once a CDJ on the link has named a track the deck says when it changes; audio would only echo it
         proLinkAlive: a.hasProLink(),
       })
       if (ev) this.emitTrackChange(ev)

@@ -227,6 +227,24 @@ check('timestamp al millisecondo: il tempo resta entro mezzo BPM e non salta', (
   }
 })
 
+// Software that emits the ticks with its audio buffer: 11.6 or 23.2 ms apart, or
+// several at once. It read 215 for 150, 174 and 200, and 108 for everything.
+check('tick a blocchi audio: il tempo resta quello vero entro il 4 %', () => {
+  for (const [buf, rate] of [[256, 44100], [512, 44100], [512, 48000], [1024, 44100], [1024, 48000]]) {
+    for (const bpm of [100, 128, 140, 150, 174, 200]) {
+      const c = new MidiClock(), block = buf / rate * 1000
+      c.onByte(MIDI_START, 0)
+      for (let i = 1; i < 24 * 40; i++) {
+        const t = Math.ceil(i * 60000 / (bpm * 24) / block) * block
+        c.onByte(MIDI_CLOCK, t)
+        if (i < 96) continue
+        const s = c.read(t)
+        assert.ok(s.running && Math.abs(s.bpm / bpm - 1) < 0.04, `${buf}@${rate}, ${bpm}: letto ${s.bpm.toFixed(1)}`)
+      }
+    }
+  }
+})
+
 check('un tick perso non piega il tempo', () => {
   const c = new MidiClock()
   const tick = 60000 / (128 * 24)
@@ -281,7 +299,7 @@ check('un buco nel cavo perde la posizione, un burst USB no', () => {
   assert.equal(c.read(t).positioned, false, 'dopo 100 tick persi la fase e\' ancora dichiarata esatta')
 })
 
-check('Continue conserva la posizione, i tick arrivati da fermo la tolgono', () => {
+check('Continue riparte da Stop o dal puntatore, qualunque tick sia arrivato da fermo', () => {
   const c = new MidiClock()
   c.onByte(MIDI_START, 1000)
   let t = run(c, 140, 2)
@@ -290,10 +308,18 @@ check('Continue conserva la posizione, i tick arrivati da fermo la tolgono', () 
   assert.equal(c.read(t).positioned, true, 'Stop e Continue puliti')
   c.onByte(MIDI_STOP, t)
   t = run(c, 140, 0.5, t)
+  assert.equal(c.read(t).positioned, false, 'da fermo la posizione non si muove coi tick')
   c.onByte(MIDI_SONG_POSITION, t, 0, 0)
-  t = run(c, 140, 0.5, t)             // still stopped: these move the count too
-  c.onByte(MIDI_CONTINUE, t); t = run(c, 140, 1, t)
-  assert.equal(c.read(t).positioned, false, 'i tick da fermo hanno spostato il conteggio')
+  t = run(c, 140, 1.5, t)             // still stopped: tempo only
+  c.onByte(MIDI_CONTINUE, t)
+  assert.equal(c.read(t).beatDetected, false, 'un battito contato da fermo scatta alla ripresa')
+  t = run(c, 140, 1 / 24, t)
+  assert.ok(c.read(t).positioned && c.read(t).barPhase < 0.001, `SPP 0 + Continue: battuta a ${c.read(t).barPhase}`)
+  // Stop at beat 2 of the bar, ten ticks, Continue: beat 2 again
+  c.onByte(MIDI_START, t); t = run(c, 140, 1, t)
+  c.onByte(MIDI_STOP, t); t = run(c, 140, 10 / 24, t)
+  c.onByte(MIDI_CONTINUE, t); t = run(c, 140, 1 / 24, t)
+  assert.ok(Math.abs(c.read(t).barPhase - 0.25) < 0.001, `Stop + Continue: battuta a ${c.read(t).barPhase}`)
 })
 
 // --- src/renderer/midi.ts: which port the clock is read from ---

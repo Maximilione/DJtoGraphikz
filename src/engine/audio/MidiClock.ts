@@ -32,8 +32,8 @@ const BEATS_PER_BAR = 4
 /** No tick for this long and the transport is gone, whatever it last said. */
 const SILENCE_MS = 1500
 
-/** One beat of intervals: long enough to be steady, short enough to follow a nudge. */
-const WINDOW = TICKS_PER_BEAT
+/** Two beats of intervals: one was not enough for software that sends its ticks in audio blocks (11.6 or 23.2 ms apart). */
+const WINDOW = TICKS_PER_BEAT * 2
 
 export interface ClockState {
   /** The clock is ticking and its tempo is usable. */
@@ -74,6 +74,9 @@ export class MidiClock {
   private positioned = false
   /** Between Stop and the next Start/Continue: ticks still come, but the song is not moving. */
   private stopped = false
+  /** Where the song stands while stopped (`ticks` and `positioned` at Stop, or from the pointer since): Continue resumes here. */
+  private songTicks = 0
+  private songPositioned = false
 
   /**
    * One MIDI status byte. `data1`/`data2` only matter for the song-position
@@ -94,17 +97,21 @@ export class MidiClock {
           const dt = nowMs - this.lastTickAt
           // ticks went missing: how many, nobody knows
           if (dt >= 62) this.positioned = false
-          // A plausible tick sits between 300 and 40 BPM; anything else is a
-          // dropped message or a stall, and averaging it in would poison the
-          // tempo for a whole beat. One outlier is skipped (the median would
-          // not have moved anyway); a run of them means the clock really
-          // stopped, and the window starts over.
-          if (dt > 8 && dt < 62) {
-            this.intervals.push(dt)
-            if (this.intervals.length > WINDOW) this.intervals.shift()
-            this.badRun = 0
-            this.bpmCache = this.computeTempo()
-          } else if (++this.badRun > 3) {
+          // Slower than 40 BPM is a dropped message or a stall: one is
+          // skipped, a run of them means the clock really stopped, and the
+          // window starts over. Faster than 300 BPM is ticks delivered
+          // together: they stay in, the long interval beside them makes up
+          // for it, unless they never spread out again.
+          const together = dt >= 0 && dt <= 8
+          if (dt > 8 && dt < 62) this.badRun = 0
+          else this.badRun++
+          if (this.badRun <= (together ? 6 : 3)) {
+            if (dt >= 0 && dt < 62) {
+              this.intervals.push(dt)
+              if (this.intervals.length > WINDOW) this.intervals.shift()
+              this.bpmCache = this.computeTempo()
+            }
+          } else {
             this.intervals.length = 0
             this.badRun = 0
             this.bpmCache = 0
@@ -130,6 +137,12 @@ export class MidiClock {
         break
 
       case MIDI_CONTINUE:
+        if (this.stopped) {
+          // the ticks heard meanwhile only told the tempo
+          this.ticks = this.songTicks
+          this.positioned = this.songPositioned
+          this.pendingBeat = false
+        }
         this.stopped = false
         this.transportRunning = true
         this.everStarted = true
@@ -139,6 +152,10 @@ export class MidiClock {
 
       case MIDI_STOP:
         this.transportRunning = false
+        if (!this.stopped) {
+          this.songTicks = this.ticks
+          this.songPositioned = this.positioned
+        }
         this.stopped = true
         // a beat crossed just before Stop must not fire on Continue
         this.pendingBeat = false
@@ -149,6 +166,8 @@ export class MidiClock {
         const sixteenths = (data2 << 7) | data1
         this.ticks = sixteenths * TICKS_PER_SIXTEENTH
         this.positioned = true
+        this.songTicks = this.ticks
+        this.songPositioned = true
         this.lastTickAt = 0
         break
       }
@@ -167,6 +186,8 @@ export class MidiClock {
     this.pendingBeat = false
     this.positioned = false
     this.stopped = false
+    this.songTicks = 0
+    this.songPositioned = false
   }
 
   /** Has this clock ever seen a tick? Used to offer the mode, not to trust it. */
@@ -218,19 +239,19 @@ export class MidiClock {
    * timestamps come whole or nearly (1 ms steps on some ports): at 128 BPM a
    * tick is 19.53 ms, every interval reads 19 or 20, and the median said 125 or
    * 131.6 and hopped between them. Over the window the rounding cancels out —
-   * a late tick makes the next one early — and 24 ticks are good to 0.2%.
-   * The median still does its old job: an interval far from it (a dropped
-   * tick, two in one callback) is left out of the span instead of bending it.
+   * a late tick makes the next one early. Ticks sent in audio blocks cancel
+   * out the same way, as long as short and long intervals both stay in. Only
+   * a lone outlier, with no opposite to balance it, is left out: a dropped
+   * tick, or one extra in a USB burst.
+   * shortcut: two ticks lost inside two beats read ~4% slow until they leave
+   * the window; they look exactly like block-quantised ticks.
    */
   private computeTempo(): number {
     if (this.intervals.length < 6) return 0
-    const sorted = [...this.intervals].sort((a, b) => a - b)
-    const mid = sorted.length >> 1
-    const median = sorted.length % 2
-      ? sorted[mid]
-      : (sorted[mid - 1] + sorted[mid]) / 2
-    let span = 0, n = 0
-    for (const dt of this.intervals) if (dt > median * 0.4 && dt < median * 1.6) { span += dt; n++ }
+    let span = this.intervals.reduce((a, b) => a + b, 0), n = this.intervals.length
+    const mean = span / n
+    const odd = this.intervals.filter(dt => dt < mean * 0.4 || dt > mean * 1.6)
+    if (odd.length === 1) { span -= odd[0]; n-- }
     const bpm = 60000 / ((span / n) * TICKS_PER_BEAT)
     return bpm >= 40 && bpm <= 300 ? bpm : 0
   }

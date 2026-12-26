@@ -583,4 +583,10 @@ assert.equal(open(), 1); assert.equal(live(), 1)
 // on a fallback, the lost card is still wanted after the round trip
 await drop(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB', 'la scheda persa resta attesa')
 a.stop(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); assert.equal(a.getStatus(), 'stopped')
+
+// 29. whose tempo is it: the operator's number must not reach the track-change detector as a reading
+reset(); a = new AudioAnalyzer(); assert.equal(a.tempoIsMeasured(), true)
+for (const m of ['manual', 'tap', 'midi', 'prodjlink']) { a.setBpmMode(m); assert.equal(a.tempoIsMeasured(), false, `${m} senza clock`) }
+a.setBpmMode('midi'); for (let i = 0; i < 48; i++) { clock += 60000 / (140 * 24); a.midiClock.onByte(0xf8, clock) }
+assert.equal(a.tempoIsMeasured(), true, 'clock MIDI in arrivo')
 console.log('audio recovery ok')

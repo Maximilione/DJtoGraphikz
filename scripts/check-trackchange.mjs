@@ -57,8 +57,8 @@ function run(det, t0, seconds, frame) {
   }
   return events
 }
-/** 40 s of steady 128 BPM in A minor: a settled reference, no event. */
-const settle = (det) => { assert.equal(run(det, 0, 40, {}).length, 0, 'il primo aggancio non e\' un cambio'); return 40000 }
+/** 40 s of steady 128 BPM in A minor on a deck already named (id 1): a settled reference, no event. */
+const settle = (det) => { det.feedProLink(1, 0); assert.equal(run(det, 0, 40, {}).length, 0, 'il primo aggancio non e\' un cambio'); return 40000 }
 
 check('BPM: +3 % tenuto 8 s su un tempo assestato e\' un cambio, con il motivo', () => {
   const det = new TrackChangeDetector()
@@ -106,6 +106,25 @@ check('tonalita\': confidenza sotto 0.5 ignorata, null ignorato', () => {
   const t0 = settle(det)
   assert.equal(run(det, t0, 30, { key: { ...Fsm, confidence: 0.3 } }).length, 0)
   assert.equal(run(det, t0 + 30000, 30, { key: null }).length, 0)
+})
+
+check('due lampi della stessa lettura lontani minuti non sono una tenuta', () => {
+  const weak = { key: { ...Am, confidence: 0.4 } }
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  run(det, t0, 1, { key: Fsm })
+  run(det, t0 + 1000, 180, weak)
+  const ev = run(det, t0 + 181000, 12, { key: Fsm })
+  assert.equal(ev.length, 1)
+  assert.ok(ev[0].at >= t0 + 191000, `tonalita\': la tenuta riparte dal secondo lampo, ${ev[0].at - t0}`)
+  const d2 = new TrackChangeDetector()
+  settle(d2)
+  run(d2, t0, 1, { bpm: 134 })
+  run(d2, t0 + 1000, 60, { bpmConfidence: 0 })
+  assert.equal(run(d2, t0 + 61000, 5, { bpm: 134 }).length, 0, 'tempo')
+  // ...while the library's own gap, up to 10 s, does not break a real hold
+  run(d2, t0 + 66000, 1, { bpmConfidence: 0 })
+  assert.equal(run(d2, t0 + 67000, 4, { bpm: 134 }).length, 1, 'un vuoto breve non azzera la tenuta')
 })
 
 check('drop: pausa >= 20 s poi peak e\' un cambio', () => {
@@ -284,6 +303,18 @@ check('silenzio: 10 minuti di pausa e poi musica al picco non sono un drop, e si
   assert.equal(run(d2, t0 + 115000, 1, { phase: 'peak' }).length, 1, 'pausa di 115 s')
 })
 
+check('silenzio prima della prima canzone: il suo attacco non e\' un drop, la pausa vera dopo si\'', () => {
+  for (const s of [15, 40, 90, 150]) {
+    const det = new TrackChangeDetector()
+    run(det, 0, 3, { bpm: 0, key: null })     // the Auto VJ takes ~3 s to call silence a break
+    run(det, 3000, s, { bpm: 0, key: null, phase: 'break' })
+    const t = 3000 + s * 1000
+    assert.equal(run(det, t, 60, { phase: 'peak' }).length, 0, `attacco dopo ${s} s di silenzio`)
+    run(det, t + 60000, 25, { phase: 'break' })
+    assert.equal(run(det, t + 85000, 1, { phase: 'peak' }).length, 1, `pausa vera, ${s} s`)
+  }
+})
+
 check('reset(): pausa, riferimenti e minuto dimenticati; l\'ultimo id Pro DJ Link resta', () => {
   const det = new TrackChangeDetector()
   const t0 = settle(det)
@@ -294,6 +325,20 @@ check('reset(): pausa, riferimenti e minuto dimenticati; l\'ultimo id Pro DJ Lin
   assert.equal(run(det, t0 + 30000, 30, { bpm: 140, key: Fsm }).length, 0, 'tempo e tonalita\' nuovi sono il primo aggancio')
   assert.equal(det.feedProLink(7, t0 + 60000), null, 'la traccia ancora sul piatto non e\' nuova')
   assert.equal(det.last.trackId, 7, 'il pannello tiene l\'ultimo evento')
+})
+
+check('resetTempo(): il tempo nuovo e\' un primo aggancio, pausa e tonalita\' restano', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  run(det, t0, 5, { bpm: 150 })           // a candidate is already waiting
+  det.resetTempo()
+  assert.equal(run(det, t0 + 5000, 60, { bpm: 150 }).length, 0, 'tempo corretto a mano o da un\'altra fonte')
+  assert.equal(run(det, t0 + 65000, 12, { bpm: 150, key: Fsm })[0]?.reason, 'tonalità Am → F#m')
+  const d2 = new TrackChangeDetector()
+  settle(d2)
+  run(d2, t0, 25, { phase: 'break' })
+  d2.resetTempo()
+  assert.equal(run(d2, t0 + 25000, 1, { bpm: 150, phase: 'peak' })[0]?.reason, 'drop dopo 25 s di pausa')
 })
 
 check('Pro DJ Link vivo: l\'audio non gira pagine, nemmeno al primo drop oltre i 30 s; torna 30 s dopo l\'ultimo pacchetto', () => {
@@ -311,6 +356,14 @@ check('Pro DJ Link vivo: l\'audio non gira pagine, nemmeno al primo drop oltre i
   assert.equal(run(det, t0 + 165000, 1, { bpm: 132, key: Fsm, phase: 'peak' }).length, 0, '20 s dopo l\'ultimo pacchetto')
   run(det, t0 + 166000, 21, { bpm: 132, key: Fsm, phase: 'break' })
   assert.equal(run(det, t0 + 187000, 1, { bpm: 132, key: Fsm, phase: 'peak' }).length, 1, 'il link tace da 42 s: l\'audio riprende')
+})
+
+check('Pro DJ Link con i soli battiti, mai un id: il cambio lo sente l\'audio', () => {
+  const det = new TrackChangeDetector()
+  const live = { proLinkAlive: true }
+  assert.equal(run(det, 0, 40, live).length, 0)
+  run(det, 40000, 30, { ...live, phase: 'break' })
+  assert.equal(run(det, 70000, 1, { ...live, phase: 'peak' }).length, 1)
 })
 
 check('cooldown: drop dopo drop, e tempo dopo drop, restano fermi 60 s', () => {
@@ -357,6 +410,28 @@ check('Pro DJ Link: id 0 e id ripetuto ignorati, id nuovo scatta', () => {
   assert.equal(det.feedProLink(0, 4000), null)
   assert.equal(det.feedProLink(43, 5000).trackId, 43)
   assert.equal(det.last.trackId, 43)
+})
+
+check('Pro DJ Link collegato a brano in corso: il primo id non e\' un cambio, il secondo si\'', () => {
+  const det = new TrackChangeDetector()
+  run(det, 0, 40, {})
+  assert.equal(det.feedProLink(7, 40000), null)
+  assert.equal(det.feedProLink(8, 45000)?.trackId, 8)
+  // choosing Pro DJ Link as the tempo source drops the tempo reference before the first id arrives
+  const d2 = new TrackChangeDetector()
+  run(d2, 0, 40, {})
+  d2.resetTempo()
+  assert.equal(d2.feedProLink(7, 40000), null, 'BPM passato a Pro DJ Link a meta\' brano')
+  assert.equal(d2.feedProLink(8, 45000)?.trackId, 8)
+  // the cable goes in with the mode already chosen: no tempo reading ever counted
+  const d3 = new TrackChangeDetector()
+  run(d3, 0, 40, { bpmConfidence: 0 })
+  assert.equal(d3.feedProLink(7, 40000), null, 'cavo collegato a meta\' brano')
+  // silence, then the deck names the first song: that one is a change
+  const d4 = new TrackChangeDetector()
+  run(d4, 0, 3, { bpm: 0, key: null })
+  run(d4, 3000, 40, { bpm: 0, key: null, phase: 'break' })
+  assert.equal(d4.feedProLink(7, 43000)?.trackId, 7, 'prima canzone dopo il silenzio')
 })
 
 check('dopo Pro DJ Link l\'euristica audio tace 30 s, poi riparte', () => {
