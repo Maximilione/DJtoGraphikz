@@ -1503,7 +1503,7 @@ export function App() {
       const key = remoteHoldKey(cmd.hold, cmd.session)
       clearTimeout(remoteHolds.get(key))
       remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(key) }, REMOTE_HOLD_MAX_MS))
-      if (cmd.type === 'look') {
+      if (cmd.type === 'look' && getLook(v)?.preset) {
         const before = engine.createPreset('prima del richiamo')
         const vjWas = vjRef.current.isEnabled(), heldWas = vjRef.current.isHeld()
         momentary.press(key, () => {

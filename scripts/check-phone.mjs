@@ -232,7 +232,7 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       blackoutRef: { current: false }, frozenRef: { current: false }, intensityRef: { current: 0.2 },
       vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
       toggleVJ: on => { s.vj = on; if (!on) s.held = false }, toggleVJHold: h => { s.held = h },
-      getLook: () => ({ preset: 'richiamato' }), useCallback: f => f,
+      getLook: i => i === 9 ? null : ({ preset: 'richiamato' }), useCallback: f => f,
       EXT_STABLE: new Set(), cmdToastLabel: () => '',
       setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
     }
@@ -268,6 +268,13 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
     r.s.vj = false
     assert.equal(r.dispatch({ type: 'look', value: 1 }), undefined)
     assert.equal(r.dispatch({ type: 'post', value: 'bloom' }), undefined)
+  })
+  check('look su uno slot vuoto tenuto: quello che cambia intanto resta', () => {
+    const r = rig()
+    r.dispatch({ type: 'look', value: 9, hold: 'look:9' })
+    r.s.look = 'cambiato a mano'
+    r.dispatch({ type: 'release', value: 'look:9', heldMs: 400 })
+    assert.equal(r.s.look, 'cambiato a mano')
   })
   check("Auto VJ da un pad: il ritorno e' lo stato di prima, non l'inverso di adesso", () => {
     const r = rig()

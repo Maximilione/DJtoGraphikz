@@ -81,7 +81,8 @@ let pad = 0, clock = 1000, frame = null
 performance.now = () => clock
 globalThis.window = globalThis
 globalThis.addEventListener = () => {}
-globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
+const bank = JSON.stringify([{ name: 'uno', thumb: '', preset: { name: 'uno', effect: 'tunnel', post: [], colors: ['#000000', '#111111', '#222222'] } }])
+globalThis.localStorage = { getItem: k => k === 'djtographikz-looks' ? bank : null, setItem() {}, removeItem() {} }
 globalThis.requestAnimationFrame = fn => { frame = fn; return 1 }
 const appOut = await build({
   stdin: { contents: "export { gamepad } from './gamepad'; export { midi } from './midi'", resolveDir: join(REPO, 'src/renderer') },
@@ -117,6 +118,8 @@ for (const [name, set] of Object.entries(sources)) {
     assert.deepEqual(hold(500), ['look', 'prima'])
     back = () => { log.push('vj') }
   })
+  bind[name]('look:1')
+  check(`${name}: slot vuoto tenuto e rilasciato, non torna nessuna immagine`, () => assert.deepEqual(hold(500), []))
   bind[name]('blackout')
   check(`${name}: BLACK tenuto torna com'era, anche se intanto un'altra superficie l'ha tolto`, () => {
     for (const other of [false, true]) {

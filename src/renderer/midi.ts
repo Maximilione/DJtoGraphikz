@@ -2,6 +2,7 @@ import type { Engine } from '@engine/Engine'
 import { MIDI_CLOCK, MIDI_CONTINUE, MIDI_SONG_POSITION, MIDI_START, MIDI_STOP } from '@engine/audio/MidiClock'
 import { readJson, writeJson } from './storage'
 import { pushToast } from './components/Toasts/Toasts'
+import { getLook } from './looks'
 import { momentary } from './momentary'
 import { POST_CATEGORIES } from './catalog'
 
@@ -251,6 +252,8 @@ class MidiEngine {
 
       const cmd = target.toCmd(1, this.engine)
       if (!cmd) return
+      // an empty slot changes nothing: letting go must not put back an old picture
+      if (target.hold === 'preset' && !getLook(cmd.value as number)) return
       let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = this.engine.createPreset('prima del richiamo')
