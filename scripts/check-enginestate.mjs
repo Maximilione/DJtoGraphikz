@@ -391,6 +391,14 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setParamValue('reactivity', 0.75)
     ok(uni(eng, 'reactivity') === 0.75, 'l\\'ingresso reactivity non arriva allo shader: ' + uni(eng, 'reactivity'))
 
+    // --- names three.js declares on its own, defined again by an imported shader, buffer passes included
+    const own = HEAD + 'vec3 cameraPosition = vec3(0.0); bool isOrthographic = false; float luminance(vec3 c) { return c.g; } mat3 viewMatrix(vec3 a) { return mat3(a, a, a); } void main() { gl_FragColor = vec4(luminance(vec3(0.0, 1.0, 0.0)) + cameraPosition.x + viewMatrix(vec3(0.0))[0].x); }'
+    ok(eng.setCustomShader(own, []), 'shader con luminance() e cameraPosition rifiutato: ' + eng.getLastShaderError())
+    ok(eng.setCustomShader('//!DJG_BUFFER A\\n' + own + '\\n//!DJG_MAIN\\n' + own, []), 'luminance() in un buffer rifiutata: ' + eng.getLastShaderError())
+    ok(eng.setCustomShader(gls('luminance'), def1('luminance', 0, 1, 0.5), []) && uni(eng, 'luminance') === 0.5, 'ingresso luminance rifiutato: ' + eng.getLastShaderError())
+    ok(eng.setCustomShader('#define luminance(c) dot(c, vec3(0.3))\\n' + HEAD + 'void main() { gl_FragColor = vec4(luminance(vec3(vUv, 0.0))); }', []), '#define luminance rifiutata: ' + eng.getLastShaderError())
+    ok(eng.setCustomShader(HEAD + 'void main() { float l = luminance(vec3(vUv, 0.0)); gl_FragColor = vec4(l); }', []), 'la luminance() di three non si puo\\' piu\\' usare: ' + eng.getLastShaderError())
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0

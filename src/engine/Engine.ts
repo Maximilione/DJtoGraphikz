@@ -727,6 +727,9 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
 
 const DEFAULT_COLORS: [string, string, string] = ['#00ff88', '#ff00ff', '#4444ff']
 
+/** Declared by three.js in the prefix of every ShaderMaterial fragment */
+const THREE_NAMES = ['viewMatrix', 'cameraPosition', 'isOrthographic', 'luminance']
+
 export class Engine {
   private renderer: THREE.WebGLRenderer
   private camera: THREE.OrthographicCamera
@@ -1994,6 +1997,13 @@ export class Engine {
       const chain = bufPasses.length
         ? this.createPassChain(bufPasses, (b, size) => this.customUniforms(defs, imgs, b, size))
         : null
+      // three declares four names of its own above every fragment: when the shader
+      // declares one too, three's steps aside (one that only uses it keeps it)
+      for (const m of [mat, ...chain?.materials ?? []]) {
+        const own = THREE_NAMES.filter(n => new RegExp(`\\b(float|int|bool|[ib]?vec[234]|mat[234]|define)\\s+(\\w+\\s*,\\s*)*${n}\\b`).test(m.fragmentShader))
+        m.defines = Object.fromEntries(own.map(n => [n, 'djg_' + n]))
+        m.fragmentShader = own.map(n => `#undef ${n}\n`).join('') + m.fragmentShader
+      }
       this.lastShaderError = this.validateMaterial(mat)
         || (chain ? chain.materials.map(m => this.validateMaterial(m)).find(e => e) ?? null : null)
       if (this.lastShaderError) {
