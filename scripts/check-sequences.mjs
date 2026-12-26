@@ -616,6 +616,17 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
     await click('Elimina la scaletta', 1)
     assert.equal(player.playing, false, 'eliminarla la ferma')
     assert.deepEqual(wall(), [])
+    await mount([seq('Uno', ['a', 'b'], { mode: 'beats' })])
+    await act(() => player.start(player.sequences[0]))
+    // the text nodes, not the props: they are what is on screen
+    const text = n => (n.nodeValue ?? '') + n.kids.map(text).join('')
+    assert.match(text(box), /1\/2: a · 8b/)
+    await click("Apri nell'editor"); await click('Secondi')
+    await act(() => by('Secondi su questo passo')[0].onChange({ target: { value: '60' } }))
+    await click('Salva')
+    assert.equal(player.playingSeq.steps[0].hold, 60)
+    assert.match(text(box), /1\/2: a · 60s/, 'il riquadro mostra la durata che usa il timer')
+    await act(() => player.stop())
   })
   await group('ripresa dopo il PANIC', async () => {
     await mount([seq('Uno', ['a', 'b'])])

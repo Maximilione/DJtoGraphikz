@@ -605,7 +605,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                 <div className="active-banner-label">In riproduzione: {playingSeq.name}</div>
                 <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-primary)', marginTop: '3px' }}>
                   {stepIndex + 1}/{playingSeq.steps.length}: {step.name}
-                  {usesHold(playingSeq.mode) && <span className="u-hint"> · {step.hold}{HOLD_LIMITS[playingSeq.mode].unit}</span>}
+                  {usesHold(playingSeq.mode) && <span className="u-hint"> · {playingSeq.steps[stepIndex]?.hold}{HOLD_LIMITS[playingSeq.mode].unit}</span>}
                   {step.overlays?.length ? <span className="u-hint"> · {step.overlays.length} grafiche</span> : null}
                 </div>
                 {playingSeq.mode === 'track' && (
