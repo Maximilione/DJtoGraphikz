@@ -66,7 +66,7 @@ const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
 const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
-const { isNewer } = await load('src/main/update-check.ts')
+const { isNewer, setupUpdateCheck } = await load('src/main/update-check.ts')
 const { setupRecording } = await load('src/main/recording.ts')
 const { growingFile, saveBlob, stampedName } = await load('src/renderer/download.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
@@ -467,6 +467,23 @@ await check('aggiornamenti: la versione definitiva è più nuova della sua beta,
   assert.equal(isNewer('v1.0.0', '1.0.0-beta'), true)
   assert.equal(isNewer('v1.0.0-beta', '1.0.0'), false)
   assert.equal(isNewer('v1.0.0-beta', '1.0.0-beta'), false)
+})
+
+await check('aggiornamenti: senza rete si riprova dopo 10 minuti, dopo una risposta ogni 6 ore', async () => {
+  const el = globalThis.__electron, sent = [], waits = []
+  const win = { isDestroyed: () => false, webContents: { on() {}, send: (ch, m) => sent.push(m.version) } }
+  const replies = [() => { throw new Error('offline') }, () => ({ ok: false }), () => ({ ok: true, json: async () => ({ tag_name: 'v9.0.0' }) })]
+  el.net = { fetch: async () => (replies.length > 1 ? replies.shift() : replies[0])() }
+  const real = globalThis.setTimeout, log = console.log
+  let next = null
+  globalThis.setTimeout = (fn, ms) => { waits.push(ms); next = fn }
+  console.log = () => {}
+  try {
+    setupUpdateCheck(() => win)
+    for (let i = 0; i < 4; i++) { const fn = next; next = null; await fn(); await new Promise(r => setImmediate(r)) }
+  } finally { globalThis.setTimeout = real; console.log = log }
+  assert.deepEqual(waits, [15_000, 600_000, 600_000, 6 * 3600_000, 6 * 3600_000])
+  assert.deepEqual(sent, ['v9.0.0'], 'un avviso per versione')
 })
 
 await check('registrazione: su disco mentre si registra, in ordine; pagina chiusa o disco che rifiuta', async () => {
