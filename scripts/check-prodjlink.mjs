@@ -296,4 +296,56 @@ check('rete dei lettori sparita: resta finche\' ci sono lettori in elenco, poi s
   assert.equal(refreshIface(ETH, [], 0), null)
 })
 
+check('un lettore sul cavo (169.254) scalza chi si annuncia dalla wifi, un numero virtuale no', () => {
+  assert.equal(ifaceForAnnounce(WIFI, ALL, '169.254.20.11', '169.254.20.11', 1), ETH)
+  assert.equal(ifaceForAnnounce(WIFI, ALL, '169.254.20.11', '169.254.20.11', 1, false), null)
+})
+
+// ---- the listener itself, on fake sockets ----
+
+const net = { sockets: {}, sent: [], ipc: {} }
+globalThis.__net = net
+const listener = await build({
+  entryPoints: [join(REPO, 'src/main/prodjlink.ts')], bundle: true, format: 'esm', write: false, platform: 'node',
+  plugins: [{ name: 'fake-net', setup(b) {
+    b.onResolve({ filter: /^(electron|dgram|os)$/ }, a => ({ path: a.path, namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, a => ({ contents: {
+      electron: 'export const app = { on() {} }, ipcMain = { on: (n, f) => { __net.ipc[n] = f } }',
+      dgram: `export const createSocket = () => { const s = { on(n, f) { s[n] = f }, bind(p) { __net.sockets[p] = s }, send() {}, close() {}, setBroadcast() {} }; return s }`,
+      os: `export const networkInterfaces = () => ({ all: ${JSON.stringify(ALL.map(i => ({ ...i, family: 'IPv4', internal: false })))} })`,
+    }[a.path] }))
+  } }],
+})
+const { setupProDjLink } = await import('data:text/javascript;base64,' + Buffer.from(listener.outputFiles[0].text).toString('base64'))
+setupProDjLink({ isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (ch, v) => net.sent.push([ch, v]) } })
+const got = ch => net.sent.filter(([c]) => c === ch).map(([, v]) => v)
+/** A fresh session: `fn` gets hear(port, packet, from). The module's own log lines are muted. */
+const session = fn => {
+  const log = console.log
+  console.log = () => {}
+  net.sent.length = 0
+  net.ipc['prolink:enable'](null, true)
+  try { fn((p, pkt, from) => net.sockets[p].message(pkt, { address: from })) } finally { net.ipc['prolink:enable'](null, false); console.log = log }
+}
+const hello = (device, ip) => buildKeepAlive({ device, name: `X${device}`, mac: [0, 0, 0, 0, 0, 1], ip: ip.split('.').map(Number) })
+
+check('un\'altra copia dell\'app, o un finto lettore, sulla wifi non blocca i CDJ sul cavo', () => {
+  for (const first of [8, 2]) session(hear => {
+    hear(50000, hello(first, '192.168.1.60'), '192.168.1.60')
+    hear(50000, hello(1, '169.254.20.11'), '169.254.20.11')
+    hear(50001, beatPacket({ device: 1 }), '169.254.20.11')
+    assert.equal(got('prolink:beat').length, 1, `CDJ #1 sordo dopo l'annuncio di #${first}`)
+  })
+})
+
+check('i battiti del mixer (#33) non escono, il mixer resta in elenco', () => session(hear => {
+  hear(50000, hello(33, '169.254.20.33'), '169.254.20.33')
+  hear(50000, hello(1, '169.254.20.11'), '169.254.20.11')
+  hear(50001, beatPacket({ device: 33, name: 'DJM-900NXS2' }), '169.254.20.33')
+  assert.equal(got('prolink:beat').length, 0)
+  hear(50001, beatPacket({ device: 1 }), '169.254.20.11')
+  assert.equal(got('prolink:beat').length, 1)
+  assert.deepEqual(got('prolink:devices').at(-1).map(d => d.device), [33, 1])
+}))
+
 console.log(`\n${checks} controlli passati`)

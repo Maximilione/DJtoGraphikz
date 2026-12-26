@@ -23,8 +23,11 @@ import {
  * virtual CDJ we start above that and step up if someone announces the same
  * number: this app must never knock a real deck off the network.
  */
+const LAST_DECK = 6
 const FIRST_DEVICE = 7
 const LAST_DEVICE = 15
+/** Mixers announce themselves from #33 up. */
+const FIRST_MIXER = 33
 const KEEP_ALIVE_MS = 1500
 /** A deck that has not announced for this long is gone (Beat Link: 10 s). */
 const DEVICE_TIMEOUT_MS = 10000
@@ -52,6 +55,8 @@ const ipBytes = (ip: string) => ip.split('.').map(Number)
 export const sameSubnet = (a: Iface, ip: string) =>
   ((ipNum(a.address) & ipNum(a.netmask)) >>> 0) === ((ipNum(ip) & ipNum(a.netmask)) >>> 0)
 
+const isLinkLocal = (ip: string) => ip.startsWith('169.254.')
+
 const localIfaces = (): Iface[] => Object.values(networkInterfaces()).flat()
   .filter((i): i is NonNullable<typeof i> => !!i && i.family === 'IPv4' && !i.internal && i.mac !== '00:00:00:00:00:00')
 
@@ -64,13 +69,17 @@ const localIfaces = (): Iface[] => Object.values(networkInterfaces()).flat()
  *   a router, so a real deck always is);
  * - once decks are alive on one subnet, a keep-alive from another does not
  *   move us off it (it used to flip the interface, and with it where our own
- *   keep-alive went, at every packet from the other side).
+ *   keep-alive went, at every packet from the other side);
+ * - except a deck (`isDeck`: a player number, not another virtual one) on a
+ *   self-assigned 169.254.x address while we are elsewhere: that is the cable
+ *   to the CDJs, and one packet from the venue wifi used to lock it out.
  * Pure: scripts/check-prodjlink.mjs drives it.
  */
-export function ifaceForAnnounce(cur: Iface | null, all: Iface[], declaredIp: string, from: string, liveDecks: number): Iface | null {
+export function ifaceForAnnounce(cur: Iface | null, all: Iface[], declaredIp: string, from: string, liveDecks: number, isDeck = true): Iface | null {
   if (declaredIp !== from) return null
   if (cur && sameSubnet(cur, from)) return cur
-  if (liveDecks > 0) return null
+  const cable = isDeck && !!cur && isLinkLocal(from) && !isLinkLocal(cur.address)
+  if (liveDecks > 0 && !cable) return null
   return all.find(i => sameSubnet(i, from)) ?? null
 }
 
@@ -119,6 +128,9 @@ function start(win: BrowserWindow): void {
     try { win.webContents.send(channel, payload) } catch { /* reload: the next event catches up */ }
   }
   const deviceList = () => [...devices].map(([device, d]) => ({ device, name: d.name }))
+  // Only real players hold the interface: a second copy of this app, rekordbox
+  // or the mixer on the wifi must not keep us off the CDJs' network.
+  const liveDecks = () => [...devices.keys()].filter(n => n <= LAST_DECK).length
   // 'prolink:track' once per new track on the followed deck: a status packet
   // comes several times a second, the renderer only wants the change.
   const checkTrack = () => {
@@ -141,7 +153,7 @@ function start(win: BrowserWindow): void {
   const announce = bind(PORT_ANNOUNCE, (msg, from) => {
     const d = parseKeepAlive(msg)
     if (!d) return
-    const on = ifaceForAnnounce(iface, localIfaces(), d.ip, from, devices.size)
+    const on = ifaceForAnnounce(iface, localIfaces(), d.ip, from, liveDecks(), d.device <= LAST_DECK)
     if (!on) return
     iface = on
     // Our own keep-alive comes back on the broadcast: not a deck, and it would
@@ -163,7 +175,9 @@ function start(win: BrowserWindow): void {
   })
   const beats = bind(PORT_BEAT, (msg, from) => {
     const b = parseBeat(msg)
-    if (!b || !fromAnnounced(devices, b.device, from)) return
+    // The mixer beats all the time, decks stopped included, and its place in
+    // the bar means nothing: followed, every "one" fell on the wrong beat.
+    if (!b || b.device >= FIRST_MIXER || !fromAnnounced(devices, b.device, from)) return
     send('prolink:beat', { ...b, master: masters.get(b.device) })
     beatAt.set(b.device, Date.now())
     checkTrack()
@@ -179,7 +193,7 @@ function start(win: BrowserWindow): void {
   iface = refreshIface(null, localIfaces(), 0)
 
   timer = setInterval(() => {
-    iface = refreshIface(iface, localIfaces(), devices.size)
+    iface = refreshIface(iface, localIfaces(), liveDecks())
     // Keep-alive: without it the decks never send us status, and without
     // status we cannot tell which deck is master.
     if (iface && announce) {
