@@ -452,6 +452,12 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     late.reverse().forEach(go => go())
     ok(wide[1] === 5 && eng.customTextures.foto?.image.width === 5, 'vince la decodifica piu\\' lenta: larghezza ' + eng.customTextures.foto?.image.width + ', attesa 5')
 
+    // --- a mapping for a key that is not a param: nothing written, least of all on Object.prototype
+    eng.setEffect('plasma', { immediate: true })
+    eng.setParamMapping('__proto__', 'bass', 1); eng.setParamMapping('inventato', 'bass', 1)
+    ok(!('source' in {}) && !eng.paramState.plasma?.inventato, 'setParamMapping scrive su una chiave che non e\\' un parametro')
+    delete (Object.prototype as any).source; delete (Object.prototype as any).depth
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0

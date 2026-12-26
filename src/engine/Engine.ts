@@ -2350,6 +2350,7 @@ export class Engine {
   }
 
   setParamMapping(key: string, source: AudioSource, depth: number, lfoRate?: number) {
+    if (!this.getParamDefs().some(d => d.key === key)) return   // the phone can send any key, `__proto__` too
     const st = this.getParamState(key)
     st.source = source
     st.depth = Math.max(-1, Math.min(1, depth))
