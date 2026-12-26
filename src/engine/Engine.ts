@@ -15,7 +15,7 @@ import { SequencePlayer } from './SequencePlayer'
 import { imageMime } from '../shared/mediaFormats'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
 import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip } from './videoDeck'
-import { stepBeatClock } from './beatClock'
+import { stepBeatClock, steerClock } from './beatClock'
 import { HapPlayer } from './hapContainer'
 import type { HapFormat } from './hap'
 import hapBlitFrag from './shaders/hapblit.frag?raw'
@@ -881,6 +881,7 @@ export class Engine {
   // shaders are functions of time, so looping the time IS replaying the
   // frames — no frame buffer, no second pipeline. Simulations (reaction,
   // smoke, swarm) keep running: there is no time to rewind in a buffer.
+  private effectSpeed = 1    // its slope at the last frame (setAudioData)
   private rollDivision = 0   // 0 = off; 4, 8, 16 = quarter, eighth, sixteenth of a beat
   private rollWallStart = 0
   private rollEffectBase = 0
@@ -2890,7 +2891,7 @@ export class Engine {
   // ---- Remote (output window) API ----
 
   /** Feed audio received over IPC. Beats are latched so each one is consumed exactly once. */
-  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; bassTime?: number; highTime?: number; rateClocks?: { fx: string; v: number[] }; rateClocksB?: { fx: string; v: number[] }; spectrum?: Uint8Array }) {
+  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; bassTime?: number; highTime?: number; rateClocks?: { fx: string; v: number[] }; rateClocksB?: { fx: string; v: number[] }; spectrum?: Uint8Array; roll?: boolean }) {
     this.smoothBass = data.bass || 0
     this.smoothMid = data.mid || 0
     this.smoothHigh = data.high || 0
@@ -2904,6 +2905,7 @@ export class Engine {
     this.remoteBpm = data.bpm || 128
     this.beatPhase = data.beatPhase || 0
     this.barPhase = data.barPhase || 0
+    const local = { beat: this.beatClock, effect: this.effectTime, bass: this.bassTime, high: this.highTime }
     if (typeof data.beatClock === 'number') this.beatClock = data.beatClock
     if (data.spectrum && data.spectrum.length === this.spectrumPixels.length) {
       this.spectrumPixels.set(data.spectrum)
@@ -2919,6 +2921,16 @@ export class Engine {
     // Deck B the same way: integrated alone, an output opened mid-show would
     // start it at 0 against the control's accumulated phase.
     this.applyRateClockSnapshot(data.rateClocksB, this.deckBMaterial, this.deckBEffect)
+    // After the rate clocks, which need the values as sent: the next frame's
+    // delta then carries this correction into them too. A beat roll jumps on
+    // purpose and is taken as it comes, or the wall would lose the stutter.
+    if (!data.roll) {
+      const since = Math.max(0, this.clock.getElapsedTime() - this.lastFrameTime)
+      this.beatClock = steerClock(local.beat, data.beatClock, since, this.remoteBpm / 60)
+      this.effectTime = steerClock(local.effect, data.effectTime, since, this.effectSpeed)
+      this.bassTime = steerClock(local.bass, data.bassTime, since, this.smoothBass)
+      this.highTime = steerClock(local.high, data.highTime, since, this.smoothHigh)
+    }
     if (data.phase) this.phase = data.phase
     if (data.beatDetected) this.pendingBeat = true
   }
@@ -3937,6 +3949,7 @@ export class Engine {
       if (def.key === 'speed') speed = this.effParamValue(def)
       else if (def.key === 'reactivity') this.audioScale = this.effParamValue(def)
     }
+    this.effectSpeed = speed
     this.applyParams(this.mainMaterial)
     if (this.rollDivision > 0) {
       // division 4 = a quarter of a beat (a sixteenth note), 8 an eighth, 16 a sixteenth
@@ -4548,6 +4561,7 @@ export class Engine {
         // the packed texture bytes, not the raw bins: the projector gets
         // exactly the picture the control window is drawing, no second pack
         spectrum: this.spectrumPixels,
+        roll: this.rollDivision > 0,
         bpm,
         beatDetected,
         phase: this.phase,
