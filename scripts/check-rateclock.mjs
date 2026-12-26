@@ -165,6 +165,18 @@ check('dopo ore, muovere la grandezza delle celle non sposta la camera', () => {
   }
 })
 
+check('lattice: dopo ore la camera resta vicina allo zero e i colori delle celle non saltano al giro', () => {
+  // past 131072 a float32 step (0.0156) swallows the 0.004 taps of the normals: black faces
+  const z = formula('raymarch', /vec3 ro = .*\), ([^;]+)\);/), cell = formula('raymarch', /float cellH = hash\((.+)\);/)
+  const gRep = 4.4, at = n => z({ gRep, t: n * 1.1 / 0.9, uBassTime: 0 })   // after n cells
+  for (const h of [1, 7, 24, 100]) assert.ok(at(h * 3600) < 8192, `ro.z ${at(h * 3600)} a ${h} ore`)
+  // the same wall, three cells ahead, just before and just after every possible wrap
+  for (let n = 1; n <= 2048; n++) {
+    const ids = [-0.01, 0.01].map(e => cell({ gRep, p: { zz: at(n + e) + (3.5 - e) * gRep } }))
+    near(ids[0], ids[1], `la cella cambia colore a ${n} celle`)
+  }
+})
+
 check('fine battuta: nessuna rotazione torna indietro', () => {
   const at = b => ({ uBeatClock: b, uBarPhase: G.fract(b / 4), t: 0, speed: 0, dir: 1, h: 0, rotspeedClock: 0 })
   for (const [id, re] of [

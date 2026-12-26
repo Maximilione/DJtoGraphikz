@@ -62,8 +62,9 @@ void main() {
   gRep = 2.2 / max(repscale, 0.3);
 
   // stay near the axis of the carved tube. The advance counts cells (1.1 = the
-  // default one): in world units, moving repscale slid the lattice by the whole uptime
-  vec3 ro = vec3(0.18 * sin(t * 0.22), 0.15 * cos(t * 0.17), gRep * (t * 0.9 + uBassTime * 0.9) / 1.1);
+  // default one): in world units, moving repscale slid the lattice by the whole uptime.
+  // Wrapped: far from zero float32 swallows the eh taps and the faces go black
+  vec3 ro = vec3(0.18 * sin(t * 0.22), 0.15 * cos(t * 0.17), gRep * mod((t * 0.9 + uBassTime * 0.9) / 1.1, 256.0));
   float fov = camfov * (1.0 - uBassHit * 0.18);
   vec3 rd = normalize(vec3(uv * rot(uBeatClock * 0.25 * TAU * 0.12 + t * 0.05), fov));
 
@@ -91,7 +92,7 @@ void main() {
                          k.yxy * map(p + k.yxy * eh) + k.xxx * map(p + k.xxx * eh));
     float diff = max(dot(nrm, normalize(vec3(0.5, 0.8, -0.4))), 0.0);
     float fog = exp(-hit * 0.22);
-    float cellH = hash(floor((p.zz + 0.0) / gRep));
+    float cellH = hash(mod(floor(p.zz / gRep), 256.0));
     vec3 base = mix(uColor1, uColor2, cellH);
     // march step count as free occlusion: crevices and cross carves go dark
     float ao = 1.0 - 0.6 * clamp(steps / 44.0, 0.0, 1.0);
