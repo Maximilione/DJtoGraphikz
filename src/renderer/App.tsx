@@ -2042,6 +2042,7 @@ export function App() {
                       title="Sposta la finestra di output su un display"
                     >
                       <option value="" disabled>Output su…</option>
+                      {primaryOut.displayId !== null && !displays.some(d => d.id === primaryOut.displayId) && <option value={primaryOut.displayId}>Schermo non collegato</option>}
                       {displays.map(d => (
                         <option key={d.id} value={d.id}>{d.label}{d.primary ? ' (primario)' : ''}</option>
                       ))}

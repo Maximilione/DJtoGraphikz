@@ -141,6 +141,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
                     set(open, { displayId: isNaN(id) ? null : id })
                   }}>
                   <option value="">Automatico</option>
+                  {o.displayId !== null && !displays.some(d => d.id === o.displayId) && <option value={o.displayId}>Schermo non collegato</option>}
                   {displays.map(d => (
                     <option key={d.id} value={d.id}>{d.label}{d.primary ? ' (primario)' : ''}</option>
                   ))}
