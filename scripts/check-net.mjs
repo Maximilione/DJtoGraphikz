@@ -28,7 +28,9 @@ async function load(entry) {
       b.onResolve({ filter: /\?raw$/ }, a => ({ path: join(a.resolveDir, a.path.slice(0, -4)), namespace: 'raw' }))
       b.onLoad({ filter: /.*/, namespace: 'raw' }, a => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' }))
       b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = globalThis.__electron ?? {}' }))
+      b.onResolve({ filter: /^dgram$/ }, () => ({ path: 'dgram', namespace: 'udp' }))
+      b.onLoad({ filter: /.*/, namespace: 'udp' }, () => ({ contents: 'module.exports = globalThis.__dgram' }))
     } }],
   })
   return require(outfile)
@@ -104,7 +106,17 @@ await check('OSC: tetto ai datagrammi al secondo, prima del parsing', () => {
 })
 
 // ---- ArtNet / sACN ----
-const { hostIp, nextSeq, ifaceOut, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
+const ipc = {}, onApp = {}, udp = []
+let quits = 0, answers = true
+globalThis.__electron = {
+  ipcMain: { on: (k, fn) => { ipc[k] = fn }, handle: (k, fn) => { ipc[k] = fn } },
+  app: { on: (k, fn) => { onApp[k] = fn }, quit: () => { quits++ } },
+}
+globalThis.__dgram = { createSocket: () => ({
+  on() {}, bind(cb) { cb() }, setBroadcast() {}, setMulticastInterface() {}, close() {},
+  send(buf, port, to, cb) { udp.push({ buf, port, to }); if (answers) setTimeout(() => cb?.(null), 1) },
+}) }
+const { setupArtnet, hostIp, nextSeq, ifaceOut, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
 
 await check('DNS: un nome che non risolve costa una ricerca ogni pochi secondi, non una a frame', () => {
   let lookups = 0
@@ -164,6 +176,35 @@ await check('interfaccia scelta: broadcast diretto della sua rete; vuota o assen
   assert.deepEqual(ifaceOut('en0', table), { address: '192.168.1.50', broadcast: '192.168.1.255' })
   assert.deepEqual(ifaceOut('en7', table), { address: '2.0.0.10', broadcast: '2.255.255.255' })
   for (const none of ['', undefined, null, 7, 'en9', 'lo0', 'awdl0', 'constructor', '__proto__']) assert.equal(ifaceOut(none, table), null, String(none))
+})
+
+setupArtnet()
+
+await check('chiusura: zeri a ogni universo usato da poco, poi si esce', async () => {
+  const quit = () => { let held = false; onApp['will-quit']({ preventDefault() { held = true } }); return held }
+  const now = performance.now
+  const send = () => {
+    performance.now = () => now.call(performance) - 10_000   // ten seconds ago: no longer ours
+    ipc['dmx:frame'](null, { host: '10.0.0.8', universe: 7, values: new Uint8Array(8).fill(9) })
+    performance.now = now
+    ipc['dmx:frame'](null, { host: '10.0.0.9', universe: 2, values: new Uint8Array(132).fill(200) })
+    ipc['pixelmap:frame'](null, { host: '', protocol: 'sacn', frames: [{ universe: 5, values: new Uint8Array(510).fill(200) }] })
+  }
+  assert.equal(quit(), false, 'niente da spegnere: nessuna attesa')
+  setupArtnet()
+  send(); udp.length = 0
+  assert.equal(quit(), true)
+  assert.deepEqual(udp.map(p => [p.to, p.port, p.buf.length]), [['10.0.0.9', 6454, 18 + 132], ['239.255.0.5', 5568, 126 + 510]])
+  assert.ok(udp[0].buf.subarray(18).every(v => v === 0) && udp[1].buf.subarray(126).every(v => v === 0))
+  assert.equal(quits, 0, 'prima gli zeri, poi l\'uscita')
+  await sleep(50)
+  assert.equal(quits, 1)
+  assert.equal(quit(), false, 'la seconda passata non trattiene')
+
+  setupArtnet(); send(); answers = false; quits = 0   // a network that never answers
+  assert.equal(quit(), true)
+  await sleep(350)
+  assert.equal(quits, 1, 'il tetto')
 })
 
 rmSync(out, { recursive: true, force: true })
