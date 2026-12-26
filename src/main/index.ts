@@ -433,10 +433,12 @@ function ghost(win: BrowserWindow): void {
 }
 
 function createControlWindow(): BrowserWindow {
-  // Open almost full screen on the display the user is on (work area: below the
+  // Open almost full screen on the built-in display, or the main one: not where
+  // the pointer is, which may be the projector, and the output would then go
+  // full screen over the console (work area: below the
   // menu bar and above the Dock). Not macOS fullscreen: no Space transition.
   // Under the self-test the old fixed size stays, the captures depend on it.
-  const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const wa = (screen.getAllDisplays().find(d => d.internal) ?? screen.getPrimaryDisplay()).workArea
   const win = new BrowserWindow({
     ...(SELFTEST
       ? { width: 1280, height: 800 }

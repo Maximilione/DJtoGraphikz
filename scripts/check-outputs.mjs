@@ -449,4 +449,10 @@ await checkMain('main: a tutto schermo sopra la console si esce con Esc, e il pr
   r.plug(B); r.covers(w, 3)                       // uno con un altro id
 })
 
+await checkMain('main: la console si apre sul portatile anche col puntatore sul proiettore', async () => {
+  const r = await room([A, L], { cursor: 2 })
+  assert.equal(r.console.o.x, L.workArea.x)
+  r.covers(r.live()[0], 2)
+})
+
 console.log(`\n${checks} controlli passati`)
