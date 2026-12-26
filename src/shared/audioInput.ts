@@ -5,8 +5,9 @@ type Dev = { label: string; deviceId: string }
 
 // The system's own microphone, in the labels macOS and Windows give it. An
 // external card (a console's interface, a USB mixer) is never called this.
-// (Windows lists the laptop's own codec by chip name: "Microphone (Realtek(R) Audio)", "Microphone Array")
-const BUILT_IN = /built-?in|integrat|incorporat|internal|interno|predefinit|\bmac(book)?\b|imac|mac (mini|studio|pro)|realtek|microphone array|array microfon|conexant|smart sound|^(default|communications)\b/i
+// (Windows lists the laptop's own codec by chip name: "Microphone (Realtek(R) Audio)", "Microphone Array".
+// Linux names it by its PCI chip: "Family 17h/19h HD Audio Controller Analog Stereo", "... cAVS ...", "sof-hda-dsp ...")
+const BUILT_IN = /built-?in|integrat|incorporat|internal|interno|predefinit|\bmac(book)?\b|imac|mac (mini|studio|pro)|realtek|microphone array|array microfon|conexant|smart sound|(?<!\busb\b.*)\b(?:hd|high definition) audio\b|\bcavs\b|\bsof-|^(default|communications)\b/i
 // Headsets: neither the room mic nor a sound card. Never worth switching to (the
 // headset profile drops the sample rate and the output with it), never a reason to switch away.
 const BLUETOOTH = /airpods|bluetooth|\bbeats\b|\bbuds\b|hands-?free|headset|\bhfp\b/i
