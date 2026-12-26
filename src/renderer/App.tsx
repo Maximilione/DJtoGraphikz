@@ -983,7 +983,7 @@ export function App() {
       const W = s.height * 9 / 16, H = s.height
       const canvas = document.createElement('canvas')
       canvas.width = W; canvas.height = H
-      const ctx = canvas.getContext('2d')
+      const ctx = canvas.getContext('2d', { alpha: false })   // with alpha, VP9 encodes a second stream for it
       if (!ctx) return
       // captureStream samples the canvas at REEL_FPS: copying the full-size
       // WebGL frame into it on every rendered frame (60+) threw half the
