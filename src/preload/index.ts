@@ -38,6 +38,18 @@ const api = {
   },
   openReleasesPage: () => ipcRenderer.send('update:open'),
 
+  // How a download of this page ended; its blob URL tells one from another
+  onDownloadDone: (callback: (url: string, state: 'completed' | 'cancelled' | 'interrupted') => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, url: string, state: 'completed' | 'cancelled' | 'interrupted') => callback(url, state)
+    ipcRenderer.on('download:done', handler)
+    return () => { ipcRenderer.removeListener('download:done', handler) }
+  },
+
+  // WebM recording, written to Download as it grows
+  recOpen: (name: string): Promise<number> => ipcRenderer.invoke('rec:open', name),
+  recChunk: (id: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('rec:chunk', id, data),
+  recClose: (id: number): Promise<void> => ipcRenderer.invoke('rec:close', id),
+
   /** localStorage to disk now, instead of when Chromium gets round to it */
   flushStorage: () => ipcRenderer.send('storage:flush'),
 

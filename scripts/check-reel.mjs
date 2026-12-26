@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
 
+process.env.TZ = 'Europe/Rome'   // con il runner in UTC, un nome in UTC passerebbe
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const out = await build({ entryPoints: [join(REPO, 'src/renderer/reel.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
 const { ReelBuffer, LAP_MS, STAGGER_MS, CHUNK_MS, DROP_DELAY_MS, cropRect, reelFileName } =
@@ -93,8 +94,9 @@ check('ritaglio 9:16 centrato su 16:9, 9:16 e 4:3', () => {
 })
 
 check('nome file con data e ora, senza caratteri vietati', () => {
-  const name = reelFileName(new Date('2026-10-01T22:15:30.123Z'))
-  assert.equal(name, 'djtographikz-reel-2026-10-01T22-15-30-123Z.webm')
+  // l'ora e' quella dell'orologio di chi salva, anche dopo mezzanotte e con un fuso
+  const name = reelFileName(new Date(2026, 9, 2, 0, 15, 30, 123))
+  assert.equal(name, 'djtographikz-reel-2026-10-02T00-15-30-123.webm')
   assert.ok(!/[:/\\]/.test(name))
 })
 

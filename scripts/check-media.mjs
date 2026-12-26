@@ -45,7 +45,10 @@ process.env.HOME = process.env.USERPROFILE = HOME
 process.env.TMPDIR = process.env.TMP = process.env.TEMP = SYSTMP
 const ipc = {}
 let picked = []
+const DL = join(TMP, 'download')
+mkdirSync(DL)
 globalThis.__electron = {
+  app: { getPath: () => DL, getVersion: () => '1.0.0', isPackaged: true },
   net: {},
   ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: picked }) },
@@ -73,7 +76,9 @@ const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
 const { setupIpcHandlers, unzipEntries, saveToLibrary, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
-const { isNewer } = await load('src/main/update-check.ts')
+const { isNewer, setupUpdateCheck } = await load('src/main/update-check.ts')
+const { setupRecording } = await load('src/main/recording.ts')
+const { growingFile, saveBlob, stampedName } = await load('src/renderer/download.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
 const { parseModel, MESH_MAX_VERTS } = await load('src/engine/meshModel.ts')
@@ -621,6 +626,90 @@ await check('aggiornamenti: la versione definitiva è più nuova della sua beta,
   assert.equal(isNewer('v1.0.0', '1.0.0-beta'), true)
   assert.equal(isNewer('v1.0.0-beta', '1.0.0'), false)
   assert.equal(isNewer('v1.0.0-beta', '1.0.0-beta'), false)
+})
+
+await check('aggiornamenti: senza rete si riprova dopo 10 minuti, dopo una risposta ogni 6 ore', async () => {
+  const { net } = globalThis.__electron, sent = [], waits = []
+  const win = { isDestroyed: () => false, webContents: { on() {}, send: (ch, m) => sent.push(m.version) } }
+  const replies = [() => { throw new Error('offline') }, () => ({ ok: false }), () => ({ ok: true, json: async () => ({ tag_name: 'v9.0.0' }) })]
+  net.fetch = async () => (replies.length > 1 ? replies.shift() : replies[0])()
+  const real = globalThis.setTimeout, log = console.log
+  let next = null
+  globalThis.setTimeout = (fn, ms) => { waits.push(ms); next = fn }
+  console.log = () => {}
+  try {
+    setupUpdateCheck(() => win)
+    for (let i = 0; i < 4; i++) { const fn = next; next = null; await fn(); await new Promise(r => setImmediate(r)) }
+  } finally { globalThis.setTimeout = real; console.log = log }
+  assert.deepEqual(waits, [15_000, 600_000, 600_000, 6 * 3600_000, 6 * 3600_000])
+  assert.deepEqual(sent, ['v9.0.0'], 'un avviso per versione')
+})
+
+await check('registrazione: su disco mentre si registra, in ordine; pagina chiusa o disco che rifiuta', async () => {
+  const page = {}
+  setupRecording({ webContents: { on: (ev, fn) => { page[ev] = fn } } })
+  globalThis.window = { api: {
+    recOpen: n => ipc['rec:open'](null, n), recChunk: (id, d) => ipc['rec:chunk'](null, id, d), recClose: async id => ipc['rec:close'](null, id),
+  } }
+  const slow = (text, ms) => ({ arrayBuffer: () => new Promise(r => setTimeout(() => r(new TextEncoder().encode(text).buffer), ms)) })
+  const until = async cond => { for (let i = 0; i < 200 && !cond(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(cond()) }
+  let errors = 0
+  const onError = () => { errors++ }
+
+  const a = join(DL, 'djtographikz-2026-10-01T22-15-30-123.webm')
+  const rec = growingFile('djtographikz-2026-10-01T22-15-30-123.webm', onError)
+  rec.write(slow('uno ', 40)); rec.write(slow('due ', 0))
+  await until(() => existsSync(a) && readFileSync(a, 'utf8') === 'uno due ')   // before any stop
+  rec.write(slow('tre', 20))
+  assert.equal(await rec.close(), true)
+  assert.equal(readFileSync(a, 'utf8'), 'uno due tre')
+  assert.equal(errors, 0)
+
+  assert.equal(await growingFile(stampedName('webm'), onError).close(), true, 'il nome che usa l\'app passa')
+
+  await quiet(async () => {
+    // reloaded or crashed console: the file keeps what it had, the old handle is refused
+    const cut = growingFile('djtographikz-2026-10-01T22-20-00-000.webm', onError)
+    const b = join(DL, 'djtographikz-2026-10-01T22-20-00-000.webm')
+    cut.write(slow('resta', 0))
+    await until(() => existsSync(b) && readFileSync(b, 'utf8') === 'resta')
+    page['render-process-gone']()
+    cut.write(slow('perso', 0)); cut.write(slow('perso', 0))
+    assert.equal(await cut.close(), false)
+    assert.equal(errors, 1, 'un solo avviso')
+    assert.equal(readFileSync(b, 'utf8'), 'resta')
+
+    for (const name of ['../fuori.webm', 'djtographikz-2026-10-01T1/../../x.webm', 'djtographikz-2026-10-01T22-15-30-123.webm']) {
+      assert.equal(await growingFile(name, onError).close(), false, `${name}: rifiutato o già esistente`)
+    }
+    assert.equal(errors, 4)
+    assert.equal(readFileSync(a, 'utf8'), 'uno due tre', 'un file esistente non si sovrascrive')
+  })
+})
+
+await check('download: riuscito solo quando il main dice che il file è su disco, ognuno per il suo URL', async () => {
+  const waiting = new Set(), revoked = []
+  globalThis.window = { api: { onDownloadDone: cb => { waiting.add(cb); return () => waiting.delete(cb) } }, setTimeout: () => 0 }
+  globalThis.document = { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } }
+  const { createObjectURL, revokeObjectURL } = URL
+  let n = 0
+  URL.createObjectURL = () => `blob:${++n}`
+  URL.revokeObjectURL = u => revoked.push(u)
+  const done = (url, state) => { for (const cb of [...waiting]) cb(url, state) }
+  try {
+    const out = {}
+    // two exports with the same name, both dialogs open
+    for (const k of ['a', 'b', 'c']) saveBlob(new Blob(['x']), 'custom-shader.frag').then(ok => { out[k] = ok })
+    const tick = () => new Promise(r => setTimeout(r, 0))
+    await tick()
+    assert.deepEqual(out, {}, 'nessun esito prima del main')
+    done('blob:2', 'cancelled'); await tick()
+    assert.deepEqual(out, { b: false })
+    done('blob:1', 'completed'); done('blob:3', 'interrupted'); await tick()
+    assert.deepEqual(out, { b: false, a: true, c: false })
+    assert.deepEqual(revoked, ['blob:2', 'blob:1', 'blob:3'])
+    assert.equal(waiting.size, 0)
+  } finally { Object.assign(URL, { createObjectURL, revokeObjectURL }) }
 })
 
 await check('loader ISF/Shadertoy: input malformato → { error }, mai un\'eccezione', () => {

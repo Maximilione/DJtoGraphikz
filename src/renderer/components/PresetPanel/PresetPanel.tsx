@@ -409,13 +409,15 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
         library,
         onProgress: (done, total) => pushToast(`Esportazione: grafica ${done} di ${total}…`, 'seq-export'),
       })
-      saveBlob(new Blob(parts, { type: 'application/json' }), 'djtographikz-scalette.json')
       const notes = [
         skipped.length ? `${skipped.length} non incluse (oltre ${MEDIA_CAP_MB} MB o non leggibili): ${skipped.join(', ')}` : '',
         outside ? `${outside} fuori dalla libreria, non incluse` : '',
       ].filter(Boolean)
-      if (notes.length) pushToast(`Scalette esportate con ${embedded} grafiche; ${notes.join('; ')}`, 'seq-export', undefined, 'err')
-      else pushToast(embedded ? `Scalette esportate con ${embedded} grafiche` : 'Scalette esportate', 'seq-export', undefined, 'ok')
+      void saveBlob(new Blob(parts, { type: 'application/json' }), 'djtographikz-scalette.json').then(ok => {
+        if (!ok) return
+        if (notes.length) pushToast(`Scalette esportate con ${embedded} grafiche; ${notes.join('; ')}`, 'seq-export', undefined, 'err')
+        else pushToast(embedded ? `Scalette esportate con ${embedded} grafiche` : 'Scalette esportate', 'seq-export', undefined, 'ok')
+      })
     } catch (e) {
       pushToast(`Esportazione non riuscita: ${(e as Error).message}`, 'seq-export', undefined, 'err')
     } finally {

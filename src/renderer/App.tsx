@@ -59,7 +59,7 @@ import { readJson, writeJson, writeJsonText, writeString, readString } from './s
 import { midi } from './midi'
 import { gamepad } from './gamepad'
 import { PanelBoundary } from './components/PanelBoundary/PanelBoundary'
-import { saveBlob, stampedName } from './download'
+import { growingFile, saveBlob, stampedName } from './download'
 import { useDmxOutput, notifyDmxConfigChanged } from './useDmxOutput'
 import { magicMap, pickEffect } from './autoMapping'
 import { AUDIO_STORE_KEY, DMX_STORE_KEY, parseRes, type Venue } from './venues'
@@ -754,9 +754,12 @@ export function App() {
     return window.api?.onDisplaysChanged?.(read)
   }, [])
 
-  // Update check: main pings GitHub, we show a toast with a download link
+  // Update check: main pings GitHub, we show a toast with a download link.
+  // The toast lasts 5 s and comes once: the version stays in Strumenti.
+  const [newVersion, setNewVersion] = useState('')
   useEffect(() => {
     return window.api?.onUpdateAvailable?.(({ version }) => {
+      setNewVersion(version)
       pushToast(`Nuova versione ${version} disponibile`, 'update', {
         label: 'Scarica',
         fn: () => window.api?.openReleasesPage?.(),
@@ -871,18 +874,12 @@ export function App() {
     try { blob = await engine.screenshot() }
     catch (e) { pushToast(`Screenshot non riuscito: ${(e as Error).message}`, 'shot', undefined, 'err'); return }
     if (!blob) return
-    saveBlob(blob, stampedName('png'))
-    pushToast('Screenshot salvato in Download', 'shot')
+    if (await saveBlob(blob, stampedName('png'))) pushToast('Screenshot salvato in Download', 'shot')
   }, [engine])
 
-  // WebM recording of the preview canvas — zero deps, saves on stop
+  // WebM recording of the preview canvas, written to disk as it goes
   const [recording, setRecording] = useState(false)
   const recorderRef = useRef<MediaRecorder | null>(null)
-  // The chunks sit in RAM until stop: at 12 Mbps an hour is ~5 GB inside the
-  // renderer that owns the engine and the audio. Stop and save before that.
-  // ponytail: stream the chunks to disk through main — then a crash really
-  // loses one second, as the 1 s timeslice promises.
-  const REC_MAX_BYTES = 1.5e9
   const toggleRecording = useCallback(() => {
     if (recorderRef.current) {
       try { recorderRef.current.stop() } catch { /* already inactive */ }
@@ -902,30 +899,25 @@ export function App() {
       pushToast(`Registrazione non disponibile: ${(e as Error).message}`, 'rec', undefined, 'err')
       return
     }
-    const chunks: Blob[] = []
-    let bytes = 0
-    rec.ondataavailable = e => {
-      if (e.data.size === 0) return
-      chunks.push(e.data)
-      bytes += e.data.size
-      if (bytes > REC_MAX_BYTES && recorderRef.current === rec) {
-        try { rec.stop() } catch { /* already inactive */ }
-        recorderRef.current = null
-        setRecording(false)
-        pushToast('Registrazione fermata: limite memoria (1,5 GB) — file salvato', 'rec')
-      }
-    }
-    rec.onstop = () => {
-      stream.getTracks().forEach(t => t.stop())
-      saveBlob(new Blob(chunks, { type: 'video/webm' }), stampedName('webm'))
-      pushToast('Registrazione salvata in Download', 'rec')   // same key as the 1.5 GB stop: they collapse
-    }
     try {
-      rec.start(1000) // 1s chunks so a crash loses at most a second
+      rec.start(1000) // 1s chunks on disk: a crash loses at most a second
     } catch (e) {
       stream.getTracks().forEach(t => t.stop())
       pushToast(`Registrazione non avviata: ${(e as Error).message}`, 'rec', undefined, 'err')
       return
+    }
+    const file = growingFile(stampedName('webm'), () => {
+      if (recorderRef.current === rec) {
+        recorderRef.current = null
+        setRecording(false)
+        try { rec.stop() } catch { /* already inactive */ }
+      }
+      pushToast('Registrazione interrotta: controlla spazio e permessi della cartella Download', 'rec', undefined, 'err')
+    })
+    rec.ondataavailable = e => { if (e.data.size > 0) file.write(e.data) }
+    rec.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop())
+      if (await file.close()) pushToast('Registrazione salvata in Download', 'rec')
     }
     recorderRef.current = rec
     setRecording(true)
@@ -987,8 +979,7 @@ export function App() {
         width: w, height: h, delayCs, dither: true,
         onProgress: (d, t) => progress(50 + d / t * 50),
       })
-      saveBlob(new Blob([bytes as BlobPart], { type: 'image/gif' }), stampedName('gif'))
-      pushToast(`GIF salvata · ${seconds.toFixed(1)} s${useBars ? ` (${bars} ${bars === 1 ? 'battuta' : 'battute'} a ${Math.round(bpmNow)} BPM)` : ''} · ${w}×${h} · ${(bytes.length / 1048576).toFixed(1)} MB`, 'gif')
+      void saveBlob(new Blob([bytes as BlobPart], { type: 'image/gif' }), stampedName('gif')).then(ok => ok && pushToast(`GIF salvata · ${seconds.toFixed(1)} s${useBars ? ` (${bars} ${bars === 1 ? 'battuta' : 'battute'} a ${Math.round(bpmNow)} BPM)` : ''} · ${w}×${h} · ${(bytes.length / 1048576).toFixed(1)} MB`, 'gif'))
     } catch (e) {
       pushToast(`GIF non riuscita: ${(e as Error).message}`, 'gif', undefined, 'err')
     } finally {
@@ -1012,7 +1003,7 @@ export function App() {
       const W = s.height * 9 / 16, H = s.height
       const canvas = document.createElement('canvas')
       canvas.width = W; canvas.height = H
-      const ctx = canvas.getContext('2d')
+      const ctx = canvas.getContext('2d', { alpha: false })   // with alpha, VP9 encodes a second stream for it
       if (!ctx) return
       // captureStream samples the canvas at REEL_FPS: copying the full-size
       // WebGL frame into it on every rendered frame (60+) threw half the
@@ -1033,8 +1024,9 @@ export function App() {
       let pending: ReelLap<Blob> | null = null
       let warned = false
       const download = (lap: ReelLap<Blob>) => {
-        saveBlob(new Blob(lap.chunks, { type: 'video/webm' }), reelFileName(new Date()))
-        pushToast(`Reel salvato · ${Math.round((performance.now() - lap.startedAt) / 1000)} s · ${W}×${H}`, 'reel')
+        const secs = Math.round((performance.now() - lap.startedAt) / 1000)
+        void saveBlob(new Blob(lap.chunks, { type: 'video/webm' }), reelFileName(new Date()))
+          .then(ok => ok && pushToast(`Reel salvato · ${secs} s · ${W}×${H}`, 'reel'))
       }
       const tick = () => {
         const now = performance.now()
@@ -2060,6 +2052,12 @@ export function App() {
                 <button className="btn btn-sm" onClick={() => { setShowSoundcheck(true); setToolsOpen(false) }} title="Soundcheck: ingresso, proiettore, fps, DMX, telefono e disco in pochi secondi">
                   Soundcheck
                 </button>
+                {newVersion && (
+                  <button className="btn btn-sm" onClick={() => { window.api?.openReleasesPage?.(); setToolsOpen(false) }}
+                    title="Apre la pagina di download nel browser">
+                    Nuova versione {newVersion}: scarica
+                  </button>
+                )}
                 {displays.length > 1 && (
                   <label>Output su
                     <select
