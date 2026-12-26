@@ -364,6 +364,19 @@ check('la sorgente tace: resta il suo tempo, poi subentra l\'altra porta', () =>
   assert.equal(clk().read(t).positioned, false, 'la posizione era dell\'altra porta')
 })
 
+check('la sorgente tace: SPP e Continue dell\'altra porta danno la posizione', () => {
+  let t = 45e7
+  say(A, t, MIDI_START); t = trains(t, 1000, [A, 140, 0])
+  say(B, t + 100, MIDI_SONG_POSITION, 4, 0)      // A is still the source
+  assert.ok(Math.abs(clk().read(t + 100).bpm - 140) < 0.5)
+  t += 5000
+  say(B, t, MIDI_SONG_POSITION, 4, 0); say(B, t, MIDI_CONTINUE)
+  t = trains(t, 1000, [B, 120, 0])
+  const s = clk().read(t)
+  assert.ok(Math.abs(s.bpm - 120) < 0.5, `letto ${s.bpm}`)
+  assert.equal(s.positioned, true, 'posizione della nuova porta persa')
+})
+
 check('la porta scollegata lascia subito il posto', () => {
   let t = 5e8
   say(A, t, MIDI_START); t = trains(t, 2000, [A, 140, 0])

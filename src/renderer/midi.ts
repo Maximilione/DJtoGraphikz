@@ -169,13 +169,16 @@ class MidiEngine {
   /**
    * Two ports sending clock (mixer and DJ software, one device with two ports)
    * used to interleave their ticks: double tempo, or none. The first F8 or
-   * Start picks the source; another port gets in once that one is quiet or gone.
+   * Start picks the source; another port gets in once that one is quiet or gone,
+   * with a song position or Continue too.
    */
   private fromClockPort(port: string, raw: number, at: number): boolean {
     const claims = raw === MIDI_CLOCK || raw === MIDI_START
     if (port !== this.clockPort) {
       // nobody followed yet: a song position ahead of the first tick still counts
-      if (!claims) return this.clockPort === null
+      if (!claims && this.clockPort === null) return true
+      // resuming mid-track: position and Continue come before the first tick
+      if (!claims && raw !== MIDI_CONTINUE && raw !== MIDI_SONG_POSITION) return false
       if (this.clockPort !== null) {
         if (at - this.clockPortAt < CLOCK_PORT_MS) return false
         // only here: the same port after a pause keeps the tempo it last sent
