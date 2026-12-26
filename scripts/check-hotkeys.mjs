@@ -24,8 +24,8 @@ class HTMLElement {
   hasAttribute(a) { return this.attrs.includes(a) }
 }
 globalThis.HTMLElement = HTMLElement
-let modalOpen = false
-globalThis.document = { querySelector: sel => (sel === '[aria-modal="true"]' && modalOpen ? {} : null) }
+let modalOpen = false, modalAttrs = []
+globalThis.document = { querySelector: sel => (sel === '[aria-modal="true"]' && modalOpen ? { hasAttribute: a => modalAttrs.includes(a) } : null) }
 
 const ev = (key, target, mods = {}) => ({ key, target, metaKey: false, ctrlKey: false, altKey: false, ...mods })
 const body = new HTMLElement('BODY')
@@ -90,6 +90,18 @@ check('con un modale aperto non passa niente, ovunque sia il fuoco', () => {
   }
   modalOpen = false
   assert.equal(shouldIgnoreHotkey(ev('b', body)), false)
+})
+
+check('l\'avviso delle luci lascia passare solo B, F e P, dal riquadro e dalla casella', () => {
+  modalOpen = true; modalAttrs = ['data-emergency-keys']
+  const card = new HTMLElement('DIV', { attrs: ['tabindex'] })
+  for (const target of [body, card, button, new HTMLElement('INPUT', { type: 'checkbox' })]) {
+    for (const k of ['b', 'F', 'p']) assert.equal(shouldIgnoreHotkey(ev(k, target)), false, k)
+    for (const k of ['1', ' ', '?', 'q', 'n', 'Escape']) assert.equal(shouldIgnoreHotkey(ev(k, target)), true, k)
+  }
+  assert.equal(shouldIgnoreHotkey(ev('b', body, { metaKey: true })), true)
+  assert.equal(shouldIgnoreHotkey(ev('p', body, { ctrlKey: true })), true)
+  modalAttrs = []
 })
 
 // --- the modal's Tab cycle (useModal.ts): the box's stops, then the toast's action ---
