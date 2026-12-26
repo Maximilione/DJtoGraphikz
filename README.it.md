@@ -66,7 +66,7 @@ Tutto è sulla tastiera (tabella sotto) e **tieni premuto = momentaneo**: un toc
 
 ### Uscite
 
-Finestra di controllo + uscita fullscreen su qualsiasi display, 720p-4K. **Più uscite**, una finestra per muro, ognuna con la sua risoluzione, la sua fetta di scena, gamma/tetto e **keystone** a 4 angoli. Ogni uscita prende un display suo: se lo schermo è scollegato aspetta e si apre quando torna, anche se è un altro o su un'altra porta, e un'uscita che non risponde più viene riavviata da sola (se si blocca ancora sullo stesso look, un toast propone **Riapri uscita**). La pagina di uscita è servita anche a **OBS** o a un secondo PC in rete (`:9666/output`). **Registrazione** in WebM, screenshot PNG e un **reel**: `V` salva gli ultimi 15-30 s in 9:16, pronti da postare (da attivare prima in PRO > Uscite).
+Finestra di controllo + uscita fullscreen su qualsiasi display, 720p-4K. **Più uscite**, una finestra per muro, ognuna con la sua risoluzione, la sua fetta di scena, gamma/tetto e **keystone** a 4 angoli. Ogni uscita prende un display suo: se lo schermo è scollegato aspetta e si apre quando torna, anche se è un altro o su un'altra porta, e un'uscita che non risponde più viene riavviata da sola (se si blocca ancora sullo stesso look, un toast propone **Riapri uscita**). La pagina di uscita è servita anche a **OBS** o a un secondo PC in rete (`:9666/output`; la finestra Remote dà un indirizzo per questo computer, che resta valido cambiando rete, e uno per un altro computer). **Registrazione** in WebM, scritta su disco man mano e senza limite di dimensione, screenshot PNG e un **reel**: `V` salva gli ultimi 15-30 s in 9:16, pronti da postare (da attivare prima in PRO > Uscite).
 
 ### Luci
 

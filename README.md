@@ -66,7 +66,7 @@ Everything is on the keyboard (table below) and **hold = momentary**: a tap latc
 
 ### Outputs
 
-Control window + fullscreen output on any display, 720p-4K. **Multiple outputs**, one window per wall, each with its own resolution, slice of the scene, gamma/ceiling and 4-corner **keystone**. Each output takes a display of its own: one whose screen is unplugged waits and opens when the screen comes back, even if it is a different one or on another port, and an output that stops responding is restarted on its own (if it hangs again on the same look, a toast offers **Riapri uscita**). The output page is also served to **OBS** or a second PC over the LAN (`:9666/output`). **Recording** to WebM, PNG screenshots, and a **reel**: `V` saves the last 15-30 s in 9:16, ready to post (switch it on first in PRO > Uscite).
+Control window + fullscreen output on any display, 720p-4K. **Multiple outputs**, one window per wall, each with its own resolution, slice of the scene, gamma/ceiling and 4-corner **keystone**. Each output takes a display of its own: one whose screen is unplugged waits and opens when the screen comes back, even if it is a different one or on another port, and an output that stops responding is restarted on its own (if it hangs again on the same look, a toast offers **Riapri uscita**). The output page is also served to **OBS** or a second PC over the LAN (`:9666/output`; the Remote window gives one address for this computer, which survives a change of network, and one for another computer). **Recording** to WebM, written to disk as it goes, with no size limit, PNG screenshots, and a **reel**: `V` saves the last 15-30 s in 9:16, ready to post (switch it on first in PRO > Uscite).
 
 ### Lights
 
