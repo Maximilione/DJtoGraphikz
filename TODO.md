@@ -1,6 +1,6 @@
 # DJtoGraphikz — TODO
 
-Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Aggiornato il 2026-12-26 a v0.100.0-beta.
+Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Aggiornato il 2026-12-26: v0.100.0-beta rilasciata, resta solo quanto segue.
 Taglie: S = ore, M = un giorno o due, L = di più.
 
 ## 1. SERATA — quello che si vede mentre si suona
@@ -25,22 +25,21 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 ## 3. PROVE — vogliono una persona o un apparecchio, zero codice
 
 - [ ] **Limitatore dei lampi** — registrare `flash` a 185 BPM e `strobegrid` a 155 e 200 BPM con il limitatore acceso, misurarli con IRIS, conservare i rapporti e giudicarli a occhio in sala. Le suite provano solo la regola interna
-- [ ] **Registrazione con la musica** — almeno un'ora con la scheda vera, staccandola e riattaccandola: sincronia fra suono e immagine, fps con reel e REC insieme. `node scripts/check-recmedia.mjs` su macOS, Windows e Linux dice se lì si registra in MP4
+- [ ] **Registrazione con la musica** — almeno un'ora con la scheda vera, staccandola e riattaccandola: sincronia fra suono e immagine, fps con reel e REC insieme, file salvo chiudendo l'app mentre registra. `node scripts/check-recmedia.mjs` su macOS, Windows e Linux dice se lì si registra in MP4
 - [ ] **Copia di sicurezza** — salvataggio e ripristino nell'app installata, con un'uscita aperta in finestra, poi su Windows e Linux
 - [ ] **LED dei pad e PAR con canali in più** — controller vero (note e CC, cavo staccato, spegnimento alla chiusura, LED che si spengono da soli al rilascio) e fari veri da 7-8 canali e RGBW
 - [ ] **Auto VJ con materiale proprio** — clip vere MP4 e HAP «Nelle pause» e «Ogni 4 scene», logo «Sul drop» e «Nelle pause», grafiche che tornano dopo un crash della console
 - [ ] **Immagine di prova** — su un proiettore vero, dritto e capovolto
 - [ ] **Brano dimostrativo** — ascoltarlo dalle casse; timbri e volumi in `src/renderer/demoTrack.ts`
-- [ ] **Telefono vero per la v0.100** — BLACK tenuto 90 s, scritta e logo mandati sul muro da iPhone e Android, sezione Auto VJ con «SICURO?» e ANNULLA, testata con «LAMPI LIMITATI»
+- [ ] **Telefono vero, iOS e Android** — va abbinato di nuovo dopo l'aggiornamento. Schermo che resta acceso, fader relativi, pressione lunga per salvare un look, puntino del beat, abbinamento dopo un riavvio dell'app, PANIC → ANNULLA, BLACK tenuto 90 s, scritta e logo mandati sul muro, sezione Auto VJ con «SICURO?» e ANNULLA, testata con «LAMPI LIMITATI»
+- [ ] **Schermi e proiettori veri** — proiettore ricollegato da un'altra porta, uscite ritagliate affiancate su due proiettori, schermo a 120/144 Hz, driver grafico caduto, icona nel Dock e Cmd+H
+- [ ] **Uscita dentro OBS** — mai provata in OBS: i due indirizzi della finestra Remote, su questo computer e su un altro
+- [ ] **Clip e MIDI veri** — clip corta in loop sul deck B, due porte MIDI con clock, controller staccato a pad premuto
 - [ ] **App installata, menu Aiuto** — Licenze, copia per l'assistenza ed Esci con il proiettore a schermo intero
-- [ ] **Hardware vero per la v0.99.1** — uscite ritagliate affiancate su due proiettori, OBS con i due indirizzi nuovi, icona nel Dock e Cmd+H, telefono abbinato di nuovo dopo l'aggiornamento, registrazione lunga chiudendo l'app
 - [ ] **Sospetti del controllo a cento punti di vista, da confermare su macchine vere** — gamepad muto con la console coperta da un'app a schermo intero (macOS); messaggio giusto con la fotocamera negata (macOS); permesso Rete locale negato, luci spente senza spiegazione (macOS 15+); Win+M o «Mostra desktop» che riducono a icona il proiettore (Windows); porta ALSA «Midi Through» mostrata come controller (Linux); uscita sul monitor sbagliato con Electron su Wayland nativo (Linux)
 - [ ] **Effetti nuovi della v0.99 in sala** — con musica vera e post accesi; costo di Bandiera, Elettromagnete, Corona e Saldatori a macchina scarica (media 5–6 ms in Full HD, picchi oltre); resa su Windows
-- [ ] **Hardware vero per la v0.98** — proiettore ricollegato da un'altra porta, driver grafico caduto, schermo a 120/144 Hz, clip corta in loop sul deck B, due porte MIDI con clock, controller staccato a pad premuto
-- [ ] **Telefono vero (T1–T10, v0.95–0.96.1)** — iOS e Android: schermo che resta acceso, fader relativi, pressione lunga per salvare un look, SSE e puntino del beat, abbinamenti dopo un riavvio dell'app, PANIC → ANNULLA
 - [ ] **iPad vero (T11, v0.97.0)** — 100dvh in Safari, margini di sicurezza, scorrimento per colonna, rotazione; in verticale LIVE/MIX forse bassi (alzare a ~60% se serve)
 - [ ] **Percorso a tastiera al buio**, senza mouse: audio → effetto → parametro → salva look → richiama → Auto VJ → blackout → uscita dall'editor GLSL (`plans/02-track-a-redesign.md:162`). Il percorso è già provato da `scripts/check-keyboard.mjs`, resta la prova di una persona al buio: dalla griglia al Look Bank sono una sessantina di Tab
-- [ ] **I2 Uscita dentro OBS** — fatta in v0.54.0, mai provata in OBS
 - [ ] **I6 Pixel mapping su un pannello LED vero** — fatto in v0.52.0
 - [ ] **I3 Pro DJ Link su un CDJ vero** — fatto in v0.55.0
 - [ ] **Installer Windows** — header e sidebar NSIS fatti in v0.85.0 (`build/make-nsis-art.py`), mai visti su Windows
