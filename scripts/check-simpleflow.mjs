@@ -119,16 +119,18 @@ const cut = (from, to) => { const a = app.indexOf(from), b = app.indexOf(to, a);
 const js = (await transform(`${cut('const toggleVJ = useCallback(', '  const toggleVJHold = ')}\n${cut('const changeVJGenre = useCallback(', '  // P2 ')}`, { loader: 'ts' })).code
 const rig = () => {
   const { prefs } = load()
-  const vjTouchesRef = { current: 0 }
+  const vjTouchesRef = { current: 0 }, vjByDemoRef = { current: -1 }
   const log = [], vj = { on: false, genre: 'gabber' }
   const known = {
-    ...prefs, vjTouchesRef, useCallback: f => f, GENRE_CONFIGS: new Proxy({}, { get: () => ({ preferredBpm: 1 }) }),
+    ...prefs, vjTouchesRef, vjByDemoRef, useCallback: f => f, GENRE_CONFIGS: new Proxy({}, { get: () => ({ preferredBpm: 1 }) }),
     vjRef: { current: { isEnabled: () => vj.on, setEnabled: on => { vj.on = on; log.push(on ? 'acceso' : 'spento') }, getGenre: () => vj.genre, setGenre: g => { vj.genre = g; log.push(g) }, getPhase: () => 'groove', setHeld: noop } },
     engineRef: { current: { audioAnalyzer: { setTempoPrior: () => log.push('bpm') }, getIntensity: () => 0, setIntensity: noop, getCamera: () => ({ push: 0 }), setCamera: noop } },
     preDriveRef: { current: null }, idleBeforeRef: { current: null }, window: {},
   }
   const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : t[k] ?? noop })
-  return { log, prefs, vjTouchesRef, ...new Function('scope', `with (scope) { ${js}\nreturn { toggleVJ, changeVJGenre } }`)(scope) }
+  // the App's own test for writing the Auto VJ into the crash record
+  const kept = new Function('vj', 'vjByDemoRef', 'vjTouchesRef', `return ${cut('vj.isEnabled() && vjByDemoRef', ' ? {')}`)
+  return { log, prefs, vjTouchesRef, resumed: () => kept({ isEnabled: () => vj.on }, vjByDemoRef, vjTouchesRef), ...new Function('scope', `with (scope) { ${js}\nreturn { toggleVJ, changeVJGenre } }`)(scope) }
 }
 const G = 'djtographikz-vj-prefs'
 mem[G] = JSON.stringify({ lastGenre: 'gabber' })
@@ -150,13 +152,16 @@ assert.deepEqual(r.log, ['psytrance', 'bpm', 'acceso'], 'la ripresa chiude la pr
 mem[G] = JSON.stringify({ lastGenre: 'gabber' })
 r = rig(); r.toggleVJ(true, true)
 assert.deepEqual([r.log, r.prefs.proposedGenre(), r.vjTouchesRef.current], [['acceso'], 'gabber', 1])
+assert.equal(r.resumed(), false, 'dopo un errore l\'Auto VJ della demo non si riaccende')
 r.changeVJGenre('trance')
+assert.equal(r.resumed(), true, 'toccato durante la demo, e\' dell\'utente')
 assert.equal(r.vjTouchesRef.current, 2, 'il genere scelto durante la demo conta come tocco')
 const resume = cut('if (r.vj) {', 'if (r.seq)')
 assert.ok(resume.indexOf('changeVJGenre(') > 0 && resume.indexOf('changeVJGenre(') < resume.indexOf('toggleVJ(true)'))
 delete mem[G]
 r = rig(); r.toggleVJ(true)
 assert.deepEqual(r.log, ['acceso'], 'prima volta: come sempre')
+assert.equal(r.resumed(), true)
 // Live: the same rule and the same words
 assert.match(cut('className="u-hint ld-now"', '</div>'), /lastGenre \? `Riparte da \$\{GENRE_CONFIGS\[lastGenre\]\.label\}`/)
 assert.ok(app.includes('const lastGenre = proposedGenre(vjPrefs)'))

@@ -661,6 +661,7 @@ export function App() {
     let idleFx: EffectId | null = null      // effect the idle itself faded to
     let userHold = false
     let musicSince = -1
+    let inputSince = -1   // the same from a real input only, for the demo track: a word or a door is not music
     const fadeTo = (effect: EffectId, seconds: number) => {
       lastFx = idleFx = effect
       const prevType = eng.getTransitionType(), prevSeconds = eng.getTransitionDuration()
@@ -693,10 +694,12 @@ export function App() {
       // (a user scene the Auto VJ cannot apply) used to skip the rest of
       // renderFrame on every frame until the cause went away — frozen preview.
       try {
-        if (energyRaw > 0) {
-          lastSoundRef.current = performance.now()
-          if (eng.audioAnalyzer.getSourceKind() === 'device') heardInputRef.current = true
-        }
+        const heardAt = performance.now()
+        if (energyRaw > 0) lastSoundRef.current = heardAt
+        if (energyRaw > 0 && eng.audioAnalyzer.getSourceKind() === 'device') {
+          if (inputSince < 0) inputSince = heardAt
+          if (heardAt - inputSince >= MUSIC_MS) heardInputRef.current = true
+        } else inputSince = -1
         // one emit for the whole cut: drive, palette, scene and posts sent apart reached the projector 33 ms from each other
         eng.batch(() => vj.update({ beat, energy, bass, barPhase, bassRaw, energyRaw, key }))
         eng.notePhase(vj.getPhase())   // the track-change detector reads it after this listener
@@ -1124,9 +1127,12 @@ export function App() {
 
   /** every command given to the Auto VJ: the demo track switches it off only if nobody touched it */
   const vjTouchesRef = useRef(0)
+  /** vjTouchesRef as the demo track left it: while they are equal the Auto VJ is on for the demo, not for a show */
+  const vjByDemoRef = useRef(-1)
   // `demo`: on for the demo track, with the genre on show — that is not a genre chosen by the user
   const toggleVJ = useCallback((on: boolean, demo = false) => {
     vjTouchesRef.current++
+    vjByDemoRef.current = on && demo ? vjTouchesRef.current : -1
     const eng = engineRef.current
     const last = demo ? null : proposedGenre()
     if (on && last) changeVJGenre(last)   // like last time, from any surface
@@ -1361,9 +1367,11 @@ export function App() {
   useAudioRestore(engine, panelEpoch)
 
   // The console knows about full screen on output 1 only: with more than one wall set up, assume a show
-  const canDemo = demoOffered({ heardInput, vjOn: vjEnabled, seqPlaying: seqPlayer.playing, projecting: !!outputInfo?.fullscreen || outputs.length > 1 })
+  const show = { vjOn: vjEnabled, seqPlaying: seqPlayer.playing, projecting: !!outputInfo?.fullscreen || outputs.length > 1 }
+  const canDemo = demoOffered({ heardInput, ...show })
   const demo = useDemoTrack(engine, {
-    allowed: () => canDemo,
+    // already asked for: only a show may stop it now, not what the microphone hears meanwhile
+    allowed: () => demoOffered({ heardInput: false, ...show }),
     setVJ: on => toggleVJ(on, true),
     vjTouches: () => vjTouchesRef.current,
     onPlaying: on => {
@@ -1844,7 +1852,7 @@ export function App() {
       // saved from the editor while it plays: another object, the same name
       if (index < 0 && s.playing) index = s.sequences.findIndex(q => q.name === s.playingSeq?.name)
       saveResume({
-        vj: vj.isEnabled() ? { genre: vj.getGenre(), picked: getVjPrefs().genrePicked, held: vj.isHeld(), pre: preDriveRef.current, keepColors: getVjPrefs().keepColors, pace: getVjPrefs().pace } : null,
+        vj: vj.isEnabled() && vjByDemoRef.current !== vjTouchesRef.current ? { genre: vj.getGenre(), picked: getVjPrefs().genrePicked, held: vj.isHeld(), pre: preDriveRef.current, keepColors: getVjPrefs().keepColors, pace: getVjPrefs().pace } : null,
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
         // the setlist puts its own back

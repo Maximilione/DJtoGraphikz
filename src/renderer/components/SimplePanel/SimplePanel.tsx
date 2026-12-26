@@ -71,7 +71,7 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
           <span className="sf-num">1</span>
           <span className="sf-title">Musica</span>
           {(musicDone || demo) && (
-            <span className="sf-sum">
+            <span className="sf-sum" style={demo ? { whiteSpace: 'normal' } : undefined}>
               {demo ? 'Brano demo, ingresso non ancora provato'
                 : flow === 'sento' ? `Ti sento${bpm > 0 ? ` · ${bpm} BPM` : ''}` : flow === 'fermo' ? 'Audio fermo' : 'Silenzio'}
             </span>

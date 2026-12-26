@@ -72,25 +72,25 @@ const mount = new Function(`${block}; return mount`)()
 /** The engine as the idle sees it: a stock effect, a custom shader over it, a queue for the beat */
 function rig(effect = 'tunnel') {
   const s = { effect, shader: '', params: [], inputs: [], images: {}, paths: {}, queued: null, brightness: 1 }
-  let frame, settings, now = 1000, saved = null
+  let frame, settings, now = 1000, saved = null, kind = 'device'
   const emit = () => eng.onStateChange?.({ activeEffect: s.effect, brightness: s.brightness, ...(s.shader ? { customShader: s.shader, customParams: s.params, customImageInputs: s.inputs, customImages: s.images, customImagePaths: s.paths } : {}) })
   const eng = {
     batch: fn => fn(), getCurrentEffect: () => s.effect, getCustomShaderSource: () => s.shader, getPendingEffect: () => s.queued,
     setCustomShader: (src, params = s.params, inputs = s.inputs) => { Object.assign(s, { shader: src, params, inputs, queued: null }); emit(); return true },
     setEffect: id => { s.effect = id; s.shader = ''; s.queued = null; emit() },
     getTransitionType: () => 'cut', getTransitionDuration: () => 0, setTransitionType: emit, setTransitionDuration: emit,
-    onAudioFrame: fn => { frame = fn }, notePhase() {}, audioAnalyzer: { getSourceKind: () => 'device' },
+    onAudioFrame: fn => { frame = fn }, notePhase() {}, audioAnalyzer: { getSourceKind: () => kind },
   }
-  const idleBeforeRef = { current: null }
+  const idleBeforeRef = { current: null }, heardInputRef = { current: false }, vj = { on: false }
   const m = mount({
-    eng, idleBeforeRef, preDriveRef: { current: null }, IdleWatch, ...session, vj: { update() {}, getPhase() {}, isEnabled: () => false },
-    seqPlayingRef: { current: false }, lastSoundRef: {}, heardInputRef: {}, performance: { now: () => now }, window: { setTimeout: () => 0 },
+    eng, idleBeforeRef, preDriveRef: { current: null }, IdleWatch, ...session, vj: { update() {}, getPhase() {}, isEnabled: () => vj.on },
+    seqPlayingRef: { current: false }, lastSoundRef: {}, heardInputRef, performance: { now: () => now }, window: { setTimeout: () => 0 },
     loadIdleSettings: () => ({ enabled: true, seconds: 12, effect: 'caustics' }), onIdleSettings: fn => { settings = fn },
     writeJsonText: (_k, text) => { saved = JSON.parse(text); return true }, setTimeout() {}, clearTimeout() {}, requestIdleCallback() {},
   })
   emit()
   const play = (ms, sound) => { for (const end = now + ms; now < end; now += 1000 / 60) frame(false, 0, 0, 0, 0, sound ? 0.5 : 0, null) }
-  return { s, eng, emit, play, settings: x => settings(x), setPending: m.setPending, disk: () => { m.flush(); return saved } }
+  return { s, eng, emit, play, vj, heard: () => heardInputRef.current, source: k => { kind = k }, settings: x => settings(x), setPending: m.setPending, disk: () => { m.flush(); return saved } }
 }
 
 check('idle: lo shader importato torna con la musica, con parametri e immagini', () => {
@@ -154,6 +154,20 @@ check('idle: una scelta fatta nel silenzio e\' quella che si salva', () => {
   r.play(12500, false)
   r.eng.setEffect('plasma')
   assert.equal(r.disk().activeEffect, 'plasma')
+})
+check('brano demo: un rumore nel microfono non conta come musica, otto secondi di fila si\'', () => {
+  const r = rig()
+  for (let i = 0; i < 20; i++) { r.play(50, true); r.play(1000, false) }   // knocks
+  r.play(6000, true); r.play(200, false); r.play(6000, true)                // two long sentences
+  assert.equal(r.heard(), false)
+  r.source('file'); r.play(20000, true)                                     // a file, or the demo itself
+  r.source('device'); r.play(7000, true)
+  assert.equal(r.heard(), false)
+  r.play(1500, true)
+  assert.equal(r.heard(), true)
+  const v = rig()
+  v.vj.on = true; v.play(8500, true)   // with the idle not in charge too
+  assert.equal(v.heard(), true)
 })
 
 console.log(`\n${checks} controlli passati`)
