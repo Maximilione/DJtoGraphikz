@@ -27,6 +27,8 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
   const [maskSoft, setMaskSoft] = useState(0.25)
   const [motionBlur, setMotionBlur] = useState(0)
   const [video, setVideo] = useState<VideoDeck>(VIDEO_DECK_DEFAULT)
+  // converting EXR/TIFF frames takes minutes: a second click started a second copy
+  const [seqBusy, setSeqBusy] = useState(false)
 
   // Sync from engine on mount (boot restore may not emit), then subscribe:
   // state changes come from ANY surface (phone remote, AutoVJ, hotkeys, presets)
@@ -79,6 +81,7 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
   }, [engine])
 
   const addSequence = useCallback(async () => {
+    setSeqBusy(true)
     try {
       const seq = await window.api?.pickSequence()
       if (!seq) return
@@ -87,6 +90,8 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
     } catch (e) {
       console.error('[Deck] sequenza non caricata:', e)
       pushToast(`Sequenza non caricata: ${(e as Error).message}`, 'deck-seq', undefined, 'err')
+    } finally {
+      setSeqBusy(false)
     }
   }, [engine])
 
@@ -117,7 +122,7 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
           <span className="deck-label">CLIP</span>
           {/* controls first: long file names pushed them off the strip, behind a horizontal scroll */}
           <button className="btn btn-sm" title="Aggiungi clip (mp4 H.264 / webm)" onClick={addClips}>＋ Clip</button>
-          <button className="btn btn-sm" title="Aggiungi una cartella di frame numerati (PNG/JPG/WebP/AVIF) come clip: il bpm della clip e gli fps ne fissano la durata" onClick={addSequence}>＋ Sequenza</button>
+          <button className="btn btn-sm" title="Aggiungi una cartella di frame numerati (PNG/JPG/WebP/AVIF) come clip: il bpm della clip e gli fps ne fissano la durata" disabled={seqBusy} onClick={addSequence}>{seqBusy ? 'Carico…' : '＋ Sequenza'}</button>
           <span className="deck-label" title="Ogni quante battute cambia clip (sul giro di battuta)">OGNI</span>
           <select
             value={video.barsPerClip}

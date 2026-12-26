@@ -480,6 +480,15 @@ await check('file ._ di macOS: né tra i fotogrammi di una sequenza né tra gli 
   assert.deepEqual((await ipc['isf:list']()).map(f => f.name), ['Nebbia'])
 })
 
+await check('sequenze: una seconda richiesta mentre la prima lavora non ne avvia un’altra', async () => {
+  picked = [join(TMP, 'chiavetta')]
+  const [first, second] = await Promise.all([ipc['asset:pick-sequence'](), ipc['asset:pick-sequence']()])
+  assert.equal(first.paths.length, 2)
+  assert.deepEqual(second.paths, [])
+  assert.match(second.note, /già in caricamento/)
+  assert.equal((await ipc['asset:pick-sequence']()).paths.length, 2, 'finita la prima si riparte')
+})
+
 await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo stesso zip', async () => {
   const isf = join(HOME, '.djtographikz', 'isf')
   mkdirSync(isf, { recursive: true })

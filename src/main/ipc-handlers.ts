@@ -508,7 +508,16 @@ export function setupIpcHandlers(
 
   // A folder of numbered frames. One sequence per folder; frames are streamed
   // by the renderer over djg-media, so only paths cross IPC.
+  // One at a time: the panel that asked can be unmounted and remounted, button
+  // enabled again, while the conversion still runs.
+  let picking = false
   ipcMain.handle('asset:pick-sequence', async () => {
+    if (picking) return { name: '', dir: '', paths: [], note: 'una sequenza è già in caricamento: attendi che finisca' }
+    picking = true
+    try { return await pickSequence() } finally { picking = false }
+  })
+
+  async function pickSequence() {
     const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
     if (result.canceled || !result.filePaths[0]) return null
     const dir = result.filePaths[0]
@@ -548,7 +557,7 @@ export function setupIpcHandlers(
       ? `convertiti ${pngs.length} frame su ${src.length}: gli altri mancano, la sequenza avrà dei salti`
       : 'frame convertiti in PNG (sips)'
     return { name, dir, paths: pngs, note }
-  })
+  }
 
   ipcMain.handle('asset:read-file', (_event, filePath: string) => readAsset(filePath))
 
