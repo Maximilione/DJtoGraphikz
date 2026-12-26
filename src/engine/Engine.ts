@@ -4264,17 +4264,12 @@ export class Engine {
         // modo a scaglioni (mirror), e il fader non deve cambiargli modo
         if (pu.uLevel) pu.uLevel.value = entry.amount
         this.renderPass(mat, write)
+        // The history is what this pass drew, before the posts that follow: with a
+        // bloom inside the loop one bright frame stayed white on the wall for good.
+        if (entry.id === 'feedback') { this.blit(write.texture, this.rtPrev); this.feedbackLastFrame = this.frameCounter }
       }
 
       const tmp = read; read = write; write = tmp
-    }
-
-    // Feedback needs the frame it just produced as next frame's history
-    if (this.isPostActive('feedback')) {
-      const feedbackMat = this.postMaterials.get('feedback')!
-      feedbackMat.uniforms.tPrevFrame.value = this.rtPrev.texture
-      this.blit(read.texture, this.rtPrev)
-      this.feedbackLastFrame = this.frameCounter
     }
 
     // Temporal motion blur (ping-pong accumulation)

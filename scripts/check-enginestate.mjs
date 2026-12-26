@@ -469,6 +469,15 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     }
     ok(rollSpan('tunnel', 0.95, 4)[1] > 1.1, 'roll su un altro effetto: il ciclo non doveva cambiare')
 
+    // --- posts after the feedback stay out of its history: a bright frame must die out, not feed itself through the bloom
+    const flat = (v: string) => eng.setCustomShader('void main() { gl_FragColor = vec4(vec3(' + v + '), 1.0); }', [])
+    eng.setActivePosts(['feedback', 'bloom']); eng.setPostAmount('feedback', 0.55); eng.setPostAmount('bloom', 0.6)
+    flat('0.9'); eng.renderFrame()
+    flat('0.0'); run(3, () => eng.renderFrame())
+    const wall = await grab()
+    ok(Math.max(...wall) <= 4, 'feedback e poi bloom: un fotogramma chiaro resta sul muro dopo 3 s di nero, ' + wall)
+    eng.setActivePosts([]); eng.setEffect('tunnel', { immediate: true })
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
