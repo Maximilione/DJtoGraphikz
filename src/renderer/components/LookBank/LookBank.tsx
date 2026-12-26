@@ -77,7 +77,15 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
       // DELETING a look has had undo all along.
       pushToast(`Look ${i + 1} sovrascritto`, `look-save-${i}`, {
         label: 'Annulla',
-        fn: () => { const back = [...looksRef.current]; back[i] = previous; commit(back) },
+        fn: () => {
+          const back = [...looksRef.current]
+          // the look just saved may have been moved: colors is the one object a swap and a rename both keep
+          let at = back.findIndex(l => l?.preset.colors === preset.colors)
+          if (at < 0) at = back[i] ? back.findIndex(l => !l) : i
+          if (at < 0) { pushToast('Look Bank pieno: look non ripristinato', 'look-back', undefined, 'err'); return }
+          back[at] = previous
+          if (commit(back) && at !== i) pushToast(`Look ripristinato nello slot ${at + 1}`, 'look-back', undefined, 'ok')
+        },
       }, 'ok')
     } else {
       pushToast(`Look ${i + 1} salvato`, `look-save-${i}`, undefined, 'ok')
