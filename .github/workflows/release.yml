@@ -30,7 +30,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
 
       - run: yarn install --frozen-lockfile
@@ -77,12 +77,20 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: yarn
 
       - run: yarn install --frozen-lockfile
 
       - run: yarn build
+        if: runner.os != 'Linux'
+
+      # il bytecode lo compila Electron stesso: su Linux vuole uno schermo e,
+      # sui runner Ubuntu, niente sandbox
+      - run: xvfb-run -a yarn build
+        if: runner.os == 'Linux'
+        env:
+          ELECTRON_DISABLE_SANDBOX: 1
 
       # CSC_IDENTITY_AUTO_DISCOVERY=false: niente firma in CI (build unsigned,
       # su Mac si apre con tasto destro → Apri)

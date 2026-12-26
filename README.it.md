@@ -14,7 +14,7 @@ Visual generativi in tempo reale per serate techno: ascolta il mixer e segue la 
 
 | Sistema | File | Installazione |
 | --- | --- | --- |
-| macOS (Apple Silicon) | `DJtoGraphikz-X.Y.Z-arm64.dmg` | Apri il `.dmg`, trascina l'app in **Applicazioni** |
+| macOS 13 o successivo (Apple Silicon) | `DJtoGraphikz-X.Y.Z-arm64.dmg` | Apri il `.dmg`, trascina l'app in **Applicazioni** |
 | Windows | `DJtoGraphikz-Setup-X.Y.Z.exe` | Avvia l'installer |
 | Linux | `DJtoGraphikz-X.Y.Z.AppImage` | `chmod +x` e avvialo, nessuna installazione |
 
