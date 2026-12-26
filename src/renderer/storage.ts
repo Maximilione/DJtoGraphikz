@@ -42,7 +42,14 @@ export function readJson<T>(key: string, fallback: T, quarantine = true): T {
   try { raw = localStorage.getItem(key) } catch { return fallback }
   if (raw === null) return fallback
   try {
-    return JSON.parse(raw) as T
+    const value = JSON.parse(raw)
+    // a list where a map belongs, a number where a list does: as unreadable as a
+    // broken byte, and a `null` handed to a module that reads at import was a blank window
+    if (fallback !== null && typeof fallback === 'object') {
+      if (value === null) return fallback
+      if (typeof value !== 'object' || Array.isArray(value) !== Array.isArray(fallback)) throw new Error('forma sbagliata')
+    }
+    return value as T
   } catch {
     // Keep the bytes. They are the user's presets or looks, and the next write
     // would erase them.

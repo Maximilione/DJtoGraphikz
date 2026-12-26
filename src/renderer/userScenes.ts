@@ -55,8 +55,11 @@ export function setOnlyMine(on: boolean): boolean {
 
 function isUserScene(x: unknown): x is UserScene {
   const s = x as UserScene
-  return !!s && typeof s.id === 'string' && typeof s.effect === 'string'
-    && typeof s.genre === 'string' && typeof s.phase === 'string' && Array.isArray(s.posts)
+  return !!s && typeof s.id === 'string' && typeof s.effect === 'string' && (s.name == null || typeof s.name === 'string')
+    && typeof s.genre === 'string' && !(s.genre in {}) && typeof s.phase === 'string'
+    && Array.isArray(s.posts) && s.posts.every(p => typeof p === 'string')
+    // the Auto VJ reads every one of them at the change of scene
+    && Object.values(s.params ?? {}).every(p => !!p && typeof p === 'object')
 }
 
 /** The current look as a scene: effect, every curated param with its mapping, the post chain. */

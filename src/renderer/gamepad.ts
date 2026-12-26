@@ -30,7 +30,7 @@ class GamepadEngine {
   supported = typeof navigator !== 'undefined' && 'getGamepads' in navigator
 
   constructor() {
-    this.bindings = readJson<Record<string, GpBinding>>(STORAGE_KEY, {})
+    this.bindings = Object.fromEntries(Object.entries(readJson<Record<string, GpBinding>>(STORAGE_KEY, {})).filter(([, b]) => b && typeof b === 'object'))
     this.rebuildReverse()
   }
 
