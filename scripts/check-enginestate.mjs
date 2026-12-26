@@ -393,6 +393,12 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.updateOverlay(gif.id, { gifSync: 'free' })
     run(10, () => eng.renderFrame())
     ok(Math.abs(gif._gifFrameIndex - 250) <= 2, 'GIF libera a 25 fps: ' + gif._gifFrameIndex + ' fotogrammi in 10 s, attesi 250')
+    // 50 fps GIF on a 30 Hz projector: frames are skipped, the speed is the GIF's
+    for (const g of gif._gifFrames) g.delay = 20
+    const at30 = gif._gifFrameIndex
+    let half = 0
+    run(10, () => { if (half++ % 2) eng.renderFrame() })
+    ok(Math.abs(gif._gifFrameIndex - at30 - 500) <= 2, 'GIF libera a 50 fps su uscita a 30 Hz: ' + (gif._gifFrameIndex - at30) + ' fotogrammi in 10 s, attesi 500')
     eng.updateOverlay(gif.id, { gifSync: 'bpm' })
     run(1, () => eng.renderFrame())
     const g0 = gif._gifFrameIndex, c0 = eng.beatClock
@@ -429,10 +435,151 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.stateSnapshot().bpm === 140, 'BPM con i decimali nello snapshot: ' + eng.stateSnapshot().bpm)
     d.bpm = 128
 
+    // --- output window: the beat phase moves on every frame between two packets, never past the turn, and stands still with the control's
+    let bp = 0.1
+    const packet = (over: object = {}) => out.setAudioData({ bass: 0.5, mid: 0.5, high: 0.4, energy: 0.5, beatPulse: 0, bpm: 128, beatDetected: false, beatPhase: bp % 1, barPhase: (bp / 4) % 1, ...over })
+    run(0.05, () => out.renderFrame())
+    let f = 0, gaps = 0, back = 0, prev = 0
+    run(1, () => {
+      if (f++ % 2 === 0) { packet(); prev = Math.min(prev, bp % 1) }
+      out.renderFrame(); bp += 128 / 3600
+      if (out.beatPhase === prev && prev < 0.999) gaps++
+      if (out.beatPhase < prev && prev < 0.95) back++
+      prev = out.beatPhase
+    })
+    ok(!gaps && !back, 'uscita, fase del beat: ferma per ' + gaps + ' fotogrammi, indietro per ' + back)
+    bp = 0.98; packet(); run(0.05, () => out.renderFrame())
+    ok(out.beatPhase === 0.999, 'uscita: la fase gira da sola prima del pacchetto: ' + out.beatPhase)
+    bp = 0.5; packet(); packet(); run(0.05, () => out.renderFrame())
+    ok(out.beatPhase === 0.5, 'uscita: la fase ferma della console avanza lo stesso: ' + out.beatPhase)
+
+    // --- a stall of the control alone: its clocks keep the time that went by, or they pull the output's back
+    const t1 = eng.effectTime, b1 = eng.beatClock
+    skew += 1000; eng.renderFrame()
+    ok(eng.effectTime - t1 > 0.99 && eng.beatClock - b1 > 1.9, 'console ferma 1 s: uTime avanza di ' + (eng.effectTime - t1).toFixed(2) + ' s, il beat di ' + (eng.beatClock - b1).toFixed(2))
+
+    // --- 30 Hz display: what has a memory runs two steps a frame, so trails and simulations keep their 60 Hz speed
+    const steps30 = (id: string, isf = false) => {
+      eng.setEffect(id, { immediate: true })
+      if (isf) eng.setCustomShader('//!DJG_BUFFER A\\nvoid main() { gl_FragColor = vec4(1.0); }', [])
+      eng.renderFrame()
+      const c = eng.chains.get(eng.mainMaterial), f0 = c?.frames
+      eng.renderFrame()
+      return c && c.frames - f0
+    }
+    const trailLeft = (post: boolean, frames: number) => {   // luma of a white field, some frames after it went black
+      eng.setActivePosts(post ? ['feedback'] : []); eng.setMotionBlur(post ? 0 : 0.9)
+      if (post) eng.setPostAmount('feedback', 0.5)
+      // one shader and a param: loading a second one can resize the targets and wipe the history by itself
+      eng.setCustomShader('uniform float lume; void main() { gl_FragColor = vec4(vec3(lume), 1.0); }', [{ key: 'lume', label: 'Lume', min: 0, max: 1, default: 1 }])
+      eng.perfCooldown = 1e9; eng.setParamValue('lume', 1); for (let i = 0; i < 3; i++) eng.renderFrame()
+      eng.setParamValue('lume', 0); for (let i = 0; i < frames; i++) eng.renderFrame()
+      const px = new Uint8Array(4), rt = post ? eng.rtPrev : eng.rtAccum
+      eng.renderer.readRenderTargetPixels(rt, rt.width >> 1, rt.height >> 1, 1, 1, px)
+      return px[0]
+    }
+    for (const hz of [60, 30]) {
+      eng.setDisplayHz(hz)
+      const want = hz === 30 ? 2 : 1
+      for (const id of ['smoke', 'reaction', 'swarm']) ok(steps30(id) === want, id + ' a ' + hz + ' Hz: ' + steps30(id) + ' passi, attesi ' + want)
+      ok(steps30('particles') === 1, 'particles a ' + hz + ' Hz: il pass senza memoria va ripetuto una volta sola')
+      ok(steps30('plasma', true) === 1, 'ISF a ' + hz + ' Hz: deve restare a un passo per fotogramma, ' + steps30('plasma', true))
+    }
+    for (const post of [true, false]) {
+      eng.setDisplayHz(60); const at60 = trailLeft(post, 8)
+      eng.setDisplayHz(30); const at30 = trailLeft(post, 4)
+      ok(at60 > 60 && Math.abs(at60 - at30) <= 6, (post ? 'feedback' : 'motion blur') + ' dopo 133 ms: ' + at60 + ' a 60 Hz, ' + at30 + ' a 30 Hz')
+    }
+    eng.setDisplayHz(60); eng.setActivePosts([]); eng.setMotionBlur(0); eng.setEffect('tunnel', { immediate: true })
+
+    // --- deck A's speed and reactivity stay on deck A: B in full view keeps its clock and its audio
+    eng.setEffect('tunnel', { immediate: true }); eng.setDeckBEffect('plasma'); eng.setCrossfade(1)
+    eng.setParamValue('speed', 0); eng.setParamValue('reactivity', 0)
+    eng.renderFrame()
+    const uB = eng.deckBMaterial.uniforms, tB = uB.uTime.value, tA = eng.effectTime
+    run(1, () => eng.renderFrame())
+    ok(Math.abs(uB.uTime.value - tB - 1) < 0.02 && uB.uBass.value > 0.3, 'Velocita\\' e Reazione di A a 0: il deck B avanza di ' + (uB.uTime.value - tB).toFixed(2) + ' s in 1 s, uBass ' + uB.uBass.value.toFixed(2))
+    ok(eng.effectTime === tA && eng.mainMaterial.uniforms.uBass.value === 0, 'il deck A non segue piu\\' i suoi cursori: ' + (eng.effectTime - tA))
+    eng.setBeatRoll(4)
+    const r0 = eng.deckB.effectTime
+    run(1, () => eng.renderFrame())
+    ok(eng.deckB.effectTime - r0 < 0.13, 'beat-roll: il deck B non si ripete, ' + (eng.deckB.effectTime - r0))
+    eng.setBeatRoll(0)
+    out.applyRemoteState(eng.stateSnapshot())
+    packet({ effectTime: 500, effectTimeB: 900 }); out.renderFrame()
+    ok(Math.abs(out.deckBMaterial.uniforms.uTime.value - 900) < 0.3, 'uscita: l\\'orologio del deck B non arriva, ' + out.deckBMaterial.uniforms.uTime.value)
+    eng.setParamValue('speed', 1); eng.setParamValue('reactivity', 1); eng.setCrossfade(0)
+
+    // --- beat roll on Phantom: the loop never holds the swap of light and dark; other effects keep the loop they had
+    const rollSpan = (fx: string, frac: number, div: number) => {
+      eng.setEffect(fx, { immediate: true }); eng.beatClock = 40 + frac
+      eng.setBeatRoll(div)
+      let lo = Infinity, hi = -Infinity
+      run(1, () => { eng.renderFrame(); lo = Math.min(lo, eng.beatClock); hi = Math.max(hi, eng.beatClock) })
+      eng.setBeatRoll(0)
+      return [lo - 40, hi - 40]
+    }
+    for (const frac of [0, 0.02, 0.5, 0.9, 0.95]) for (const div of [4, 8, 16]) {
+      const [lo, hi] = rollSpan('opticon', frac, div)
+      ok(lo >= 0.3 - 1e-9 && hi < 1, 'Phantom, roll 1/' + div + ' premuto a ' + frac + ': il ciclo va da ' + lo.toFixed(2) + ' a ' + hi.toFixed(2))
+    }
+    ok(rollSpan('tunnel', 0.95, 4)[1] > 1.1, 'roll su un altro effetto: il ciclo non doveva cambiare')
+
+    // the same on the wall, which gets the clock over IPC (about every 33 ms, a few ms late) and runs on by itself in between
+    const wallSpan = (fx: string, frac: number, div: number, hz: number) => {
+      eng.setEffect(fx, { immediate: true }); out.applyRemoteState(eng.stateSnapshot())
+      const api = window.api, mail: { at: number; p: any }[] = []
+      window.api = { ...api, sendAudioData: (p: any) => mail.push({ at: performance.now() + 5, p: structuredClone(p) }) }
+      eng.beatClock = 40 + frac - 0.2
+      let lo = Infinity, hi = -Infinity, ms = 0, nextOut = 0
+      const step = () => {   // 60 Hz control; the output draws on its own refresh, up to the control's next frame
+        eng.renderFrame()
+        const now = performance.now()
+        for (ms += 1000 / 60; nextOut < ms; nextOut += 1000 / hz) {
+          performance.now = () => now + nextOut - (ms - 1000 / 60)
+          while (mail.length && mail[0].at <= performance.now()) out.setAudioData(mail.shift()!.p)
+          out.renderFrame()
+          const v = out.mainMaterial.uniforms.uBeatClock.value
+          lo = Math.min(lo, v); hi = Math.max(hi, v)
+        }
+      }
+      const drive = (frames: number) => { for (let i = 0; i < frames; i++) run(1 / 60, step) }
+      try {
+        while (eng.beatClock < 40 + frac - 0.04) drive(1)
+        eng.setBeatRoll(div)
+        drive(6)   // the first roll packet is on its way: from here on, only the loop
+        lo = Infinity; hi = -Infinity; drive(60)
+      } finally { eng.setBeatRoll(0); window.api = api }
+      return [lo - 40, hi - 40]
+    }
+    for (const hz of [60, 50, 30]) for (const frac of [0.5, 0.9, 0.95]) for (const div of [4, 8, 16]) {
+      const [lo, hi] = wallSpan('opticon', frac, div, hz)
+      ok(lo >= 0.3 - 0.01 && hi < 1, 'Phantom sul muro a ' + hz + ' Hz, roll 1/' + div + ' premuto a ' + frac + ': il ciclo va da ' + lo.toFixed(2) + ' a ' + hi.toFixed(2))
+    }
+    ok(wallSpan('tunnel', 0.95, 4, 60)[1] > 1.1, 'roll sul muro, un altro effetto: il ciclo non doveva cambiare')
+
+    // --- posts after the feedback stay out of its history: a bright frame must die out, not feed itself through the bloom
+    // one shader and a param, as in trailLeft
+    eng.setCustomShader('uniform float lume; void main() { gl_FragColor = vec4(vec3(lume), 1.0); }', [{ key: 'lume', label: 'Lume', min: 0, max: 1, default: 0.9 }])
+    eng.setActivePosts(['feedback', 'bloom']); eng.setPostAmount('feedback', 0.55); eng.setPostAmount('bloom', 0.6)
+    eng.perfCooldown = 1e9; eng.setParamValue('lume', 0.9); eng.renderFrame()   // set by hand: trailLeft left it at 0
+    eng.setParamValue('lume', 0); run(3, () => eng.renderFrame())
+    const wall = new Uint8Array(4), wgl = eng.renderer.getContext()   // read in the same task: no real frame in between
+    eng.renderer.setRenderTarget(null)
+    wgl.readPixels(wgl.drawingBufferWidth >> 1, wgl.drawingBufferHeight >> 1, 1, 1, wgl.RGBA, wgl.UNSIGNED_BYTE, wall)
+    ok(wall[0] <= 4, 'feedback e poi bloom: un fotogramma chiaro resta sul muro dopo 3 s di nero, ' + wall)
+    eng.setActivePosts([]); eng.setEffect('tunnel', { immediate: true })
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
     window.requestAnimationFrame = cb => { raf = cb; return 1 }
+    // a frame that throws leaves its stack in the log, not the message alone
+    const logged: any[] = [], realError = console.error
+    console.error = (...a: any[]) => { logged.push(a) }
+    eng.renderFrame = () => { throw new TypeError('prova') }
+    try { eng.loop() } finally { console.error = realError }
+    ok(typeof logged[0]?.[1] === 'string' && /prova[\\s\\S]*\\n\\s+at /.test(logged[0][1]), 'errore nel fotogramma senza stack: ' + logged[0])
     eng.renderFrame = () => { eng.lastFrameAt = performance.now(); if (eng.rafDriven) byRaf++; else byTimer++ }
     await sleep(100)
     const tick = (ts: number) => { const cb = raf!; raf = null; cb(ts) }

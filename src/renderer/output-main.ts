@@ -3,6 +3,19 @@ import { frameStats, rafHz } from './soundcheck'
 import type { ApiType } from '../preload/index'
 import { decodeEvent } from '../shared/obsWire'
 
+// Same net as main.tsx: what escapes goes to the log file, stack included
+const logGlobal = (tag: string, msg: string) => {
+  try { window.api?.logToFile?.(`output/${tag}`, msg) } catch { /* OBS or a plain browser, no bridge */ }
+}
+window.addEventListener('error', e => {
+  const stack = e.error instanceof Error ? e.error.stack ?? '' : ''
+  logGlobal('error', `${e.message} @ ${e.filename}:${e.lineno}:${e.colno}\n${stack}`)
+})
+window.addEventListener('unhandledrejection', e => {
+  const r: unknown = e.reason
+  logGlobal('unhandledrejection', r instanceof Error ? r.stack ?? r.message : String(r))
+})
+
 // Output window: same Engine as the control window, fed entirely over IPC —
 // or, in OBS / a browser on the LAN (I2), over SSE from the remote server.
 // Either way the show arrives on the same channels with the same arguments,
@@ -49,7 +62,7 @@ else {
   // read as a GPU at half speed. Timed on an empty page, before the engine
   // loads it. A hidden source gets no rAF: after a second it starts at 60.
   const ticks: number[] = []
-  const go = () => { clearTimeout(limit); cancelAnimationFrame(raf); engine.setDisplayHz(rafHz(ticks)); engine.start() }
+  const go = () => { clearTimeout(limit); cancelAnimationFrame(raf); engine.setDisplayHz(rafHz(ticks), true); engine.start() }
   const limit = setTimeout(go, 1000)
   const tick = (ts: number) => { ticks.push(ts); raf = requestAnimationFrame(tick); if (ticks.length > 30) go() }
   let raf = requestAnimationFrame(tick)

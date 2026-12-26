@@ -120,7 +120,7 @@ globalThis.FakeEngine = class {
   updateOverlay(id, u) { const o = list.find(x => x.id === id); if (o) Object.assign(o, u) }
   removeOverlay(id) { const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1) }
 }
-globalThis.window = { api: Object.fromEntries(['EngineState', 'AudioData', 'OverlayAdd', 'OverlayRemove', 'OverlayUpdate', 'OutputSlice', 'OutputResolution'].map(k => ['on' + k, cb => { on[k] = cb }])) }
+globalThis.window = { addEventListener() {}, api: Object.fromEntries(['EngineState', 'AudioData', 'OverlayAdd', 'OverlayRemove', 'OverlayUpdate', 'OutputSlice', 'OutputResolution'].map(k => ['on' + k, cb => { on[k] = cb }])) }
 globalThis.document = { getElementById: () => null }
 const realInterval = globalThis.setInterval
 globalThis.setInterval = () => 0

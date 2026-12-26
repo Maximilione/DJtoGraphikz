@@ -252,7 +252,7 @@ if (!CFG.post) {
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, card4.tex);
     ui(postProg, 'tDelay2', 2);
   }
-  u1(postProg, 'uWet', 1.0); u1(postProg, 'uLevel', 1.0);
+  u1(postProg, 'uWet', 1.0); u1(postProg, 'uStep', 1.0); u1(postProg, 'uLevel', 1.0);
   u1(postProg, 'uBass', 0.6); u1(postProg, 'uMid', 0.4); u1(postProg, 'uHigh', 0.35);
   u1(postProg, 'uEnergy', 0.6); u1(postProg, 'uBeat', 0.7); u1(postProg, 'uHighHit', 0.5);
   u1(postProg, 'uLineBoost', 1.0); u1(postProg, 'uTime', 5.0);

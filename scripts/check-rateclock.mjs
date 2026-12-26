@@ -25,7 +25,7 @@ const load = async file => {
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
 const { stepRateClock, clockUniform, EFFECT_PARAMS, COMMON_PARAMS } = await load('EffectParams.ts')
-const { stepBeatClock } = await load('beatClock.ts')
+const { stepBeatClock, steerClock } = await load('beatClock.ts')
 const { BeatTracker } = await load('audio/BeatTracker.ts')
 
 let checks = 0
@@ -187,6 +187,25 @@ check('uBeatClock: fase ferma = solo tempo; battere ruotato = nessuna correzione
     assert.ok(Math.abs(next - c - step) < 1e-6, `il clock insegue il battere: passo ${next - c}`)
     c = next
   }
+})
+
+// control and output windows with their own refresh, a packet every 33 ms, IPC late by 0..8 ms
+check('orologio in uscita: passo regolare con refresh diversi e IPC irregolare', () => {
+  for (const [ctrl, hz] of [[60, 60], [60, 50], [60, 75], [72, 60]]) {
+    let seed = 7, sent = -1, local = 0, last = 0, k = 0, worst = 0
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+    const packets = []
+    for (let f = 0; f < ctrl * 60; f++) { const t = f / ctrl; if (t - sent >= 0.033) { sent = t; packets.push([t + rnd() * 0.008, t]) } }
+    for (let f = 1; f < hz * 59; f++) {
+      const t = f / hz + 0.003, shown = local
+      for (; k < packets.length && packets[k][0] < t; k++) local = steerClock(local, packets[k][1], packets[k][0] - last, 1)
+      local += t - last; last = t
+      if (t > 5) worst = Math.max(worst, Math.abs(local - shown - 1 / hz))
+    }
+    assert.ok(worst < 0.001, `${ctrl} -> ${hz} Hz: passo fuori di ${(worst * 1000).toFixed(1)} ms`)
+    assert.ok(Math.abs(local - last) < 0.02, `${ctrl} -> ${hz} Hz: uscita sfasata di ${local - last} s`)
+  }
+  near(steerClock(3, 100, 0.01, 2), 99.98, 'salto grande: subito sul valore ricevuto')
 })
 
 console.log(`check-rateclock: ${checks} ok`)
