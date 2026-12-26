@@ -8,11 +8,6 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 - [ ] **Colori delle palette più scuri sul muro** — three.js converte i colori scelti in lineare e nessuno li riporta indietro, quindi a schermo escono più scuri e un po' diversi. La correzione è una riga (`THREE.ColorManagement.enabled = false` in `Engine.ts`), ma cambia l'aspetto di tutti gli effetti e le scene già tarati: guardare prima un confronto affiancato · **S** più il confronto, decisione tua
 - [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` e gli override `drive` dei generi · **S**, serve la registrazione
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp, la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
-- [ ] **Clip dell'Auto VJ nel genere Ambient** — con «Nelle pause» e senza cassa la pausa dura a lungo, quindi una sola clip può restare in onda finché non riparte il ritmo: decidere se farla cambiare · **S**
-- [ ] **Clip dell'Auto VJ non segnalata sul telefono** — quando la clip copre l'effetto lo dice solo la console · **S**
-- [ ] **Posto caricato mentre suona un file** — quando il file finisce o viene fermato, l'ingresso audio del Posto non si apre · **S**
-- [ ] **Pausa automatica con musica a volume basso** — dopo una scelta a mano nel silenzio resta sospesa finché non suonano 8 s senza un fotogramma a zero, e a volume basso può non succedere mai (`musicSince` in `App.tsx`) · **S**
-- [ ] **Loghi SVG e WebP trasparenti** — nascono sotto gli effetti; sopra ci vanno da soli solo PNG e testi · **S**
 
 ## 2. CODICE — non si vede, ma costa
 
@@ -20,14 +15,11 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 - [ ] **Durata e indice nei WebM registrati** — solo sui computer che non registrano in MP4: i lettori non mostrano la durata e la ricerca è inaffidabile; vuole la riscrittura dell'intestazione a fine registrazione · **M**
 - [ ] **Release in bozza finché le tre build non sono finite** — oggi la release diventa pubblica con la prima build pronta, e un avvio a mano della Action da un branch pubblica lo stesso · **S**, decisione tua
 - [ ] **Beat a 150 BPM e 30 fps con uno stab in sincope** — 69% dei kick con un beat e 15% dei beat fuori (soglie 85% e 15%): il battito dura 12 fotogrammi esatti e lo stab cade sul bordo della finestra. A 60 e 100 fps, e a 128 e 170 BPM anche a 30 fps, è sopra il 95%. Due correzioni in `BeatTracker.ts` provate e scartate: peggiorano altri tempi. `check:beat` lo stampa come avviso · **M**
-- [ ] **`blinds`, `storm` e `kaleidoscope` al limite in `check:palette-use`** — il terzo colore sta attorno alla soglia del 10%: `blinds` fra l'8 e il 10%, `storm` fra il 5 e il 9% con la macchina carica e al 15% da scarica, `kaleidoscope` al 9%. La suite intera può cadere su questi tre da un giro all'altro; decidere se ravvivare il terzo colore o misurare più a lungo · **S**
 - [ ] **Aggiornare Electron, electron-vite ed electron-builder**, obbligatorio prima della vendita — Electron 33 è fuori supporto. Su un ramo a parte, mai unito senza la prova sui tre sistemi. Da riverificare: permesso `midiSysex`, evento `console-message`, `protocol.handle` di `djg-media`, bytecode, fuse in `scripts/afterPack.cjs`, `contextIsolation` e preload, codec di `MediaRecorder`, versioni minime dei sistemi, lingue di Chromium con `en-US` sempre inclusa, AppImage · **L**
-- [ ] **Fuoco perso dopo la rinomina di un look** — confermata con Invio, lo Spazio successivo batte il TAP · **S**
-- [ ] **Miniatura sbagliata di un look con shader** — salvato senza immagine può mostrare quella di un altro shader con un ingresso dallo stesso nome · **S**
-- [ ] **Interfaccia stretta** — in Live gli avvisi coprono di pochi pixel la barra in alto; con la console a 390 px «espandi» e «proiettore non collegato» si sovrappongono al passo 1 · **S**
 - [ ] **Shader che leggono un pixel fisso con `texture2D`** — non vengono riconosciuti come memoria: a un passo della scala vengono ricampionati invece di ripartire · **S**
-- [ ] **`check:render` instabile di un livello** — «add: il fondo nero cambia il visual» è caduto una volta su due in un giro · **S**
 - [ ] **Scatto alla prima comparsa di un effetto** — ora si misura (righe `[FirstDraw]` nel log): valutare `compileAsync` solo se i log di una serata mostrano il problema · **M**
+- [ ] **Posto caricato e poi brano demo** — con un file in riproduzione, a fine demo l'ingresso del Posto non si apre (`start()` in `useDemoTrack.ts` azzera `room`) · **S**
+- [ ] **Simple a 853 px** — la nota «Audio fermo: premi Ascolta la musica» finisce contro l'etichetta «ANTEPRIMA» · **S**
 - [ ] **LED dei pad con nomi diversi** — si accendono solo se ingresso e uscita del controller hanno lo stesso nome; altrimenti serve la scelta dell'uscita a mano · **S**
 
 ## 3. PROVE — vogliono una persona o un apparecchio, zero codice
@@ -71,6 +63,7 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 ### Chiuse il 2026-12-26 (v0.98 → v0.100)
 
 - [x] **Dal TODO**: BLACK dal telefono oltre 60 s, comandi tenuti uno sopra l'altro, N8 piede di Kaiju Stomp, «Prova» di un passo che spegne l'Auto VJ, shader a più passate che non ripartono, pulizia delle sequenze convertite, `chatter` e gli altri colori del catalogo, C29b, beat a 30 fps sui ritmi sincopati (resta il limite a 150 BPM), percorso a tastiera provato da una suite
+- [x] **Dai collaudi della v0.100**: clip dell'Auto VJ dette sul telefono e cambiate nelle pause lunghe, ingresso del Posto a fine file, pausa automatica a volume basso, loghi SVG sopra gli effetti, fuoco dopo la rinomina di un look, look con shader senza immagine, avvisi sopra la barra in Live, `check:render` e `check:palette-use` ripetibili
 - [x] **Sicurezza in sala**: limitatore dei lampi su schermo, pixel map e luci; avviso luci lampeggianti
 - [x] **Registrazione**: musica dentro REC e reel, MP4 dove il computer lo permette, serata intera su disco
 - [x] **Auto VJ**: prossima scena, «Non mostrarlo più», colori fissi, ritmo dei cambi, genere dell'ultima volta, shader importati e clip proprie nella rotazione
