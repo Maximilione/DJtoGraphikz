@@ -82,7 +82,7 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
 
   switch (t) {
     case 'panic': case 'panicUndo': case 'cameraReset': case 'saveScene': case 'postClear': return ok()
-    case 'magicMap': case 'intensityHit': case 'vjNext': return ok()
+    case 'magicMap': case 'intensityHit': case 'vjNext': case 'reelSave': return ok()
     case 'tap': return ok(fin(v) ? v : undefined)           // when the finger hit, on the phone's clock
     case 'beatRoll': return typeof v === 'number' && ROLLS.includes(v) ? ok(v) : null
     case 'seqNext': case 'seqPrev': case 'seqStop': return ok()
@@ -103,8 +103,8 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
       return isObj(v) && str(v.id) && k.posts.has(v.id) && fin(v.delta) ? ok({ id: v.id, delta: v.delta < 0 ? -1 : 1 }) : null
     case 'palette':
       return Array.isArray(v) && v.length === 3 && v.every(c => typeof c === 'string' && HEX.test(c)) ? ok([v[0], v[1], v[2]]) : null
-    case 'blackout': case 'freeze': case 'onlyMine': case 'vjHold': case 'keepColors': case 'transitionBeatSync': { const b = bool(v); return b === null ? null : ok(b) }
-    case 'autovj': { if (v === '__toggle__') return ok(v); const b = bool(v); return b === null ? null : ok(b) }
+    case 'blackout': case 'freeze': case 'onlyMine': case 'keepColors': case 'transitionBeatSync': { const b = bool(v); return b === null ? null : ok(b) }
+    case 'autovj': case 'vjHold': { if (v === '__toggle__') return ok(v); const b = bool(v); return b === null ? null : ok(b) }
     case 'vjPace': return isVjPace(v) ? ok(v) : null
     case 'genre': return str(v) && k.genres.has(v) ? ok(v) : null
     case 'blendMode': return str(v) && k.blendModes.has(v) ? ok(v) : null

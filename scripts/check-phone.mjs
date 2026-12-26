@@ -175,6 +175,8 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   const h = S('beatRoll', 8, { hold: 'roll:8' }); assert.equal(h.hold, 'roll:8')
   // no-value commands
   assert.deepEqual(S('magicMap'), { type: 'magicMap' })
+  assert.deepEqual(S('reelSave', 3), { type: 'reelSave' })
+  assert.equal(val('vjHold', '__toggle__'), '__toggle__')
   assert.deepEqual(S('intensityHit', undefined, { hold: 'int' }), { type: 'intensityHit', hold: 'int' })
   // booleans
   for (const t of ['vjHold', 'transitionBeatSync']) {
@@ -318,6 +320,27 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
     r.dispatch({ type: 'look', value: 1 })()
     assert.deepEqual([r.s.vj, r.s.last], [false, 4])
     assert.equal(r.dispatch({ type: 'post', value: 'bloom' }), undefined)
+  })
+  check('Tieni scena da un pad: inverte, il ritorno rimette com\'era; ad Auto VJ spento non fa nulla', () => {
+    const r = rig()
+    for (const was of [true, false]) {
+      r.s.held = was
+      const back = r.dispatch({ type: 'vjHold', value: '__toggle__' })
+      assert.equal(r.s.held, !was)
+      back(); assert.equal(r.s.held, was)
+    }
+    const back = r.dispatch({ type: 'vjHold', value: '__toggle__' })
+    r.s.vj = false; r.s.held = false
+    back(); assert.equal(r.s.held, false)
+    assert.equal(r.dispatch({ type: 'vjHold', value: '__toggle__' }), undefined)
+    assert.equal(r.s.held, false)
+    assert.equal(cmdToastLabel('vjHold', '__toggle__'), 'Tieni scena')
+  })
+  check('Salva reel: salva se e\' armato, altrimenti dice dove accenderlo', () => {
+    let saves = 0
+    const on = rig({ reelRef: { current: { save: () => { saves++ } } } }), off = rig({ reelRef: { current: null } })
+    on.dispatch({ type: 'reelSave', source: 'osc' }); off.dispatch({ type: 'reelSave' })
+    assert.deepEqual([saves, on.toasts, off.toasts], [1, [], ['Reel spento: accendilo in Uscite']])
   })
   check('shader dal telefono o dalla griglia: uno rifiutato lascia acceso l\'Auto VJ, uno buono lo spegne', () => {
     const panel = readFileSync(join(REPO, 'src/renderer/components/EffectPanel/EffectPanel.tsx'), 'utf8')

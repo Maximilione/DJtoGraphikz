@@ -2,8 +2,9 @@ import type { Engine } from '@engine/Engine'
 import { MIDI_CLOCK, MIDI_CONTINUE, MIDI_SONG_POSITION, MIDI_START, MIDI_STOP } from '@engine/audio/MidiClock'
 import { readJson, writeJson } from './storage'
 import { pushToast } from './components/Toasts/Toasts'
-import { getLook } from './looks'
-import { momentary } from './momentary'
+import { getLook, loadLooks } from './looks'
+import { ledMessages, type LedSent } from './midiLeds'
+import { intensityRelease, momentary } from './momentary'
 import { POST_CATEGORIES } from './catalog'
 
 // Web MIDI learn — bindings route through the same dispatchCmd used by the
@@ -34,8 +35,30 @@ export interface MidiTarget {
    * screen, because recalling a slot is not undone by recalling it again.
    * Left out, the trigger has no momentary behaviour: tapping the tempo twice
    * is not the opposite of tapping it once.
+   *
+   * `'restore'` puts back a value that is not on/off: `capture` below reads it.
    */
-  hold?: 'toggle' | 'preset'
+  hold?: 'toggle' | 'preset' | 'restore'
+  /** For `'restore'`, called before the press: at release it gives the command that puts the value back, or null if it is there already */
+  capture?: (engine: Engine) => () => Cmd | null
+  /** For `'restore'`: what the press changes, see Momentary.press */
+  changes?: 'roll' | 'intensity'
+}
+
+/** The command turns off the division that is already on, and has no 0: going back to none is sending the one of now. */
+const captureRoll = (engine: Engine) => {
+  const before = engine.getBeatRoll()
+  return () => {
+    const now = engine.getBeatRoll()
+    return now === before ? null : { type: 'beatRoll', value: before || now }
+  }
+}
+const captureIntensity = (engine: Engine) => {
+  const before = engine.getIntensity()
+  return () => {
+    const now = engine.getIntensity(), back = intensityRelease(now, before)
+    return now === back ? null : { type: 'intensity', value: back }
+  }
 }
 
 // Derived from the one catalog: the hand-typed list had drifted three posts
@@ -76,9 +99,25 @@ export const MIDI_TARGETS: MidiTarget[] = [
     id: `look:${i}`, label: `Look ${i + 1}`, group: 'Look Bank', hold: 'preset' as const,
     toCmd: () => ({ type: 'look', value: i }),
   })),
+  { id: 'vjhold', label: 'Tieni scena', group: 'Trigger', hold: 'toggle', toCmd: () => ({ type: 'vjHold', value: '__toggle__' }) },
+  { id: 'vjnext', label: 'Prossima scena', group: 'Trigger', toCmd: () => ({ type: 'vjNext' }) },
+  { id: 'seq:next', label: 'Scaletta avanti', group: 'Trigger', toCmd: () => ({ type: 'seqNext' }) },
+  { id: 'seq:prev', label: 'Scaletta indietro', group: 'Trigger', toCmd: () => ({ type: 'seqPrev' }) },
+  ...[4, 8, 16].map(n => ({
+    id: `roll:${n}`, label: `Beat-roll 1/${n}`, group: 'Trigger', hold: 'restore' as const, changes: 'roll' as const,
+    capture: captureRoll, toCmd: () => ({ type: 'beatRoll', value: n }),
+  })),
+  { id: 'pal:next', label: 'Palette dopo', group: 'Trigger', toCmd: () => ({ type: 'paletteStep', value: 1 }) },
+  { id: 'pal:prev', label: 'Palette prima', group: 'Trigger', toCmd: () => ({ type: 'paletteStep', value: -1 }) },
+  { id: 'hit', label: 'Colpo di intensità', group: 'Trigger', hold: 'restore', changes: 'intensity', capture: captureIntensity, toCmd: () => ({ type: 'intensityHit' }) },
+  { id: 'reel', label: 'Salva reel', group: 'Trigger', toCmd: () => ({ type: 'reelSave' }) },
 ]
 
 const STORAGE_KEY = 'djtographikz-midi'
+const LED_KEY = 'djtographikz-midi-led'
+const LED_EVERY_MS = 100
+/** A controller that sends back what it receives does it within this */
+const ECHO_MS = 50
 const TRIGGER_GROUPS = new Set(['Trigger', 'Look Bank'])
 /** What the clock parser reads: only these are filtered by port. */
 const TRANSPORT = new Set([MIDI_CLOCK, MIDI_START, MIDI_CONTINUE, MIDI_STOP, MIDI_SONG_POSITION])
@@ -126,10 +165,12 @@ class MidiEngine {
     this.rebuildReverse()
   }
 
-  async start(engine: Engine, dispatch: Dispatch) {
+  /** `vj`: the Auto VJ's switches, for the LEDs: the engine does not know them */
+  async start(engine: Engine, dispatch: Dispatch, vj?: () => { autovj: boolean; vjhold: boolean }) {
     this.engine = engine
     this.dispatch = dispatch
-    if (!this.supported || this.access) { this.notify(); return }
+    this.vj = vj ?? null
+    if (!this.supported || this.access) { this.armLeds(); this.notify(); return }
     try {
       this.access = await navigator.requestMIDIAccess()
       const wireAll = () => {
@@ -155,14 +196,73 @@ class MidiEngine {
         for (const n of this.deviceNames.map(deviceName)) here.set(n, (here.get(n) ?? 0) + 1)
         for (const [n, c] of here) this.seenNames.set(n, Math.max(c, this.seenNames.get(n) ?? 0))
         this.lostNames = [...this.seenNames].filter(([n, c]) => (here.get(n) ?? 0) < c).map(([n]) => n)
+        // now, not at the next turn: a port gone and back in between has to be told everything again
+        if (this.ledTimer) this.updateLeds()
         this.notify()
       }
       this.access.onstatechange = wireAll
       wireAll()
+      this.armLeds()
     } catch (e) {
       console.warn('[MIDI] access denied/unavailable:', e)
       this.supported = false
       this.notify()
+    }
+  }
+
+  /** The engine is gone or the window is closing: no commands, and no LED left on. */
+  stop() {
+    this.engine = null
+    this.armLeds()
+  }
+
+  ledsOn = readJson<unknown>(LED_KEY, false) === true
+  private vj: (() => { autovj: boolean; vjhold: boolean }) | null = null
+  private ledTimer: ReturnType<typeof setInterval> | undefined
+  private ledSent: LedSent = new Map()
+  /** when each "on" left, by device name and message */
+  private ledOnAt = new Map<string, number>()
+  private ledWarned = false
+
+  setLeds(on: boolean) {
+    this.ledsOn = on
+    writeJson(LED_KEY, on)
+    this.armLeds()
+    this.notify()
+  }
+
+  private armLeds() {
+    const run = this.ledsOn && !!this.engine && !!this.access
+    if (run === !!this.ledTimer) return
+    if (run) this.ledTimer = setInterval(this.updateLeds, LED_EVERY_MS)
+    else { clearInterval(this.ledTimer); this.ledTimer = undefined }
+    this.updateLeds()
+  }
+
+  private updateLeds = () => {
+    if (!this.access) return
+    const e = this.ledTimer ? this.engine : null
+    const state = e && {
+      blackout: e.isBlackout(), freeze: e.isFrozen(), roll: e.getBeatRoll(),
+      autovj: false, vjhold: false, ...this.vj?.(),
+      looks: Object.keys(this.bindings).some(id => id.startsWith('look:')) ? loadLooks() : [],
+    }
+    // shortcut: an output is matched to its input by name; a controller that names them differently stays dark. Let the user pick the output if that shows up.
+    const outputs = [...this.access.outputs.values()].filter(o => o.state === 'connected')
+      .map(o => ({ id: o.id, name: deviceName(o.name ?? ''), out: o }))
+    const names = this.deviceNames.map(deviceName)
+    const { msgs, sent } = ledMessages(this.bindings, state, outputs.filter(o => names.includes(o.name)), this.ledSent)
+    this.ledSent = sent
+    for (const { port, kind, ch, num, on } of msgs) {
+      if (on) this.ledOnAt.set(reverseKey({ kind, ch, num, port: port.name }), performance.now())
+      try {
+        outputs.find(o => o.id === port.id)!.out.send([(kind === 'cc' ? 0xb0 : 0x90) | ch, num, on ? 127 : 0])
+      } catch (err) {
+        if (this.ledWarned) continue
+        this.ledWarned = true
+        console.warn('[MIDI] LED', err)
+        pushToast(`${port.name}: i LED non rispondono`, 'midi-led', undefined, 'err')
+      }
     }
   }
 
@@ -249,13 +349,21 @@ class MidiEngine {
     const portId = (e.target as MIDIInput | null)?.id ?? ''
     const port = deviceName((e.target as MIDIInput | null)?.name ?? '') || undefined
 
+    const at = e.timeStamp || performance.now()
+
+    // Our own LED message sent back by the controller is not a finger: it would
+    // toggle the command, light the LED again, and so on. Presses only: a release
+    // dropped here would leave the pad down, and the black could come back.
+    const lit = value > 0 && data[2] === 127 ? this.ledOnAt.get(reverseKey({ kind, ch, num, port })) : undefined
+    if (lit !== undefined && at >= lit && at - lit <= ECHO_MS) return
+
     const msg = `${kind.toUpperCase()} ${num} ch${ch + 1}`
     const changed = msg !== this.lastMessage
     this.lastMessage = msg
 
     // A 14-bit fader sends CC n, then its low byte on n+32. Leaving zero, the first
     // value above 0 is the low byte: learn n, or the target sweeps 0..1 over and over.
-    const at = e.timeStamp || performance.now(), prevCc = this.lastCc
+    const prevCc = this.lastCc
     if (kind === 'cc') this.lastCc = { portId, ch, num, at }
     const lowByte = kind === 'cc' && num >= 32 && num < 64 && prevCc?.num === num - 32
       && prevCc.portId === portId && prevCc.ch === ch && at - prevCc.at <= CC_PAIR_MS
@@ -313,6 +421,9 @@ class MidiEngine {
             else restoreVj?.()
           } catch (err) { this.warnOnce(err) }
         }, typeof cmd.value === 'boolean' ? cmd.type : 'scene')
+      } else if (target.hold === 'restore') {
+        const dispatch = this.dispatch, back = target.capture!(this.engine)
+        momentary.press(`midi:${bkey}`, () => { const c = back(); if (c) dispatch(c) }, target.changes)
       }
       restoreVj = this.dispatch(cmd)
     } else {

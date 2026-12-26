@@ -131,6 +131,9 @@ class GamepadEngine {
           if (typeof cmd.value === 'boolean') dispatch({ type: cmd.type, value: !cmd.value })
           else restoreVj?.()
         }, typeof cmd.value === 'boolean' ? cmd.type : 'scene')
+      } else if (target.hold === 'restore') {
+        const back = target.capture!(engine)
+        momentary.press(`pad:${key}`, () => { const c = back(); if (c) dispatch(c) }, target.changes)
       }
       restoreVj = dispatch(cmd)
     } else {
