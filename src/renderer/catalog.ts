@@ -39,6 +39,8 @@ export const EFFECT_CATEGORIES: { name: string; effects: { id: EffectId; label: 
       { id: 'mirrorball', label: 'Strobosfera', icon: '◕' },
       { id: 'domino', label: 'Domino', icon: '⚌' },
       { id: 'countdown', label: 'Conto alla rovescia', icon: '⑨' },
+      { id: 'signage', label: 'Cartelli', icon: '⚠' },
+      { id: 'pictocrew', label: 'Omini', icon: '⚉' },
       { id: 'luckycats', label: 'Gatti', icon: 'ω' },
 
     ],
@@ -65,6 +67,10 @@ export const EFFECT_CATEGORIES: { name: string; effects: { id: EffectId; label: 
       { id: 'anchorchain', label: 'Catena', icon: '⚯' },
       { id: 'zipper', label: 'Cerniera', icon: '⫴' },
       { id: 'rotopress', label: 'Rotativa', icon: '⎙' },
+      { id: 'slicer', label: 'Affettatrice', icon: '⧄' },
+      { id: 'scrapmagnet', label: 'Elettromagnete', icon: '⋒' },
+      { id: 'blackflag', label: 'Bandiera', icon: '⚑' },
+      { id: 'engraving', label: 'Teschio inciso', icon: '☠' },
       { id: 'downpour', label: 'Rain', icon: '⁞' },
       { id: 'storm', label: 'Storm', icon: 'ϟ' },
       { id: 'android', label: 'Android', icon: '☤' },
@@ -151,6 +157,7 @@ export const EFFECT_CATEGORIES: { name: string; effects: { id: EffectId; label: 
       { id: 'ferrofluid', label: 'Ferrofluido', icon: '⋏' },
       { id: 'serpent', label: 'Serpente', icon: '§' },
       { id: 'moth', label: 'Falena', icon: '⋈' },
+      { id: 'crownsplash', label: 'Corona', icon: '♛' },
     ],
   },
   {
@@ -229,15 +236,16 @@ export const POST_CATEGORIES: { name: string; effects: { id: PostId; label: stri
  * rendered frame by `yarn check:palette-use` (pure R/G/B palette; one colour
  * ≥ 75% of the chroma = 1, one under 10% = 2). Anything not listed shows all
  * three. The grid puts a badge on these, so a monochrome look is a choice the
- * VJ sees and not a palette that seems to do nothing. The four at 1 are
- * monochrome by design (hazard stripes, a black sun, rain code, tribal ink).
+ * VJ sees and not a palette that seems to do nothing. The five at 1 are
+ * monochrome by design (hazard stripes, a black sun, rain code, tribal ink,
+ * black oil that only reflects the backlight).
  */
 export const EFFECT_PALETTE_USE: Partial<Record<EffectId, 1 | 2>> = {
-  eclipse: 1, chevrons: 1, matrix: 1, tribal: 1,
+  eclipse: 1, chevrons: 1, matrix: 1, tribal: 1, crownsplash: 1,
   spaceghost: 2, cage: 2, reactor: 2, inkflow: 2, plasmaglobe: 2,
   ascii: 2, fluid: 2, reaction: 2, galaxy: 2, orbits: 2, lasers: 2, strobegrid: 2,
   ps2towers: 2, caustics: 2, mesh: 2, pulsar: 2,
-  rollingmill: 2, ladle: 2, weldbots: 2, ferrofluid: 2, moth: 2, anchorchain: 2,
+  rollingmill: 2, ladle: 2, weldbots: 2, ferrofluid: 2, moth: 2, anchorchain: 2, scrapmagnet: 2, blackflag: 2,
 }
 
 export const COLOR_PRESETS: { label: string; colors: [string, string, string] }[] = [

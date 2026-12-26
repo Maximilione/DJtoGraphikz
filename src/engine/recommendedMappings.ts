@@ -664,6 +664,40 @@ export const RECOMMENDED: Record<string, Record<string, Recommendation>> = {
     dust: { source: 'high', depth: 0.4, value: 0.7 },
     blot: { source: 'lfo-sine', depth: 0.25, lfoRate: 32, value: 1 },
   },
+  // signage: shape and beats stay unmapped, a new value swaps the sign at once
+  signage: {
+    border: { source: 'bass', depth: 0.2, value: 0.9 },
+    echo: { source: 'energy', depth: 0.4, value: 0.4 },
+    tilt: { source: 'mid', depth: 0.3, value: 0.4 },
+  },
+  slicer: {
+    slip: { source: 'bass', depth: 0.3, value: 0.9 },
+  },
+  // pictocrew: crew, ranks and rebels are whole counts, moving them jumps the picture
+  pictocrew: {
+    moves: { source: 'energy', depth: 0.25, value: 0.85 },
+  },
+  blackflag: {
+    wind: { source: 'energy', depth: 0.25, value: 0.85 },
+    folds: { source: 'mid', depth: 0.3, value: 0.8 },
+    backlight: { source: 'lfo-sine', depth: 0.3, lfoRate: 32, value: 1 },
+  },
+  // scrapmagnet: scrap stays off the audio, a new count moves cubes mid-hold
+  scrapmagnet: {
+    coil: { source: 'bass', depth: 0.2, value: 0.9 },
+    dust: { source: 'energy', depth: 0.3, value: 0.8 },
+    swing: { source: 'lfo-sine', depth: 0.25, lfoRate: 32, value: 1 },
+  },
+  crownsplash: {
+    height: { source: 'energy', depth: 0.25, value: 0.85 },
+    lean: { source: 'mid', depth: 0.35, value: 0.35 },
+    points: { source: 'lfo-square', depth: 0.25, lfoRate: 32, value: 14 },
+  },
+  engraving: {
+    jaw: { source: 'bass', depth: 0.25, value: 0.8 },
+    hatch: { source: 'energy', depth: 0.3, value: 0.7 },
+    angle: { source: 'lfo-sine', depth: 0.12, lfoRate: 32, value: 18 },
+  },
   kickworks: {
     trail: { source: 'bass', depth: 0.4, value: 0.6 },
     gravity: { source: 'mid', depth: 0.5, value: 0.3 },

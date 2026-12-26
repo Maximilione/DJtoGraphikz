@@ -195,6 +195,13 @@ import ferrofluidFrag from './shaders/ferrofluid.frag?raw'
 import chladniFrag from './shaders/chladni.frag?raw'
 import serpentFrag from './shaders/serpent.frag?raw'
 import mothFrag from './shaders/moth.frag?raw'
+import signageFrag from './shaders/signage.frag?raw'
+import slicerFrag from './shaders/slicer.frag?raw'
+import pictocrewFrag from './shaders/pictocrew.frag?raw'
+import blackflagFrag from './shaders/blackflag.frag?raw'
+import scrapmagnetFrag from './shaders/scrapmagnet.frag?raw'
+import crownsplashFrag from './shaders/crownsplash.frag?raw'
+import engravingFrag from './shaders/engraving.frag?raw'
 import motionblurFrag from './shaders/motionblur.frag?raw'
 import cameraFrag from './shaders/camera.frag?raw'
 
@@ -319,6 +326,8 @@ export type EffectId =
   | 'panopticon' | 'hourglass' | 'anchorchain' | 'zipper'
   | 'splitflap' | 'rotopress' | 'domino' | 'countdown'
   | 'ferrofluid' | 'chladni' | 'serpent' | 'moth'
+  | 'signage' | 'slicer' | 'pictocrew' | 'blackflag'
+  | 'scrapmagnet' | 'crownsplash' | 'engraving'
 export type PostId = 'bloom' | 'rgb-split' | 'chromatic' | 'feedback' | 'filmgrain' | 'scanlines' | 'pixelate' | 'mirror' | 'invert'
   | 'rgb-delay' | 'displace' | 'frame-glitch' | 'outline'
   | 'anamorphic' | 'tiltshift' | 'cinegrade' | 'godrays' | 'halation'
@@ -692,6 +701,13 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
   chladni: chladniFrag,
   serpent: serpentFrag,
   moth: mothFrag,
+  signage: signageFrag,
+  slicer: slicerFrag,
+  pictocrew: pictocrewFrag,
+  blackflag: blackflagFrag,
+  scrapmagnet: scrapmagnetFrag,
+  crownsplash: crownsplashFrag,
+  engraving: engravingFrag,
   fluxlines: fluxlinesFrag,
   ribbons: ribbonsFrag,
   storm: stormFrag,

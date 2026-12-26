@@ -177,6 +177,13 @@ export const FAMILY: Record<EffectId, Family> = {
   chladni: 'object',
   serpent: 'organic',
   moth: 'object',
+  signage: 'object',
+  slicer: 'object',
+  pictocrew: 'object',
+  blackflag: 'object',
+  scrapmagnet: 'object',
+  crownsplash: 'object',
+  engraving: 'object',
   fluxlines: 'lines',
 }
 
