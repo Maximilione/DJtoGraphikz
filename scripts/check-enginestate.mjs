@@ -91,6 +91,9 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     await frames()
     ok(eng.trackChange.refBpm === 0 && eng.trackChange.candBpm === 0, 'il BPM a mano e\\' entrato nel rilevatore del cambio canzone: ' + eng.trackChange.refBpm)
     eng.audioAnalyzer.setBpmMode('auto')
+    eng.trackChange.pauseSince = 1; eng.trackChange.held = 'x'
+    eng.resetTrackChange()
+    ok(eng.trackChange.pauseSince === -1 && eng.trackChange.held === null, 'l\\'avvio della scaletta porta con se\\' la pausa di prima')
 
     // --- effect ids off the table's prototype
     const before = eng.getCurrentEffect(), deckB = eng.getDeckBEffect()

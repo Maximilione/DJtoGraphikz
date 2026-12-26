@@ -87,6 +87,7 @@ export function useSequencePlayer(engine: Engine | null) {
     if ((seq.mode === 'beats' || seq.mode === 'track') && a && !a.isRunning && !a.hasMidiClock() && !a.hasProLink()) {
       pushToast("Audio fermo: la scaletta non avanzerà finché non riparte. Usa N per forzare", 'seq-noaudio', undefined, 'err')
     }
+    if (seq.mode === 'track') engine?.resetTrackChange()
     setPlayingSeq(seq)
     setStepIndex(from)
     setPlaying(true)

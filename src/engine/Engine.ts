@@ -1039,6 +1039,8 @@ export class Engine {
     return () => { this.trackChangeListeners.delete(fn) }
   }
   getLastTrackChange(): TrackChangeEvent | null { return this.trackChange.last }
+  /** A playlist starts: a pause or a change from before it must not turn its first page. */
+  resetTrackChange(): void { this.trackChange.reset() }
   notePhase(phase: Phase): void { this.phase = phase }
   /** A Pro DJ Link status named this rekordbox id on the followed deck. */
   noteProLinkTrack(trackId: number): void {
