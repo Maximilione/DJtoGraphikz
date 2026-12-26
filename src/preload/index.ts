@@ -19,10 +19,11 @@ const api = {
     ipcRenderer.invoke('isf:browse', force),
   importIsfOnline: (id: string, title: string): Promise<{ name: string; source: string }> =>
     ipcRenderer.invoke('isf:import-online', id, title),
-  importIsfFile: (): Promise<{ name: string; source: string }[]> => ipcRenderer.invoke('isf:import-file'),
+  /** `skipped`: "name (reason)" of each picked file that was left out */
+  importIsfFile: (): Promise<{ items: { name: string; source: string }[]; skipped: string[] }> => ipcRenderer.invoke('isf:import-file'),
 
   // Asset operations
-  importAssets: () => ipcRenderer.invoke('asset:import'),
+  importAssets: (): Promise<{ items: { name: string; ext: string; data: string }[]; skipped: string[] }> => ipcRenderer.invoke('asset:import'),
   pickSequence: (): Promise<{ name: string; dir: string; paths: string[]; note?: string } | null> => ipcRenderer.invoke('asset:pick-sequence'),
   pickVideos: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-video'),
   pickModels: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-model'),

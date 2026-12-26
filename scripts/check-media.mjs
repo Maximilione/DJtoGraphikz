@@ -19,10 +19,11 @@ import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync, truncateSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 
 const SELF = fileURLToPath(import.meta.url)
 if (!process.env.DJG_CHECK_MEDIA_CHILD) {
@@ -45,6 +46,7 @@ process.env.TMPDIR = process.env.TMP = process.env.TEMP = SYSTMP
 const ipc = {}
 let picked = []
 globalThis.__electron = {
+  net: {},
   ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: picked }) },
 }
@@ -59,11 +61,18 @@ async function load(file) {
   return import('file://' + outfile)
 }
 
+// the bundles read these modules at call time: a stand-in put here is the one they use
+const require = createRequire(import.meta.url)
+// except execFile, which ipc-handlers promisifies as it loads: this one goes in first, and calls onSips
+const cp = require('child_process'), realExecFile = cp.execFile
+let onSips = () => {}
+cp.execFile = (cmd, args, opts, cb) => { onSips(args, opts); return realExecFile(cmd, args, opts, cb) }
+
 const { planRange, mediaResponse, mediaMime } = await load('src/main/mediaRange.ts')
 const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
-const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
+const { setupIpcHandlers, unzipEntries, saveToLibrary, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
 const { isNewer } = await load('src/main/update-check.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
@@ -450,6 +459,30 @@ await check('library:save-copy: un file omonimo non viene sovrascritto', async (
   await assert.rejects(copyToLibrary(L, 'x.mp4', A + '.mp4'))
 })
 
+await check('disco pieno: né la libreria né gli shader lasciano un file mozzo con il nome buono', async () => {
+  const dir = mkdtempSync(join(TMP, 'pieno-'))
+  const fsp = require('fs/promises'), real = fsp.writeFile
+  fsp.writeFile = async (file, data, opts) => {
+    await real(file, data.slice(0, 2), opts)
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  }
+  try {
+    await assert.rejects(saveToLibrary(dir, 'logo.png', 'data:image/png;base64,AAAAAAAA'), /ENOSPC/)
+    await assert.rejects(writeIsfFile(dir, 'plasma', 'void main(){}'), /ENOSPC/)
+  } finally { fsp.writeFile = real }
+  assert.deepEqual(readdirSync(dir), [])
+})
+
+await check('avvio: una cartella dati non creabile (link a un disco staccato) non ferma gli altri canali', async () => {
+  const assets = join(HOME, '.djtographikz', 'assets')
+  mkdirSync(dirname(assets))
+  symlinkSync(join(TMP, 'disco-staccato', 'assets'), assets, 'junction')
+  await quiet(() => setupIpcHandlers())
+  rmSync(assets)
+  assert.ok(ipc['asset:import'], 'canali registrati')
+  assert.ok(existsSync(join(HOME, '.djtographikz', 'sequences')), 'le cartelle dopo quella rotta ci sono')
+})
+
 await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le cartelle vecchie in tmpdir non si cancellano', async () => {
   // a clip saved by 0.97 points in here; the lone PNG is a leftover
   const oldSeq = join(SYSTMP, 'djg-seq-vecchia')
@@ -474,6 +507,48 @@ await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le carte
   const { paths } = await ipc['asset:pick-sequence']()
   assert.equal(paths.length, 1)
   assert.ok(paths[0].startsWith(seqDir) && existsSync(paths[0]), paths[0])
+
+  // one broken frame in the middle, and enough of them to need more than one sips
+  for (let i = 2; i <= 25; i++) copyFileSync(join(src, 'f1.tiff'), join(src, `f${i}.tiff`))
+  writeFileSync(join(src, 'f7.tiff'), 'non un tiff')
+  let seen = 0
+  onSips = (args, opts) => {
+    const frames = args.filter(a => a.startsWith(src)).length
+    seen += frames
+    assert.ok(opts.timeout / frames >= 10_000, `${opts.timeout} ms per ${frames} fotogrammi`)
+  }
+  try {
+    const partial = await ipc['asset:pick-sequence']()
+    assert.equal(seen, 25, 'ogni fotogramma passa da sips una volta')
+    assert.equal(partial.paths.length, 24)
+    assert.match(partial.note, /24 frame su 25/)
+  } finally { onSips = () => {} }
+})
+
+await check('file ._ di macOS: né tra i fotogrammi di una sequenza né tra gli shader', async () => {
+  const src = join(TMP, 'chiavetta')
+  mkdirSync(src)
+  for (const f of ['._f_1.png', '._f_2.png', 'f_1.png', 'f_2.png']) writeFileSync(join(src, f), '')
+  picked = [src]
+  assert.deepEqual((await ipc['asset:pick-sequence']()).paths, [join(src, 'f_1.png'), join(src, 'f_2.png')])
+
+  const isf = join(HOME, '.djtographikz', 'isf')
+  const pack = join(TMP, 'mac.zip')
+  writeFileSync(pack, zip([{ name: 'w/Nebbia.fs', data: Buffer.from('nebbia') }, { name: '__MACOSX/w/._Nebbia.fs', data: Buffer.from('x') }]))
+  picked = [pack]
+  await ipc['isf:import-file']()
+  assert.deepEqual(readdirSync(isf), ['Nebbia.fs'])
+  writeFileSync(join(isf, '._Vecchio.fs'), 'x')   // left by an earlier version
+  assert.deepEqual((await ipc['isf:list']()).map(f => f.name), ['Nebbia'])
+})
+
+await check('sequenze: una seconda richiesta mentre la prima lavora non ne avvia un’altra', async () => {
+  picked = [join(TMP, 'chiavetta')]
+  const [first, second] = await Promise.all([ipc['asset:pick-sequence'](), ipc['asset:pick-sequence']()])
+  assert.equal(first.paths.length, 2)
+  assert.deepEqual(second.paths, [])
+  assert.match(second.note, /già in caricamento/)
+  assert.equal((await ipc['asset:pick-sequence']()).paths.length, 2, 'finita la prima si riparte')
 })
 
 await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo stesso zip', async () => {
@@ -485,7 +560,7 @@ await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo 
   const pack = join(TMP, 'pacco.zip')
   writeFileSync(pack, zip([{ name: 'a/plasma.fs', data: Buffer.from('uno è') }, { name: 'b/plasma.fs', data: Buffer.from('due') }]))
   picked = [file, pack, file]
-  assert.deepEqual(await ipc['isf:import-file'](), [
+  assert.deepEqual((await ipc['isf:import-file']()).items, [
     { name: 'plasma-2', source: 'dal pacchetto' },
     { name: 'plasma-3', source: 'uno è' },
     { name: 'plasma-4', source: 'due' },
@@ -493,6 +568,34 @@ await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo 
   ])
   assert.equal(readFileSync(join(isf, 'plasma.fs'), 'utf8'), 'ritoccato a mano')
   assert.equal(readFileSync(join(isf, 'plasma-3.fs'), 'utf8'), 'uno è')
+})
+
+await check('import: ogni file scartato torna con nome e motivo, gli altri entrano', async () => {
+  const at = (name, data) => { const p = join(TMP, name); writeFileSync(p, data); return p }
+  picked = [at('rotto.zip', 'non uno zip'), at('senza.zip', zip([{ name: 'leggimi.txt', data: Buffer.from('x') }])), at('buono.fs', 'buono')]
+  const isf = await quiet(() => ipc['isf:import-file']())
+  assert.deepEqual(isf.items, [{ name: 'buono', source: 'buono' }])
+  assert.deepEqual(isf.skipped, ['rotto.zip (ZIP non valido)', 'senza.zip (nessuno shader nello ZIP)'])
+
+  const big = at('enorme.png', '')
+  truncateSync(big, 129 << 20)   // sparse
+  picked = [at('rotta.heic', 'non un heic'), big, join(TMP, 'sparita.png'), at('buona.png', 'x')]
+  const img = await quiet(() => ipc['asset:import']())
+  assert.deepEqual(img.items.map(a => a.name), ['buona.png'])
+  assert.deepEqual(img.skipped, [`rotta.heic (formato non ${process.platform === 'darwin' ? 'leggibile' : 'supportato'})`, 'enorme.png (oltre 128 MB)', 'sparita.png (file non leggibile)'])
+})
+
+await check('isf online: corpo interrotto o non valido → indice in cache, non un errore', async () => {
+  const cache = join(HOME, '.djtographikz', 'isf-index.json')
+  const shaders = [{ id: '1', title: 'Vecchio' }]
+  writeFileSync(cache, JSON.stringify({ fetchedAt: 0, shaders }))
+  const stalled = () => new Response(new ReadableStream({ pull(c) { c.error(new Error('timeout')) } }))
+  for (const res of [stalled, () => new Response('<html>'), () => new Response('{}')]) {
+    globalThis.__electron.net.fetch = async () => res()
+    assert.deepEqual(await quiet(() => ipc['isf:browse']({})), shaders)
+  }
+  rmSync(cache)
+  await assert.rejects(ipc['isf:browse']({}), /non valida/, 'senza cache l’errore resta')
 })
 
 await check('isf online: stesso titolo, altro sorgente → un secondo file; risposta oltre il tetto rifiutata', async () => {

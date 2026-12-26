@@ -202,9 +202,9 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
 
   const importIsfFiles = useCallback(async () => {
     try {
-      const files = await window.api.importIsfFile()
-      if (files.length === 0) return
-      for (const f of files) onIsfImported(f.name, f.source)
+      const { items, skipped } = await window.api.importIsfFile()
+      if (skipped.length) pushToast(`Non importati: ${skipped.join(', ')}`, undefined, undefined, 'err')
+      for (const f of items) onIsfImported(f.name, f.source)
     } catch (e: any) {
       pushToast(`Import fallito: ${e?.message || e}`, 'isf-import-err', undefined, 'err')
     }
