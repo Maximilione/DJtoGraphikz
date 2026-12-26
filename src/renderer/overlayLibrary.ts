@@ -1,4 +1,4 @@
-import type { Engine, OverlayItem } from '@engine/Engine'
+import type { Engine, OverlayInit, OverlayItem } from '@engine/Engine'
 import { IMAGE_RE, imageMime } from '../shared/mediaFormats'
 
 export interface LibraryItem { name: string; path: string }
@@ -29,15 +29,15 @@ export async function addNewImage(engine: Engine, name: string, dataUrl: string,
   await window.api?.librarySave(name, dataUrl).then(f => libraryPaths.set(o.id, f.path), onNotSaved)
 }
 
-/** A picture or a video of the library */
-export async function addLibraryOverlay(engine: Engine, item: LibraryItem): Promise<OverlayItem> {
+/** A picture or a video of the library. `init`: one that comes back as it was */
+export async function addLibraryOverlay(engine: Engine, item: LibraryItem, init?: OverlayInit): Promise<OverlayItem> {
   const o = IMAGE_RE.test(item.name)
-    ? await engine.addOverlay(item.name, await readLibraryImage(item.path, item.name), undefined, { clean: /\.png$/i.test(item.name) })
-    : await engine.addVideoOverlay(item.name, { kind: 'video', path: item.path })
+    ? await engine.addOverlay(item.name, await readLibraryImage(item.path, item.name), undefined, { clean: /\.png$/i.test(item.name), ...init })
+    : await engine.addVideoOverlay(item.name, { kind: 'video', path: item.path }, undefined, init)
   libraryPaths.set(o.id, item.path)
   return o
 }
 
-export function addText(engine: Engine, text: string, opts?: { color?: string; maxWidth?: number }): OverlayItem {
-  return engine.addTextOverlay(text, opts, undefined, { clean: true })
+export function addText(engine: Engine, text: string, opts?: { color?: string; maxWidth?: number }, init?: OverlayInit): OverlayItem {
+  return engine.addTextOverlay(text, opts, undefined, { clean: true, ...init })
 }

@@ -532,6 +532,11 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       ok(same(faded, await raw(eng)) && !same(faded, old[0]), 'overlay: fade 0,5 non e\\' come opacita\\' 0,5')
       await set({ fade: 0, opacity: 1 })
       ok(same(await raw(eng), bare[0]), 'overlay: con fade 0 si vede ancora')
+      for (const init of [{ fade: 0 }, { visible: false }]) {
+        const born = await eng.addOverlay('logo.png', url, undefined, { scale: 0.5, ...init }); await sleep(200)
+        ok(same(await raw(eng), bare[0]) && same(await raw(out), bare[1]), 'overlay nato nascosto si vede: ' + canon(init))
+        eng.removeOverlay(born.id)
+      }
       await set({ fade: 1, overBlack: false })
 
       // the black of the file is nothing: outside the square the scene is untouched, bit for bit

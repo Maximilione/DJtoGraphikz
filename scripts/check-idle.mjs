@@ -59,7 +59,7 @@ const cut = (a, b) => {
 const resume = await build({ entryPoints: [join(REPO, 'src/renderer/sessionResume.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
 const session = await import('data:text/javascript;base64,' + Buffer.from(resume.outputFiles[0].text).toString('base64'))
 const block = (await transform(`function mount(d) {
-  const { eng, idleBeforeRef, vj, seqPlayingRef, lastSoundRef, heardInputRef, IdleWatch, loadIdleSettings, onIdleSettings, performance, window, sessionImages, sessionDrive, preDriveRef, lookOf, writeJsonText, setTimeout, clearTimeout, requestIdleCallback } = d
+  const { eng, idleBeforeRef, vj, seqPlayingRef, lastSoundRef, heardInputRef, IdleWatch, loadIdleSettings, onIdleSettings, performance, window, sessionImages, sessionDrive, preDriveRef, lookOf, writeJsonText, setTimeout, clearTimeout, requestIdleCallback, overlayRules } = d
   const SETTINGS_KEY = 'k'
   const sendState = () => {}
   let ipcTimer = 0, lastSent = 0, persistTimer = 0, pending = null
@@ -79,14 +79,14 @@ function rig(effect = 'tunnel') {
     setCustomShader: (src, params = s.params, inputs = s.inputs) => { Object.assign(s, { shader: src, params, inputs, queued: null }); emit(); return true },
     setEffect: id => { s.effect = id; s.shader = ''; s.queued = null; emit() },
     getTransitionType: () => 'cut', getTransitionDuration: () => 0, setTransitionType: emit, setTransitionDuration: emit,
-    onAudioFrame: fn => { frame = fn }, notePhase() {}, audioAnalyzer: { getSourceKind: () => kind },
+    onAudioFrame: fn => { frame = fn }, notePhase() {}, getOverlays: () => [], audioAnalyzer: { getSourceKind: () => kind },
   }
   const idleBeforeRef = { current: null }, heardInputRef = { current: false }, vj = { on: false }
   const m = mount({
     eng, idleBeforeRef, preDriveRef: { current: null }, IdleWatch, ...session, vj: { update() {}, getPhase() {}, isEnabled: () => vj.on },
     seqPlayingRef: { current: false }, lastSoundRef: { current: -Infinity }, heardInputRef, performance: { now: () => now }, window: { setTimeout: () => 0 },
     loadIdleSettings: () => ({ enabled: true, seconds: 12, effect: 'caustics' }), onIdleSettings: fn => { settings = fn },
-    writeJsonText: (_k, text) => { saved = JSON.parse(text); return true }, setTimeout() {}, clearTimeout() {}, requestIdleCallback() {},
+    writeJsonText: (_k, text) => { saved = JSON.parse(text); return true }, setTimeout() {}, clearTimeout() {}, requestIdleCallback() {}, overlayRules: { step() {} },
   })
   emit()
   const play = (ms, sound) => { for (const end = now + ms; now < end; now += 1000 / 60) frame(false, 0, 0, 0, 0, sound ? 0.5 : 0, null) }

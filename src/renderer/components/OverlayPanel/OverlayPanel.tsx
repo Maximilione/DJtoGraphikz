@@ -8,7 +8,9 @@ import { readJson } from '../../storage'
 import { migrateAll, sequencesUsing, STORAGE_KEY_PLAYLISTS } from '../PresetPanel/sequences'
 import { IMAGE_RE, MODEL_RE } from '../../../shared/mediaFormats'
 import { SEQ_DEFAULT_FPS, SEQ_BEAT_CHOICES } from '../../../shared/imageSequence'
-import { addLibraryOverlay, addNewImage, addText as addTextOverlay, readLibraryImage, type LibraryItem } from '../../overlayLibrary'
+import { addLibraryOverlay, addNewImage, addText as addTextOverlay, libraryPathOf, readLibraryImage, type LibraryItem } from '../../overlayLibrary'
+import { isKeepable, isKept, KEEP_MAX, setKept } from '../../overlayKeep'
+import { overlayRules, WHEN, type When } from '../../overlayRules'
 import { useVisibleInterval } from '../useVisibleInterval'
 import { IconClose, IconCube, IconFrames, IconImage, IconVideo, IconWebcam } from '../Icons/Icons'
 
@@ -31,6 +33,7 @@ const moreSummary = (o: OverlayItem) => [
   o.blend && o.blend !== 'mix' && o.blend,
   o.clean && 'sopra gli effetti',
   o.clean && o.overBlack && 'resta con BLACK',
+  isKept(o.id) && "si ricarica all'avvio",
 ].filter(Boolean).join(', ')
 
 function mediaBadge(overlay: OverlayItem): string {
@@ -66,7 +69,7 @@ const notSaved = (name: string, err: Error) =>
  * already hidden, and the click to hide it showed it again.
  */
 const cardSig = (list: OverlayItem[]) => list.map(o =>
-  [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats, o.blend, o.clean, o.overBlack].join('|')).join('\n')
+  [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats, o.blend, o.clean, o.overBlack, overlayRules.whenOf(o.id), o.fade === 0, isKept(o.id), libraryPathOf(o.id)].join('|')).join('\n')
 
 function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
   const [overlays, setOverlays] = useState<OverlayItem[]>([])
@@ -405,6 +408,20 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
               <VideoThumb video={overlay._video} />
             ) : null}
 
+            {!overlay.id.startsWith('seq:') && (
+              <div>
+                <div className="label">Quando</div>
+                <div className="u-row">
+                  <select aria-label="Quando" title="Quando si vede da solo. Interruttore e opacità restano tuoi"
+                    style={{ minWidth: 0 }} value={overlayRules.whenOf(overlay.id)}
+                    onChange={e => { overlayRules.set(overlay.id, e.target.value as When, performance.now()); refresh() }}>
+                    {WHEN.map(w => <option key={w.id} value={w.id}>{w.label}</option>)}
+                  </select>
+                  {overlay.visible && overlay.fade === 0 && <span className="u-hint" style={{ whiteSpace: 'nowrap' }}>in attesa</span>}
+                </div>
+              </div>
+            )}
+
             {/* GIF Sync Mode — only for GIFs */}
             {overlay._isGif && (
               <div>
@@ -506,6 +523,19 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
                       <span className="label">Resta con BLACK</span>
                     </label>
                     <div className="u-hint">Con BLACK il muro è nero ma questo resta visibile. Per il nero totale porta il master a zero.</div>
+                  </div>
+                )}
+                {isKeepable(overlay) && (
+                  <div>
+                    <label className="check-row">
+                      <input type="checkbox" checked={isKept(overlay.id)} disabled={!isKept(overlay.id) && !overlay.source && !libraryPathOf(overlay.id)}
+                        onChange={e => {
+                          if (engine && !setKept(engine, overlay.id, e.target.checked)) pushToast(`All'avvio si ricaricano al massimo ${KEEP_MAX} grafiche: togline una`, 'overlay-fissi', undefined, 'err')
+                          refresh()
+                        }} />
+                      <span className="label">Ricarica all'avvio</span>
+                    </label>
+                    <div className="u-hint">{overlay.source || libraryPathOf(overlay.id) ? "Torna da solo quando riapri l'app, com'è adesso" : 'Non è nella libreria: aggiungila da lì'}</div>
                   </div>
                 )}
               </div>
