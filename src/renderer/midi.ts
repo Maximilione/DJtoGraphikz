@@ -104,6 +104,8 @@ class MidiEngine {
   /** the one port the clock is read from (null: none yet), and its last F8 or Start */
   private clockPort: string | null = null
   private clockPortAt = 0
+  /** song position sent by a port not followed, with no tick of its own since */
+  private songPos = new Map<string, [number, number]>()
   private notifyQueued = false
   private warned = false
 
@@ -140,6 +142,7 @@ class MidiEngine {
             input.onmidimessage = null
             momentary.releaseWhere(`midi:${input.id}:`)
             for (const k of [...this.lastCcValue.keys()]) if (k.startsWith(`${input.id}:`)) this.lastCcValue.delete(k)
+            this.songPos.delete(input.id)
             if (input.id === this.clockPort) this.clockPortAt = -Infinity
           }
         })
@@ -174,20 +177,24 @@ class MidiEngine {
   /**
    * Two ports sending clock (mixer and DJ software, one device with two ports)
    * used to interleave their ticks: double tempo, or none. The first F8 or
-   * Start picks the source; another port gets in once that one is quiet or gone,
-   * with a song position or Continue too.
+   * Start picks the source; another port gets in once that one is quiet or gone.
+   * Resuming mid-track, its song position comes before the first tick: kept until then.
    */
-  private fromClockPort(port: string, raw: number, at: number): boolean {
+  private fromClockPort(port: string, raw: number, at: number, d1: number, d2: number): boolean {
     const claims = raw === MIDI_CLOCK || raw === MIDI_START
     if (port !== this.clockPort) {
       // nobody followed yet: a song position ahead of the first tick still counts
       if (!claims && this.clockPort === null) return true
-      // resuming mid-track: position and Continue come before the first tick
-      if (!claims && raw !== MIDI_CONTINUE && raw !== MIDI_SONG_POSITION) return false
+      if (raw === MIDI_SONG_POSITION) this.songPos.set(port, [d1, d2])
+      if (!claims) return false
+      const pos = this.songPos.get(port)
+      this.songPos.delete(port)      // good for the very next tick only
       if (this.clockPort !== null) {
         if (at - this.clockPortAt < CLOCK_PORT_MS) return false
         // only here: the same port after a pause keeps the tempo it last sent
-        this.engine!.audioAnalyzer.midiClock.reset()
+        const clock = this.engine!.audioAnalyzer.midiClock
+        clock.reset()
+        if (pos) clock.onByte(MIDI_SONG_POSITION, at, ...pos)
       }
       this.clockPort = port
     }
@@ -209,7 +216,7 @@ class MidiEngine {
         // The port's own timestamp is measured closer to the wire than the
         // moment this callback got scheduled; fall back when it is absent.
         const at = e.timeStamp || performance.now()
-        if (TRANSPORT.has(raw) && !this.fromClockPort((e.target as MIDIInput | null)?.id ?? '', raw, at)) return
+        if (TRANSPORT.has(raw) && !this.fromClockPort((e.target as MIDIInput | null)?.id ?? '', raw, at, data[1] ?? 0, data[2] ?? 0)) return
         this.engine.audioAnalyzer.midiClock.onByte(raw, at, data[1] ?? 0, data[2] ?? 0)
         if (raw === MIDI_CLOCK && !this.clockSeen) {
           this.clockSeen = true

@@ -377,6 +377,32 @@ check('la sorgente tace: SPP e Continue dell\'altra porta danno la posizione', (
   assert.equal(s.positioned, true, 'posizione della nuova porta persa')
 })
 
+check('due porte speculari riprendono a meta\' brano: la posizione resta', () => {
+  let t = 46e7
+  const both = (...bytes) => { say(A, t, ...bytes); say(B, t, ...bytes) }
+  for (const [first, second] of [[A, B], [B, A]]) {
+    t += 1e6
+    both(MIDI_START); t = trains(t, 2000, [A, 140, 0], [B, 140, 0.1]); both(MIDI_STOP)
+    t += 5000
+    both(MIDI_SONG_POSITION, 4, 0); both(MIDI_CONTINUE)
+    t = trains(t, 1000, [first, 140, 0], [second, 140, 0.1])
+    const s = clk().read(t)
+    assert.equal(s.positioned, true, 'posizione persa alla ripresa')
+    assert.ok(Math.abs(s.barPhase - 0.833) < 0.02, `barPhase = ${s.barPhase}`)
+  }
+})
+
+check('un SPP isolato dell\'altra porta non toglie la sorgente ne\' invecchia', () => {
+  let t = 48e7
+  say(A, t, MIDI_START); t = trains(t, 1000, [A, 140, 0]) + 5000
+  say(B, t, MIDI_SONG_POSITION, 4, 0)
+  assert.ok(Math.abs(clk().read(t).bpm - 140) < 0.5, 'tempo di A azzerato')
+  say(A, t + 500, MIDI_START); t = trains(t + 500, 1000, [A, 140, 0], [B, 140, 0.5])
+  assert.equal(clk().read(t).positioned, true, 'lo Start di A non e\' passato')
+  t = trains(t + 1600, 1000, [B, 100, 0])        // B kept ticking since that position
+  assert.equal(clk().read(t).positioned, false, 'posizione vecchia data per buona')
+})
+
 check('la porta scollegata lascia subito il posto', () => {
   let t = 5e8
   say(A, t, MIDI_START); t = trains(t, 2000, [A, 140, 0])
