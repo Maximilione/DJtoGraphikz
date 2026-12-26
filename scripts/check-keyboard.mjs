@@ -10,7 +10,8 @@
 import { build } from 'esbuild'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { cleanTmp } from './clean-tmp.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, extname, join } from 'node:path'
@@ -292,7 +293,7 @@ for (const h of ringless) log.push([`il fuoco non si vede: ${h}`, false])
 chrome.kill()
 await new Promise(r => { if (chrome.exitCode !== null || chrome.signalCode) r(); else chrome.on('exit', r) })
 server.closeAllConnections(); server.close()
-rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+cleanTmp(T)
 
 const bad = log.filter(([, ok]) => !ok)
 for (const [name, ok] of log) console.log(ok ? '  ok' : '  FAIL', name)

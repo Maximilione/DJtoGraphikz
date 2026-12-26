@@ -9,7 +9,8 @@
 import { build } from 'esbuild'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { cleanTmp } from './clean-tmp.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, extname, join } from 'node:path'
@@ -219,7 +220,7 @@ if (process.env.DJG_SHOT_DIR) {
   await new Promise(r => spawn(CHROME, [...flags, `--user-data-dir=${join(T, 's')}`, '--timeout=6000', `--screenshot=${join(process.env.DJG_SHOT_DIR, 'notice.png')}`, `${url}/app/index.html`], { stdio: 'ignore', timeout: 30_000 }).on('exit', r))
 }
 server.closeAllConnections(); server.close()
-rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+cleanTmp(T)
 
 const bad = log.filter(([, ok]) => !ok)
 for (const [name, ok] of log) console.log(ok ? '  ok' : '  FAIL', name)

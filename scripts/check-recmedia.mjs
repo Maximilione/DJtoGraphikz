@@ -10,7 +10,8 @@
  */
 import { build } from 'esbuild'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
+import { cleanTmp } from './clean-tmp.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -265,7 +266,7 @@ try {
   console.error('check:recmedia — la finestra non ha dato un risultato (DEBUG=1 per i log)')
   process.exit(1)
 } finally {
-  rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  cleanTmp(T)
 }
 for (const l of res.notes) console.log(' ', l)
 if (!res.mp4Here) console.warn('  nota: questo Electron non scrive MP4 su questo sistema, provato solo WebM')

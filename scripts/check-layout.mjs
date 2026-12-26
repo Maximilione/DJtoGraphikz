@@ -9,7 +9,8 @@
  *     node scripts/check-layout.mjs      # VERBOSE=1 prints every rectangle
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cleanTmp } from './clean-tmp.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -113,7 +114,7 @@ try {
   const found = dom.match(/<pre id="o">@@(.*)@@<\/pre>/s)
   if (!found) throw new Error('nessuna misura da Chrome')
   res = JSON.parse(found[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
-} finally { rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }
+} finally { cleanTmp(T) }
 
 let bad = 0
 cases.forEach((c, i) => {
