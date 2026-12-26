@@ -100,7 +100,7 @@ check('chiusura con l\'Auto VJ acceso: nello snapshot Intensita\' e push dell\'u
 // ---- the console reloaded after a crash ----
 const G = new Set(['techno', 'hard-tekno']), SEQS = [{ name: 'A', steps: [1] }, { name: 'B', steps: [1, 2, 3] }]
 const P = (o, seqs = SEQS) => parseResume(typeof o === 'string' || o === null ? o : JSON.stringify(o), G, seqs)
-const VJ = { genre: 'techno', held: true, pre: { intensity: 0.1, push: 0 } }
+const VJ = { genre: 'techno', picked: true, held: true, pre: { intensity: 0.1, push: 0 } }
 check('ripresa: Auto VJ, scaletta e blackout come erano', () => {
   assert.deepEqual(P({ vj: VJ, seq: null, blackout: true }), { vj: VJ, seq: null, blackout: true })
   assert.deepEqual(P({ vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false }), { vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false })
@@ -115,7 +115,7 @@ check('ripresa: record assente, vuoto o storto = avvio normale', () => {
     { seq: { index: 9, name: 'B', step: 0 } }, { seq: { index: 1, name: 'A', step: 0 } }, { seq: { index: 1, name: 'B', step: 3 } },
     { seq: { index: 1, name: 'B', step: -1 } }, { seq: { index: '1', name: 'B', step: 0 } }, { seq: { index: 1, name: 'B', step: 0.5 } }])
     assert.equal(P(bad), null, JSON.stringify(bad))
-  assert.deepEqual(P({ vj: { genre: 'techno', held: 1, pre: { intensity: 'x', push: 0 } } }).vj, { genre: 'techno', held: false, pre: null })
+  assert.deepEqual(P({ vj: { genre: 'techno', held: 1, pre: { intensity: 'x', push: 0 } } }).vj, { genre: 'techno', picked: false, held: false, pre: null })
 })
 check('ripresa: il record si legge una volta sola', () => {
   const store = new Map()

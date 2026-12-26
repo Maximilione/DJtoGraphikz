@@ -1136,7 +1136,9 @@ export function App() {
   // The genre is not saved: at every start the Auto VJ is on its default
   // (hard-tekno) and nobody chose it. The tempo search stays on its neutral
   // prior (126) until a genre is really picked, here or in the onboarding.
+  const genrePickedRef = useRef(false)
   const changeVJGenre = useCallback((g: Genre) => {
+    genrePickedRef.current = true
     vjRef.current.setGenre(g)
     // the genre is the best tempo hint we have — center the BPM search on it
     engineRef.current?.audioAnalyzer.setTempoPrior(GENRE_CONFIGS[g].preferredBpm)
@@ -1680,7 +1682,7 @@ export function App() {
     resumeRaw = null
     if (r) {
       if (r.vj) {
-        if (r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
+        if (r.vj.picked || r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
         toggleVJ(true)
         if (r.vj.pre) preDriveRef.current = r.vj.pre
         if (r.vj.held) toggleVJHold(true)
@@ -1701,7 +1703,7 @@ export function App() {
       // saved from the editor while it plays: another object, the same name
       if (index < 0 && s.playing) index = s.sequences.findIndex(q => q.name === s.playingSeq?.name)
       saveResume({
-        vj: vj.isEnabled() ? { genre: vj.getGenre(), held: vj.isHeld(), pre: preDriveRef.current } : null,
+        vj: vj.isEnabled() ? { genre: vj.getGenre(), picked: genrePickedRef.current, held: vj.isHeld(), pre: preDriveRef.current } : null,
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
       })
