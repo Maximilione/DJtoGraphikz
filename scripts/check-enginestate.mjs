@@ -422,6 +422,127 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(shows === 30, 'HAP in onda: una richiesta a fotogramma, ' + shows + ' su 30')
     eng.setCrossfade(0)
 
+    // --- custom shaders: they all share one bucket of params
+    const HEAD = 'precision highp float; varying vec2 vUv; uniform float uTime; '
+    const gls = (name: string, extra = '') => HEAD + 'uniform float ' + name + '; ' + extra + 'void main() { gl_FragColor = vec4(' + name + ', vUv, 1.0); }'
+    const def1 = (key: string, min: number, max: number, dflt: number) => [{ key, label: key, min, max, default: dflt }]
+    const uni = (e: any, key: string) => { e.applyParams(e.mainMaterial); return e.mainMaterial.uniforms[key].value }
+    const zoomA = gls('zoom'), zoomB = gls('zoom', '/* B */ ')
+    eng.setCustomShader(zoomA, def1('zoom', 0, 10, 2), [], true)
+    eng.setParamValue('zoom', 8); eng.setParamMapping('zoom', 'bass', 0.5)
+    ok(!eng.setCustomShader('void main() { rotto ', def1('zoom', 0, 1, 0.5), [], true) && eng.getParamState('zoom').value === 8, 'uno shader rifiutato azzera i cursori di quello in onda')
+    eng.setCustomShader(zoomA, def1('zoom', 0, 10, 2), [], true)
+    ok(eng.getParamState('zoom').value === 8, 'lo stesso shader riscelto perde i cursori')
+    eng.setCustomShader(zoomB, def1('zoom', 0, 1, 0.5), [], true)
+    ok(uni(eng, 'zoom') === 0.5 && last.effectParams.__custom__?.zoom?.source !== 'bass', 'shader nuovo coi parametri del precedente: ' + uni(eng, 'zoom') + ' ' + JSON.stringify(last.effectParams.__custom__))
+    eng.applyPreset(look({ customShader: zoomA, customParams: def1('zoom', 0, 10, 2), effectParams: { __custom__: { zoom: { value: 7, source: 'none', depth: 0.5 } } } }))
+    ok(uni(eng, 'zoom') === 7, 'un look perde i valori del suo shader: ' + uni(eng, 'zoom'))
+    // a stock look carries the bucket of whatever shader was loaded when it was saved
+    eng.setCustomShader(zoomB, def1('zoom', 0, 1, 0.5), [], true)
+    const ofA = { __custom__: { zoom: { value: 8, source: 'bass', depth: 0.5 } } }
+    eng.applyPreset(look({ effectParams: ofA }))
+    eng.setCustomShader(zoomB, def1('zoom', 0, 1, 0.5), [], true)
+    ok(uni(eng, 'zoom') === 0.5 && last.effectParams.__custom__?.zoom?.source !== 'bass', 'shader riscelto dopo un look di serie: prende i parametri di un altro, ' + JSON.stringify(last.effectParams.__custom__))
+    eng.applyPreset(look({ customShader: 'void main() { rotto ', customParams: def1('zoom', 0, 10, 2), effectParams: ofA }))
+    ok(uni(eng, 'zoom') === 0.5 && last.effectParams.__custom__?.zoom?.source !== 'bass', 'look con uno shader rifiutato: quello in onda ne prende i parametri, ' + JSON.stringify(last.effectParams.__custom__))
+
+    // --- an ISF input called speed: TIME * speed runs at the slider's value, whatever the default
+    for (const [dflt, value] of [[5, 5], [0.2, 0.2], [5, 2], [0, 3], [1, 2]]) {
+      eng.setCustomShader(gls('speed', '/* ' + dflt + ' */ '), def1('speed', 0, 10, dflt), [], true)
+      eng.setParamValue('speed', value)
+      run(0.1, () => eng.renderFrame())   // the first frame catches up with the time since the last one
+      const t0 = eng.effectTime
+      run(1, () => eng.renderFrame())
+      const rate = (eng.effectTime - t0) * uni(eng, 'speed')
+      ok(Math.abs(rate - value) < 0.05 * value, 'speed con default ' + dflt + ' e cursore ' + value + ': TIME*speed avanza di ' + rate + ' al secondo')
+    }
+    eng.setCustomShader(gls('reactivity'), def1('reactivity', 0, 1, 0.25), [], true)
+    eng.setParamValue('reactivity', 0.75)
+    ok(uni(eng, 'reactivity') === 0.75, 'l\\'ingresso reactivity non arriva allo shader: ' + uni(eng, 'reactivity'))
+
+    // --- names three.js declares on its own, defined again by an imported shader, buffer passes included
+    const own = HEAD + 'vec3 cameraPosition = vec3(0.0); bool isOrthographic = false; float luminance(vec3 c) { return c.g; } mat3 viewMatrix(vec3 a) { return mat3(a, a, a); } void main() { gl_FragColor = vec4(luminance(vec3(0.0, 1.0, 0.0)) + cameraPosition.x + viewMatrix(vec3(0.0))[0].x); }'
+    ok(eng.setCustomShader(own, []), 'shader con luminance() e cameraPosition rifiutato: ' + eng.getLastShaderError())
+    ok(eng.setCustomShader('//!DJG_BUFFER A\\n' + own + '\\n//!DJG_MAIN\\n' + own, []), 'luminance() in un buffer rifiutata: ' + eng.getLastShaderError())
+    ok(eng.setCustomShader(gls('luminance'), def1('luminance', 0, 1, 0.5), []) && uni(eng, 'luminance') === 0.5, 'ingresso luminance rifiutato: ' + eng.getLastShaderError())
+    ok(eng.setCustomShader('#define luminance(c) dot(c, vec3(0.3))\\n' + HEAD + 'void main() { gl_FragColor = vec4(luminance(vec3(vUv, 0.0))); }', []), '#define luminance rifiutata: ' + eng.getLastShaderError())
+    ok(eng.setCustomShader(HEAD + 'void main() { float l = luminance(vec3(vUv, 0.0)); gl_FragColor = vec4(l); }', []), 'la luminance() di three non si puo\\' piu\\' usare: ' + eng.getLastShaderError())
+    const put = (main: string, top = '') => HEAD + top + ' void main() { gl_FragColor = vec4(0.0); ' + main + ' }'
+    for (const src of [
+      // three's own, next to a local, a parameter, a comment or a macro that only share its name
+      put('float luminance = luminance(vec3(vUv, 0.0)); gl_FragColor.r = luminance;'),
+      put('gl_FragColor.r = f(vec3(vUv, 0.0), luminance(vec3(1.0)));', 'float f(vec3 c, float luminance) { return c.x * luminance; }'),
+      put('gl_FragColor.r = LUM(vec3(vUv, 0.0));', '// float luminance\\n#define LUM luminance\\n'),
+      // the shader's own, whatever the type or the position in the list
+      put('luminance(gl_FragColor.rgb);', 'void luminance(inout vec3 c) { c *= 0.5; }'),
+      put('gl_FragColor = viewMatrix(1.0)[0];', 'mat4x4 viewMatrix(float a) { return mat4x4(a); }'),
+      put('gl_FragColor.r = a * luminance;', 'float a = max(0.5, 1.0), luminance = 0.5;'),
+    ]) ok(eng.setCustomShader(src, []), 'shader valido rifiutato: ' + src.slice(HEAD.length) + ' ' + eng.getLastShaderError())
+
+    // --- same GLSL, new limits in the header: they reach the output window and come back with a look
+    const out3: any = new Engine(mk(), { remote: true })
+    const toOut = () => out3.applyRemoteState(structuredClone(eng.stateSnapshot()))
+    eng.setCustomShader(zoomA, def1('zoom', 0, 1, 0.5), [], true); toOut()
+    const narrow = eng.createPreset('stretto')
+    let builds = 0
+    const build3 = out3.setCustomShader
+    out3.setCustomShader = function (...a: any[]) { builds++; return build3.apply(this, a) }
+    toOut()
+    ok(builds === 0, 'uscita: stesso shader ricompilato a ogni stato')
+    eng.setCustomShader(zoomA, def1('zoom', 0, 5, 0.5), [], true)
+    eng.setParamValue('zoom', 4); toOut()
+    ok(uni(out3, 'zoom') === 4, 'uscita ferma sui limiti vecchi: ' + uni(out3, 'zoom'))
+    eng.applyPreset(narrow)
+    ok(eng.getParamDefs().find((p: any) => p.key === 'zoom').max === 1, 'il look non riporta i suoi limiti')
+
+    // --- a shader this output's GPU refuses: one attempt, not one per snapshot, and one more when it comes back
+    const refused = { ...structuredClone(eng.stateSnapshot()), customShader: 'void main() { rotto ' }
+    toOut(); builds = 0
+    for (let i = 0; i < 5; i++) out3.applyRemoteState(refused)
+    ok(builds === 1 && out3.isUsingCustomShader(), 'shader rifiutato dall\\'uscita: ' + builds + ' compilazioni in 5 stati')
+    toOut(); out3.applyRemoteState(refused)
+    ok(builds === 2, 'shader rifiutato e poi riscelto: ' + builds + ' compilazioni, attese 2')
+    out3.applyRemoteState({ ...refused, customShader: undefined }); out3.applyRemoteState(refused)
+    ok(builds === 3, 'shader rifiutato, effetto di serie, di nuovo lui: ' + builds + ' compilazioni, attese 3')
+
+    // --- pictures that land late: the last one asked for wins, not the last one read or decoded
+    const foto = 'uniform sampler2D foto; ' + HEAD + 'void main() { gl_FragColor = texture2D(foto, vUv); }'
+    const pic = (px: number) => { const c = document.createElement('canvas'); c.width = px; c.height = 1; c.getContext('2d')!.fillRect(0, 0, px, 1); return c.toDataURL() }
+    const files: Record<string, string> = { '/a': pic(3), '/b': pic(5), '/c': pic(7) }
+    const reads: (() => void)[] = []
+    eng.readImage = (p: string) => new Promise(r => reads.push(() => r(files[p])))
+    const flush = async () => { for (const go of reads.splice(0)) go(); await sleep(60) }
+    const withPic = (p: string) => look({ customShader: foto, customParams: [], customImageInputs: ['foto'], customImagePaths: { foto: p } })
+    eng.applyPreset(withPic('/a')); await flush()
+    ok(eng.customImages.foto === files['/a'], 'immagine del look non caricata')
+    eng.applyPreset(withPic('/b')); eng.applyPreset(withPic('/a')); await flush()
+    ok(eng.customImages.foto === files['/a'], 'l\\'immagine del look rilasciato resta su quello a cui si e\\' tornati')
+    eng.applyPreset(withPic('/b')); eng.setCustomImage('foto', files['/c'], '/c'); await flush()
+    ok(eng.customImages.foto === files['/c'], 'l\\'immagine del look scavalca quella scelta a mano dopo')
+    // the browser's load events, handed back in reverse order
+    const listen = HTMLImageElement.prototype.addEventListener, late: (() => void)[] = []
+    HTMLImageElement.prototype.addEventListener = function (this: any, type: string, fn: any, ...a: any[]) {
+      return listen.call(this, type, type === 'load' ? (ev: Event) => late.push(() => fn.call(this, ev)) : fn, ...a)
+    } as any
+    eng.setCustomImage('foto', files['/a']); eng.setCustomImage('foto', files['/b'])
+    HTMLImageElement.prototype.addEventListener = listen
+    await sleep(100)
+    ok(late.length === 2, 'decodifiche attese 2, viste ' + late.length)
+    const wide = late.map(go => { go(); return eng.customTextures.foto?.image.width })
+    late.reverse().forEach(go => go())
+    ok(wide[1] === 5 && eng.customTextures.foto?.image.width === 5, 'vince la decodifica piu\\' lenta: larghezza ' + eng.customTextures.foto?.image.width + ', attesa 5')
+
+    // --- a mapping for a key that is not a param: nothing written, least of all on Object.prototype
+    eng.setEffect('plasma', { immediate: true })
+    eng.setParamMapping('__proto__', 'bass', 1); eng.setParamMapping('inventato', 'bass', 1)
+    ok(!('source' in {}) && !eng.paramState.plasma?.inventato, 'setParamMapping scrive su una chiave che non e\\' un parametro')
+    delete (Object.prototype as any).source; delete (Object.prototype as any).depth
+
+    // --- a look saved when the range was wider: drawn at today's limit
+    eng.applyPreset(look({ effect: 'reaction', effectParams: { reaction: { feed: { value: 0.02, source: 'none', depth: 0.5 } } } }))
+    const feed = eng.getParamDefs().find((p: any) => p.key === 'feed')
+    ok(feed.min > 0.02 && eng.effParamValue(feed) === feed.min, 'look con Nutrimento fuori scala: allo shader arriva ' + eng.effParamValue(feed))
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0

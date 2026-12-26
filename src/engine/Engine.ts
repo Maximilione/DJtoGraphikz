@@ -735,6 +735,22 @@ const EFFECT_SHADERS: Record<EffectId, string | MultiPassEffect | GeometryEffect
 
 const DEFAULT_COLORS: [string, string, string] = ['#00ff88', '#ff00ff', '#4444ff']
 
+/** Declared by three.js in the prefix of every ShaderMaterial fragment */
+const THREE_NAMES = ['viewMatrix', 'cameraPosition', 'isOrthographic', 'luminance']
+
+/**
+ * The THREE_NAMES a fragment declares for itself, at global scope: a local or a
+ * parameter of that name only shadows three's, which may still be in use.
+ */
+function ownThreeNames(frag: string): string[] {
+  const code = frag.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ' ')
+  let top = code.replace(/^[ \t]*#(?:\\\r?\n|.)*/gm, ' ')
+  // bodies and argument lists, from the innermost out
+  for (let prev = ''; prev !== top;) { prev = top; top = top.replace(/\{[^{}]*\}|\([^()]*\)/g, ' ') }
+  return THREE_NAMES.filter(n => new RegExp(`(\\w\\s+|[\\],]\\s*)${n}\\b`).test(top)
+    || new RegExp(`#[ \\t]*define[ \\t]+${n}\\b`).test(code))
+}
+
 export class Engine {
   private renderer: THREE.WebGLRenderer
   private camera: THREE.OrthographicCamera
@@ -855,9 +871,13 @@ export class Engine {
   // Per-effect parameters (speed/reactivity + custom shader uniforms), audio-mappable
   private paramState: Record<string, Record<string, ParamState>> = {}
   private customParamDefs: EffectParam[] = []
+  /** Output window: the source this GPU refused. It rides every snapshot, and each retry is a full compile */
+  private rejectedShader = ''
   private customImageInputs: string[] = []
   /** dataURL per image input — rides the snapshot so the output window matches */
   private customImages: Record<string, string> = {}
+  /** Looks recalled so far: a picture still being read belongs to one of them */
+  private presetGen = 0
   /** library file per image input, when the picture came from one */
   private customImagePaths: Record<string, string> = {}
   /** Reads a library picture as a data URL for a look's image inputs; set by the control window only */
@@ -1250,6 +1270,7 @@ export class Engine {
     canvas.addEventListener('webglcontextrestored', () => {
       console.warn('[Engine] WebGL context restored')
       this.renderer.resetState()
+      this.rejectedShader = ''
       // every render target came back empty: a simulation must seed itself
       // again (uFrame 0), and the frozen frame is gone — holding it would
       // hold black. On the output window the next snapshot freezes it again.
@@ -2032,8 +2053,21 @@ export class Engine {
     return this.addRateClocks(uniforms, defs)   // only a custom param that declares `clock`
   }
 
-  /** Load a custom GLSL fragment shader as the active effect */
-  setCustomShader(fragSource: string, params?: EffectParam[], imageInputs?: string[]): boolean {
+  /**
+   * Is this very shader already on air? The header counts too: MIN, MAX and
+   * DEFAULT are not in the GLSL, and two versions of a plugin can differ only there.
+   */
+  private hasCustomShader(source: string, params?: EffectParam[]): boolean {
+    return this.usingCustom && source === this.customShaderSource
+      && (!params || JSON.stringify(params) === JSON.stringify(this.customParamDefs))
+  }
+
+  /**
+   * Load a custom GLSL fragment shader as the active effect. `fresh`: picked by
+   * hand, so a different shader starts from its own defaults. Every custom one
+   * shares the '__custom__' bucket; looks and snapshots fill it before calling.
+   */
+  setCustomShader(fragSource: string, params?: EffectParam[], imageInputs?: string[], fresh = false): boolean {
     try {
       const defs = params ?? this.customParamDefs
       const imgs = imageInputs ?? this.customImageInputs
@@ -2053,6 +2087,13 @@ export class Engine {
         ? this.createPassChain(bufPasses, (b, size) => this.customUniforms(defs, imgs, b, size))
         : null
       if (chain) chain.isf = true
+      // three declares four names of its own above every fragment: when the shader
+      // declares one too, three's steps aside (one that only uses it keeps it)
+      for (const m of [mat, ...chain?.materials ?? []]) {
+        const own = ownThreeNames(m.fragmentShader)
+        m.defines = Object.fromEntries(own.map(n => [n, 'djg_' + n]))
+        m.fragmentShader = own.map(n => `#undef ${n}\n`).join('') + m.fragmentShader
+      }
       this.lastShaderError = this.validateMaterial(mat)
         || (chain ? chain.materials.map(m => this.validateMaterial(m)).find(e => e) ?? null : null)
       if (this.lastShaderError) {
@@ -2076,6 +2117,7 @@ export class Engine {
       this.customImageInputs = imgs
       this.usingCustom = true
       this.invalidateParamDefs()   // same '__custom__' key, different params
+      if (fresh && fragSource !== this.customShaderSource) this.paramState['__custom__'] = {}
       this.customShaderSource = fragSource
       this.emitState()
       return true
@@ -2264,6 +2306,7 @@ export class Engine {
     if (path) this.customImagePaths[name] = path
     else delete this.customImagePaths[name]
     new THREE.TextureLoader().load(dataUrl, tex => {
+      if (this.customImages[name] !== dataUrl) return tex.dispose()   // decoded after a later pick
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping
       this.customTextures[name]?.dispose()
       this.customTextures[name] = tex
@@ -2389,6 +2432,7 @@ export class Engine {
   }
 
   setParamMapping(key: string, source: AudioSource, depth: number, lfoRate?: number) {
+    if (!this.getParamDefs().some(d => d.key === key)) return   // the phone can send any key, `__proto__` too
     const st = this.getParamState(key)
     st.source = source
     st.depth = Math.max(-1, Math.min(1, depth))
@@ -2430,7 +2474,8 @@ export class Engine {
   /** Live param value: slider base + Intensity macro + audio/LFO modulation */
   private effParamValue(def: EffectParam): number {
     const st = this.paramBucket()[def.key]
-    const base = this.withIntensity(def, st?.value ?? def.default)
+    // clamped here: a look saved before a range was narrowed still carries the old value
+    const base = this.withIntensity(def, st ? Math.max(def.min, Math.min(def.max, st.value)) : def.default)
     // a source that is not a string (a hand-written file) or a depth of 0/NaN: no modulation, no throw
     if (!st || typeof st.source !== 'string' || st.source === 'none' || !st.depth) return base
 
@@ -3029,8 +3074,12 @@ export class Engine {
     if (state.customShader) {
       // Recompile only when the source actually changed — the shader now
       // rides every snapshot, and validation renders are not free
-      if (!this.usingCustom || state.customShader !== this.customShaderSource) {
-        this.setCustomShader(state.customShader, state.customParams || [], state.customImageInputs || [])
+      if (state.customShader !== this.rejectedShader) {
+        this.rejectedShader = ''
+        if (!this.hasCustomShader(state.customShader, state.customParams)
+          && !this.setCustomShader(state.customShader, state.customParams || [], state.customImageInputs || [])) {
+          this.rejectedShader = state.customShader
+        }
       }
       if (state.customImages) {
         for (const [n, d] of Object.entries(state.customImages)) {
@@ -3038,6 +3087,7 @@ export class Engine {
         }
       }
     } else {
+      this.rejectedShader = ''
       // Transition params always come from the control window
       if (state.transition) this.transitionType = state.transition.type
       this.transitionDuration = state.transition ? state.transition.duration : 0
@@ -3507,17 +3557,20 @@ export class Engine {
 
   /**
    * A look's pictures, read back from the library. Asynchronous: a picture that
-   * lands after another shader came up is thrown away, not put on the wrong one.
+   * lands after another shader, look or pick by hand is thrown away, not put on
+   * the wrong one.
    */
   private loadPresetImages(preset: Preset) {
     const paths = preset.customImagePaths
     const shader = preset.customShader
     // a shader that did not compile left the old one up: its inputs are not this look's
     if (!paths || !this.readImage || !this.usingCustom || this.customShaderSource !== shader) return
+    const gen = this.presetGen
     for (const [name, path] of Object.entries(paths)) {
       if (typeof path !== 'string' || !this.customImageInputs.includes(name) || this.customImagePaths[name] === path) continue
+      const before = this.customImages[name]
       this.readImage(path, name)
-        .then(url => { if (this.usingCustom && this.customShaderSource === shader) this.setCustomImage(name, url, path) })
+        .then(url => { if (gen === this.presetGen && this.customImages[name] === before && this.usingCustom && this.customShaderSource === shader) this.setCustomImage(name, url, path) })
         .catch(e => console.warn('[Engine] look image not loaded:', name, e))
     }
   }
@@ -3536,6 +3589,7 @@ export class Engine {
 
   /** applyPreset's body: whoever calls it does the emit */
   private recallPreset(preset: Preset) {
+    this.presetGen++
     this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
       .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
@@ -3552,11 +3606,16 @@ export class Engine {
     if (typeof preset.crossfade === 'number') this.setCrossfade(preset.crossfade)
     if (preset.blendMode && BLEND_MODES.includes(preset.blendMode)) this.blendMode = preset.blendMode
     if (typeof preset.maskSoft === 'number') this.maskSoft = preset.maskSoft
+    // '__custom__' goes with customShaderSource: only a look that loads its own shader
+    // replaces it, a stock one carries whatever was there when it was saved
+    const customBucket = this.paramState['__custom__'] ?? {}
     if (preset.effectParams) this.paramState = sanitizeEffectParams(preset.effectParams)   // a fresh copy: the look keeps its own
+    if (!preset.customShader) this.paramState['__custom__'] = customBucket
 
     if (preset.customShader) {
-      if (!this.usingCustom || preset.customShader !== this.customShaderSource) {
-        this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)
+      if (!this.hasCustomShader(preset.customShader, preset.customParams)
+        && !this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)) {
+        this.paramState['__custom__'] = customBucket   // refused: the shader on air keeps its own
       }
       this.loadPresetImages(preset)
       return
@@ -4063,7 +4122,8 @@ export class Engine {
     let speed = 1
     this.audioScale = 1
     for (const def of this.getParamDefs()) {
-      if (def.key === 'speed') speed = this.effParamValue(def)
+      // a custom shader multiplies TIME by its own `speed` uniform, which stays at the default (applyParams)
+      if (def.key === 'speed') speed = this.effParamValue(def) / (this.usingCustom && !def.clock && def.default ? def.default : 1)
       else if (def.key === 'reactivity') this.audioScale = this.effParamValue(def)
     }
     this.effectSpeed = speed
@@ -4378,14 +4438,13 @@ export class Engine {
   /** Push the active effect's param values onto one of its pass materials */
   private applyParams(mat: THREE.ShaderMaterial) {
     for (const def of this.getParamDefs()) {
-      if (def.key === 'reactivity') continue
       // An effect's own speed is the slope of uTime; its shader gets the value
       // only when the def declares a clock. A shader that declares `speed`
       // without one would multiply its clocks by it: fed live it would square
-      // the slider and jump on every move, so it keeps seeing the default.
-      if (def.key === 'speed' && !def.clock) continue
+      // the slider and jump on every move, so it keeps seeing the default
+      // (1 for a default of 0, which would hold the shader still for good).
       const u = mat.uniforms[def.key]
-      if (u) u.value = this.effParamValue(def)
+      if (u) u.value = def.key === 'speed' && !def.clock ? def.default || 1 : this.effParamValue(def)
     }
   }
 
