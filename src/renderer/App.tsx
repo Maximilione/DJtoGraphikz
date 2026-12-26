@@ -221,6 +221,8 @@ export function App() {
   const primaryOut = outputs[0]
   /** Which output the Mapping panel is aligning; the preview shows its corners. */
   const [mappingOut, setMappingOut] = useState(0)
+  // removing an output leaves the choice past the end of the list
+  const mappingSel = Math.min(mappingOut, outputs.length - 1)
   const outputRes = `${primaryOut.width}x${primaryOut.height}`
   const [brightness, setBrightness] = useState(1)
   // Last master the room actually saw: Ripristina goes back there, not to 100%.
@@ -335,8 +337,8 @@ export function App() {
   // The keystone is per output and travels with the OutputCfg; the control
   // window previews the one being aligned so a dragged corner is seen here too.
   useEffect(() => {
-    engine?.setKeystone((outputs[mappingOut] ?? primaryOut).keystone)
-  }, [engine, outputs, mappingOut, primaryOut])
+    engine?.setKeystone(outputs[mappingSel].keystone)
+  }, [engine, outputs, mappingSel])
 
   // U1.3 — output window status chip
   const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] } | null>(null)
@@ -2348,7 +2350,7 @@ export function App() {
             <PanelBoundary name="Uscite"><OutputsPanel displays={displays} outputs={outputs} onChange={setOutputs} /></PanelBoundary>
             <PanelBoundary name="Mapping">
               <MappingPanel engine={engine} outputs={outputs} onChange={setOutputs}
-                selected={mappingOut} onSelect={setMappingOut} />
+                selected={mappingSel} onSelect={setMappingOut} />
             </PanelBoundary>
             <PanelBoundary key={panelEpoch} name="DMX"><DmxPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="MIDI"><MidiPanel engine={engine} /></PanelBoundary>
