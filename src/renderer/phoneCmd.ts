@@ -74,6 +74,7 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
     case 'beatRoll': return typeof v === 'number' && ROLLS.includes(v) ? ok(v) : null
     case 'seqNext': case 'seqPrev': case 'seqStop': return ok()
     case 'seqStart': return ok(v)                           // validSeqIndex in the player
+    case 'holdAlive': return str(v) ? ok(v) : null          // the finger is still down
     case 'release': {
       if (!str(v)) return null
       const out = ok(v)

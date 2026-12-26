@@ -234,6 +234,7 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
   const rig = (extra = {}) => {
     const s = { blackout: false, freeze: false, intensity: 0.2, push: 0.4, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
     const timers = [], toasts = []
+    let clock = 0
     const engine = {
       isBlackout: () => s.blackout, setBlackout: x => { s.blackout = x },
       setFreeze: x => { s.freeze = x },
@@ -254,14 +255,15 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       getLook: i => i === 9 || i === 11 ? null : ({ preset: 'richiamato' }), useCallback: f => f,
       EXT_STABLE: new Set(), cmdToastLabel, pushToast: t => { toasts.push(t) },
       isfLibrary: () => ({ ok: [{ name: 'Rotto', frag: 'x' }] }), ...extra,
-      setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
+      setTimeout: (fn, ms) => { fn.at = clock + ms; timers.push(fn); return timers.length - 1 }, clearTimeout: i => { if (i !== undefined) timers[i] = undefined },
       lastLookRef: { get current() { return s.last } }, setLastLook: i => { s.last = i },
     }
     // `with` over a proxy: every other App identifier resolves to a no-op
     const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : k in t ? t[k] : noop })
     const dispatch = new Function('scope', `with (scope) { ${js}\nreturn make() }`)(scope)
     const snap = () => JSON.stringify({ ...s, posts: [...s.posts] })
-    return { s, engine, dispatch, snap, timers, toasts }
+    const advance = ms => { clock += ms; timers.forEach((fn, i) => { if (fn?.at <= clock) { timers[i] = undefined; fn() } }) }
+    return { s, engine, dispatch, snap, timers, toasts, advance }
   }
   const HOLDS = [['blackout', true, 'blackout'], ['freeze', true, 'freeze'], ['intensityHit', undefined, 'int'],
     ['beatRoll', 8, 'roll:8'], ['post', 'bloom', 'post:bloom'], ['look', 1, 'look:1']]
@@ -373,8 +375,70 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       const r = rig(), before = r.snap()
       r.dispatch({ type, value, hold, session: 's1' })
       performance.now = () => now() + 60_000
-      try { r.timers.forEach(fn => fn()) } finally { performance.now = now }
+      try { r.advance(60_000) } finally { performance.now = now }
       assert.equal(r.snap(), before, type)
+    }
+  })
+  // performance.now follows the bench's clock: momentary measures the hold on it
+  const held = (steps) => {
+    const real = performance.now, r = rig({ pushPhoneExt: () => { r.ext = (r.ext ?? 0) + 1 } })
+    let t = 0
+    performance.now = () => t
+    r.wait = s => { t += s * 1000; r.advance(s * 1000) }
+    r.black = () => r.dispatch({ type: 'blackout', value: true, hold: 'blackout', session: 's1', source: 'telefono' })
+    r.alive = (session = 's1') => r.dispatch({ type: 'holdAlive', value: 'blackout', session, source: 'telefono' })
+    try { momentary.clear(); steps(r) } finally { performance.now = real; momentary.clear() }
+  }
+  check('BLACK tenuto oltre un minuto con il telefono vivo: resta nero, e torna al rilascio', () => held(r => {
+    r.black()
+    const said = r.toasts.length, ext = r.ext
+    for (let i = 0; i < 3; i++) { r.wait(20); r.alive() }
+    r.wait(10)
+    assert.equal(r.s.blackout, true)
+    assert.deepEqual([r.toasts.length, r.ext], [said, ext], 'il rinnovo non avvisa e non aggiorna i telefoni')
+    r.dispatch({ type: 'release', value: 'blackout', heldMs: 70_000, session: 's1' })
+    assert.equal(r.s.blackout, false)
+  }))
+  check('BLACK senza rinnovo, o rinnovato da un altro telefono: dopo un minuto torna l\'immagine', () => {
+    for (const session of [null, 's2']) held(r => {
+      r.black()
+      r.wait(40); if (session) r.alive(session)
+      assert.equal(r.s.blackout, true)
+      r.wait(20)
+      assert.equal(r.s.blackout, false)
+    })
+  })
+  check('dopo un PANIC il rinnovo non riporta il nero e non arma niente', () => held(r => {
+    r.black()
+    momentary.clear(); r.engine.setBlackout(false)
+    const before = r.snap(), n = r.timers.length
+    r.alive()
+    assert.deepEqual([r.snap(), r.timers.length], [before, n])
+  }))
+  check('rinnovo con un valore che non e\' un nome: scartato', () => {
+    assert.equal(S('holdAlive', 'blackout').value, 'blackout')
+    for (const v of [undefined, 1, '', {}, 'x'.repeat(65)]) assert.equal(S('holdAlive', v), null)
+  })
+  check('pagina: il dito fermo rinnova ogni 20 s, un tocco no, e rilascio o annullamento fermano', () => {
+    const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+    const a = page.indexOf('const HOLD_ARM_MS'), b = page.indexOf('// Two taps for a destructive button', a)
+    assert.ok(a > 0 && b > a, 'holdBtn non trovata in remote-page.html')
+    for (const end of ['pointerup', 'pointercancel', 'nascosta', 'tocco']) {
+      const on = {}, sent = [], ticks = new Map(), waits = new Map()
+      let id = 0
+      const make = new Function('send', 'cmd', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', `${page.slice(a, b)}; return { holdBtn, activeHolds }`)
+      const { holdBtn, activeHolds } = make(c => { sent.push(c) }, () => Promise.resolve(true),
+        (fn, ms) => { ticks.set(++id, [fn, ms]); return id }, i => ticks.delete(i), fn => { waits.set(++id, fn); return id }, i => waits.delete(i))
+      holdBtn({ addEventListener: (t, fn) => { on[t] = fn } }, () => ({ type: 'blackout' }), 'blackout')
+      on.pointerdown({ preventDefault() {} })
+      assert.equal(ticks.size, 0)
+      if (end === 'tocco') { on.pointerup(); assert.equal(ticks.size, 0); continue }
+      for (const fn of waits.values()) fn()
+      const [[tick, ms]] = ticks.values()
+      tick()
+      assert.deepEqual([ms, sent], [20_000, [{ type: 'holdAlive', value: 'blackout' }]])
+      end === 'nascosta' ? [...activeHolds].forEach(c => c()) : on[end]()
+      assert.equal(ticks.size, 0, end)
     }
   })
 }

@@ -91,7 +91,7 @@ const TRANSITION_TYPES: Record<TransitionType, true> = {
 }
 
 // What a remote command may name; anything else is dropped before the engine
-// ponytail: a minute covers a held breakdown; a lost release ends there, not at the end of the set
+// ponytail: a lost release ends here, not at the end of the set; a phone still holding renews it (holdAlive)
 const REMOTE_HOLD_MAX_MS = 60_000
 const remoteHolds = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -1568,17 +1568,26 @@ export function App() {
       const key = remoteHoldKey(v, cmd.session)
       clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); momentary.release(key, cmd.heldMs); return
     }
+    // A phone that dies mid-hold never sends the release, and the strobe
+    // stays on the wall. The phone retries it; past this the app lets go.
+    const armHoldTimeout = (key: string) => {
+      clearTimeout(remoteHolds.get(key))
+      remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(key) }, REMOTE_HOLD_MAX_MS))
+    }
+    // Renews only, never presses again: after a PANIC nothing is held, and the black must not come back
+    if (cmd.type === 'holdAlive') {
+      const key = remoteHoldKey(v, cmd.session)
+      if (momentary.isDown(key)) armHoldTimeout(key)
+      return
+    }
     // Same source LookBank reads. This used to re-read the raw key by hand, so a
     // change to the key or the shape broke the phone and MIDI triggers in silence.
     // An empty slot is nothing to hold and nothing to confirm.
     const look = cmd.type === 'look' ? getLook(v)?.preset : null
     if (cmd.type === 'look' && !look) return
     if (cmd.hold) {
-      // A phone that dies mid-hold never sends the release, and the strobe
-      // stays on the wall. The phone retries it; past this the app lets go.
       const key = remoteHoldKey(cmd.hold, cmd.session)
-      clearTimeout(remoteHolds.get(key))
-      remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(key) }, REMOTE_HOLD_MAX_MS))
+      armHoldTimeout(key)
       if (cmd.type === 'look') {
         const before = engine.createPreset('prima del richiamo')
         const restoreVj = captureVJ()
