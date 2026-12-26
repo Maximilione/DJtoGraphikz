@@ -99,3 +99,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # senza, rilanciare un job oltre 2 ore dopo la release salta il
+          # caricamento e resta verde. Solo sui tag: a mano da un branch non
+          # si riscrivono gli installer di una release vecchia
+          EP_GH_IGNORE_TIME: ${{ startsWith(github.ref, 'refs/tags/') }}
