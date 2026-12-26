@@ -21,6 +21,7 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 
 ## 3. PROVE — vogliono una persona o un apparecchio, zero codice
 
+- [ ] **Effetti nuovi della v0.99 in sala** — con musica vera e post accesi; costo di Bandiera, Elettromagnete, Corona e Saldatori a macchina scarica (media 5–6 ms in Full HD, picchi oltre); resa su Windows
 - [ ] **Hardware vero per la v0.98** — proiettore ricollegato da un'altra porta, driver grafico caduto, schermo a 120/144 Hz, clip corta in loop sul deck B, due porte MIDI con clock, controller staccato a pad premuto
 - [ ] **Telefono vero (T1–T10, v0.95–0.96.1)** — iOS e Android: schermo che resta acceso, fader relativi, pressione lunga per salvare un look, SSE e puntino del beat, abbinamenti dopo un riavvio dell'app, PANIC → ANNULLA
 - [ ] **iPad vero (T11, v0.97.0)** — 100dvh in Safari, margini di sicurezza, scorrimento per colonna, rotazione; in verticale LIVE/MIX forse bassi (alzare a ~60% se serve)
