@@ -29,6 +29,8 @@
  *   While Pro DJ Link is talking the audio side stays quiet: 30 s after each
  *   new track id, and for as long as the frames say the link is alive
  *   (`proLinkAlive`) plus 30 s. It would only echo what the deck already said.
+ *   A link that has never named a track (beats get through, status does not;
+ *   tracks without a rekordbox id) has said nothing: the audio side works.
  *
  * Pure, clock in milliseconds (`performance.now()` in the app, the frame
  * clock in `scripts/check-phases.mjs`), so `scripts/check-trackchange.mjs`
@@ -55,7 +57,7 @@ export interface TrackChangeFrame {
   bpmConfidence: number
   key: Key | null
   phase: Phase
-  /** Pro DJ Link beats are arriving: the deck names the track changes, the audio side keeps quiet */
+  /** Pro DJ Link beats are arriving: once it has named a track, the audio side keeps quiet */
   proLinkAlive?: boolean
 }
 
@@ -143,7 +145,7 @@ export class TrackChangeDetector {
     const bpm = this.trackBpm(f)
     const key = this.trackKey(f)
     const drop = this.trackDrop(f)
-    if (f.proLinkAlive) {
+    if (f.proLinkAlive && this.lastTrackId) {
       this.quietUntil = Math.max(this.quietUntil, f.t + TRACK_CHANGE.prolinkQuietMs)
       this.held = null
     }

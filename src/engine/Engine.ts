@@ -3897,7 +3897,7 @@ export class Engine {
         t: this.lastFrameAt, bpm, phase: this.phase, key: this.key,
         // a tempo typed or tapped says nothing about the song
         bpmConfidence: mode === 'auto' ? a.getBpmConfidence() : measured ? 1 : 0,
-        // with a CDJ on the link the deck says when the track changes; audio would only echo it
+        // once a CDJ on the link has named a track the deck says when it changes; audio would only echo it
         proLinkAlive: a.hasProLink(),
       })
       if (ev) this.emitTrackChange(ev)

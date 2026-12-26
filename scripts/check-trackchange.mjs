@@ -327,6 +327,14 @@ check('Pro DJ Link vivo: l\'audio non gira pagine, nemmeno al primo drop oltre i
   assert.equal(run(det, t0 + 187000, 1, { bpm: 132, key: Fsm, phase: 'peak' }).length, 1, 'il link tace da 42 s: l\'audio riprende')
 })
 
+check('Pro DJ Link con i soli battiti, mai un id: il cambio lo sente l\'audio', () => {
+  const det = new TrackChangeDetector()
+  const live = { proLinkAlive: true }
+  assert.equal(run(det, 0, 40, live).length, 0)
+  run(det, 40000, 30, { ...live, phase: 'break' })
+  assert.equal(run(det, 70000, 1, { ...live, phase: 'peak' }).length, 1)
+})
+
 check('cooldown: drop dopo drop, e tempo dopo drop, restano fermi 60 s', () => {
   const det = new TrackChangeDetector()
   const t0 = settle(det)
