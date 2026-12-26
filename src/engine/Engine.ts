@@ -3178,7 +3178,11 @@ export class Engine {
 
     if (source.kind === 'webcam') {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: source.deviceId ? { deviceId: { exact: source.deviceId } } : true,
+        // without a size Chromium opens 640x480; frameRate because some cameras do 1080p at 5 fps only
+        video: {
+          width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 },
+          ...(source.deviceId && { deviceId: { exact: source.deviceId } }),
+        },
         audio: false,
       })
       video.srcObject = stream

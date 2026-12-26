@@ -400,7 +400,8 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     // --- webcam unplugged / video file gone while on air: hidden and announced once, by the console only
     const streamOf = () => { const c = document.createElement('canvas'); c.width = c.height = 16; c.getContext('2d')!.fillRect(0, 0, 16, 16); return c.captureStream(30) }
     if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {} })
-    navigator.mediaDevices.getUserMedia = async () => streamOf()
+    let asked: any = null
+    navigator.mediaDevices.getUserMedia = async c => { asked = c!.video; return streamOf() }
     const srcOf = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
     const lost: any[] = []
     window.addEventListener('djg:overlay-lost', (e: any) => lost.push(e.detail))
@@ -410,6 +411,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     try {
       for (const source of [{ kind: 'webcam' }, { kind: 'video', path: '/x/a.mp4' }]) {
         const o = await eng.addVideoOverlay('sorgente', source)
+        if (source.kind === 'webcam') ok(asked.width?.ideal === 1920 && asked.height?.ideal === 1080 && !('deviceId' in asked), 'webcam aperta senza chiedere il 1080p ' + JSON.stringify(asked))
         end(o); end(o)
         ok(o.visible === false && lost.length === 1 && lost[0].name === 'sorgente' && lost[0].kind === source.kind, source.kind + ' persa: visibile ' + o.visible + ', avvisi ' + JSON.stringify(lost))
         lost.length = 0
