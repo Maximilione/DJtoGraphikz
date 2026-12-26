@@ -2784,8 +2784,8 @@ export class Engine {
     const v = this.deckVideo!
     if (v.readyState >= 1 && v.duration > 0) {
       const want = clipTime(this.beatClock, d.clipStartBeat, clip.bpm, v.duration)
-      followClip(v, want, bpm, clip.bpm, this.deckVideoSeek)
-      this.deckVideoSeek = false
+      // a seek under way finishes first: restarting it every 250 ms never showed a frame on a slow decoder
+      if (!v.seeking) { followClip(v, want, bpm, clip.bpm, this.deckVideoSeek); this.deckVideoSeek = false }
       if (v.paused) v.play().catch(() => {})
     }
     return v.readyState >= 2 ? this.deckVideoTex : null
@@ -3724,6 +3724,9 @@ export class Engine {
       const now = performance.now()
       if (now - this.lastRafAt < 100 || now - this.lastFrameAt < 40) return
       this.rafDriven = false   // timer frames must not be read as GPU overload
+      // three uploads a <video> from requestVideoFrameCallback, suspended together with rAF
+      if (this.deckVideoTex && this.deckVideo && this.deckVideo.readyState >= 2) this.deckVideoTex.needsUpdate = true
+      for (const o of this.overlays) if (o._texture && o._video && o._video.readyState >= 2) o._texture.needsUpdate = true
       try { this.renderFrame() } catch (e) { console.error('[Engine] watchdog frame error:', e) }
     }, 8)
   }

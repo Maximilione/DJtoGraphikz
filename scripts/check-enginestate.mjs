@@ -334,6 +334,18 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     delete eng.tickDeckVideo
     eng.setVideoDeck({ enabled: false, clips: [] }); eng.setCrossfade(0)
 
+    // --- a seek slower than 250 ms: it must finish, not start again at every frame
+    { const v: any = { seeking: true, readyState: 1, duration: 20, currentTime: 3, playbackRate: 1, paused: false, pause() {}, removeAttribute() {} }
+      const clip = { path: '/lenta.mp4', name: 'l', bpm: 128 }
+      eng.videoDeck = { ...eng.videoDeck, enabled: true, clips: [clip], clip: 0, clipStartBeat: eng.beatClock - 20 }
+      eng.deckVideo = v; eng.deckVideoPath = clip.path; eng.deckNotHap.add(clip.path); eng.deckVideoSeek = true
+      eng.tickDeckVideo(128)
+      ok(v.currentTime === 3 && eng.deckVideoSeek, 'seek in corso riavviato a ' + v.currentTime)
+      v.seeking = false; eng.tickDeckVideo(128)
+      ok(Math.abs(v.currentTime - 20 * 60 / 128) < 0.1 && !eng.deckVideoSeek, 'seek finito: la clip non si aggancia, ' + v.currentTime)
+      eng.videoDeck = { ...eng.videoDeck, enabled: false, clips: [] }
+      eng.deckVideo = null; eng.deckVideoPath = ''; eng.deckNotHap.clear() }
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)
@@ -475,7 +487,13 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(byTimer <= 1, 'fotogrammi saltati: il timer crede rAF fermo, ' + byTimer)
     // rAF suspended (occluded window): the timer takes over
     byTimer = 0
+    const video = () => { let uploads = 0; return { set needsUpdate(v: boolean) { uploads++ }, get uploads() { return uploads }, dispose() {} } }
+    const deckTex = video(), layerTex = video()
+    eng.deckVideo = { readyState: 4, pause() {}, removeAttribute() {} }; eng.deckVideoTex = deckTex
+    eng.overlays.push({ id: 'v', visible: true, _texture: layerTex, _video: { readyState: 4 } })
     await sleep(1100)
+    ok(deckTex.uploads === byTimer && layerTex.uploads === byTimer, 'rAF fermo: video caricati ' + deckTex.uploads + ' e ' + layerTex.uploads + ' volte su ' + byTimer + ' fotogrammi')
+    eng.overlays.pop(); eng.deckVideo = eng.deckVideoTex = null
     ok(byTimer >= 10, 'rAF fermo: il timer ha disegnato solo ' + byTimer + ' fotogrammi in un secondo')
     window.requestAnimationFrame = realRaf
     ;(window as any).__done = { n, fails, sim: !!chain, hapSkipped }
