@@ -123,7 +123,9 @@ const NOSLEEP_MP4 = Buffer.from('AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAM
  * disk and survive a restart (a crash mid-set used to send every phone back
  * to the code screen) without the file being a key. Pure: check-pairing.mjs.
  */
-export type SavedSession = { hash: string; ip: string }
+export type SavedSession = { hash: string; ip: string; at: number }
+/** A saved pairing covers a crash or a restart during the night, not the next gig in the same place */
+export const SESSION_TTL_MS = 24 * 3600_000
 const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex')
 const HASH_RE = /^[0-9a-f]{64}$/
 
@@ -143,7 +145,7 @@ export class Sessions {
   /** A new token for `ip`; past MAX_SESSIONS the oldest is dropped, a stale pairing of the same phone first */
   add(ip: string): string {
     const token = randomBytes(24).toString('hex')
-    this.list.push({ hash: tokenHash(token), ip, sid: 's' + ++this.seq })
+    this.list.push({ hash: tokenHash(token), ip, at: Date.now(), sid: 's' + ++this.seq })
     if (this.list.length > MAX_SESSIONS) {
       // the new one is last: finding only that means no older pairing from this address
       const same = this.list.findIndex(s => s.ip === ip)
@@ -181,16 +183,20 @@ export class Sessions {
 
   clear(): void { for (const s of this.list) this.forget(s.hash, 'reset'); this.list = []; this.onChange() }
 
-  /** What goes on disk: hashes and addresses, never a token */
-  saved(): SavedSession[] { return this.list.map(s => ({ hash: s.hash, ip: s.ip })) }
+  /** What goes on disk: hashes, addresses and the time of the pairing, never a token */
+  saved(): SavedSession[] { return this.list.map(s => ({ hash: s.hash, ip: s.ip, at: s.at })) }
 
-  /** Back from disk; anything malformed is dropped, the newest MAX_SESSIONS kept */
-  restore(raw: unknown): void {
+  /**
+   * Back from disk; anything malformed, expired or without a date (written
+   * before pairings expired) is dropped, the newest MAX_SESSIONS kept
+   */
+  restore(raw: unknown, now = Date.now()): void {
     if (!Array.isArray(raw)) return
     this.list = raw
-      .filter((s): s is SavedSession => !!s && typeof s.hash === 'string' && HASH_RE.test(s.hash) && typeof s.ip === 'string' && s.ip.length > 0 && s.ip.length < 64)
+      .filter((s): s is SavedSession => !!s && typeof s.hash === 'string' && HASH_RE.test(s.hash) && typeof s.ip === 'string' && s.ip.length > 0 && s.ip.length < 64
+        && typeof s.at === 'number' && Math.abs(now - s.at) < SESSION_TTL_MS)
       .slice(-MAX_SESSIONS)
-      .map(s => ({ hash: s.hash, ip: s.ip, sid: 's' + ++this.seq }))
+      .map(s => ({ hash: s.hash, ip: s.ip, at: s.at, sid: 's' + ++this.seq }))
   }
 
   private forget(hash: string, why: 'replaced' | 'reset'): void {
