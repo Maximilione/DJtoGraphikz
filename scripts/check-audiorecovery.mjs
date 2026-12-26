@@ -531,8 +531,9 @@ const listen = async (pcm, sr, gain = 1) => {
     if (d.bassHit > 0.84 && prev <= 0.84) kicks++
     prev = d.bassHit
   }
+  const key = a.getData().key
   a.stop(); globalThis.AudioContext = AC
-  return { open: open / frames, kicks }
+  return { open: open / frames, kicks, key }
 }
 // a low-pass closed on a track at full level, a sub on its own: loud, in a dozen bins out of 1024
 for (const sr of [48000, 96000]) for (const hz of [150, 250]) {
@@ -552,4 +553,14 @@ for (const sr of [44100, 48000, 96000]) {
 }
 assert.equal((await listen(setLevel(track(48000, 11, 140, { kick: 0 }), -15), 48000)).kicks, 0, 'basso tenuto senza cassa: nessun colpo')
 { const { kicks } = await listen(setLevel(noise(48000 * 11), -15), 48000); assert.ok(kicks <= 4, `solo rumore: ${kicks} colpi in 10 s`) }
+// the key at 96 kHz: a bin twice as wide put nearly everything on F#, A#m or E. Same chords, same answer as at 48
+const chords27 = (sr, tonic) => setLevel(Float64Array.from({ length: sr * 8 }, (_, i) => {
+  const t = i / sr, chord = [[0, 4, 7], [5, 9, 12], [9, 12, 16], [7, 11, 14]][Math.floor(t / 2) % 4]
+  const note = (semi, amp) => { let v = 0; for (let h = 1; h <= 5; h++) v += amp / h * Math.sin(2 * Math.PI * 440 * 2 ** ((48 + tonic + semi - 69) / 12) * h * t); return v }
+  return note(chord[0] - 12, 1) + chord.reduce((v, semi) => v + note(semi, 0.5), 0)
+}), -15)
+for (const tonic of [2, 6, 7]) {
+  const [lo, hi] = [(await listen(chords27(48000, tonic), 48000)).key, (await listen(chords27(96000, tonic), 96000)).key]
+  assert.deepEqual([hi.tonic, hi.mode], [lo.tonic, lo.mode], `tonalita' a 96 kHz diversa da quella a 48 (tonica ${tonic})`)
+}
 console.log('audio recovery ok')

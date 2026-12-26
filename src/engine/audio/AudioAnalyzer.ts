@@ -95,6 +95,9 @@ export class AudioAnalyzer {
   private mediaUrl = ''
   private fileName = ''
   private gainNode: GainNode | null = null
+  /** At 88.2 kHz and over a 2048-point bin spans several semitones: the key gets a longer FFT of its own */
+  private keyAnalyser: AnalyserNode | null = null
+  private keyData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private stream: MediaStream | null = null
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private waveData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
@@ -701,12 +704,18 @@ export class AudioAnalyzer {
 
   /** The analyser settings, which are the same whatever feeds them. */
   private makeAnalyser(): void {
-    this.analyser = this.context!.createAnalyser()
-    this.analyser.fftSize = 2048
-    // Lower smoothing = better transient detection
-    this.analyser.smoothingTimeConstant = 0.4
-    this.analyser.minDecibels = -90
-    this.analyser.maxDecibels = -10
+    const make = (fftSize: number) => {
+      const an = this.context!.createAnalyser()
+      an.fftSize = fftSize
+      // Lower smoothing = better transient detection
+      an.smoothingTimeConstant = 0.4
+      an.minDecibels = -90
+      an.maxDecibels = -10
+      return an
+    }
+    this.analyser = make(2048)
+    const octaves = Math.ceil(Math.log2(this.context!.sampleRate / 50000))
+    this.keyAnalyser = octaves > 0 ? make(2048 * 2 ** octaves) : null
   }
 
   /**
@@ -725,6 +734,10 @@ export class AudioAnalyzer {
     this.gainNode.gain.value = this.inputGain
     this.source!.connect(this.gainNode)
     this.gainNode.connect(this.analyser!)
+    if (this.keyAnalyser) {
+      this.gainNode.connect(this.keyAnalyser)
+      this.keyData = new Uint8Array(this.keyAnalyser.frequencyBinCount)
+    }
 
     this.freqData = new Uint8Array(this.analyser!.frequencyBinCount)
     this.waveData = new Uint8Array(this.analyser!.fftSize)
@@ -856,6 +869,7 @@ export class AudioAnalyzer {
     }
     this.context = null
     this.analyser = null
+    this.keyAnalyser = null
     this.source = null
     this.gainNode = null
     this.stream = null
@@ -1162,7 +1176,10 @@ export class AudioAnalyzer {
     // key: chroma every frame, the 24-way correlation twice a second
     if (gated) {
       const dtKey = this.lastKeyAt ? Math.min(100, now - this.lastKeyAt) : 16
-      this.keyDetector.update(this.freqData, binHz, dtKey)
+      if (this.keyAnalyser) {
+        this.keyAnalyser.getByteFrequencyData(this.keyData)
+        this.keyDetector.update(this.keyData, (sr / 2) / this.keyData.length, dtKey)
+      } else this.keyDetector.update(this.freqData, binHz, dtKey)
       if (++this.keyFrames >= 30) { this.keyFrames = 0; this.data.key = this.keyDetector.estimate() }
     }
     this.lastKeyAt = now
