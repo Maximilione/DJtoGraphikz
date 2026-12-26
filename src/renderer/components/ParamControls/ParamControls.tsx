@@ -23,7 +23,7 @@ export const SOURCE_META: Record<AudioSource, { label: string; cls: string }> = 
   'lfo-square': { label: '⊓ SCATTO', cls: 'lfo' },
 }
 
-const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]
 
 /**
  * Sliders for the active effect's params, each mappable to an audio band.
@@ -196,7 +196,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
                             <button
                               key={r}
                               className={`btn pm-rate${(st.lfoRate || 4) === r ? ' on' : ''}`}
-                              title={r < 1 ? `Un giro ogni ${1 / r}° di beat` : `Un giro ogni ${r} beat`}
+                              title={r < 1 ? `Un giro ogni 1/${1 / r} di beat` : `Un giro ogni ${r} beat`}
                               onClick={() => { engine.setParamMapping(def.key, st.source, st.depth, r); force() }}
                             >
                               {r < 1 ? `1/${1 / r}` : r}

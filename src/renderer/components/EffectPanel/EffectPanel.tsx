@@ -38,6 +38,11 @@ function sameGrade(a: Grade, b: Grade): boolean {
 
 
 
+// fader on B: 'mix' and the masks leave no deck A, these four blends still show it
+function hidesDeckA(crossfade: number, blend = 'mix'): boolean {
+  return crossfade >= 0.999 && !['add', 'screen', 'multiply', 'difference'].includes(blend)
+}
+
 // the custom swatch is not in the palette list, so it cannot collide with the
 // user's own palettes that follow the factory ones
 const CUSTOM_INDEX = -1
@@ -138,7 +143,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     setCycleBeats(engine.getCycleBeatsPerSwitch())
     setCustomSrc(engine.getCustomShaderSource())
     setCustomImageInputs(engine.getCustomImageInputs())
-    setOnB(engine.getCrossfade() >= 0.999)
+    setOnB(hidesDeckA(engine.getCrossfade(), engine.getBlendMode()))
     // the engine restores its cycle list; the grid showed every palette lit
     const cyc = engine.getCyclePalettes().map(c => c.join())
     if (cyc.length >= 2) {
@@ -168,7 +173,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
       }
       setCustomSrc(state.customShader ?? '')
       setCustomImageInputs(prev => { const n = state.customImageInputs ?? []; return prev.length === n.length && prev.every((x, i) => x === n[i]) ? prev : n })
-      if (state.crossfade !== undefined) setOnB(state.crossfade >= 0.999)
+      if (state.crossfade !== undefined) setOnB(hidesDeckA(state.crossfade, state.blendMode))
     })
   }, [engine])
 
@@ -326,12 +331,13 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     // computed outside the updater: StrictMode runs updaters twice, and a toast in there would show twice
     const next = new Set(cycleSelection)
     if (next.has(idx)) next.delete(idx); else next.add(idx)
-    if (engine && cycleEnabled) {
+    if (engine) {
       const palettes = allPalettes()
         .filter((_, i) => next.has(i))
         .map(p => p.colors)
+      // with the cycle off too: the engine keeps the choice when this panel unmounts
       if (palettes.length >= 2) engine.setCyclePalettes(palettes)
-      else pushToast('Scegli almeno 2 palette per il ciclo', 'cycle-min', undefined, 'err')
+      else if (cycleEnabled) pushToast('Scegli almeno 2 palette per il ciclo', 'cycle-min', undefined, 'err')
     }
     setCycleSelection(next)
   }, [engine, cycleEnabled, cycleSelection])
@@ -409,7 +415,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
         {/* ====== EFFECTS TAB ====== */}
         {section === 'fx' && (
           <div className="u-col fx-cols">
-            <Splitter name="--w-params" target=".fx-panel .fx-params" axis="x" dir={-1} min={260} max={680}
+            <Splitter name="--w-params" target=".fx-panel .fx-params" axis="x" dir={-1} min={260} max={() => Math.min(680, (document.querySelector('.center-fx')?.clientWidth ?? 1200) * 0.6)}
               label="Larghezza dei parametri" className="splitter-params" />
             <div className={`fx-params u-col${search ? ' searching' : ''}`}>
             {/* Per-effect params + audio mapping */}

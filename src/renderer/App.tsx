@@ -1879,6 +1879,11 @@ export function App() {
     </button>
   )
 
+  // in the title too: on a narrow bar the chip is only its icon
+  const outputLabel = outputInfo
+    ? `Output · ${outputInfo.display}${outputInfo.fullscreen ? ' · FS' : ''}${(outputInfo.count ?? 1) > 1 ? ` +${(outputInfo.count ?? 1) - 1}` : ''}`
+    : ''
+
   return (
     <div className={`app-layout mode-${mode}`}>
       {/* modals get a boundary each, like the panels: a throw in one must not take App (and the engine) down */}
@@ -1977,22 +1982,21 @@ export function App() {
             </span>
           )}
           {recording && recButton}
-          {outputInfo && (outputInfo.open ? (
-            <span className="chip output-chip" title="Stato della finestra di output">
-              <IconMonitor size={14} />
-              <span className="output-chip-name">Output · {outputInfo.display}{outputInfo.fullscreen ? ' · FS' : ''}
-              {(outputInfo.count ?? 1) > 1 ? ` +${(outputInfo.count ?? 1) - 1}` : ''}</span>
-              {(outputInfo.count ?? 1) < outputs.length && (
-                // a secondary wall that closed or crashed out: main recreates the missing ones on the list
-                <button className="btn btn-sm output-reopen" onClick={() => window.api?.reopenOutput?.()}
-                  title={outputInfo.waiting?.length
-                    ? `Uscita ${outputInfo.waiting.join(', ')}: schermo non collegato o già usato da un'altra uscita`
-                    : "Un'uscita secondaria è chiusa — riaprila"}>
-                  Riapri uscite
-                </button>
-              )}
-            </span>
+          {outputInfo && (outputInfo.open ? ((outputInfo.count ?? 1) < outputs.length ? (
+            // a secondary wall that closed or crashed out: main recreates the missing ones on the list.
+            // In place of the chip, which clips its content
+            <button className="btn btn-sm output-reopen" onClick={() => window.api?.reopenOutput?.()}
+              title={`${outputInfo.waiting?.length
+                ? `Uscita ${outputInfo.waiting.join(', ')}: schermo non collegato o già usato da un'altra uscita`
+                : "Un'uscita secondaria è chiusa — riaprila"} (${outputLabel})`}>
+              Riapri uscite
+            </button>
           ) : (
+            <span className="chip output-chip" title={outputLabel}>
+              <IconMonitor size={14} />
+              <span className="output-chip-name">{outputLabel}</span>
+            </span>
+          )) : (
             <button
               className="btn btn-sm output-reopen"
               onClick={() => window.api?.reopenOutput?.()}
@@ -2279,7 +2283,7 @@ export function App() {
           </div>
           {fxCenter && (
             <Splitter name="--h-stage" target=".center-fx-on .stage-row" axis="y" min={160}
-              max={() => Math.round(window.innerHeight * 0.75)} label="Altezza di preview e Look Bank" />
+              max={() => Math.round(window.innerHeight * 0.6)} label="Altezza di preview e Look Bank" />
           )}
           {mode === 'pro' && <PanelBoundary name="Deck"><DeckPanel engine={engine} /></PanelBoundary>}
           {fxCenter && <div className="center-fx"><PanelBoundary name="Effetti"><EffectPanel engine={engine} onManual={onManual} /></PanelBoundary></div>}

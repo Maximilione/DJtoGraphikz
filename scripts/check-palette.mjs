@@ -5,7 +5,8 @@
  *
  *     node scripts/check-palette.mjs
  */
-import { build } from 'esbuild'
+import { build, transform } from 'esbuild'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -184,6 +185,34 @@ check('plugin spento e riacceso: esce dal ciclo e non rientra da solo, gli indic
   list = [A, B, ...plug()]
   assert.equal(paletteMover(old, list)(1), 1)
   assert.equal(follow(cycle), cycle); assert.deepEqual([...ticks(sel)], [0])
+})
+
+// ---- pannello Effetti: le due funzioni prese dal sorgente ----
+const panel = readFileSync(join(REPO, 'src/renderer/components/EffectPanel/EffectPanel.tsx'), 'utf8')
+const cut = (from, to) => { const i = panel.indexOf(from), j = panel.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return panel.slice(i, j + to.length) }
+const js = async src => (await transform(src, { loader: 'ts' })).code
+
+const toggleSrc = await js(cut('const toggleCyclePreset = ', '\n  }, [engine, cycleEnabled, cycleSelection])'))
+check('le palette scelte per il ciclo arrivano al motore anche a ciclo spento', () => {
+  const run = (cycleEnabled, selected, idx) => {
+    const sent = [], toasts = []
+    new Function('useCallback', 'engine', 'cycleEnabled', 'cycleSelection', 'allPalettes', 'pushToast', 'setCycleSelection',
+      `${toggleSrc}; return toggleCyclePreset`)(f => f, { setCyclePalettes: p => sent.push(p) }, cycleEnabled, new Set(selected),
+      () => [A, B, C], m => toasts.push(m), () => {})(idx)
+    return { sent, toasts: toasts.length }
+  }
+  assert.deepEqual(run(false, [0, 1, 2], 1), { sent: [[A.colors, C.colors]], toasts: 0 })
+  assert.deepEqual(run(true, [0, 1, 2], 1), { sent: [[A.colors, C.colors]], toasts: 0 })
+  // sotto le due palette: niente al motore, e l'avviso solo a ciclo acceso
+  assert.deepEqual(run(false, [0, 1], 1), { sent: [], toasts: 0 })
+  assert.deepEqual(run(true, [0, 1], 1), { sent: [], toasts: 1 })
+})
+
+const hidesDeckA = new Function(`${await js(cut('function hidesDeckA(', '\n}'))}; return hidesDeckA`)()
+check('il deck A e\' "nascosto" solo quando il fader su B lo toglie davvero', () => {
+  for (const b of ['add', 'screen', 'multiply', 'difference']) assert.equal(hidesDeckA(1, b), false, b)
+  for (const b of ['mix', 'split-v', 'luma', undefined]) assert.equal(hidesDeckA(1, b), true, b)
+  assert.equal(hidesDeckA(0.5, 'mix'), false)
 })
 
 console.log(`\n${checks} controlli passati`)

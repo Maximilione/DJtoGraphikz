@@ -45,7 +45,7 @@ const CAMERA: Record<string, [number, number]> = {
 export const BARS_CHOICES = [1, 2, 4, 8, 16]
 const BPM_MODES = ['auto', 'tap', 'manual']
 /** Beats per LFO turn, the desktop's choices (ParamControls) */
-export const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+export const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]
 const ROLLS = [4, 8, 16]
 
 /** Booleans arrive as true/false, 1/0 (OSC floats are already thresholded upstream) */
