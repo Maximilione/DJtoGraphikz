@@ -620,7 +620,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                 </div>
                 {playingSeq.mode === 'track' && (
                   <div className="u-hint" style={{ marginTop: '2px' }}>
-                    in attesa del cambio canzone… (Pro DJ Link o audio; Succ / N per forzare)
+                    in attesa del cambio canzone… (lettore in rete o audio; Succ / N per forzare)
                   </div>
                 )}
                 {playingSeq.mode === 'manual' && (

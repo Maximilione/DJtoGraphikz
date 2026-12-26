@@ -279,7 +279,7 @@ check('specchia e capovolgi: due volte = com\'era, commutano, si leggono dagli a
 // src/main/index.ts con un Electron finto: schermi che si collegano e cambiano
 // misura, finestre che sono solo un rettangolo, un orologio a mano.
 const stub = { 'ipc-handlers': 'setupIpcHandlers', 'remote-server': 'setupRemoteServer publishOutput',
-  'osc-server': 'setupOscServer', prodjlink: 'setupProDjLink', 'update-check': 'setupUpdateCheck',
+  'osc-server': 'setupOscServer', prodjlink: 'setupProDjLink', stagelinq: 'setupStagelinq', 'update-check': 'setupUpdateCheck',
   artnet: 'setupArtnet', 'debug-log': 'setupDebugLog logWindow logDisplayState logLine' }
 const mainJs = (await build({
   entryPoints: [join(REPO, 'src/main/index.ts')],

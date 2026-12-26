@@ -95,7 +95,7 @@ export function useSequencePlayer(engine: Engine | null) {
     // A clock counts only when the BPM mode follows it; Pro DJ Link names the song in any mode.
     const bpm = a?.getBpmMode()
     const signal = !a || a.isRunning || (bpm === 'midi' && a.hasMidiClock())
-      || (seq.mode === 'track' ? a.hasProLink() : bpm === 'manual' || bpm === 'tap' || (bpm === 'prodjlink' && a.hasProLink()))
+      || (seq.mode === 'track' ? a.hasProLink() : bpm === 'manual' || bpm === 'tap' || ((bpm === 'prodjlink' || bpm === 'stagelinq') && a.hasProLink()))
     if ((seq.mode === 'beats' || seq.mode === 'track') && !signal) {
       pushToast("Audio fermo: la scaletta non avanzerà finché non riparte. Usa N per forzare", 'seq-noaudio', undefined, 'err')
     }

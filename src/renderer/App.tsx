@@ -1963,19 +1963,18 @@ export function App() {
     return window.api.onRemoteCommand(dispatchCmd)
   }, [engine, dispatchCmd])
 
-  // Pro DJ Link beats → the analyzer's clock (main only listens while the mode is on)
+  // Pro DJ Link and StagelinQ beats → the analyzer's clock (main only listens while the mode is on)
   useEffect(() => {
     if (!engine) return
-    const offBeat = window.api.onProLinkBeat(b => engine.audioAnalyzer.proLink.onBeat(b, performance.now()))
+    const offBeat = window.api.onProLinkBeat(b => engine.audioAnalyzer.proLink.onBeat(b, performance.now() - (b.lateMs ?? 0)))
     const offDevices = window.api.onProLinkDevices(d => engine.audioAnalyzer.proLink.setDevices(d))
-    const offTrack = window.api.onProLinkTrack(t => engine.noteProLinkTrack(t.trackId))
+    const offTrack = window.api.onProLinkTrack(t => { engine.audioAnalyzer.proLink.setTrack(t); engine.noteProLinkTrack(t.trackId) })
     return () => { offBeat(); offDevices(); offTrack() }
   }, [engine])
 
   // main gave up on a port, said once: here and not only in AudioPanel, which Live does not mount.
   // Apart from the effect above: AudioPanel can turn the listener on before the engine is there.
-  useEffect(() => window.api.onProLinkError(m => pushToast(
-    `Pro DJ Link non parte (${m}). Chiudi l'altro programma che usa la rete dei CDJ e riseleziona il modo.`, 'prolink-error', undefined, 'err')), [])
+  useEffect(() => window.api.onProLinkError(m => pushToast(m, 'prolink-error', undefined, 'err')), [])
 
   // Strumenti menu: closes on Esc and on a click outside (the GIF menu never did)
   const [toolsOpen, setToolsOpen] = useState(false)

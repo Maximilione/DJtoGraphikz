@@ -131,6 +131,7 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
     apply()
     // Live does not mount AudioPanel, whose effect was the only one to start the listener in main
     window.api?.setProLink?.(s.bpmMode === 'prodjlink')
+    window.api?.setStagelinq?.(s.bpmMode === 'stagelinq')
     let stale = false
     let timer = 0
     // Not before the restore is done: an analyser still stopped would save running: false

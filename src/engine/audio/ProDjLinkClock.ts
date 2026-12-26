@@ -6,6 +6,8 @@
  * into the same `ClockState` the MIDI clock produces, so `AudioAnalyzer`
  * treats both the same way: an exact grid that owns tempo and phase outright.
  *
+ * Denon players (`src/main/stagelinq.ts`) send the same messages and use it as is.
+ *
  * Pure — messages and timestamps in, tempo and phase out — so
  * `scripts/check-prodjlink.mjs` can drive it with a synthetic deck.
  *
@@ -23,7 +25,6 @@ export interface LinkBeatMsg {
   name: string
   /** Effective BPM: track grid × pitch. */
   bpm: number
-  pitch: number
   beatInBar: number
   /** Undefined until a status packet from this deck has been seen. */
   master?: boolean
@@ -45,6 +46,8 @@ export class ProDjLinkClock {
   private beatInBar = 1
   private pendingBeat = false
   private everSeen = false
+  /** "Titolo — Artista" of the last track the followed deck played, '' until main has read it. */
+  trackLabel = ''
   /** Decks announced on the network, number → name. Fed by main's announcements and by beats. */
   readonly devices = new Map<number, string>()
 
@@ -71,6 +74,10 @@ export class ProDjLinkClock {
     for (const d of list) this.devices.set(d.device, d.name)
   }
 
+  setTrack(t: { title?: string; artist?: string }): void {
+    this.trackLabel = [t.title, t.artist].filter(Boolean).join(' — ')
+  }
+
   /** Forget everything — the user switched the mode off. */
   reset(): void {
     this.source = 0
@@ -81,6 +88,7 @@ export class ProDjLinkClock {
     this.beatInBar = 1
     this.pendingBeat = false
     this.everSeen = false
+    this.trackLabel = ''
     this.devices.clear()
   }
 

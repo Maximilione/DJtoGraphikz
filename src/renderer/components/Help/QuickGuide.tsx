@@ -63,7 +63,7 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
           <b>Solo portatile</b>: usa il microfono, oppure carica un brano di prova dal pannello Audio.
         </p>
         <p style={pStyle}>
-          <b>CDJ con Pro DJ Link</b>: dalla rete arriva solo il tempo. Per far reagire i visual serve comunque il suono, dal mixer.
+          <b>CDJ con Pro DJ Link o Denon con StagelinQ</b>: dalla rete arrivano solo tempo e titolo del brano. Per far reagire i visual serve comunque il suono, dal mixer.
         </p>
 
         <h3 style={h3Style}>Look Bank</h3>

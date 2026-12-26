@@ -28,6 +28,7 @@
     "check:beat": "node scripts/check-beat.mjs",
     "check:midiclock": "node scripts/check-midiclock.mjs",
     "check:prodjlink": "node scripts/check-prodjlink.mjs",
+    "check:stagelinq": "node scripts/check-stagelinq.mjs",
     "check:dryrun": "python3 scripts/check-dryrun.py",
     "check:gamepad": "node scripts/check-gamepad.mjs",
     "check:gif": "node scripts/check-gif.mjs",

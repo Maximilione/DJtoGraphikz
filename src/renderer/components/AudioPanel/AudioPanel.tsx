@@ -37,6 +37,7 @@ const BPM_MODES: { id: BpmMode; label: string; hint: string }[] = [
   { id: 'manual', label: 'Manuale', hint: 'Imposta il BPM a mano' },
   { id: 'midi', label: 'MIDI', hint: 'Prende tempo e posizione nella battuta dal MIDI clock del mixer o del lettore — esatti, non stimati' },
   { id: 'prodjlink', label: 'Pro DJ Link', hint: 'Tempo e battuta dal lettore master Pioneer via rete (UDP 50000–50002): serve il computer collegato allo switch dei CDJ' },
+  { id: 'stagelinq', label: 'StagelinQ', hint: 'Tempo e battuta dal deck master Denon (Engine OS) via rete (UDP 51337): serve il computer sulla stessa rete dei lettori' },
 ]
 
 /** 93.4 → "1:33". A transport with a raw seconds count is not a transport. */
@@ -94,7 +95,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro', onDemo }: Audio
   const saved = savedRef.current
   /** live = ticking right now; seen = a clock arrived at some point this session */
   const [clock, setClock] = useState({ live: false, seen: false })
-  const [link, setLink] = useState({ live: false, source: '', decks: '' })
+  const [link, setLink] = useState({ live: false, source: '', decks: '', track: '' })
   const [lastChange, setLastChange] = useState<TrackChangeEvent | null>(engine?.getLastTrackChange() ?? null)
   const [, tick] = useState(0)
   useEffect(() => {
@@ -117,15 +118,15 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro', onDemo }: Audio
   const [error, setError] = useState<string | null>(null)
   const [bpmMode, setBpmMode] = useState<BpmMode>(saved.bpmMode ?? 'auto')
 
-  // The network listener in main exists only while this mode is selected:
+  // The network listener in main exists only while its mode is selected:
   // nothing binds UDP ports for a feature the user never turned on.
   useEffect(() => {
-    const on = bpmMode === 'prodjlink'
-    window.api.setProLink(on)
-    if (!on) engine?.audioAnalyzer.proLink.reset()
+    window.api.setProLink(bpmMode === 'prodjlink')
+    window.api.setStagelinq(bpmMode === 'stagelinq')
+    if (bpmMode !== 'prodjlink' && bpmMode !== 'stagelinq') engine?.audioAnalyzer.proLink.reset()
   }, [bpmMode, engine])
   // main gave up on a port (taken, refused): the mode is selected but nothing listens
-  useEffect(() => window.api.onProLinkError(m => setError(`Pro DJ Link non parte (${m}). Chiudi l'altro programma che usa la rete dei CDJ e riseleziona il modo.`)), [])
+  useEffect(() => window.api.onProLinkError(setError), [])
   const [manualBpm, setManualBpm] = useState(saved.manualBpm ?? 128)
   const [displayBpm, setDisplayBpm] = useState(128)
   const [sensitivity, setSensitivity] = useState(saved.sensitivity ?? 0.5)
@@ -233,8 +234,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro', onDemo }: Audio
       const seen = engine.audioAnalyzer.sawMidiClock()
       setClock(c => (c.live === ck && c.seen === seen ? c : { live: ck, seen }))
       const pl = engine.audioAnalyzer.proLink
-      const lk = { live: engine.audioAnalyzer.hasProLink(), source: pl.sourceLabel, decks: [...pl.devices].map(([n, name]) => `${name} #${n}`).join(', ') }
-      setLink(l => (l.live === lk.live && l.source === lk.source && l.decks === lk.decks ? l : lk))
+      const lk = { live: engine.audioAnalyzer.hasProLink(), source: pl.sourceLabel, decks: [...pl.devices].map(([n, name]) => `${name} #${n}`).join(', '), track: pl.trackLabel }
+      setLink(l => (l.live === lk.live && l.source === lk.source && l.decks === lk.decks && l.track === lk.track ? l : lk))
       // The readout is normally refreshed by the spectrum draw, which only
       // runs while audio does. A MIDI clock works with no audio at all, so
       // the number has to be kept alive from here too.
@@ -321,8 +322,9 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro', onDemo }: Audio
   const handleBpmMode = useCallback((mode: BpmMode) => {
     if (!engine) return
     engine.audioAnalyzer.setBpmMode(mode)
+    if (mode !== bpmMode) engine.audioAnalyzer.proLink.reset()   // from one network to the other: nothing of the first stays
     setBpmMode(mode)
-  }, [engine])
+  }, [engine, bpmMode])
 
   const handleManualBpm = useCallback((val: number) => {
     if (!engine) return
@@ -731,16 +733,18 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro', onDemo }: Audio
                   : 'Nessun clock ricevuto: attiva l\'invio del MIDI clock sul mixer o sul lettore'}
             </div>
           )}
-          {bpmMode === 'prodjlink' && (
+          {(bpmMode === 'prodjlink' || bpmMode === 'stagelinq') && (
             <div className="u-hint" style={{ marginBottom: '4px' }}>
               {link.live
-                ? `Agganciato a ${link.source} — tempo e battuta arrivano dalla rete`
+                ? `Agganciato a ${link.source} — tempo e battuta arrivano dalla rete${link.track ? `. Brano: ${link.track}` : ''}`
                 : link.decks
                   ? `Lettori in rete: ${link.decks} — nessun beat (lettore fermo?)`
-                  : 'Nessun lettore visto: collega il computer allo switch dei CDJ, stessa rete dei lettori'}
+                  : bpmMode === 'stagelinq'
+                    ? 'Nessun lettore visto: collega il computer alla stessa rete dei lettori Denon'
+                    : 'Nessun lettore visto: collega il computer allo switch dei CDJ, stessa rete dei lettori'}
             </div>
           )}
-          <div className="u-hint" style={{ marginBottom: '4px' }} title="Quando il rilevatore ha sentito passare a un altro brano: dal lettore (Pro DJ Link) o dall'audio (tempo, tonalità, drop dopo una pausa)">
+          <div className="u-hint" style={{ marginBottom: '4px' }} title="Quando il rilevatore ha sentito passare a un altro brano: dal lettore (Pro DJ Link, StagelinQ) o dall'audio (tempo, tonalità, drop dopo una pausa)">
             Ultimo cambio canzone: {lastChange ? `${agoLabel(performance.now() - lastChange.at)} (${lastChange.reason})` : '—'}
           </div>
           {bpmMode !== 'midi' && clock.seen && (
