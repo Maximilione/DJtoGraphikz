@@ -283,7 +283,6 @@ export interface OverlayItem {
   _seq?: SequencePlayer
   _seqStart?: number
   _texture?: THREE.Texture
-  _canvas?: HTMLCanvasElement
   _isGif?: boolean
   _isVideo?: boolean
   _video?: HTMLVideoElement
@@ -843,6 +842,7 @@ export class Engine {
   private videoDeck: VideoDeck = { ...VIDEO_DECK_DEFAULT }
   private meshModel: { name: string; path: string } | null = null
   private meshLoading = ''
+  private meshShown: { name: string; path: string } | null = null   // the last model that loaded
   private imgbeatImages: { name: string; path: string }[] = []
   private imgbeatLoading = ''
   // one uniform pair shared by every imgbeat material: swapping .value reaches them all
@@ -1291,6 +1291,8 @@ export class Engine {
       // hold black. The output window freezes again by itself (see followFreeze).
       for (const chain of this.chains.values()) chain.frames = 0
       this.dropPostHistory()
+      for (const o of this.overlays) o._seq?.restore()
+      this.deckSeq?.restore()
       if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.freezeNotBefore = performance.now() + 2000; this.emitState() }
     })
 
@@ -2638,22 +2640,36 @@ export class Engine {
   getMeshModel() { return this.meshModel }
 
   /** Control window: choose the model (a library path) and tell the output */
-  setMeshModelFile(m: { name: string; path: string } | null) {
-    this.loadMeshModel(m)
+  setMeshModelFile(m: { name: string; path: string } | null): Promise<void> {
+    const loaded = this.loadMeshModel(m)
     this.emitState()
+    return loaded
   }
 
-  /** Both windows: read + parse the file; a bad file leaves the current model alone */
-  private loadMeshModel(m: { name: string; path: string } | null) {
+  /** Both windows: read + parse the file; a bad file leaves the current model alone and rejects */
+  private async loadMeshModel(m: { name: string; path: string } | null): Promise<void> {
     const path = m?.path ?? ''
     this.meshModel = m
     if (path === this.meshLoading) return
     this.meshLoading = path
-    if (!m) { setMeshModel(null); return }
-    window.api.readFile(m.path)
-      .then(buf => parseModel(buf instanceof ArrayBuffer ? buf : new Uint8Array(buf as any).buffer, m.name))
-      .then(model => { if (this.meshLoading === path) setMeshModel(model) })
-      .catch(err => console.error('[Engine] modello 3D illeggibile:', m.name, err))
+    if (m && path === this.meshShown?.path) return   // back from a file that did not load: still on screen
+    if (!m) { this.meshShown = null; setMeshModel(null); return }
+    if (!window.api) return   // OBS / browser page: no file access, the default solid stays
+    try {
+      const buf = await window.api.readFile(m.path)
+      const model = await parseModel(buf instanceof ArrayBuffer ? buf : new Uint8Array(buf as any).buffer, m.name)
+      if (this.meshLoading === path) { this.meshShown = m; setMeshModel(model) }
+    } catch (err) {
+      console.error('[Engine] modello 3D illeggibile:', m.name, err)
+      // back to the model still on screen, so the same file can be tried again. Not
+      // on an output: every snapshot naming the bad file would read it once more
+      if (!this.remote && this.meshLoading === path) {
+        this.meshModel = this.meshShown
+        this.meshLoading = this.meshShown?.path ?? ''
+        this.emitState()
+      }
+      throw err
+    }
   }
 
   // ---- pictures of the `imgbeat` effect ----
@@ -2704,6 +2720,13 @@ export class Engine {
       }
     })).then(all => {
       if (this.imgbeatLoading !== key) return
+      const bad = list.filter((_, i) => !all[i])
+      if (bad.length && !this.remote) {
+        this.imgbeatImages = list.filter((_, i) => all[i])
+        this.imgbeatLoading = this.imgbeatImages.map(i => i.path).join('|')
+        this.emitState()
+        this.onMediaError?.(bad.map(i => i.name).join(', '))
+      }
       // unreadable pictures are skipped: the readable ones fill consecutive cells
       const imgs = all.filter((i): i is HTMLImageElement => !!i)
       const old = u.tImgs.value as THREE.Texture | null
@@ -2722,10 +2745,9 @@ export class Engine {
         const s = Math.min(CELL / w, CELL / h)
         ctx.drawImage(img, (i % 4) * CELL + (CELL - w * s) / 2, Math.floor(i / 4) * CELL + (CELL - h * s) / 2, w * s, h * s)
       })
-      const tex = new THREE.CanvasTexture(canvas)
+      const tex = this.pictureTexture(ctx.getImageData(0, 0, canvas.width, canvas.height))
       tex.flipY = false
       tex.generateMipmaps = false
-      tex.minFilter = tex.magFilter = THREE.LinearFilter
       u.tImgs.value = tex
       u.uImgCount.value = imgs.length
       if (old && old !== this.whiteTexture) old.dispose()
@@ -3032,7 +3054,10 @@ export class Engine {
     if (state.blendMode && BLEND_MODES.includes(state.blendMode)) this.blendMode = state.blendMode
     if (typeof state.maskSoft === 'number') this.maskSoft = state.maskSoft
     if (state.videoDeck) this.videoDeck = clampClip({ ...VIDEO_DECK_DEFAULT, ...state.videoDeck, clip: 0, clipStartBeat: 0, bars: 0 })
-    if (state.meshModel !== undefined) this.loadMeshModel(state.meshModel)
+    if (state.meshModel !== undefined) {
+      const name = state.meshModel?.name ?? ''
+      this.loadMeshModel(state.meshModel).catch(() => this.onMediaError?.(name))
+    }
     if (state.imgbeatImages) this.loadImgbeat(state.imgbeatImages)
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.motionBlur === 'number') this.motionBlur = state.motionBlur
@@ -3167,7 +3192,7 @@ export class Engine {
     if (state.blendMode && BLEND_MODES.includes(state.blendMode)) this.blendMode = state.blendMode
     if (typeof state.maskSoft === 'number') this.maskSoft = state.maskSoft
     if (state.videoDeck) this.syncDeckVideo(state.videoDeck)
-    if (state.meshModel !== undefined) this.loadMeshModel(state.meshModel)
+    if (state.meshModel !== undefined) this.loadMeshModel(state.meshModel).catch(() => { /* logged there */ })
     if (state.imgbeatImages) this.loadImgbeat(state.imgbeatImages)
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.blackout === 'boolean') this.blackout = state.blackout
@@ -3251,12 +3276,23 @@ export class Engine {
 
   // ---- Overlay API ----
 
+  /**
+   * A picture drawn once. From its pixels and not from the canvas: a 2D canvas
+   * lives in the GPU process, and after a GPU crash three uploaded it again blank.
+   */
+  private pictureTexture(pixels: ImageData): THREE.Texture {
+    const texture = new THREE.Texture(pixels)
+    texture.minFilter = THREE.LinearFilter
+    texture.magFilter = THREE.LinearFilter
+    texture.needsUpdate = true
+    return texture
+  }
+
   async addOverlay(name: string, dataUrl: string, existingId?: string): Promise<OverlayItem> {
     const id = existingId || `overlay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const isGif = dataUrl.includes('image/gif')
 
-    const canvas = document.createElement('canvas')
-    let texture: THREE.CanvasTexture
+    let texture: THREE.Texture
     let gifFrames: GifFrame[] | undefined
     let aspect = 0
 
@@ -3264,19 +3300,8 @@ export class Engine {
       const decoder = new GifDecoder()
       await decoder.decode(dataUrl)
       gifFrames = decoder.frames
-      canvas.width = decoder.width
-      canvas.height = decoder.height
-      aspect = canvas.width / canvas.height
-
-      // Draw first frame
-      if (gifFrames.length > 0) {
-        const ctx = canvas.getContext('2d')!
-        ctx.putImageData(gifFrames[0].imageData, 0, 0)
-      }
-
-      texture = new THREE.CanvasTexture(canvas)
-      texture.minFilter = THREE.LinearFilter
-      texture.magFilter = THREE.LinearFilter
+      aspect = decoder.width / decoder.height
+      texture = this.pictureTexture(gifFrames[0].imageData)
     } else {
       const img = new Image()
       img.src = dataUrl
@@ -3287,16 +3312,22 @@ export class Engine {
       // 4096 covers a full-screen 4K output. A 48 MP photo cost ~200 MB of canvas
       // plus as much of texture, per window; past the canvas limit nothing was drawn.
       const nw = img.naturalWidth, nh = img.naturalHeight
-      const s = Math.min(1, 4096 / Math.max(nw, nh))
-      canvas.width = nw && Math.max(1, Math.round(nw * s))
-      canvas.height = nh && Math.max(1, Math.round(nh * s))
+      if (!nw || !nh) throw new Error('immagine senza dimensioni: ' + name)
+      const side = Math.max(nw, nh)
+      // an SVG is drawn large whatever size it declares: 150 px stretched over the wall were a blur
+      const s = Math.min(dataUrl.startsWith('data:image/svg+xml') ? Math.max(1, 2048 / side) : 1, 4096 / side)
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(nw * s))
+      canvas.height = Math.max(1, Math.round(nh * s))
       aspect = nw / nh
       const ctx = canvas.getContext('2d')!
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-      texture = new THREE.CanvasTexture(canvas)
-      texture.minFilter = THREE.LinearFilter
-      texture.magFilter = THREE.LinearFilter
+      texture = this.pictureTexture(ctx.getImageData(0, 0, canvas.width, canvas.height))
+      canvas.width = 0   // up to 64 MB, not needed any more
+      // drawn at 0.3 of the screen a big logo skips most of its texels: thin strokes broke up
+      texture.minFilter = THREE.LinearMipmapLinearFilter
     }
+    texture.premultiplyAlpha = true
 
     const overlay: OverlayItem = {
       id,
@@ -3311,7 +3342,6 @@ export class Engine {
       displace: 0,
       _aspect: aspect,
       _texture: texture,
-      _canvas: canvas,
       _isGif: isGif,
       _gifFrames: gifFrames,
       _gifFrameIndex: 0,
@@ -3351,7 +3381,11 @@ export class Engine {
 
     if (source.kind === 'webcam') {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: source.deviceId ? { deviceId: { exact: source.deviceId } } : true,
+        // without a size Chromium opens 640x480; frameRate because some cameras do 1080p at 5 fps only
+        video: {
+          width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 },
+          ...(source.deviceId && { deviceId: { exact: source.deviceId } }),
+        },
         audio: false,
       })
       video.srcObject = stream
@@ -3374,6 +3408,7 @@ export class Engine {
     const texture = new THREE.VideoTexture(video)
     texture.minFilter = THREE.LinearFilter
     texture.magFilter = THREE.LinearFilter
+    texture.premultiplyAlpha = true
 
     const overlay: OverlayItem = {
       id, name, dataUrl: '',
@@ -3433,6 +3468,7 @@ export class Engine {
     const id = existingId || `overlay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
     const seq = new SequencePlayer(source.paths)
     try { await seq.ready() } catch (err) { seq.dispose(); throw err }
+    seq.texture!.premultiplyAlpha = true   // here, not in the player: deck B draws its own as it is
 
     const overlay: OverlayItem = {
       id, name, dataUrl: '',
@@ -3477,18 +3513,22 @@ export class Engine {
     ctx.font = font
     ctx.letterSpacing = letterSpacing
     const pad = Math.round(size * 0.25)
-    canvas.width = Math.max(2, Math.ceil(ctx.measureText(text).width) + pad * 2)
-    canvas.height = Math.ceil(size * 1.4)
+    const w = Math.max(2, Math.ceil(ctx.measureText(text).width) + pad * 2)
+    const h = Math.ceil(size * 1.4)
+    // a very long sentence is drawn smaller: past the GPU limit the upload fails and nothing shows
+    const fit = Math.min(1, this.renderer.capabilities.maxTextureSize / w)
+    canvas.width = Math.floor(w * fit)
+    canvas.height = Math.ceil(h * fit)
     // resizing the canvas resets the context state
+    ctx.scale(fit, fit)
     ctx.font = font
     ctx.letterSpacing = letterSpacing
     ctx.fillStyle = color
     ctx.textBaseline = 'middle'
-    ctx.fillText(text, pad, canvas.height / 2)
+    ctx.fillText(text, pad, h / 2)
 
-    const texture = new THREE.CanvasTexture(canvas)
-    texture.minFilter = THREE.LinearFilter
-    texture.magFilter = THREE.LinearFilter
+    const texture = this.pictureTexture(ctx.getImageData(0, 0, canvas.width, canvas.height))
+    texture.premultiplyAlpha = true
 
     const source = { kind: 'text' as const, text, font: opts?.font, color, size }
     const overlay: OverlayItem = {
@@ -3496,9 +3536,8 @@ export class Engine {
       opacity: 1.0, scale: 0.3, offsetX: 0, offsetY: 0,
       visible: true, gifSync: 'free', displace: 0,
       source,
-      _aspect: canvas.width / canvas.height,
+      _aspect: w / h,
       _texture: texture,
-      _canvas: canvas,
     }
     this.overlays.push(overlay)
 
@@ -3530,10 +3569,10 @@ export class Engine {
     overlay._seq?.dispose()
     overlay._texture?.dispose()
     // the add* methods hand the OverlayItem to the caller, who may keep it:
-    // drop the decoded GIF frames (tens of MB) and the canvas now, not when
+    // drop the pixels and the decoded GIF frames (tens of MB) now, not when
     // the last reference goes
     overlay._gifFrames = undefined
-    if (overlay._canvas) { overlay._canvas.width = 0; overlay._canvas.height = 0 }
+    overlay._texture = undefined
   }
 
   removeOverlay(id: string) {
@@ -3807,6 +3846,8 @@ export class Engine {
    * One report per path until the clip list changes.
    */
   public onDeckClipError: ((path: string) => void) | null = null
+  /** A mesh model of the saved session, or a picture of `imgbeat`, that cannot be read. App sets this. */
+  public onMediaError: ((name: string) => void) | null = null
   private deckClipErrors = new Set<string>()
   private reportDeckClipError(path: string, err: unknown) {
     console.error('[Engine] clip del deck illeggibile:', path, err)
@@ -4359,7 +4400,7 @@ export class Engine {
       for (const overlay of this.overlays) {
         if (!overlay.visible || !overlay._texture) continue
         // Advance GIF frames based on sync mode
-        if (overlay._isGif && overlay._gifFrames && overlay._gifFrames.length > 1 && overlay._canvas) {
+        if (overlay._isGif && overlay._gifFrames && overlay._gifFrames.length > 1) {
           const now = performance.now()
           const n = overlay._gifFrames.length
           const shown = overlay._gifFrameIndex || 0
@@ -4385,9 +4426,8 @@ export class Engine {
 
           if (next !== shown) {
             overlay._gifFrameIndex = next
-            const ctx2d = overlay._canvas.getContext('2d')!
-            ctx2d.putImageData(overlay._gifFrames[next].imageData, 0, 0)
-            overlay._texture!.needsUpdate = true
+            overlay._texture.image = overlay._gifFrames[next].imageData
+            overlay._texture.needsUpdate = true
           }
         }
 

@@ -98,6 +98,20 @@ await check('una GIF troncata prima del primo frame e\' un errore, non un overla
   await assert.rejects(new GifDecoder().decode('data:image/gif;base64,' + Buffer.from(empty).toString('base64')), /GIF senza frame leggibili/)
 })
 
+await check('ritardo di 1 cs: 100 ms come nei browser, da 2 cs in su resta quello dichiarato', async () => {
+  const ctx = { putImageData() {}, drawImage() {}, clearRect() {}, getImageData: () => ({}) }
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
+  globalThis.ImageData = class {}
+  for (const [cs, ms] of [[1, 100], [2, 20], [7, 70]]) {
+    const d = new GifDecoder()
+    // the encoder writes 2 cs at least: the delay is patched in the graphic control extension
+    const g = Buffer.from(await encodeGif([mk(0), mk(1)], { width: W, height: H, delayCs: 200 }))
+    for (let i = 0; (i = g.indexOf('21f904', i, 'hex')) >= 0; i += 8) g.writeUInt16LE(cs, i + 4)
+    await d.decode('data:image/gif;base64,' + g.toString('base64'))
+    assert.deepEqual(d.frames.map(f => f.delay), [ms, ms], cs + ' cs')
+  }
+})
+
 // The decoder yields, so messages reach the output window in the middle of a
 // decode. The real output-main, with an Engine whose images land on command.
 const om = await build({
@@ -117,6 +131,7 @@ globalThis.FakeEngine = class {
   addOverlay(_n, _d, id) { return slow(id) }
   addVideoOverlay(_n, _s, id) { return slow(id) }
   addTextOverlay(_t, _s, id) { return put(id) }
+  getOverlays() { return list }
   updateOverlay(id, u) { const o = list.find(x => x.id === id); if (o) Object.assign(o, u) }
   removeOverlay(id) { const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1) }
 }
@@ -171,4 +186,13 @@ await check('uscita: tolta o sostituita durante la decodifica, un file rotto, un
   assert.equal(ids(), 'c,d,e')
   add('cam', 'webcam'); add('f', 'text'); await settle()
   assert.equal(ids(), 'c,d,e,f', 'la webcam che si apre piano non ferma le altre')
+})
+
+await check('uscita: un video lento resta sotto il logo e il testo aggiunti dopo', async () => {
+  list.length = 0
+  add('clip', 'video'); add('logo'); add('scritta', 'text'); await settle()
+  land.logo(); await settle()
+  assert.equal(ids(), 'logo,scritta')
+  land.clip(); await settle()
+  assert.equal(ids(), 'clip,logo,scritta')
 })

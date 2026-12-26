@@ -157,7 +157,8 @@ function feedReconnected() {
 
 // The order of the adds is the z-order of the console, and an image or a GIF
 // lands only once decoded: whatever is added meanwhile waits for it. Videos and
-// webcams wait too but are not waited for, a camera can take seconds to open.
+// webcams wait too but are not waited for, a camera can take seconds to open:
+// they land on top and are moved to their place in `live`.
 let decoding: Promise<unknown> = Promise.resolve()
 
 api.onOverlayAdd((data: any) => {
@@ -185,6 +186,10 @@ api.onOverlayAdd((data: any) => {
       engine.removeOverlay(overlay.id)
       if (!live.has(data.id)) return
       data = live.get(data.id)
+    }
+    if (hasId) {
+      const order = [...live.keys()]
+      engine.getOverlays().sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
     }
     engine.updateOverlay(overlay.id, {
       opacity: data.opacity, scale: data.scale,

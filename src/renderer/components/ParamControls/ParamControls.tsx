@@ -98,7 +98,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
               if (!f) return
               try {
                 const saved = await window.api.librarySaveCopy(f.name, f.path)
-                engine.setMeshModelFile({ name: saved.name, path: saved.path })
+                await engine.setMeshModelFile({ name: saved.name, path: saved.path })
                 force()
               } catch (err) {
                 console.error('[Mesh] import fallito:', err)

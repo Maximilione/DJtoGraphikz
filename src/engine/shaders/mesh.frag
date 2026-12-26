@@ -14,6 +14,7 @@ varying vec3 vP;
 uniform float uBeat;
 uniform float uBassHit;
 uniform float dissolve;
+uniform float uTwoSided;
 
 varying float vSeed;
 varying vec3 vO;
@@ -53,6 +54,7 @@ void main() {
 #elif LOOK == 3
   // hologram: fresnel shell, scanlines running up the body, a dim floor of light
   vec3 n = normalize(vN);
+  if (uTwoSided > 0.5 && n.z < 0.0) n = -n;   // back of a two-sided face
   float f1 = 1.0 - clamp(n.z, 0.0, 1.0);
   float fres = f1 * f1;
   float scan = 0.55 + 0.45 * sin(vP.y * 110.0 - uTime * 3.0);
@@ -87,6 +89,7 @@ void main() {
   }
 #endif
   vec3 n = normalize(vN);
+  if (uTwoSided > 0.5 && n.z < 0.0) n = -n;   // back of a two-sided face
   vec3 v = vec3(0.0, 0.0, 1.0);
   vec3 r = reflect(-v, n);
   float f1 = 1.0 - clamp(dot(n, v), 0.0, 1.0);

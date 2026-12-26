@@ -122,7 +122,7 @@ export class GifDecoder {
       }
       this.frames.push({
         imageData: outCtx.getImageData(0, 0, this.width, this.height),
-        delay: frame.delay || 100,
+        delay: frame.delay > 10 ? frame.delay : 100,   // up to 10 ms counts as undeclared, as in every browser
       })
       prevDisposal = frame.disposalType
       prevDims = frame.dims

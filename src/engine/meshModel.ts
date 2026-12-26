@@ -15,6 +15,8 @@ export interface MeshModel {
   geometry: THREE.BufferGeometry
   /** a PLY scan with no faces: only the points look has anything to draw */
   pointsOnly: boolean
+  /** a good part of the triangles also exists with the opposite winding (SketchUp, CAD): the back needs its normal turned */
+  twoSided?: boolean
   /** edge list for the wire look, built once per model (edge hashing a 200k-vertex mesh is 100+ ms on the main thread) and shared by every instance */
   wire?: THREE.BufferGeometry
 }
@@ -37,7 +39,7 @@ function cluster(pos: Float32Array, res: number): { positions: Float32Array; ind
   const map = new Uint32Array(pos.length / 3)
   // typed, sized up front: there are at most as many cells as vertices, and a
   // growing number[] over a multi-million-vertex soup reallocates its way to
-  // 2-3x the peak memory — this runs 3-6 times per import
+  // 2-3x the peak memory — this runs up to 6 times per import
   const sums = new Float64Array(map.length * 4)
   for (let v = 0; v < map.length; v++) {
     const x = Math.round((pos[v * 3] - minX) * k), y = Math.round((pos[v * 3 + 1] - minY) * k), z = Math.round((pos[v * 3 + 2] - minZ) * k)
@@ -60,6 +62,17 @@ function cluster(pos: Float32Array, res: number): { positions: Float32Array; ind
 
 /** Triangle soup (3 positions per triangle, world space) → centred, unit-radius, indexed, ≤ MESH_MAX_VERTS */
 function finalize(soup: Float32Array, pointsOnly: boolean): MeshModel {
+  // one NaN (the unmeasured points of an organised scan) would make the centre, and so every vertex, NaN
+  const n = pointsOnly ? 3 : 9
+  let kept = 0
+  for (let i = 0; i + n <= soup.length; i += n) {
+    let ok = true
+    for (let j = 0; j < n; j++) if (!Number.isFinite(soup[i + j])) { ok = false; break }
+    if (!ok) continue
+    if (kept !== i) soup.copyWithin(kept, i, i + n)
+    kept += n
+  }
+  soup = soup.subarray(0, kept)
   let positions: Float32Array, index: Uint32Array | null = null
   if (pointsOnly) {
     positions = soup
@@ -73,8 +86,11 @@ function finalize(soup: Float32Array, pointsOnly: boolean): MeshModel {
   } else {
     let res = 2048
     let r = cluster(soup, res)
-    // each step of 0.8 in res is ~0.64x the vertices of a surface
-    while (r.positions.length / 3 > MESH_MAX_VERTS && res > 16) { res = Math.floor(res * 0.8); r = cluster(soup, res) }
+    // the vertices of a surface grow as res^2: jump to the estimate, by 0.8 at least
+    while (r.positions.length / 3 > MESH_MAX_VERTS && res > 16) {
+      res = Math.max(16, Math.floor(res * Math.min(0.8, Math.sqrt(MESH_MAX_VERTS / (r.positions.length / 3)))))
+      r = cluster(soup, res)
+    }
     positions = r.positions
     index = r.index
   }
@@ -93,12 +109,33 @@ function finalize(soup: Float32Array, pointsOnly: boolean): MeshModel {
   for (let i = 0; i < positions.length; i++) positions[i] *= s
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  let twoSided = false
   if (index) {
-    geometry.setIndex(new THREE.BufferAttribute(index, 1))
+    // a triangle and its reverse add up to a zero normal, i.e. rounding noise: the
+    // normals come from one of the two, both are drawn
+    const front = withoutReversed(index, positions.length / 3)
+    twoSided = index.length - front.length > index.length / 4
+    geometry.setIndex(new THREE.BufferAttribute(front, 1))
     geometry.computeVertexNormals()
+    geometry.setIndex(new THREE.BufferAttribute(index, 1))
   }
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.5)
-  return { geometry, pointsOnly }
+  return { geometry, pointsOnly, twoSided }
+}
+
+/** The index without the triangles whose reverse came earlier (`n` vertices, at most MESH_MAX_VERTS: the keys stay exact) */
+function withoutReversed(index: Uint32Array, n: number): Uint32Array {
+  const seen = new Set<number>()
+  const out = new Uint32Array(index.length)
+  let o = 0
+  for (let t = 0; t < index.length; t += 3) {
+    let a = index[t], b = index[t + 1], c = index[t + 2]
+    while (a > b || a > c) [a, b, c] = [b, c, a]   // smallest first, same winding
+    if (seen.has((a * n + c) * n + b)) continue
+    seen.add((a * n + b) * n + c)
+    out[o++] = a; out[o++] = b; out[o++] = c
+  }
+  return out.slice(0, o)
 }
 
 /** Append the world-space triangles of every mesh under `root` to `out` */
@@ -164,6 +201,7 @@ function fill(group: THREE.Group, model: MeshModel) {
   wire.geometry = model.geometry.getIndex() ? (model.wire ??= new THREE.WireframeGeometry(model.geometry)) : new THREE.BufferGeometry()
   for (const g of old) if (g !== model.geometry && g !== model.wire) g.dispose()
   group.userData.uniforms.uPointsOnly.value = model.pointsOnly ? 1 : 0
+  group.userData.uniforms.uTwoSided.value = model.twoSided ? 1 : 0
 }
 
 /** Swap the model in every live mesh effect; null restores the default */
@@ -176,6 +214,7 @@ export function setMeshModel(model: MeshModel | null) {
 export function buildMesh(uniforms: Record<string, THREE.IUniform>) {
   current ??= defaultModel()
   uniforms.uPointsOnly = { value: current.pointsOnly ? 1 : 0 }
+  uniforms.uTwoSided = { value: current.twoSided ? 1 : 0 }
   const mk = (look: number) => new THREE.ShaderMaterial({
     vertexShader: meshVert, fragmentShader: meshFrag, uniforms, defines: { LOOK: look },
     // neon, dust and hologram glow additively; the metals (2, 4) are opaque and need the depth buffer
