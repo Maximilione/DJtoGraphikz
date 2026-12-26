@@ -58,17 +58,19 @@ void main() {
     c = mix(c, min(c, vec3(0.96)), uPresence);
   }
 
-  // Vignette
-  vec2 d = uv - 0.5;
+  // Vignette, on the composition: two walls side by side had a dark band on the seam
+  vec2 d = uSrcOff + uv * uSrcScale - 0.5;
   float vig = 1.0 - dot(d, d) * uVignette * 2.0;
   c *= max(vig, 0.0);
 
-  c *= uBrightness * uOutBright;
+  // cut to 1 before scaling and the output's ceiling last: exposure, contrast
+  // and gamma must not climb over it
+  c = clamp(c, 0.0, 1.0) * uBrightness;
 
   // gamma is 1 on every output but a trimmed LED wall: skip the three pow
   // (log2 + exp2 each) on every pixel of every frame when it is
-  c = max(c, vec3(0.0));
   if (uGamma != 1.0) c = pow(c, vec3(1.0 / uGamma));
+  c *= uOutBright;
 
   // the grade (vignette, exposure, presence, gamma) makes gradients finer than
   // 8 bit: dither them. Under half a step, so black stays exactly black and a
