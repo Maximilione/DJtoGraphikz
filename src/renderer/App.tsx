@@ -1962,10 +1962,10 @@ export function App() {
     return window.api.onRemoteCommand(dispatchCmd)
   }, [engine, dispatchCmd])
 
-  // Pro DJ Link beats → the analyzer's clock (main only listens while the mode is on)
+  // Pro DJ Link and StagelinQ beats → the analyzer's clock (main only listens while the mode is on)
   useEffect(() => {
     if (!engine) return
-    const offBeat = window.api.onProLinkBeat(b => engine.audioAnalyzer.proLink.onBeat(b, performance.now()))
+    const offBeat = window.api.onProLinkBeat(b => engine.audioAnalyzer.proLink.onBeat(b, performance.now() - (b.lateMs ?? 0)))
     const offDevices = window.api.onProLinkDevices(d => engine.audioAnalyzer.proLink.setDevices(d))
     const offTrack = window.api.onProLinkTrack(t => { engine.audioAnalyzer.proLink.setTrack(t); engine.noteProLinkTrack(t.trackId) })
     return () => { offBeat(); offDevices(); offTrack() }

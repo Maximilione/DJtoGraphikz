@@ -45,7 +45,7 @@ export interface TrackChangeEvent {
   /** ms on the same clock as the frames fed in */
   at: number
   source: 'prolink' | 'audio'
-  /** 'Pro DJ Link' | 'BPM 128 → 132' | 'tonalità Am → F#m' | 'drop dopo 24 s di pausa' */
+  /** 'Pro DJ Link' | 'StagelinQ' | 'BPM 128 → 132' | 'tonalità Am → F#m' | 'drop dopo 24 s di pausa' */
   reason: string
   trackId?: number
 }
@@ -176,7 +176,7 @@ export class TrackChangeDetector {
   }
 
   /** A status packet named this rekordbox id on the followed deck. 0 = nothing loaded. */
-  feedProLink(trackId: number, t: number): TrackChangeEvent | null {
+  feedProLink(trackId: number, t: number, reason = 'Pro DJ Link'): TrackChangeEvent | null {
     if (!trackId || trackId === this.lastTrackId) return null
     // The link joined with music already playing: this names the song on air, it does not change it.
     // refBpm alone misses it: picking Pro DJ Link as the tempo source has just zeroed it (resetTempo).
@@ -192,7 +192,7 @@ export class TrackChangeDetector {
     this.refKey = null
     this.candKey = null
     if (joined) return null
-    return (this.last = { at: t, source: 'prolink', reason: 'Pro DJ Link', trackId })
+    return (this.last = { at: t, source: 'prolink', reason, trackId })
   }
 
   private trackBpm(f: TrackChangeFrame): string | null {

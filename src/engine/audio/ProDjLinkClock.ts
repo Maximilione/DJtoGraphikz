@@ -6,6 +6,8 @@
  * into the same `ClockState` the MIDI clock produces, so `AudioAnalyzer`
  * treats both the same way: an exact grid that owns tempo and phase outright.
  *
+ * Denon players (`src/main/stagelinq.ts`) send the same messages and use it as is.
+ *
  * Pure — messages and timestamps in, tempo and phase out — so
  * `scripts/check-prodjlink.mjs` can drive it with a synthetic deck.
  *
@@ -23,7 +25,6 @@ export interface LinkBeatMsg {
   name: string
   /** Effective BPM: track grid × pitch. */
   bpm: number
-  pitch: number
   beatInBar: number
   /** Undefined until a status packet from this deck has been seen. */
   master?: boolean

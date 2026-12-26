@@ -167,7 +167,9 @@ const api = {
 
   // Pro DJ Link (CDJ tempo over the booth LAN) — off until the renderer asks
   setProLink: (on: boolean) => ipcRenderer.send('prolink:enable', on),
-  onProLinkBeat: (callback: (beat: { device: number; name: string; bpm: number; pitch: number; beatInBar: number; master?: boolean }) => void) => {
+  // Denon players (StagelinQ): same events as Pro DJ Link below
+  setStagelinq: (on: boolean) => ipcRenderer.send('stagelinq:enable', on),
+  onProLinkBeat: (callback: (beat: { device: number; name: string; bpm: number; beatInBar: number; master?: boolean; lateMs?: number }) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, beat: any) => callback(beat)
     ipcRenderer.on('prolink:beat', handler)
     return () => { ipcRenderer.removeListener('prolink:beat', handler) }

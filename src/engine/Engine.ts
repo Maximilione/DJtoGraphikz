@@ -1169,9 +1169,9 @@ export class Engine {
   /** A playlist starts: a pause or a change from before it must not turn its first page. */
   resetTrackChange(): void { this.trackChange.reset() }
   notePhase(phase: Phase): void { this.phase = phase }
-  /** A Pro DJ Link status named this rekordbox id on the followed deck. */
+  /** The player on the network named this track (rekordbox id, or StagelinQ's own) on the followed deck. */
   noteProLinkTrack(trackId: number): void {
-    const ev = this.trackChange.feedProLink(trackId, performance.now())
+    const ev = this.trackChange.feedProLink(trackId, performance.now(), this.audioAnalyzer.getBpmMode() === 'stagelinq' ? 'StagelinQ' : undefined)
     if (ev) this.emitTrackChange(ev)
   }
   private emitTrackChange(ev: TrackChangeEvent): void {
