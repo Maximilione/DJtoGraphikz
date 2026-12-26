@@ -80,7 +80,8 @@ export function notifyDmxConfigChanged(): void {
   window.dispatchEvent(new Event(DMX_CONFIG_EVENT))
 }
 
-const ZERO_FRAME = new Uint8Array(64)
+/** Channels in one frame of the rig: from address 1 to the last fixture's last channel. */
+const rigSize = (c: DmxConfig) => Math.min(512, Math.max(2, c.baseChannel - 1 + c.fixtures * (c.hasDimmer ? 4 : 3)))
 
 /** Audio-reactive ArtNet DMX: palette colour on RGB PARs, energy on the dimmer. */
 export function useDmxOutput(engine: Engine | null): void {
@@ -113,7 +114,7 @@ export function useDmxOutput(engine: Engine | null): void {
       const level = Math.min(1, Math.max(strobe, dim))
 
       const chPerFixture = c.hasDimmer ? 4 : 3
-      const size = Math.min(512, Math.max(2, c.baseChannel - 1 + c.fixtures * chPerFixture))
+      const size = rigSize(c)
       if (values.length !== size) values = new Uint8Array(size)
       else values.fill(0)
       for (let f = 0; f < c.fixtures; f++) {
@@ -135,12 +136,24 @@ export function useDmxOutput(engine: Engine | null): void {
 
     // pixel map: the engine samples the master frame, this packs and sends it
     let pmKey = ''
+    let pmOn: { pm: PixelMapConfig; iface: string } | null = null   // what the panel is receiving now
     const applyPixelMap = () => {
       const pm = cfg.pixelMap
       const iface = cfg.iface
       const key = pm.enabled ? JSON.stringify(pm) + iface : ''
       if (key === pmKey) return
       pmKey = key
+      // off, moved or shrunk: LEDs that get no more frames hold the last one,
+      // so where they were listening gets one black frame first
+      if (pmOn) {
+        const was = pmOn.pm
+        if (!pm.enabled || iface !== pmOn.iface || pm.host !== was.host || pm.protocol !== was.protocol
+          || pm.universe !== was.universe || pm.cols * pm.rows < was.cols * was.rows) {
+          window.api?.sendPixelMap?.({ host: was.host, protocol: was.protocol, iface: pmOn.iface,
+            frames: packUniverses(new Uint8Array(was.cols * was.rows * 4), was) })
+        }
+      }
+      pmOn = pm.enabled ? { pm, iface } : null
       if (!pm.enabled) { engine.setPixelMap(null); engine.onPixelFrame = null; return }
       engine.setPixelMap({ cols: pm.cols, rows: pm.rows, fps: pm.fps })
       engine.onPixelFrame = (rgba) => {
@@ -151,12 +164,15 @@ export function useDmxOutput(engine: Engine | null): void {
 
     const onConfig = (e: Event) => {
       const next = (e as CustomEvent<DmxConfig | undefined>).detail ?? loadForSender()
-      // blackout on the on→off transition only: one zero frame so the lights
-      // don't stay stuck on. It used to go out at every mount too — with DMX
-      // off, opening the app or loading a venue blacked out whatever console
-      // shared the universe.
-      if (cfg.enabled && !next.enabled) {
-        window.api?.sendDmxFrame?.({ host: cfg.host, universe: cfg.universe, iface: cfg.iface, values: ZERO_FRAME })
+      // blackout when lights that were on stop being driven (off, another
+      // destination, a shorter rig): one zero frame so they don't stay stuck
+      // on, as long as the last one sent — no channel past the rig, that may be
+      // someone else's, and nothing if none was ever sent. It used to go out at
+      // every mount too — with DMX off, opening the app or loading a venue
+      // blacked out whatever console shared the universe.
+      if (cfg.enabled && (!next.enabled || next.host !== cfg.host || next.iface !== cfg.iface
+        || next.universe !== cfg.universe || rigSize(next) < values.length)) {
+        window.api?.sendDmxFrame?.({ host: cfg.host, universe: cfg.universe, iface: cfg.iface, values: new Uint8Array(values.length) })
       }
       cfg = next
       applyPixelMap()

@@ -122,4 +122,62 @@ check('ArtNet indirizza 15 bit: universo 40000 non esce come 7232, e il pannello
   assert.equal(sanitizePixelMap({ protocol: 'sacn', cols: 200, rows: 1, universe: 63999 }).universe, 63998)
 })
 
+// ---- the sender itself: the real hook, on a fake engine and a fake bridge ----
+const hook = await build({
+  entryPoints: [join(REPO, 'src/renderer/useDmxOutput.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral', logLevel: 'silent',
+  plugins: [{ name: 'stub', setup(b) {
+    b.onResolve({ filter: /^react(\/jsx-runtime)?$|Toasts\/Toasts$/ }, a => ({ path: a.path, namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const useEffect = fn => { fn() }, pushToast = () => {}' }))
+  } }],
+})
+const store = new Map(), bus = new EventTarget(), sent = []
+globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => { store.set(k, v) }, removeItem: k => { store.delete(k) } }
+globalThis.window = Object.assign(bus, { localStorage, api: { sendDmxFrame: f => sent.push(structuredClone(f)), sendPixelMap: f => sent.push(structuredClone(f)) } })
+const { useDmxOutput, saveDmxConfig, DMX_DEFAULTS } = await import('data:text/javascript;base64,' + Buffer.from(hook.outputFiles[0].text).toString('base64'))
+let tick
+useDmxOutput({
+  onAudioFrame: fn => { tick = () => fn(true); return () => {} }, getCurrentColors: () => ['#ffffff'],
+  getAudioLevels: () => ({ bass: 1, energy: 1, beatPulse: 1 }), setPixelMap() {}, onPixelFrame: null,
+})
+/** what one config change sends */
+const after = cfg => { sent.length = 0; saveDmxConfig(cfg); return sent.slice() }
+const dark = v => v.every(x => x === 0)
+const PAR = { ...DMX_DEFAULTS, enabled: true, baseChannel: 101, fixtures: 8 }
+
+check('PAR: spegnere azzera tutti i canali scritti, non i primi 64', () => {
+  assert.deepEqual(after({ ...PAR, enabled: false }), [])           // never lit: not our universe to clear
+  after(PAR); tick()
+  const lit = sent.at(-1)
+  assert.equal(lit.values.length, 132); assert.equal(lit.values[131], 255)
+  const [z, ...rest] = after({ ...PAR, enabled: false })
+  assert.equal(rest.length, 0); assert.equal(z.values.length, 132); assert.ok(dark(z.values))
+})
+
+check('PAR: cambiare universo, nodo o interfaccia, o accorciare il rig, spegne quelli di prima', () => {
+  for (const patch of [{ universe: 3 }, { host: '10.0.0.9' }, { iface: 'en7' }, { fixtures: 4 }, { hasDimmer: false }, { baseChannel: 1 }]) {
+    after(PAR); tick()
+    const [z, ...rest] = after({ ...PAR, ...patch })
+    assert.ok(z && rest.length === 0, JSON.stringify(patch))
+    assert.deepEqual([z.host, z.universe, z.iface, z.values.length, dark(z.values)], ['', 0, '', 132, true])
+  }
+  after(PAR); tick()
+  // a longer rig, or another source for the dimmer: the next frame covers it all, no dark flash
+  assert.deepEqual(after({ ...PAR, fixtures: 9 }), []); tick()
+  assert.deepEqual(after({ ...PAR, fixtures: 9, dimmerSource: 'full' }), [])
+  after({ ...PAR, enabled: false })
+})
+
+check('pixel map: spenta, spostata o rimpicciolita manda un frame nero a dove trasmetteva', () => {
+  const pm = { ...DMX_DEFAULTS.pixelMap, enabled: true, cols: 200, rows: 1, universe: 5, host: '10.0.0.7' }
+  const cfg = p => ({ ...DMX_DEFAULTS, pixelMap: { ...pm, ...p } })
+  for (const patch of [{ enabled: false }, { universe: 9 }, { host: '' }, { protocol: 'artnet' }, { cols: 100 }]) {
+    assert.deepEqual(after(cfg({})).filter(m => m.host === '10.0.0.7' && m.frames.some(f => !dark(f.values))), [])
+    const [z, ...rest] = after(cfg(patch))
+    assert.ok(z && rest.length === 0, JSON.stringify(patch))
+    assert.deepEqual([z.host, z.protocol, z.frames.map(f => f.universe), z.frames.every(f => dark(f.values))], ['10.0.0.7', 'sacn', [5, 6], true])
+  }
+  after(cfg({}))
+  assert.deepEqual(after(cfg({ fps: 50, snake: true })), [])
+})
+
 console.log(`\n${checks} controlli passati`)
