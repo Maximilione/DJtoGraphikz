@@ -347,9 +347,12 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
         ok(threw && eng.getMeshModel() === a && last.meshModel === a, 'modello illeggibile dato per caricato' + again)
       }
       ok(reads === 3, 'modello illeggibile: il secondo tentativo non rilegge il file, letture ' + reads)
+      out.applyRemoteState({ ...last, meshModel: a }); await sleep(50)
       reads = 0
       for (let i = 0; i < 3; i++) { out.applyRemoteState({ ...last, meshModel: b }); await sleep(20) }
       ok(reads === 1, 'uscita: modello illeggibile riletto a ogni stato, letture ' + reads)
+      out.applyRemoteState({ ...last, meshModel: a }); await sleep(20)
+      ok(reads === 1 && out.getMeshModel() === a, 'uscita: il modello gia\\' in onda riletto dopo uno illeggibile, letture ' + reads)
       eng.applySettings({ meshModel: b }); await sleep(50)
       ok(String(said) === 'b.obj' && eng.getMeshModel() === a, 'modello salvato illeggibile senza avviso: ' + said)
       said.length = 0

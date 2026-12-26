@@ -2506,6 +2506,7 @@ export class Engine {
     this.meshModel = m
     if (path === this.meshLoading) return
     this.meshLoading = path
+    if (m && path === this.meshShown?.path) return   // back from a file that did not load: still on screen
     if (!m) { this.meshShown = null; setMeshModel(null); return }
     if (!window.api) return   // OBS / browser page: no file access, the default solid stays
     try {
