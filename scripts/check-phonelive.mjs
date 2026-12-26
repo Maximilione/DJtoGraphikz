@@ -239,6 +239,21 @@ await check('catalogo nuovo a muro fermo: la pagina si ridipinge dall\'ultimo st
   assert.deepEqual(JSON.parse(JSON.stringify(painted[0].slice(1))), [2, false, ['shaders']], 'revisione gia\' presa: nessun giro a vuoto')
 })
 
+await check('AUTO VJ: se il comando non arriva torna com\'era, e il secondo tocco ripete ON', async () => {
+  const js = /\$\('autovj'\)\.addEventListener\('click', function\(\)\{[\s\S]*?\n  \}\)/.exec(PAGE)[0]
+  let click, lit = false, ok = false
+  const btn = { classList: { toggle: (_c, v) => { lit = v } }, addEventListener: (_t, f) => { click = f.bind(btn) } }
+  const sent = []
+  const ctx = vm.createContext({ $: () => btn, local: { autovj: false }, lastState: null, setOn: (_n, v) => { lit = v }, cmd: async c => { sent.push(c.value); return ok } })
+  vm.runInContext(js, ctx)
+  click(); assert.equal(lit, true); await sleep(5); assert.equal(lit, false)
+  ctx.lastState = { vj: { enabled: false } }; click(); await sleep(5); assert.equal(lit, false)
+  assert.deepEqual(sent, [true, true])
+  // landed, only the answer was lost: the app already said ON
+  click(); ctx.lastState = { vj: { enabled: true } }; await sleep(5); assert.equal(lit, true)
+  ctx.local.autovj = false; ok = true; ctx.lastState = null; click(); await sleep(5); assert.equal(lit, true)
+})
+
 await check('slider: il valore del rilascio non sorpassa quello ancora in volo', async () => {
   let inFlight = 0, most = 0, ok = true
   const got = []

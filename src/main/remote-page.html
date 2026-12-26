@@ -1674,11 +1674,18 @@ function wireStatic(){
   ;[1, 2, 4, 8, 16].forEach(function(n){ vb.appendChild(new Option(String(n), String(n))) })
   vb.addEventListener('change', function(){ cmd({ type: 'videoDeck', value: { barsPerClip: parseInt(vb.value, 10) } }) })
 
-  // autovj: optimistic toggle, next poll confirms from state.vj
+  // autovj: optimistic toggle, the next state confirms from state.vj. A send
+  // that failed goes back to what the app last said (it may have landed with
+  // the answer lost): a retap then repeats the intent instead of cancelling it
   $('autovj').addEventListener('click', function(){
     local.autovj = !local.autovj
     this.classList.toggle('on', local.autovj)
-    cmd({ type: 'autovj', value: local.autovj })
+    const want = local.autovj
+    cmd({ type: 'autovj', value: want }).then(function(ok){
+      if (ok !== false) return
+      local.autovj = lastState && lastState.vj ? !!lastState.vj.enabled : !want
+      setOn($('autovj'), local.autovj)
+    })
   })
 
   arm($('unpair'), 'TOCCA ANCORA PER SCOLLEGARE', logout)
