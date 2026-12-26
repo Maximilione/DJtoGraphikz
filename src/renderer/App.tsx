@@ -1370,8 +1370,14 @@ export function App() {
           toggleVJ(false)
           pickEffect(engine, effect)
           momentary.press(k, () => {
-            if (custom) engine.applyPreset(custom)
-            else engine.setEffect(before)
+            if (custom) {
+              // the look of now with the shader of before: posts and colours changed meanwhile stay
+              const now = engine.createPreset('ora')
+              const { customShader, customParams, customImageInputs, customImagePaths } = custom
+              const params = custom.effectParams?.__custom__
+              engine.applyPreset({ ...now, customShader, customParams, customImageInputs, customImagePaths,
+                effectParams: { ...now.effectParams, ...(params ? { __custom__: params } : {}) } })
+            } else engine.setEffect(before)
             if (vjWas) { toggleVJ(true); if (heldWas) toggleVJHold(true) }
           }, 'scene')
         }

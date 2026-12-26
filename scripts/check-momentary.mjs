@@ -5,7 +5,8 @@
  *
  *     node scripts/check-momentary.mjs
  */
-import { build } from 'esbuild'
+import { build, transform } from 'esbuild'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -203,6 +204,61 @@ check('releaseWhere rilascia solo il suo spazio dei nomi', () => {
   m.releaseWhere('pad:')
   assert.deepEqual(back.sort(), ['pad1', 'pad2'])
   assert.equal(m.isDown('midi:note:0:36'), true)
+})
+
+// App's own keydown and Auto VJ switch, cut out of App.tsx, over a fake engine.
+const app = readFileSync(join(REPO, 'src/renderer/App.tsx'), 'utf8')
+const cut = (from, to) => {
+  const a = app.indexOf(from), b = app.indexOf(to, a)
+  assert.ok(a > 0 && b > a, `non trovato in App.tsx: ${from}`)
+  return app.slice(a, b)
+}
+const appJs = (await transform(`function make() {
+  ${cut('const toggleVJ = useCallback(', '  // The genre is not saved')}
+  ${cut('const onKey = (e: KeyboardEvent) => {\n      if (shouldIgnoreHotkey', '    // Hold it and it is momentary; tap it')}
+  return { onKey, toggleVJ, toggleVJHold, onManual }
+}`, { loader: 'ts' })).code
+const rig = (scope = {}) => {
+  const m = new Momentary()
+  // chain: [id, amount][]; the rest is the part of a Preset that matters here
+  const s = { effect: 'plasma', customShader: undefined, params: {}, colors: 'rosso', chain: [], intensity: 0.2, push: 0.1 }
+  const at = id => s.chain.findIndex(p => p.id === id)
+  const engine = {
+    isUsingCustomShader: () => !!s.customShader, getCurrentEffect: () => s.effect,
+    setEffect: e => { s.effect = e; s.customShader = undefined },
+    createPreset: () => structuredClone({ effect: s.effect, customShader: s.customShader, effectParams: s.params, colors: s.colors, chain: s.chain }),
+    applyPreset: p => { s.colors = p.colors; s.chain = p.chain; s.params = p.effectParams; s.customShader = p.customShader; if (!p.customShader) s.effect = p.effect },
+    isPostActive: id => at(id) >= 0, getPostChain: () => s.chain.map(p => ({ ...p })), batch: f => f(),
+    // as Engine: off drops the entry, on appends it at 100%
+    togglePost: id => { at(id) >= 0 ? s.chain.splice(at(id), 1) : s.chain.push({ id, amount: 1 }) },
+    setPostAmount: (id, amount) => { s.chain[at(id)].amount = amount },
+    movePost: (id, d) => { const i = at(id), j = i + d; if (j < 0 || j >= s.chain.length) return; const [p] = s.chain.splice(i, 1); s.chain.splice(j, 0, p) },
+    getIntensity: () => s.intensity, setIntensity: v => { s.intensity = v },
+    getCamera: () => ({ push: s.push }), setCamera: c => { s.push = c.push },
+  }
+  const known = {
+    engine, engineRef: { current: engine }, momentary: m, downAs: new Map(), useCallback: f => f,
+    preDriveRef: { current: null }, idleBeforeRef: { current: null }, vjRef: { current: { isEnabled: () => false, isHeld: () => false, setEnabled() {}, setHeld() {}, getGenre() {}, getPhase() {} } },
+    HOTKEY_EFFECTS: ['a', 'b', 'tunnel'], HOTKEY_POSTS: { q: 'bloom', w: 'feedback' }, pickEffect: (e, id) => e.setEffect(id), window: {}, ...scope,
+  }
+  // `with` over a proxy: every other App identifier resolves to a no-op
+  const all = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : t[k] ?? (() => {}) })
+  const fns = new Function('scope', `with (scope) { ${appJs}\nreturn make() }`)(all)
+  const down = key => fns.onKey({ key, code: key, repeat: false, shiftKey: false })
+  const up = key => { now += HOLD_MS + 1; m.release(key) }
+  return { s, engine, m, down, up, ...fns }
+}
+
+check('1-0 tenuto sopra uno shader: torna lo shader, e restano post e colori cambiati intanto', () => {
+  const r = rig()
+  Object.assign(r.s, { customShader: 'isf', params: { __custom__: { a: 1 } } })
+  r.down('3')
+  assert.deepEqual([r.s.effect, r.s.customShader], ['tunnel', undefined])
+  r.s.chain.push({ id: 'mirror', amount: 1 }); r.s.colors = 'blu'; r.s.params = { tunnel: { b: 2 } }
+  r.up('3')
+  assert.equal(r.s.customShader, 'isf')
+  assert.deepEqual(r.s.params, { tunnel: { b: 2 }, __custom__: { a: 1 } })
+  assert.deepEqual([r.s.colors, r.s.chain], ['blu', [{ id: 'mirror', amount: 1 }]])
 })
 
 // The real hook, with a React that runs every effect once on given states
