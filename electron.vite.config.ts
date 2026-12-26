@@ -9,6 +9,8 @@ export default defineConfig({
     // Electron is pinned in package.json because of this: from 43.9 and 45.6.1 V8
     // hashes the source text and electron-vite 6.0.0's loader is refused at start
     // (cachedDataRejected, alex8088/electron-vite#940). Start the built app after every bump
+    // @babel/plugin-transform-arrow-functions in package.json is for bytecode too: Babel looks
+    // for it from the project root, where yarn does not hoist electron-vite's own copy
     // every library is a devDependency: Vite bundles them, and electron-builder
     // would copy `dependencies` into the asar a second time. A package that main
     // or preload must load from node_modules (a native one) goes in `dependencies`
