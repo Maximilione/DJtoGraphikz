@@ -341,8 +341,9 @@ const midiOut = await build({
 const { midi } = await import('data:text/javascript;base64,' + Buffer.from(midiOut.outputFiles[0].text).toString('base64'))
 const A = port('a'), B = port('b')
 const wall = { frozen: false }, sent = []
+let last
 const fake = { audioAnalyzer: { midiClock: new MidiClock() }, isFrozen: () => wall.frozen }
-await midi.start(fake, cmd => { sent.push(cmd.type); if (cmd.type === 'freeze') wall.frozen = cmd.value })
+await midi.start(fake, cmd => { sent.push(cmd.type); last = cmd.value; if (cmd.type === 'freeze') wall.frozen = cmd.value })
 const say = (p, timeStamp, ...bytes) => p.onmidimessage({ data: Uint8Array.from(bytes), timeStamp, target: p })
 /** Interleaved ticks from `trains` [port, bpm, offset in ticks], from t0 for `ms`. */
 const trains = (t0, ms, ...list) => {
@@ -389,6 +390,45 @@ check('la sorgente tace: resta il suo tempo, poi subentra l\'altra porta', () =>
   assert.equal(clk().read(t).positioned, false, 'la posizione era dell\'altra porta')
 })
 
+check('la sorgente tace: SPP e Continue dell\'altra porta danno la posizione', () => {
+  let t = 45e7
+  say(A, t, MIDI_START); t = trains(t, 1000, [A, 140, 0])
+  say(B, t + 100, MIDI_SONG_POSITION, 4, 0)      // A is still the source
+  assert.ok(Math.abs(clk().read(t + 100).bpm - 140) < 0.5)
+  t += 5000
+  say(B, t, MIDI_SONG_POSITION, 4, 0); say(B, t, MIDI_CONTINUE)
+  t = trains(t, 1000, [B, 120, 0])
+  const s = clk().read(t)
+  assert.ok(Math.abs(s.bpm - 120) < 0.5, `letto ${s.bpm}`)
+  assert.equal(s.positioned, true, 'posizione della nuova porta persa')
+})
+
+check('due porte speculari riprendono a meta\' brano: la posizione resta', () => {
+  let t = 46e7
+  const both = (...bytes) => { say(A, t, ...bytes); say(B, t, ...bytes) }
+  for (const [first, second] of [[A, B], [B, A]]) {
+    t += 1e6
+    both(MIDI_START); t = trains(t, 2000, [A, 140, 0], [B, 140, 0.1]); both(MIDI_STOP)
+    t += 5000
+    both(MIDI_SONG_POSITION, 4, 0); both(MIDI_CONTINUE)
+    t = trains(t, 1000, [first, 140, 0], [second, 140, 0.1])
+    const s = clk().read(t)
+    assert.equal(s.positioned, true, 'posizione persa alla ripresa')
+    assert.ok(Math.abs(s.barPhase - 0.833) < 0.02, `barPhase = ${s.barPhase}`)
+  }
+})
+
+check('un SPP isolato dell\'altra porta non toglie la sorgente ne\' invecchia', () => {
+  let t = 48e7
+  say(A, t, MIDI_START); t = trains(t, 1000, [A, 140, 0]) + 5000
+  say(B, t, MIDI_SONG_POSITION, 4, 0)
+  assert.ok(Math.abs(clk().read(t).bpm - 140) < 0.5, 'tempo di A azzerato')
+  say(A, t + 500, MIDI_START); t = trains(t + 500, 1000, [A, 140, 0], [B, 140, 0.5])
+  assert.equal(clk().read(t).positioned, true, 'lo Start di A non e\' passato')
+  t = trains(t + 1600, 1000, [B, 100, 0])        // B kept ticking since that position
+  assert.equal(clk().read(t).positioned, false, 'posizione vecchia data per buona')
+})
+
 check('la porta scollegata lascia subito il posto', () => {
   let t = 5e8
   say(A, t, MIDI_START); t = trains(t, 2000, [A, 140, 0])
@@ -415,7 +455,74 @@ check('porta staccata col pad premuto: FREEZE si rilascia, una volta sola', () =
     now += 500
     access.onstatechange(); assert.equal(wall.frozen, true, 'la porta gia\' staccata rilascia di nuovo')
     say(B, 3, 0xb0, 20, 0); assert.equal(wall.frozen, false)
-  } finally { performance.now = realNow }
+  } finally { performance.now = realNow; A.state = 'connected'; access.onstatechange() }
+})
+
+check('staccare una porta non rilascia il pad tenuto sull\'altra', () => {
+  const realNow = performance.now.bind(performance)
+  let now = 1000
+  performance.now = () => now
+  try {
+    say(A, 1, 0xb0, 20, 127); assert.equal(wall.frozen, true)
+    now += 500
+    B.state = 'disconnected'; access.onstatechange()
+    assert.equal(wall.frozen, true, 'stacco di B, rilasciato il pad di A')
+    say(A, 2, 0xb0, 20, 0); assert.equal(wall.frozen, false, 'il rilascio vero non fa nulla')
+  } finally { performance.now = realNow; B.state = 'connected'; access.onstatechange() }
+})
+
+// Faders go out on a timer: send what is pending now
+const fader = (p, ...bytes) => { last = undefined; say(p, 1, ...bytes); midi.flushFaders(); return last }
+const learn = (id, p, ...bytes) => { midi.learn(id); say(p, 1, ...bytes) }
+
+check('due controller sullo stesso CC: ognuno muove il suo comando', () => {
+  midi.setBinding('intensity', { kind: 'cc', ch: 0, num: 7 })   // saved before bindings had a port
+  assert.equal(fader(A, 0xb0, 7, 127), 1); assert.equal(fader(B, 0xb0, 7, 0), 0)
+  learn('crossfade', A, 0xb0, 7, 100)
+  assert.equal(midi.getBinding('intensity'), undefined, 'il binding senza porta vale ovunque: va spostato')
+  assert.equal(fader(A, 0xb0, 7, 127), 1)
+  assert.equal(fader(B, 0xb0, 7, 127), undefined, 'il CC 7 di B muove il crossfade imparato su A')
+  learn('master', B, 0xb0, 7, 100)
+  assert.equal(midi.getBinding('crossfade')?.port, 'a', 'il learn su B toglie il binding di A')
+  sent.length = 0; fader(A, 0xb0, 7, 127); fader(B, 0xb0, 7, 127)
+  assert.deepEqual(sent, ['crossfade', 'brightness'])
+})
+
+// Windows puts "2- " before the name when the device moves to another USB socket
+check('stesso controller in un\'altra presa USB: i comandi rispondono ancora', () => {
+  const nano = Object.assign(port('n1'), { name: 'nanoKONTROL2' }), moved = Object.assign(port('n2'), { name: '2- nanoKONTROL2' })
+  access.onstatechange()
+  learn('master', nano, 0xb0, 9, 100); assert.equal(fader(moved, 0xb0, 9, 127), 1)
+  learn('master', moved, 0xb0, 9, 100); assert.equal(fader(nano, 0xb0, 9, 127), 1)
+  assert.equal(fader(A, 0xb0, 9, 127), undefined, 'risponde anche un altro dispositivo')
+  ports.delete('n1'); ports.delete('n2')
+  midi.seenNames.delete(nano.name); midi.seenNames.delete(moved.name); access.onstatechange()
+})
+
+check('learn di un fader a 14 bit che parte da zero: prende il byte alto', () => {
+  midi.learn('motionblur')
+  say(A, 1000, 0xb0, 19, 0); say(A, 1001, 0xb0, 51, 40)
+  assert.equal(midi.getBinding('motionblur').num, 19)
+  // CC 32..63 on their own stay learnable: other port, or too long after
+  midi.learn('motionblur'); say(B, 2000, 0xb0, 19, 0); say(A, 2001, 0xb0, 51, 40)
+  assert.equal(midi.getBinding('motionblur').num, 51)
+  midi.learn('motionblur'); say(A, 3000, 0xb0, 20, 0); say(A, 3500, 0xb0, 52, 40)
+  assert.equal(midi.getBinding('motionblur').num, 52)
+})
+
+check('CC 64 e\' il centro esatto, gli estremi restano 0 e 1', () => {
+  midi.setBinding('cam:rotation', { kind: 'cc', ch: 0, num: 30 })
+  const rot = v => fader(A, 0xb0, 30, v).rotation
+  assert.equal(rot(64), 0); assert.equal(rot(0), -180); assert.equal(rot(127), 180)
+  assert.ok(rot(63) < 0 && rot(65) > 0)
+})
+
+check('una porta persa si segnala anche se ne resta un\'altra', () => {
+  assert.deepEqual(midi.lostNames, [])
+  A.state = 'disconnected'; access.onstatechange()
+  assert.deepEqual(midi.lostNames, ['a'])
+  A.state = 'connected'; access.onstatechange()
+  assert.deepEqual(midi.lostNames, [])
 })
 
 console.log(`\n${checks} controlli passati`)

@@ -1,6 +1,7 @@
 import type { Engine } from '@engine/Engine'
 import { readJson, writeJson } from './storage'
 import { getLook } from './looks'
+import { pushToast } from './components/Toasts/Toasts'
 import { momentary } from './momentary'
 import { MIDI_TARGETS, type Dispatch, type MidiTarget } from './midi'
 import { GamepadTracker, bindingKey, type GpBinding, type GpEvent, type GpFrame } from './gamepadLogic'
@@ -77,11 +78,15 @@ class GamepadEngine {
         const events = this.tracker.poll(p.index, f)
         if (!events.length) continue
         if (this.learnTarget) {
-          const b = this.tracker.learnCandidate(p.index, f, events)
+          const target = MIDI_TARGETS.find(t => t.id === this.learnTarget)
+          const b = this.tracker.learnCandidate(p.index, f, events, !!target && isTrigger(target))
           if (b) {
-            this.bindings[this.learnTarget] = b
+            // as in midi.ts: setBinding steals the button from its old target, say so
+            const id = this.learnTarget
+            const prev = MIDI_TARGETS.find(t => t.id !== id && this.bindings[t.id] && bindingKey(this.bindings[t.id]) === bindingKey(b))
+            if (prev) pushToast(`${gpBindingLabel(b)} spostato da ${prev.label}`, 'gp-steal')
             this.learnTarget = null
-            this.persist(); this.rebuildReverse(); this.notify()
+            this.setBinding(id, b)
           }
           // while learning nothing reaches the show: a stick short of
           // LEARN_TRAVEL used to fall through and drive the existing bindings.
@@ -140,7 +145,12 @@ class GamepadEngine {
   getBinding(id: string): GpBinding | undefined { return this.bindings[id] }
 
   clearBinding(id: string) { delete this.bindings[id]; this.persist(); this.rebuildReverse(); this.notify() }
-  setBinding(id: string, b: GpBinding) { this.bindings[id] = b; this.persist(); this.rebuildReverse(); this.notify() }
+  setBinding(id: string, b: GpBinding) {
+    // one button, one target: the reverse map keeps one, the other would show as bound and never fire
+    for (const [k, o] of Object.entries(this.bindings)) if (k !== id && bindingKey(o) === bindingKey(b)) delete this.bindings[k]
+    this.bindings[id] = b
+    this.persist(); this.rebuildReverse(); this.notify()
+  }
   clearAll() { this.bindings = {}; this.persist(); this.rebuildReverse(); this.notify() }
 
   onChange(fn: () => void): () => void { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }

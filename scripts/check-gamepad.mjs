@@ -42,6 +42,11 @@ check('grilletto analogico: valori intermedi passano, edge a 0.5', () => {
   assert.ok(!t.poll(0, fr([0.3]))[0].pressed)
   assert.ok(t.poll(0, fr([0.6]))[0].pressed)
 })
+check('grilletto analogico: la corsa arriva a 1 e torna a 0', () => {
+  const t = new GamepadTracker()
+  const seen = [0, 0.3, 0.7, 0.95, 1, 1, 0.8, 0.45, 0.2, 0, 0].flatMap(v => t.poll(0, fr([v])).map(e => e.value))
+  assert.deepEqual(seen, [0.3, 0.7, 0.95, 1, 0.8, 0.45, 0.2, 0])
+})
 check('asse: debounce e dead zone silenziosa', () => {
   const t = new GamepadTracker()
   t.poll(0, fr([], [0]))
@@ -70,6 +75,42 @@ check('learn: pulsante, asse lontano dalla base, non il rumore', () => {
   assert.equal(bindingKey({ kind: 'btn', num: 3 }), 'btn:3')
 })
 
+check('asse come pulsante: scatta a 0.75, una volta, e si rilascia', () => {
+  const t = new GamepadTracker()
+  const at = a => t.poll(0, fr([], [a])).map(e => [e.pressed, e.released])[0]
+  at(0)
+  assert.deepEqual(at(0.4), [false, false]); assert.deepEqual(at(0.9), [true, false])
+  assert.deepEqual(at(1), [false, false]); assert.deepEqual(at(0), [false, true])
+})
+check("learn di un trigger: l'asse si prende solo oltre la soglia, mai verso -1", () => {
+  const t = new GamepadTracker()
+  t.poll(0, fr([], [-1, 0]))
+  const learn = (...axes) => { const f = fr([], axes); return t.learnCandidate(0, f, t.poll(0, f), true) }
+  assert.equal(learn(0.1, 0), null, 'a meta\' corsa il resto farebbe scattare il comando')
+  assert.equal(learn(0.1, -1), null)
+  assert.deepEqual(learn(1, -1), { kind: 'axis', num: 0 })
+})
+
+check('learn di una levetta che non riposa esattamente a zero', () => {
+  for (const rest of [-0.1, -0.03, 0, 0.004, 0.03, 0.1]) for (const dir of [1, -1]) for (const steps of [1, 6, 60]) for (const trigger of [true, false]) {
+    const t = new GamepadTracker()
+    t.poll(0, fr([], [rest]))
+    let got = null, after = false
+    for (let i = 1; i <= steps; i++) {
+      const f = fr([], [rest + (dir - rest) * i / steps]), e = t.poll(0, f)
+      if (got) after ||= e.some(x => x.pressed)
+      got ??= t.learnCandidate(0, f, e, trigger)
+    }
+    const want = trigger && dir < 0 ? null : { kind: 'axis', num: 0 }
+    assert.deepEqual(got, want, `riposo ${rest}, verso ${dir}, ${steps} fotogrammi, trigger ${trigger}`)
+    if (trigger) assert.ok(!after, 'il resto della corsa fa scattare il comando appena assegnato')
+  }
+  const t = new GamepadTracker()
+  t.poll(0, fr([], [0.9]))   // riposa a fondo scala: il tremolio non e' una scelta
+  const f = fr([], [1])
+  assert.equal(t.learnCandidate(0, f, t.poll(0, f), true), null)
+})
+
 // --- a look held on a pad: letting go gives back the look AND what the command itself
 // switched off (the Auto VJ). dispatch returns that way back; without one, only the look.
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
@@ -77,6 +118,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
   requestMIDIAccess: async () => ({ inputs: new Map([['m', midiIn]]) }),
 } })
 const midiIn = { id: 'm', name: 'm', state: 'connected', onmidimessage: null }
+globalThis.toasts = []
 let pad = 0, clock = 1000, frame = null
 performance.now = () => clock
 globalThis.window = globalThis
@@ -89,7 +131,7 @@ const appOut = await build({
   bundle: true, format: 'esm', write: false, platform: 'neutral', alias: { '@engine': join(REPO, 'src/engine') },
   plugins: [{ name: 'no-react', setup(b) {
     b.onResolve({ filter: /Toasts\/Toasts$/ }, () => ({ path: 't', namespace: 'stub' }))
-    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export function pushToast() {}' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export function pushToast(m) { globalThis.toasts.push(m) }' }))
   } }],
 })
 const { gamepad, midi } = await import('data:text/javascript;base64,' + Buffer.from(appOut.outputFiles[0].text).toString('base64'))
@@ -132,3 +174,11 @@ for (const [name, set] of Object.entries(sources)) {
   bind[name]('autovj')
   check(`${name}: Auto VJ tenuto, al rilascio il ritorno che ha dato App e nessun secondo comando`, () => assert.deepEqual(hold(500), ['autovj', 'vj']))
 }
+check('learn di un pulsante gia\' assegnato: passa al nuovo comando, con avviso', () => {
+  toasts.length = 0; log = []
+  gamepad.learn('tap'); pad = 1; frame(); pad = 0; frame()
+  assert.equal(gamepad.getBinding('look:0'), undefined, 'il pannello mostra ancora il vecchio comando')
+  assert.deepEqual(toasts, ['Pulsante 0 spostato da Look 1'])
+  pad = 1; frame(); pad = 0; frame()
+  assert.deepEqual(log, ['tap'])
+})

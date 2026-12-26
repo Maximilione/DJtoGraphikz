@@ -9,7 +9,12 @@ import { POST_CATEGORIES } from './catalog'
 // Web MIDI learn — bindings route through the same dispatchCmd used by the
 // phone remote and OSC, so MIDI can drive everything those can.
 
-export interface MidiBinding { kind: 'cc' | 'note'; ch: number; num: number }
+/** `port`: name of the input it was learned on. Bindings saved without one answer to any port. */
+export interface MidiBinding { kind: 'cc' | 'note'; ch: number; num: number; port?: string }
+/** Would one message fire both? */
+const sameInput = (a: MidiBinding, b: MidiBinding) =>
+  a.kind === b.kind && a.ch === b.ch && a.num === b.num && (!a.port || !b.port || a.port === b.port)
+const reverseKey = (b: MidiBinding) => `${b.port ?? ''}|${b.kind}:${b.ch}:${b.num}`
 type Cmd = { type: string; value?: unknown }
 /** What comes back undoes the command's side effects (a look switches the Auto VJ off), for a pad let go. */
 export type Dispatch = (cmd: Cmd) => void | (() => void)
@@ -79,6 +84,8 @@ const TRIGGER_GROUPS = new Set(['Trigger', 'Look Bank'])
 const TRANSPORT = new Set([MIDI_CLOCK, MIDI_START, MIDI_CONTINUE, MIDI_STOP, MIDI_SONG_POSITION])
 /** The clock's port quiet for this long: another one may take over. */
 const CLOCK_PORT_MS = 1500
+/** The two halves of a 14-bit CC arrive within this. */
+const CC_PAIR_MS = 20
 const isTrigger = (t: MidiTarget) => TRIGGER_GROUPS.has(t.group)
 
 class MidiEngine {
@@ -89,18 +96,25 @@ class MidiEngine {
   private listeners = new Set<() => void>()
   private dispatch: Dispatch | null = null
   private engine: Engine | null = null
-  /** last value per trigger binding, for CC-as-button edge detection */
+  /** last value per port and trigger binding, for CC-as-button edge detection */
   private lastCcValue = new Map<string, number>()
+  /** the last CC received, whatever its value */
+  private lastCc: { portId: string; ch: number; num: number; at: number } | null = null
   /** a clock has ticked at least once — notify the UI the first time only */
   private clockSeen = false
   /** the one port the clock is read from (null: none yet), and its last F8 or Start */
   private clockPort: string | null = null
   private clockPortAt = 0
+  /** song position sent by a port not followed, with no tick of its own since */
+  private songPos = new Map<string, [number, number]>()
   private notifyQueued = false
   private warned = false
 
   lastMessage = ''
   deviceNames: string[] = []
+  /** ports connected earlier in the session and gone now */
+  lostNames: string[] = []
+  private seenNames = new Set<string>()
   supported = typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator
 
   constructor() {
@@ -127,11 +141,14 @@ class MidiEngine {
             // event of the others. The note-off of a pad held on it never comes, and
             // a CC left "pressed" would swallow the first press after the replug.
             input.onmidimessage = null
-            momentary.releaseWhere('midi:')
-            this.lastCcValue.clear()
+            momentary.releaseWhere(`midi:${input.id}:`)
+            for (const k of [...this.lastCcValue.keys()]) if (k.startsWith(`${input.id}:`)) this.lastCcValue.delete(k)
+            this.songPos.delete(input.id)
             if (input.id === this.clockPort) this.clockPortAt = -Infinity
           }
         })
+        for (const n of this.deviceNames) this.seenNames.add(n)
+        this.lostNames = [...this.seenNames].filter(n => !this.deviceNames.includes(n))
         this.notify()
       }
       this.access.onstatechange = wireAll
@@ -162,16 +179,23 @@ class MidiEngine {
    * Two ports sending clock (mixer and DJ software, one device with two ports)
    * used to interleave their ticks: double tempo, or none. The first F8 or
    * Start picks the source; another port gets in once that one is quiet or gone.
+   * Resuming mid-track, its song position comes before the first tick: kept until then.
    */
-  private fromClockPort(port: string, raw: number, at: number): boolean {
+  private fromClockPort(port: string, raw: number, at: number, d1: number, d2: number): boolean {
     const claims = raw === MIDI_CLOCK || raw === MIDI_START
     if (port !== this.clockPort) {
       // nobody followed yet: a song position ahead of the first tick still counts
-      if (!claims) return this.clockPort === null
+      if (!claims && this.clockPort === null) return true
+      if (raw === MIDI_SONG_POSITION) this.songPos.set(port, [d1, d2])
+      if (!claims) return false
+      const pos = this.songPos.get(port)
+      this.songPos.delete(port)      // good for the very next tick only
       if (this.clockPort !== null) {
         if (at - this.clockPortAt < CLOCK_PORT_MS) return false
         // only here: the same port after a pause keeps the tempo it last sent
-        this.engine!.audioAnalyzer.midiClock.reset()
+        const clock = this.engine!.audioAnalyzer.midiClock
+        clock.reset()
+        if (pos) clock.onByte(MIDI_SONG_POSITION, at, ...pos)
       }
       this.clockPort = port
     }
@@ -193,7 +217,7 @@ class MidiEngine {
         // The port's own timestamp is measured closer to the wire than the
         // moment this callback got scheduled; fall back when it is absent.
         const at = e.timeStamp || performance.now()
-        if (TRANSPORT.has(raw) && !this.fromClockPort((e.target as MIDIInput | null)?.id ?? '', raw, at)) return
+        if (TRANSPORT.has(raw) && !this.fromClockPort((e.target as MIDIInput | null)?.id ?? '', raw, at, data[1] ?? 0, data[2] ?? 0)) return
         this.engine.audioAnalyzer.midiClock.onByte(raw, at, data[1] ?? 0, data[2] ?? 0)
         if (raw === MIDI_CLOCK && !this.clockSeen) {
           this.clockSeen = true
@@ -214,15 +238,28 @@ class MidiEngine {
     else if (status === 0x80 || status === 0x90) { kind = 'note'; value = 0 } // note-off
     else return
 
+    // Bindings hold the name (the id can change between sessions), presses the id
+    // (two identical devices share the name).
+    const portId = (e.target as MIDIInput | null)?.id ?? ''
+    // Windows numbers a device moved to another USB socket ("2- Name"): same device.
+    const port = (e.target as MIDIInput | null)?.name?.replace(/^\d+- /, '') || undefined
+
     const msg = `${kind.toUpperCase()} ${num} ch${ch + 1}`
     const changed = msg !== this.lastMessage
     this.lastMessage = msg
 
+    // A 14-bit fader sends CC n, then its low byte on n+32. Leaving zero, the first
+    // value above 0 is the low byte: learn n, or the target sweeps 0..1 over and over.
+    const at = e.timeStamp || performance.now(), prevCc = this.lastCc
+    if (kind === 'cc') this.lastCc = { portId, ch, num, at }
+    const lowByte = kind === 'cc' && num >= 32 && num < 64 && prevCc?.num === num - 32
+      && prevCc.portId === portId && prevCc.ch === ch && at - prevCc.at <= CC_PAIR_MS
+
     // Learn mode: bind and consume. setBinding steals the message from any
     // other target in silence: say so, or the Blackout stops answering mid-show.
     if (this.learnTarget && value > 0) {
-      const b = { kind, ch, num }
-      const prevId = Object.keys(this.bindings).find(id => id !== this.learnTarget && this.bindings[id].kind === kind && this.bindings[id].ch === ch && this.bindings[id].num === num)
+      const b: MidiBinding = { kind, ch, num: lowByte ? num - 32 : num, port }
+      const prevId = Object.keys(this.bindings).find(id => id !== this.learnTarget && sameInput(this.bindings[id], b))
       const prevLabel = prevId && MIDI_TARGETS.find(t => t.id === prevId)?.label
       if (prevLabel) pushToast(`${bindingLabel(b)} spostato da ${prevLabel}`, 'midi-steal')
       this.setBinding(this.learnTarget, b)
@@ -231,14 +268,14 @@ class MidiEngine {
       return
     }
 
-    const target = this.reverse.get(`${kind}:${ch}:${num}`)
+    const target = this.reverse.get(reverseKey({ kind, ch, num, port })) ?? this.reverse.get(reverseKey({ kind, ch, num }))
     // the panel shows the last message: a fader sweep repeats the same one
     if (changed) this.notify()
     if (!target || !this.dispatch || !this.engine) return
 
     if (isTrigger(target)) {
       // Notes fire on note-on; CC-as-button fires crossing up through 0.5
-      const bkey = `${kind}:${ch}:${num}`
+      const bkey = `${portId}:${kind}:${ch}:${num}`
       const prev = this.lastCcValue.get(bkey) ?? 0
       this.lastCcValue.set(bkey, value)
       const pressed = kind === 'note' ? value === 1 : prev <= 0.5 && value > 0.5
@@ -278,7 +315,9 @@ class MidiEngine {
       // hundreds of messages a second and every one rebuilt the engine
       // snapshot: the last value per target goes once per frame. Timer, not
       // rAF: macOS pauses rAF for a window under the DJ software.
-      this.faderPending.set(target, value)
+      // CC 64 is the centre detent: exactly 0.5, or the camera never gets back to 0°.
+      const d = data[2] ?? 0
+      this.faderPending.set(target, kind === 'note' ? value : d <= 64 ? d / 128 : 0.5 + (d - 64) / 126)
       if (!this.faderTimer) this.faderTimer = window.setTimeout(this.flushFaders, 16)
     }
   }
@@ -319,7 +358,7 @@ class MidiEngine {
     // One message, one target: a second target learned on the same CC would
     // show as bound in the panel and never fire (the reverse map keeps one).
     for (const [id, o] of Object.entries(this.bindings)) {
-      if (id !== targetId && o.kind === b.kind && o.ch === b.ch && o.num === b.num) delete this.bindings[id]
+      if (id !== targetId && sameInput(o, b)) delete this.bindings[id]
     }
     this.bindings[targetId] = b
     this.persist()
@@ -338,7 +377,7 @@ class MidiEngine {
     this.lastCcValue.clear()
     for (const t of MIDI_TARGETS) {
       const b = this.bindings[t.id]
-      if (b) this.reverse.set(`${b.kind}:${b.ch}:${b.num}`, t)
+      if (b) this.reverse.set(reverseKey(b), t)
     }
   }
 
