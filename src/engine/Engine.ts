@@ -3877,8 +3877,14 @@ export class Engine {
       customShader: this.usingCustom ? this.customShaderSource : undefined,
       customParams: this.usingCustom ? this.customParamDefs : undefined,
       customImageInputs: this.usingCustom ? this.customImageInputs : undefined,
-      customImagePaths: this.usingCustom ? this.currentImagePaths() : undefined,
+      customImagePaths: this.usingCustom ? this.presetImagePaths() : undefined,
     }
+  }
+
+  /** As currentImagePaths, plus '' for an input with no picture: left out is one that is not in the library */
+  private presetImagePaths(): Record<string, string> | undefined {
+    const empty = this.customImageInputs.filter(n => !this.customImages[n]).map(n => [n, ''])
+    return empty.length ? { ...Object.fromEntries(empty), ...this.currentImagePaths() } : this.currentImagePaths()
   }
 
   /** A library file is gone: the picture on air is kept by content, so the session still brings it back */
@@ -3898,7 +3904,7 @@ export class Engine {
   /**
    * A look's pictures, read back from the library. Asynchronous: a picture that
    * lands after another shader, look or pick by hand is thrown away, not put on
-   * the wrong one. An empty path (an Auto VJ scene) means no picture there.
+   * the wrong one. An empty path means no picture there.
    */
   loadPresetImages(preset: Pick<Preset, 'customShader' | 'customImagePaths'>) {
     const paths = preset.customImagePaths

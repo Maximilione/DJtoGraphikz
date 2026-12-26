@@ -1092,6 +1092,16 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       ok(shown(wall) === ',true,false', 'scena senza immagine, sul proiettore: resta ' + shown(wall))
       scene('/a'); scene(''); await flush()
       ok(shown(eng) === ',true,false', 'immagine chiesta dalla scena prima arrivata su quella che non ne ha')
+      // the same for a look: saved with no picture, it comes back with none; one not in the library is kept, no path can bring it back
+      const empty = eng.createPreset('senza')
+      ok(empty.customImagePaths?.foto === '', 'look senza immagine: percorsi ' + JSON.stringify(empty.customImagePaths))
+      eng.applyPreset(withPic('/a')); await flush(); eng.applyPreset(structuredClone(empty)); await flush(); await sync()
+      ok(shown(eng) === ',true,false' && shown(wall) === shown(eng), 'look senza immagine: resta ' + shown(eng))
+      eng.setCustomImage('foto', files['/c'])
+      const loose = eng.createPreset('fuori libreria')
+      ok(!('foto' in (loose.customImagePaths ?? {})), 'immagine fuori libreria presa per nessuna immagine')
+      eng.setEffect('plasma'); eng.applyPreset(loose); await flush()
+      ok(shown(eng).startsWith(files['/c']), 'look rilasciato: persa l\\'immagine scelta a mano')
       scene('/b'); await flush(); await sync()
       ok(shown(eng) === files['/b'] + ',false,true' && shown(wall) === shown(eng), 'scena con immagine: ' + shown(eng))
       wall.dispose() }
