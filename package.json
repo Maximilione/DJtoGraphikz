@@ -76,6 +76,7 @@
     "check:palette-use": "node scripts/check-palette-use.mjs",
     "check:soundcheck": "node scripts/check-soundcheck.mjs",
     "check:obs": "node scripts/check-obs.mjs",
+    "check:webm": "node scripts/check-webm.mjs",
     "check:reel": "node scripts/check-reel.mjs",
     "check:layout": "node scripts/check-layout.mjs",
     "check:contrast": "node scripts/check-contrast.mjs",

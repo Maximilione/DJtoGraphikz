@@ -4,6 +4,8 @@
  * recording of the night (useRecording.ts) and the reel (App.tsx).
  */
 
+import { finishWebm } from '../shared/webm'
+
 /** set by the first MP4 that fails: WebM from there to the end of the session */
 let mp4Off = false
 
@@ -51,4 +53,12 @@ export function mp4Size(w: number, h: number): [number, number] {
   const k = Math.min(1, 1920 / Math.max(w, h), 1080 / Math.min(w, h))
   const even = (n: number) => Math.max(2, Math.round(n * k / 2) * 2)
   return [even(w), even(h)]
+}
+
+/** The chunks of one recorder as a file; a WebM gets its duration and index. */
+export async function recordedBlob(chunks: Blob[]): Promise<Blob> {
+  const { type } = chunks[0]
+  if (isMp4(type)) return new Blob(chunks, { type })
+  const parts = await Promise.all(chunks.map(async c => new Uint8Array(await c.arrayBuffer())))
+  return new Blob([finishWebm(parts) as BlobPart], { type })
 }

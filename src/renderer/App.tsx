@@ -66,7 +66,7 @@ import { runSweep } from './sweep'
 import { RecordTap } from '@engine/audio/RecordTap'
 import { NO_MUSIC, useRecording } from './useRecording'
 import { useTestCard } from './useTestCard'
-import { dropMp4, recordExt, recordOptions, withRecordType } from './recording'
+import { dropMp4, recordExt, recordOptions, recordedBlob, withRecordType } from './recording'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
 import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, diedBefore, lookOf, type LookBefore, type PendingImages } from './sessionResume'
@@ -1064,7 +1064,8 @@ export function App() {
       let warned = false
       const download = (lap: ReelLap<Blob>) => {
         const secs = Math.round((performance.now() - lap.startedAt) / 1000)
-        void saveBlob(new Blob(lap.chunks, { type: lap.chunks[0].type }), reelFileName(new Date(), recordExt(lap.chunks[0].type)))
+        const name = reelFileName(new Date(), recordExt(lap.chunks[0].type))
+        void recordedBlob(lap.chunks).then(blob => saveBlob(blob, name))
           .then(ok => ok && pushToast(`Reel salvato · ${secs} s · ${W}×${H}`, 'reel'))
       }
       const tick = () => {
