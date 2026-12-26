@@ -220,7 +220,11 @@ uniform vec3 uColor3;
 #define RENDERSIZE uResolution
 #define isf_FragNormCoord vUv
 #define vv_FragNormCoord vUv
-#define FRAMEINDEX int(uTime * 60.0)
+${multiPass
+    // frames since the buffers were created: simulations seed themselves at 0
+    ? 'uniform float uFrame;\n#define FRAMEINDEX int(uFrame)'
+    // no memory to seed, and uTime is the same in both windows while uFrame is not
+    : '#define FRAMEINDEX int(uTime * 60.0)'}
 #define PASSINDEX 0
 #define TIMEDELTA (1.0 / 60.0)
 #define DATE vec4(2026.0, 1.0, 1.0, uTime)
