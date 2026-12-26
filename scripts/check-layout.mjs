@@ -23,6 +23,7 @@ const font = (name, d) => `@font-face{font-family:'${name}';font-weight:100 900;
 const css = font('Geist Variable', 'geist') + font('Geist Mono Variable', 'geist-mono') + read('src/renderer/styles/global.css') + read('src/renderer/styles/features.css')
 
 // ---- markup ----
+const KEYS = read('src/renderer/App.tsx').match(/className="bb-keys tb-extra"[^>]*>([^<]+)</)[1]
 const ic = '<svg width="16" height="16"></svg>'
 const fader = n => `<label class="fader"><span class="deck-label">${n}</span><input class="tb-master ${n}" type="range"><span class="fader-value">100%</span></label>`
 const emg = (c, n) => `<button class="btn btn-emg btn-${c}">${n}<kbd class="emg-key">X</kbd></button>`
@@ -48,7 +49,8 @@ const deck = o => `<div class="deck-bar"><span class="deck-label deck-ab">A</spa
   <select class="fxb"><option>Tunnel di plasma</option></select><select class="mix"><option>split verticale</option></select>
   ${o.mask ? '<span class="deck-label">SOFT</span><input type="range" style="width:70px">' : ''}<span class="deck-sep"></span><span class="deck-label">BLUR</span><input type="range" class="blur" style="width:70px"><div class="num-input"><span class="num-value">0.35</span></div></div>`
 const fx = '<div class="center-fx"><div class="fx-panel panel"><div class="fx-sticky-tabs"><button class="tab">Effetti</button></div><div class="fx-body"><div class="u-col fx-cols"><div class="splitter splitter-x splitter-params"></div><div class="fx-params u-col">p</div><div class="fx-lib u-col"><button class="fx-btn">x</button></div></div></div></div></div>'
-const page = o => `<div class="app-layout mode-${o.mode ?? 'pro'}">${bar(o)}<div class="main-area"><div class="sidebar">s</div><div class="center-area${o.w >= 1100 ? ' center-fx-on' : ''}"><div class="stage-row"><div class="preview-container${o.big ? '' : ' compact'}"></div></div><div class="splitter splitter-y"></div>${deck(o)}${o.w >= 1100 ? fx : ''}</div>${rail(o)}</div><div class="bottom-bar"><span>60 fps</span></div></div>`
+const foot = o => `<div class="bottom-bar"><span>60 fps</span><span>|</span><span>1920x1080</span>${(o.notes ?? []).map(n => `<span>|</span><span>${n}</span>`).join('')}<div class="spacer"></div><label class="beatflash-toggle tb-extra"><input type="checkbox">flash beat</label><span class="bb-keys tb-extra">${KEYS}</span></div>`
+const page = o => `<div class="app-layout mode-${o.mode ?? 'pro'}">${bar(o)}<div class="main-area"><div class="sidebar">s</div><div class="center-area${o.w >= 1100 ? ' center-fx-on' : ''}"><div class="stage-row"><div class="preview-container${o.big ? '' : ' compact'}"></div></div><div class="splitter splitter-y"></div>${deck(o)}${o.w >= 1100 ? fx : ''}</div>${rail(o)}</div>${foot(o)}</div>`
 
 // ---- cases: `see` must be reachable and inside the window (1 px of rounding), `ok` gets the rectangles ----
 const cases = []
@@ -73,8 +75,12 @@ for (const [w, open] of [[1440, 'Overlay'], [1130], [1280], [1512, 'Overlay'], [
 for (const [w, h] of [[853, 461], [720, 480], [900, 600]]) add(`binario ${w}x${h}`, { w, h }, ['.t-Overlay', '.t-MIDI', '.t-Posti'])
 for (const open of ['Overlay', 'Camera']) add(`Impatto in errore, ${open} aperto`, { w: 1280, err: 'Impatto', open }, ['.retry', '.cmd'])
 
+for (const w of [853, 900, 950, 1000, 1100, 1440]) for (const mode of ['pro', 'live'])
+  add(`barra in basso ${w} ${mode} con gli avvisi`, { w, mode, notes: ['Lampi limitati', 'FREEZE'] }, ['.beatflash-toggle'], r => r['.bottom-bar'].h > 32 ? [`alta ${r['.bottom-bar'].h}: a capo`] : [])
+add('barra in basso 1440, scorciatoie intere', { w: 1440 }, ['.bb-keys'], wide('.bb-keys', 700))
+
 // ---- measure ----
-const MORE = ['.top-bar', '.fx-lib', '.fxb', '.mix']
+const MORE = ['.top-bar', '.bottom-bar', '.fx-lib', '.fxb', '.mix']
 const data = cases.map(c => ({ w: c.o.w, h: c.o.h, vars: c.o.vars ?? '', html: page(c.o), q: [...new Set([...c.see, ...MORE])] }))
 const json = v => JSON.stringify(v).replace(/</g, '\\u003c')
 const probe = `(async () => { const css = ${json(css)}, out = []
