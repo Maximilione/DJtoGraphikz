@@ -6,8 +6,8 @@ import { readFile } from 'fs/promises'
 import { readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { AUDIO_SOURCES } from '../engine/EffectParams'
-import type { VideoDeck } from '../engine/videoDeck'
 import { encodeEvent, feedStalled, tokenFromRequest, type FeedMark } from '../shared/obsWire'
+import { rateGate } from '../shared/rateGate'
 // The phone's page (vanilla, no build step): one file, served as is. Catalogs are built at runtime from /defs.
 import REMOTE_PAGE from './remote-page.html?raw'
 
@@ -33,6 +33,12 @@ export const PAIR_ADDR_MAX = 5
 export const PAIR_GLOBAL_MAX = 20
 export const PAIR_WINDOW_MS = 600_000
 export const MAX_PAIR_CLIENTS = 64
+// Anyone on the wifi can send requests without a code, and this process also
+// carries audio, state and BLACK to the walls: a pipelined burst stopped it
+// for seconds. Wide of real use (a phone on a fader, OBS loading the page) and
+// per address, so nobody can shut the DJ's own phone out.
+export const HTTP_MAX_REQUESTS_PER_S = 200
+export const HTTP_MAX_CONNECTIONS = 32
 
 type PairBucket = { fails: number; since: number; lockedUntil: number }
 const emptyBucket = (): PairBucket => ({ fails: 0, since: 0, lockedUntil: 0 })
@@ -117,7 +123,9 @@ const NOSLEEP_MP4 = Buffer.from('AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAM
  * disk and survive a restart (a crash mid-set used to send every phone back
  * to the code screen) without the file being a key. Pure: check-pairing.mjs.
  */
-export type SavedSession = { hash: string; ip: string }
+export type SavedSession = { hash: string; ip: string; at: number }
+/** A saved pairing covers a crash or a restart during the night, not the next gig in the same place */
+export const SESSION_TTL_MS = 24 * 3600_000
 const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex')
 const HASH_RE = /^[0-9a-f]{64}$/
 
@@ -137,7 +145,7 @@ export class Sessions {
   /** A new token for `ip`; past MAX_SESSIONS the oldest is dropped, a stale pairing of the same phone first */
   add(ip: string): string {
     const token = randomBytes(24).toString('hex')
-    this.list.push({ hash: tokenHash(token), ip, sid: 's' + ++this.seq })
+    this.list.push({ hash: tokenHash(token), ip, at: Date.now(), sid: 's' + ++this.seq })
     if (this.list.length > MAX_SESSIONS) {
       // the new one is last: finding only that means no older pairing from this address
       const same = this.list.findIndex(s => s.ip === ip)
@@ -176,16 +184,20 @@ export class Sessions {
 
   clear(): void { for (const s of this.list) this.forget(s.hash, 'reset'); this.list = []; this.onChange() }
 
-  /** What goes on disk: hashes and addresses, never a token */
-  saved(): SavedSession[] { return this.list.map(s => ({ hash: s.hash, ip: s.ip })) }
+  /** What goes on disk: hashes, addresses and the time of the pairing, never a token */
+  saved(): SavedSession[] { return this.list.map(s => ({ hash: s.hash, ip: s.ip, at: s.at })) }
 
-  /** Back from disk; anything malformed is dropped, the newest MAX_SESSIONS kept */
-  restore(raw: unknown): void {
+  /**
+   * Back from disk; anything malformed, expired or without a date (written
+   * before pairings expired) is dropped, the newest MAX_SESSIONS kept
+   */
+  restore(raw: unknown, now = Date.now()): void {
     if (!Array.isArray(raw)) return
     this.list = raw
-      .filter((s): s is SavedSession => !!s && typeof s.hash === 'string' && HASH_RE.test(s.hash) && typeof s.ip === 'string' && s.ip.length > 0 && s.ip.length < 64)
+      .filter((s): s is SavedSession => !!s && typeof s.hash === 'string' && HASH_RE.test(s.hash) && typeof s.ip === 'string' && s.ip.length > 0 && s.ip.length < 64
+        && typeof s.at === 'number' && Math.abs(now - s.at) < SESSION_TTL_MS)
       .slice(-MAX_SESSIONS)
-      .map(s => ({ hash: s.hash, ip: s.ip, sid: 's' + ++this.seq }))
+      .map(s => ({ hash: s.hash, ip: s.ip, at: s.at, sid: 's' + ++this.seq }))
   }
 
   private forget(hash: string, why: 'replaced' | 'reset'): void {
@@ -290,7 +302,7 @@ export const getLastEngineState = () => engineState()
 // Honest limit: it is a second render — the GPU of whoever opens the page pays
 // for it. For capturing on this machine, OBS window-capture stays free.
 // On disk in clear (0600), unlike the phones' hashes: the Remote window has to
-// show it. It only reads pictures, and a new one at every start left the OBS
+// show it. It only reads the show (no file path, see outputArgs), and a new one at every start left the OBS
 // source on a 401 after each restart. Never in the log.
 let outputToken = randomBytes(24).toString('hex')
 let outputTokenFile = ''
@@ -302,46 +314,117 @@ function saveOutputToken() {
     try { unlinkSync(outputTokenFile) } catch { /* not there, or a read-only disk */ }
   }
 }
-/** Per client: bytes handed to it so far, and its last sign of reading (see feedStalled) */
-const feedClients = new Map<ServerResponse, { queued: number; mark: FeedMark }>()
+/**
+ * Per client: one queue, sent a slice at a time. A single write counts as
+ * waiting until its last byte is out, so a large overlay on slow wifi looked
+ * like a client that had stopped reading; slices show it moving.
+ */
+interface FeedClient {
+  /** The show at connect: encoded one message at a time when its turn comes, out of the memory limit */
+  replay: (() => Buffer)[]
+  /** Messages that came after, in order, and their bytes */
+  live: Buffer[]
+  waiting: number
+  /** What is left of the message going out, and the size of the slice the socket has */
+  head: Buffer
+  sending: number
+  /** Bytes the socket took so far, and the last sign of reading (see feedStalled) */
+  drained: number
+  mark: FeedMark
+  /** The last state skipped for lag: states leave only on a change, so nothing else would bring it back */
+  pendingState: Buffer | null
+}
+const feedClients = new Map<ServerResponse, FeedClient>()
+const FEED_SLICE = 64 * 1024
 // Audio and state are "latest wins": a client this far behind gets the next
 // frame instead of a backlog of stale ones it would then show late
 const FEED_LAG_SKIP = 64 * 1024
 
 /**
- * The one way a frame reaches a feed client — replay at connect, live frames
- * and heartbeat alike, so all of them count against the same limits.
- * False when the client was dropped instead.
+ * What a browser output may read of a message: the show without the paths of
+ * this computer, which it cannot open anyway and which would cross the venue
+ * wifi in clear. Always a copy: the Electron windows get the original. The
+ * emptied fields keep their shape, the engine reads them.
  */
-function feedWrite(res: ServerResponse, frame: string, droppable = false): boolean {
-  const c = feedClients.get(res)
-  if (!c) return false
-  const backlog = res.writableLength
-  if (feedStalled(c.mark, c.queued - backlog, backlog, Date.now())) {
-    console.warn(`[Remote] feed OBS: client fermo con ${backlog >> 10} kB in coda, chiuso`)
-    feedClients.delete(res)
-    res.destroy()
-    return false
+function outputArgs(channel: string, args: unknown[]): unknown[] {
+  const msg = args[0]
+  if (!msg || typeof msg !== 'object') return args
+  if (channel === 'overlay:add') {
+    const source = (msg as { source?: { path?: string; paths?: string[] } }).source
+    if (!source?.path && !source?.paths) return args
+    return [{ ...msg, source: { ...source, ...(source.path && { path: '' }), ...(source.paths && { paths: [] }) } }]
   }
-  if (droppable && backlog > FEED_LAG_SKIP) return true
-  c.queued += Buffer.byteLength(frame)
-  res.write(frame)   // overlays, slice, resolution: never skipped
-  return true
+  if (channel !== 'engine:state-update') return args
+  const { customImagePaths, ...st } = msg as Record<string, unknown>
+  void customImagePaths
+  if (st.imgbeatImages) st.imgbeatImages = []
+  if (st.meshModel) st.meshModel = { ...st.meshModel, path: '' }
+  const deck = st.videoDeck as { clips?: Record<string, unknown>[] } | null | undefined
+  if (Array.isArray(deck?.clips)) st.videoDeck = { ...deck, clips: deck.clips.map(({ frames, ...clip }) => { void frames; return { ...clip, path: clip.name } }) }
+  return [st]
 }
 
-const hasFrames = (st: Record<string, unknown>) =>
-  !!(st.videoDeck as VideoDeck | undefined)?.clips?.some(c => c.frames?.length)
+function feedPush(c: FeedClient, frame: Buffer) {
+  c.live.push(frame)
+  c.waiting += frame.length
+}
+
+/** Hands the socket the next slice; the one after leaves when this is out */
+function feedPump(res: ServerResponse, c: FeedClient) {
+  if (c.sending > 0 || feedClients.get(res) !== c) return   // busy, or the client was dropped meanwhile
+  if (c.head.length === 0) {
+    const replay = c.replay.shift()
+    if (replay) c.head = replay()
+    else {
+      if (c.pendingState && c.waiting <= FEED_LAG_SKIP) { feedPush(c, c.pendingState); c.pendingState = null }
+      const next = c.live.shift()
+      if (!next) return
+      c.waiting -= next.length
+      c.head = next
+    }
+  }
+  const slice = c.head.subarray(0, FEED_SLICE)
+  c.head = c.head.subarray(slice.length)
+  c.sending = slice.length
+  res.write(slice, err => {
+    if (err) return   // 'close' takes the client out
+    c.drained += slice.length
+    c.sending = 0
+    feedPump(res, c)
+  })
+}
+
+/**
+ * The one way a frame reaches a feed client after the replay — live frames
+ * and heartbeat alike, so all of them count against the same limits.
+ * @param state the frame is an engine state: it replaces the one skipped before it
+ */
+function feedWrite(res: ServerResponse, frame: Buffer, droppable = false, state = false): void {
+  const c = feedClients.get(res)
+  if (!c) return
+  const backlog = c.waiting + c.sending
+  if (feedStalled(c.mark, c.drained, backlog, Date.now())) {
+    console.warn(`[Remote] feed OBS: client fermo con ${(backlog + c.head.length) >> 10} kB in coda, chiuso`)
+    feedClients.delete(res)
+    res.destroy()
+    return
+  }
+  const lagging = c.replay.length > 0 || backlog + c.head.length > FEED_LAG_SKIP
+  if (state) c.pendingState = droppable && lagging ? frame : null
+  if (droppable && lagging) return
+  feedPush(c, frame)   // overlays, slice, resolution: never skipped
+  feedPump(res, c)
+}
 
 /** Same signature as `broadcastOutputs` in index.ts: the browsers are outputs too. */
 export function publishOutput(channel: string, ...args: unknown[]) {
   if (feedClients.size === 0) return
-  const frame = encodeEvent(channel, args)
-  // A state carrying the ISF images or the frames of a sequence is never skipped:
-  // App sends them only when they change, so the next frame would not bring them back
-  const st = args[0] as Record<string, unknown> | null | undefined
-  const droppable = channel === 'audio:data' ||
-    (channel === 'engine:state-update' && !(st && typeof st === 'object' && ('customImages' in st || hasFrames(st))))
-  for (const res of feedClients.keys()) feedWrite(res, frame, droppable)
+  const frame = Buffer.from(encodeEvent(channel, outputArgs(channel, args)))
+  // A state carrying the ISF images is never skipped: App sends them only when
+  // they change, so the next frame would not bring them back
+  const state = channel === 'engine:state-update'
+  const droppable = channel === 'audio:data' || (state && !(args[0] as { customImages?: unknown } | null | undefined)?.customImages)
+  for (const res of feedClients.keys()) feedWrite(res, frame, droppable, state)
 }
 
 // ---- phone live state (T6) ----
@@ -501,8 +584,24 @@ export function setupRemoteServer(
       res.end()
     })
   })
+  // An idle connection goes after 30 s; /live writes every second and /events every 15
+  server.timeout = 30_000
+  const peers = new Map<string, { open: number; gate: (now: number) => boolean }>()
+  server.on('connection', socket => {
+    const addr = socket.remoteAddress ?? ''
+    // Kept after the last connection closes, or reconnecting would reset the count
+    if (peers.size >= MAX_PAIR_CLIENTS) for (const [a, p] of peers) if (p.open === 0) peers.delete(a)
+    let peer = peers.get(addr)
+    if (!peer) peers.set(addr, peer = { open: 0, gate: rateGate(HTTP_MAX_REQUESTS_PER_S) })
+    if (peer.open >= HTTP_MAX_CONNECTIONS) { socket.destroy(); return }
+    peer.open++
+    socket.on('close', () => { peer.open-- })
+  })
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // The rest of a pipelined block is still parsed after its socket is destroyed
+    if (req.socket.destroyed) return
+    if (peers.get(req.socket.remoteAddress ?? '')?.gate(Date.now()) === false) { req.socket.destroy(); return }
     const url = req.url || '/'
     const path = url.split('?')[0]
 
@@ -565,11 +664,15 @@ export function setupRemoteServer(
         'Connection': 'keep-alive',
         'Access-Control-Allow-Origin': '*',
       })
-      feedClients.set(res, { queued: 0, mark: { drained: 0, at: Date.now() } })
-      feedWrite(res, ': djtographikz output feed\n\n')
-      replayOutput((channel, ...args) => { feedWrite(res, encodeEvent(channel, args)) })
+      const c: FeedClient = {
+        replay: [], live: [], waiting: 0, sending: 0, drained: 0, pendingState: null,
+        head: Buffer.from(': djtographikz output feed\n\n'), mark: { drained: 0, at: Date.now() },
+      }
+      replayOutput((channel, ...args) => { c.replay.push(() => Buffer.from(encodeEvent(channel, outputArgs(channel, args)))) })
       res.on('close', () => feedClients.delete(res))
       res.on('error', () => feedClients.delete(res))
+      feedClients.set(res, c)
+      feedPump(res, c)
       return
     }
 
@@ -692,13 +795,14 @@ export function setupRemoteServer(
     res.end()
   }
 
-  // Port may be taken (second instance, other apps) — walk forward a few.
+  // Port may be taken (second instance, other apps) or reserved by Windows
+  // (Hyper-V, WSL, Docker: EACCES) — walk forward a few.
   // One permanent 'error' listener: a `once` per attempt was consumed by the
   // first EADDRINUSE, and any error after that (a socket dying mid-set) had no
   // listener left, which in Node is an uncaught exception.
   let tryPort = BASE_PORT
   server.on('error', (err: NodeJS.ErrnoException) => {
-    if (err.code === 'EADDRINUSE' && !server.listening && tryPort < BASE_PORT + 10) server.listen(++tryPort, '0.0.0.0')
+    if ((err.code === 'EADDRINUSE' || err.code === 'EACCES') && !server.listening && tryPort < BASE_PORT + 10) server.listen(++tryPort, '0.0.0.0')
     else console.error('[Remote] server error:', err.message)
   })
   server.on('listening', () => {
@@ -712,7 +816,7 @@ export function setupRemoteServer(
   // A peer gone without a FIN (wifi drop, OBS killed) is only found out by
   // writing to it: a comment line every 15 s, which EventSource ignores, and
   // the dead ones close instead of staying in the set for the whole night.
-  const heartbeat = setInterval(() => { for (const res of feedClients.keys()) feedWrite(res, ': ping\n\n') }, 15_000)
+  const heartbeat = setInterval(() => { for (const res of feedClients.keys()) feedWrite(res, Buffer.from(': ping\n\n')) }, 15_000)
   heartbeat.unref()
   setInterval(() => liveTick(Date.now()), LIVE_TICK_MS).unref()
 
@@ -774,6 +878,8 @@ export function setupRemoteServer(
   })
 
   ipcMain.handle('remote:info', () => {
+    // A QR towards a server that never started sent the operator looking at the wifi
+    if (!server.listening) throw new Error(`server non avviato, nessuna porta libera tra ${BASE_PORT} e ${BASE_PORT + 10}`)
     const urls = lanIps(networkInterfaces()).map(ip => `http://${ip}:${port}/`)
     return {
       url: urls[0],

@@ -14,6 +14,7 @@ import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import http from 'http'
+import net from 'net'
 import vm from 'vm'
 import assert from 'assert'
 
@@ -36,7 +37,7 @@ await build({
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = globalThis.__electron' }))
   } }],
 })
-const { setupRemoteServer } = createRequire(import.meta.url)(bundle)
+const { setupRemoteServer, HTTP_MAX_REQUESTS_PER_S, HTTP_MAX_CONNECTIONS } = createRequire(import.meta.url)(bundle)
 const origLog = console.log
 console.log = () => {}
 const cmds = []
@@ -313,6 +314,34 @@ await check('CONSOLE FERMA e COLLEGAMENTO PERSO: una riga sola, vince il collega
   p.conn(false); assert.equal(line(), 'CONSOLE FERMA'); p.conn(false); assert.equal(line(), 'COLLEGAMENTO PERSO')
   p.conn(true); assert.equal(line(), 'CONSOLE FERMA')
   p.setStopped(undefined); assert.equal(line(), ''); assert.equal(nodes.wall.cls.lost, false)
+})
+
+// Last: from here on this address has used up its second
+await check('raffica di richieste senza codice: la connessione cade al tetto, un secondo dopo si riparte', async () => {
+  await sleep(1100)
+  const port = Number(new URL(base).port)
+  const text = await new Promise((resolve, reject) => {
+    let got = ''
+    const sock = net.connect(port, '127.0.0.1', () => sock.write('GET /x HTTP/1.1\r\nHost: a\r\n\r\n'.repeat(20_000)))
+    sock.on('data', d => { got += d })
+    sock.on('error', () => {})
+    sock.on('close', () => resolve(got))
+    setTimeout(() => { sock.destroy(); reject(new Error(`ancora aperta dopo ${got.split('HTTP/1.1 404').length - 1} risposte`)) }, 5000).unref()
+  })
+  assert.ok(text.split('HTTP/1.1 404').length - 1 <= HTTP_MAX_REQUESTS_PER_S)
+  await sleep(1100)
+  assert.equal((await fetch(base + '/')).status, 200)
+})
+
+await check('un indirizzo non tiene aperte piu\' di HTTP_MAX_CONNECTIONS connessioni, e chiudendole si riparte', async () => {
+  const socks = Array.from({ length: HTTP_MAX_CONNECTIONS + 20 }, () => net.connect(Number(new URL(base).port), '127.0.0.1').on('error', () => {}))
+  await sleep(500)
+  const open = socks.filter(k => !k.destroyed && k.readyState === 'open').length
+  assert.ok(open > 0 && open <= HTTP_MAX_CONNECTIONS, `${open} aperte`)
+  for (const k of socks) k.destroy()
+  await sleep(200)
+  const r = await new Promise(res => http.get(base + '/', { agent: false }, m => { m.resume(); res(m.statusCode) }).on('error', e => res(e.message)))
+  assert.equal(r, 200)
 })
 
 rmSync(out, { recursive: true, force: true })

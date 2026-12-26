@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { pushToast } from '../Toasts/Toasts'
-import { NO_NETWORK_HINT } from '../../soundcheck'
+import { NO_NETWORK_HINT, noPhoneNetwork } from '../../soundcheck'
 import { useModal } from '../../useModal'
 
 interface RemoteModalProps {
@@ -12,12 +12,14 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
   type Info = { url: string; urls?: string[]; code: string; obsUrl: string; phones?: number }
   const [info, setInfo] = useState<Info | null>(null)
   const [qr, setQr] = useState('')
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState('')
   // More than one network up: the address picked by hand, kept across the 3 s
   // refresh and a new code, dropped only while that network is gone
   const [picked, setPicked] = useState('')
   const url = info?.urls?.includes(picked) ? picked : info?.url ?? ''
   const obsUrl = info?.obsUrl.replace(info.url, url) ?? ''
+  // OBS on this machine: an address that survives a change of network
+  const obsLocal = obsUrl.replace(/\/\/[^:/]+/, '//127.0.0.1')
 
   const shown = useRef<Info | null>(null)
   const load = async (i?: Info) => {
@@ -38,7 +40,7 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
   }
 
   const [err, setErr] = useState('')
-  useEffect(() => { load().catch(e => setErr((e as Error).message)) }, [])
+  useEffect(() => { load().catch(e => setErr((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))) }, [])
   useEffect(() => {
     if (!url) return
     let stale = false
@@ -69,7 +71,7 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
       pushToast(`OSC non impostato: ${(e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`, 'osc-set', undefined, 'err')
     })
   }
-  const noNetwork = !!info?.url && /\/\/127\./.test(info.url)
+  const noNetwork = !!info?.url && noPhoneNetwork(info.url)
 
   const dialog = useModal<HTMLDivElement>(onClose)
 
@@ -113,27 +115,35 @@ export function RemoteModal({ onClose }: RemoteModalProps) {
             </div>
             {/* I2: the same output page for OBS (Browser Source) or a browser on
                 another computer. Second render: it costs GPU to whoever opens it. */}
-            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', gap: '6px', alignItems: 'center', maxWidth: '100%' }}>
-              <span style={{ whiteSpace: 'nowrap' }}>OBS / browser:</span>
-              <span
-                title={obsUrl}
-                style={{ fontFamily: 'var(--font-mono)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-              >
-                {obsUrl}
-              </span>
-              <button
-                className="btn btn-secondary btn-sm"
-                title="Copia l'indirizzo da incollare in OBS come Browser Source"
-                onClick={() => {
-                  navigator.clipboard.writeText(obsUrl).then(() => {
-                    setCopied(true)
-                    setTimeout(() => setCopied(false), 1500)
-                  }).catch(console.error)
-                }}
-              >
-                {copied ? 'Copiato' : 'Copia'}
-              </button>
-            </div>
+            {[
+              { to: obsLocal, label: 'OBS su questo computer:', title: "Copia l'indirizzo da incollare in OBS come Browser Source: resta valido anche cambiando rete" },
+              ...(obsUrl === obsLocal ? [] : [{ to: obsUrl, label: 'Altro computer:', title: "Copia l'indirizzo per OBS o un browser su un altro computer di questa rete" }]),
+            ].map(({ to, label, title }) => (
+              <div key={label} style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', gap: '6px', alignItems: 'center', maxWidth: '100%' }}>
+                <span style={{ whiteSpace: 'nowrap' }}>{label}</span>
+                <span
+                  title={to}
+                  style={{ fontFamily: 'var(--font-mono)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {to}
+                </span>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  title={title}
+                  onClick={() => {
+                    navigator.clipboard.writeText(to).then(() => {
+                      setCopied(to)
+                      setTimeout(() => setCopied(''), 1500)
+                    }).catch(e => {
+                      console.error('[Remote] copia fallita:', e)
+                      pushToast(`Indirizzo non copiato: ${(e as Error).message}`, 'obs-copy', undefined, 'err')
+                    })
+                  }}
+                >
+                  {copied === to ? 'Copiato' : 'Copia'}
+                </button>
+              </div>
+            ))}
           </>
         )}
         <div style={{ display: 'flex', gap: '8px' }}>

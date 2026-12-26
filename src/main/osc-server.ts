@@ -5,6 +5,7 @@ import { homedir } from 'os'
 import { isIPv4 } from 'net'
 import { join } from 'path'
 import { getRemoteDefs, getLastEngineState } from './remote-server'
+import { rateGate } from '../shared/rateGate'
 
 // OSC input: TouchOSC (or any OSC controller) on the LAN drives the engine.
 // Zero deps — Node dgram + a minimal OSC 1.0 parser. Commands ride the same
@@ -222,16 +223,6 @@ function loadSetting(): { enabled: boolean; allow: string } {
 }
 
 // ---- throttle ----
-
-/** True for the first `max` calls of each second, false for the rest */
-export function rateGate(max: number): (now: number) => boolean {
-  let winStart = -Infinity
-  let n = 0
-  return now => {
-    if (now - winStart >= 1000) { winStart = now; n = 0 }
-    return ++n <= max
-  }
-}
 
 /**
  * Per-address throttle: at most one command every THROTTLE_MS, and a trailing

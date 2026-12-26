@@ -945,7 +945,8 @@ app.whenReady().then(async () => {
   // Grant microphone/audio permissions automatically in Electron
   // midiSysex: it is the name Electron 33 asks for on a plain requestMIDIAccess().
   // Left out, every request was refused and MIDI never worked, device or not.
-  const allowed = ['media', 'mediaKeySystem', 'audioCapture', 'midi', 'midiSysex']
+  // clipboard-sanitized-write: the Copia buttons of the Remote window. Reading the clipboard stays refused.
+  const allowed = ['media', 'mediaKeySystem', 'audioCapture', 'midi', 'midiSysex', 'clipboard-sanitized-write']
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     callback(allowed.includes(permission))
   })

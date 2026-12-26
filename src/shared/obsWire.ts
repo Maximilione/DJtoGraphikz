@@ -74,7 +74,8 @@ export const FEED_STALL_MS = 5000
  * Whatever the peer is doing, main never holds more than this for it. Audio
  * and plain state stop being queued long before (latest wins), so only the
  * frames that cannot be skipped (overlays, a state carrying the ISF images)
- * add up to it.
+ * add up to it. The replay at connect does not: it is encoded one message at a
+ * time, from what main holds anyway.
  */
 export const FEED_HARD_BACKLOG = 32 << 20
 

@@ -116,9 +116,14 @@ export function judgeLights(par: Row, pm: { host: string; protocol: string } | n
 
 export const NO_NETWORK_HINT = 'Nessuna rete: collega il computer al wifi o a un hotspot, poi riapri'
 
+/**
+ * No network a phone can be on: 127.0.0.1 is the fallback with no interface,
+ * 169.254.x first in the list means only the cable to the CDJs is up.
+ */
+export const noPhoneNetwork = (url: string): boolean => /\/\/(127|169\.254)\./.test(url)
+
 export function judgeRemote(info: { url: string } | null): Row {
-  // 127.0.0.1 is the fallback with no network interface: a QR the phone cannot open
-  const local = !!info?.url && /\/\/127\./.test(info.url)
+  const local = !!info?.url && noPhoneNetwork(info.url)
   return {
     id: 'remote', name: 'Remote dal telefono',
     status: !info?.url ? 'err' : local ? 'warn' : 'ok',

@@ -35,7 +35,19 @@ async function load(entry) {
   })
   return require(outfile)
 }
-const { toCmd, createThrottle, rateGate, OSC_MAX_EMITS_PER_S, OSC_MAX_PACKETS_PER_S } = await load('src/main/osc-server.ts')
+const { rateGate } = await load('src/shared/rateGate.ts')
+const { toCmd, createThrottle, OSC_MAX_EMITS_PER_S, OSC_MAX_PACKETS_PER_S } = await load('src/main/osc-server.ts')
+const ipc = {}, onApp = {}, udp = []
+let quits = 0, answers = true
+globalThis.__electron = {
+  ipcMain: { on: (k, fn) => { ipc[k] = fn }, handle: (k, fn) => { ipc[k] = fn } },
+  app: { on: (k, fn) => { onApp[k] = fn }, quit: () => { quits++ } },
+}
+globalThis.__dgram = { createSocket: () => ({
+  on() {}, bind(cb) { cb() }, setBroadcast() {}, setMulticastInterface() {}, close() {},
+  send(buf, port, to, cb) { udp.push({ buf, port, to }); if (answers) setTimeout(() => cb?.(null), 1) },
+}) }
+const { setupArtnet, hostIp, nextSeq, ifaceOut, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
 
 let failed = 0
 const check = async (name, fn) => {
@@ -213,18 +225,6 @@ await check('OSC: piu\' /djg/post insieme accendono tutti i post, un id inventat
 })
 
 // ---- ArtNet / sACN ----
-const ipc = {}, onApp = {}, udp = []
-let quits = 0, answers = true
-globalThis.__electron = {
-  ipcMain: { on: (k, fn) => { ipc[k] = fn }, handle: (k, fn) => { ipc[k] = fn } },
-  app: { on: (k, fn) => { onApp[k] = fn }, quit: () => { quits++ } },
-}
-globalThis.__dgram = { createSocket: () => ({
-  on() {}, bind(cb) { cb() }, setBroadcast() {}, setMulticastInterface() {}, close() {},
-  send(buf, port, to, cb) { udp.push({ buf, port, to }); if (answers) setTimeout(() => cb?.(null), 1) },
-}) }
-const { setupArtnet, hostIp, nextSeq, ifaceOut, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
-
 await check('DNS: un nome che non risolve costa una ricerca ogni pochi secondi, non una a frame', () => {
   let lookups = 0
   const fail = (_h, _o, cb) => { lookups++; cb(new Error('ENOTFOUND')) }

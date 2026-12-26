@@ -98,6 +98,8 @@ check('pixel map: la sua destinazione, mai \"DMX spento\" se e\' accesa', () => 
 check('telefono e disco', () => {
   assert.equal(sc.judgeRemote({ url: 'http://10.0.0.2:8080', code: '1234' }).status, 'ok')
   assert.equal(sc.judgeRemote({ url: 'http://127.0.0.1:8080', code: '1234' }).status, 'warn')   // no network: the QR leads nowhere
+  assert.equal(sc.judgeRemote({ url: 'http://169.254.3.4:9666/', code: '1234' }).status, 'warn')   // only the cable to the CDJs
+  assert.equal(sc.judgeRemote({ url: 'http://169.25.4.1:9666/', code: '1234' }).status, 'ok')
   assert.equal(sc.judgeRemote(null).status, 'err')
   assert.equal(sc.judgeDisk(50e9).status, 'ok')
   assert.equal(sc.judgeDisk(sc.DISK_MIN_GB * 1e9).status, 'ok')
