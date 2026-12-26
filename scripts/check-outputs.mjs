@@ -435,4 +435,18 @@ await checkMain('main: togliere un\'uscita di mezzo spegne il suo muro, non l\'u
   s.set([2, 3], 1); s.set([2, 3], 0); s.set([2, 3], 'x'); assert.deepEqual(s.on(), [2, 3])
 })
 
+await checkMain('main: a tutto schermo sopra la console si esce con Esc, e il proiettore si riprende', async () => {
+  const r = await room([L, A])
+  const [w] = r.live()
+  r.key(r.console, 'Escape'); r.covers(w, 2)      // un muro vero non si tocca
+  r.unplug(2); assert.ok(!w.top)
+  r.toggle(1); r.covers(w, 1)                     // schermo unico: resta possibile
+  r.key(r.console, 'b'); assert.ok(w.top)
+  r.key(r.console, 'Escape'); assert.ok(!w.top)
+  r.toggle(1); r.key(w, 'Escape'); assert.ok(!w.top)
+  r.plug(A); r.covers(w, 2)                       // lo stesso schermo che torna
+  r.unplug(2); r.toggle(1); r.covers(w, 1)
+  r.plug(B); r.covers(w, 3)                       // uno con un altro id
+})
+
 console.log(`\n${checks} controlli passati`)

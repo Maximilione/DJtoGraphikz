@@ -168,7 +168,8 @@ function pickOutputDisplay(id: number, wantedIds: (number | null)[]): Electron.D
 /** The projector, or a second wall on "Automatico": one with a screen of its own waits for that */
 function adopts(o: Output, added: number): boolean {
   return (o.id === PRIMARY || o.cfg.displayId === null) && adoptsPlugged(added, flatDisplays(),
-    { displayId: o.displayId, lostDisplayId: o.lostDisplayId, fullscreen: o.win.isAlwaysOnTop() },
+    // full screen over the console, for want of a wall, is not projecting
+    { displayId: o.displayId, lostDisplayId: o.lostDisplayId, fullscreen: o.win.isAlwaysOnTop() && flatDisplays().some(d => d.id === o.displayId) },
     ownedByOthers(o.id), avoidFor(o.id))
 }
 
@@ -213,7 +214,7 @@ function setOutputFullscreen(o: Output, on: boolean) {
   if (win.isFullScreen()) win.setFullScreen(false)
 
   if (on) {
-    o.lostDisplayId = undefined   // projecting again (by hand or on return): nothing to restore
+    if (own) o.lostDisplayId = undefined   // projecting again (by hand or on return): nothing to restore
     win.setAlwaysOnTop(true, 'screen-saver')   // covers menu bar and Dock
     try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not macOS */ }
     if (!win.isVisible()) win.showInactive()   // never re-show: that flashes
@@ -250,6 +251,18 @@ function setOutputFullscreen(o: Output, on: boolean) {
     win.setBounds({ x: d.bounds.x + 40, y: d.bounds.y + 40, width: w, height: h })
   }
   logLine('output', `uscita ${o.id}: proiezione=${on} su display ${d.id} ${JSON.stringify(win.getBounds())}`)
+}
+
+/**
+ * Esc: an output covering the console goes back to a window. With a single
+ * screen (or a mirrored projector) full screen there is legitimate, but the
+ * mouse could no longer reach the button that ends it. A wall on another
+ * display is never touched.
+ */
+function uncoverConsole() {
+  const over = liveOutputs().filter(o => o.win.isAlwaysOnTop() && screen.getDisplayMatching(o.win.getBounds()).id === controlDisplayId())
+  for (const o of over) setOutputFullscreen(o, false)
+  if (over.length) notifyOutputChanged()
 }
 
 /** Tell an output window its display's refresh rate: the dynamic-resolution thresholds follow it */
@@ -783,6 +796,8 @@ app.whenReady().then(async () => {
   // console (engine, audio, MIDI, DMX) is gone with no crash to recover from.
   app.on('web-contents-created', (_e, wc) => {
     wc.on('will-navigate', (e, url) => { if (url !== wc.getURL()) e.preventDefault() })
+    // from any window: the focus stays on the console, unless the output was clicked
+    wc.on('before-input-event', (_ev, input) => { if (input.type === 'keyDown' && input.key === 'Escape') uncoverConsole() })
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   })
 

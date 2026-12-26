@@ -179,7 +179,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
               <div className="u-row" style={{ gap: 4 }}>
                 <button className="btn btn-secondary btn-sm"
                   onClick={() => window.api?.toggleOutputFullscreen?.(open + 1)}
-                  title="Proiezione a tutto schermo di questa uscita">Tutto schermo</button>
+                  title="Proiezione a tutto schermo di questa uscita. Se copre la console, Esc la riporta in finestra">Tutto schermo</button>
                 {open > 0 && (
                   <button className="btn btn-secondary btn-sm" onClick={() => remove(open)}
                     title="Chiudi questa uscita">Rimuovi</button>
