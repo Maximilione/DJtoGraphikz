@@ -1448,7 +1448,7 @@ export function App() {
     const src = engine.getCustomShaderSource()
     const ext = {
       bpmMode: engine.audioAnalyzer.getBpmMode(),
-      manualBpm: engine.audioAnalyzer.getManualBpm(),
+      manualBpm: Math.round(engine.audioAnalyzer.getManualBpm()),
       phase: vj.getPhase(),
       onlyMine: getOnlyMine(),
       scenes: loadUserScenes().filter(sc => sc.genre === genre).length,
@@ -1591,9 +1591,7 @@ export function App() {
         case 'bpmMode': engine.audioAnalyzer.setBpmMode(v); break
         case 'bpmScale': {
           // a detector locked on half/double tempo: same snap as the audio panel
-          const a = engine.audioAnalyzer
-          const next = Math.round(Math.max(60, Math.min(300, a.getEffectiveBpm() * v)))
-          a.setBpmMode('manual'); a.setManualBpm(next)
+          if (!engine.audioAnalyzer.scaleBpm(v)) { pushToast('BPM fuori da 60-300: invariato', 'bpmScale'); return }
           break
         }
         case 'bpmSet': engine.audioAnalyzer.setBpmMode('manual'); engine.audioAnalyzer.setManualBpm(v); break

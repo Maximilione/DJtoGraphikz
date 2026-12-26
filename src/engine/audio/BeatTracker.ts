@@ -141,6 +141,9 @@ export class BeatTracker {
     this.slotStrength = [0, 0, 0, 0]
   }
 
+  /** The operator hit the beat: the grid goes to the nearest one (a hair before it when early, so it still fires) */
+  snapToBeat(): void { this.phase = this.phase >= 0.5 ? 1 - 1e-6 : 0 }
+
   /** Best tempo this tracker knows: caller's external BPM wins when the ACF agrees or is unsure */
   bpm(): number {
     if (this.externalBpm > 0) {

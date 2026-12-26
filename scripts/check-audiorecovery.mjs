@@ -465,8 +465,34 @@ assert.ok(Math.abs(d23.barPhase - 30 / 96) < 1e-6, 'senza ingresso audio la fase
 // 24. tap: four hits, a pause to listen, four more. The pause is not an interval of the tempo
 reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
 const taps = []; for (let i = 0; i < 8; i++) { clock += i === 4 ? 1500 : 400; taps.push(a.tap()) }
-assert.deepEqual(taps, [0, 150, 150, 150, 0, 150, 150, 150]); assert.equal(a.getManualBpm(), 150)
+assert.deepEqual(taps, [0, 150, 150, 150, 0, 150, 150, 150]); assert.ok(Math.abs(a.getManualBpm() - 150) < 1e-6)
 clock += 5000; a.tap(); clock += 1000; assert.equal(a.tap(), 60, 'il minimo, 60 BPM, si batte ancora')
+// with nothing to lock onto (no input, or the gate shut) the grid goes where the hits fall, on
+// the tempo hit with its decimals: whatever the phase it starts from, one beat a hit, on the hit
+for (const muted of [false, true]) for (const head of [0, 0.3, 0.5, 0.8]) {
+  reset(); level = 0; a = new AudioAnalyzer(); if (muted) await a.start(undefined)
+  a.setBpmMode('tap'); a.setManualBpm(140.4)
+  const per = 60000 / 140.4, t0 = clock + 2000, hits = []
+  a.data.barPhase = head / 4; a.tracker.phase = head
+  let next = 0, sum = 0
+  while (next < 24) {
+    clock += 1000 / 60
+    while (next < 24 && t0 + next * per <= clock) { const c = clock; clock = t0 + next * per; a.tap(); clock = c; next++ }
+    if (a.update().beatDetected && next >= 3) { const x = (clock - t0) / per; hits.push(x); sum += Math.abs(x - Math.round(x)) * per }
+  }
+  const where = `${muted ? 'gate chiuso' : 'senza ingresso'}, fase di partenza ${head}`
+  assert.ok(sum / hits.length < 17, `${where}: battiti a ${(sum / hits.length).toFixed(0)} ms dai tocchi`)
+  assert.ok(Math.abs(hits.length - 21) <= 1, `${where}: ${hits.length} battiti su 21 tocchi`)
+  assert.ok(Math.abs(a.getManualBpm() - 140.4) < 0.01, 'il tempo battuto tiene i decimali')
+  a.stop()
+}
+level = 0.5
+// x1/2 and x2: decimals kept, and out of 60-300 nothing changes (half of 110 used to become 60)
+a = new AudioAnalyzer(); a.setManualBpm(143)
+assert.equal(a.scaleBpm(0.5), true); assert.equal(a.getManualBpm(), 71.5); assert.equal(a.getBpmMode(), 'manual'); a.scaleBpm(2); assert.equal(a.getManualBpm(), 143)
+a.setBpmMode('tap'); a.setManualBpm(110); assert.equal(a.scaleBpm(0.5), false); assert.equal(a.getManualBpm(), 110); assert.equal(a.getBpmMode(), 'tap', 'fuori scala: resta tutto com\'era')
+a.setManualBpm(160); assert.equal(a.scaleBpm(2), false); assert.equal(a.getManualBpm(), 160)
+a.setManualBpm(119.8); assert.equal(a.scaleBpm(0.5), true, 'la metà di un 120 rilevato a 119,8 è 60'); assert.equal(a.getManualBpm(), 60)
 
 // 25. the card drops with Auto locked on 150.4: the tempo survives the automatic restart (it used
 // to fall on the manual 128 for the 5.5 s the estimate takes), and only that one

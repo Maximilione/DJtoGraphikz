@@ -937,6 +937,19 @@ export class AudioAnalyzer {
 
   getManualBpm(): number { return this.manualBpm }
 
+  /**
+   * Half or double the tempo in use, as the operator's from here on. Out of range
+   * nothing changes (false): cut to 60, half of 110 has nothing to do with the music.
+   */
+  scaleBpm(factor: number): boolean {
+    const bpm = this.getEffectiveBpm() * factor
+    // rounded: a detected 119.8 is a 120, and its half is the 60 the range starts from
+    if (!(Math.round(bpm) >= 60 && Math.round(bpm) <= 300)) return false
+    this.setBpmMode('manual')
+    this.setManualBpm(bpm)
+    return true
+  }
+
   tap(): number {
     const now = performance.now()
     // Over a second between hits is under 60 BPM, which is refused below: a pause,
@@ -956,11 +969,27 @@ export class AudioAnalyzer {
       const avg = intervals.reduce((a, b) => a + b, 0) / intervals.length
       const bpm = 60000 / avg
       if (bpm >= 60 && bpm <= 300) {
-        this.manualBpm = Math.round(bpm)
-        return this.manualBpm
+        this.manualBpm = bpm   // decimals kept: see getEffectiveBpm
+        this.snapToTap()
+        return Math.round(bpm)
       }
     }
     return 0
+  }
+
+  /**
+   * With no signal to lock onto, the hits are all there is to say where the beat
+   * falls: the grid goes to the nearest one. A grid just short of the beat stops a
+   * hair before it, so the next frame crosses it and the beat still fires.
+   */
+  private snapToTap(): void {
+    if (this.analyser && this.running) {
+      if (!this.gateOpen) this.tracker.snapToBeat()
+      return
+    }
+    const d = this.data, pos = d.barPhase * 4, k = Math.floor(pos)
+    d.barPhase = (pos - k >= 0.5 ? k + 1 - 1e-6 : k) / 4
+    d.beatPhase = (d.barPhase * 4) % 1
   }
 
   setSensitivity(value: number) {
