@@ -42,7 +42,7 @@ export function VenuePanel({ capture, apply }: VenuePanelProps) {
     const existed = venues.some(x => x.name.toLowerCase() === n.toLowerCase())
     if (!store(upsertVenue(venues, v))) return
     setName('')
-    if (existed) pushToast(`Posto "${n}" aggiornato`, 'venue-save', { label: 'Annulla', fn: () => store(prev) })
+    if (existed) pushToast(`Posto "${n}" aggiornato`, `venue-save-${n.toLowerCase()}`, { label: 'Annulla', fn: () => store(prev) })
     else pushToast(`Posto "${n}" salvato`)
   }
 

@@ -46,6 +46,8 @@ export function ParamControls({ engine }: ParamControlsProps) {
 
   const defs = engine.getParamDefs()
   if (defs.length === 0) return null
+  // the effect on screen: many share the same param keys, so React reuses the rows
+  const fx = engine.isUsingCustomShader() ? `custom:${engine.getCustomShaderSource()}` : engine.getCurrentEffect()
 
   // pointercancel (touch, pen, lost capture) and a window that loses focus
   // mid-drag never send pointerup: the panel stayed deaf to the engine —
@@ -82,7 +84,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
             onClick={() => {
               const r = magicMap(engine)
               force()
-              pushToast(`Magic Mapping: ${r.count} parametri${r.curated ? ' dal preset dedicato' : ''}`, 'magicmap', { label: 'Annulla', fn: () => { r.undo(); force() } })
+              pushToast(`Magic Mapping: ${r.count} parametri${r.curated ? ' dal preset dedicato' : ''}`, `magicmap-${fx}`, { label: 'Annulla', fn: () => { r.undo(); force() } })
             }}
           >
             <IconSparkle size={14} /> Magic Mapping
