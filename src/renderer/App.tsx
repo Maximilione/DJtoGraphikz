@@ -629,7 +629,8 @@ export function App() {
       // renderFrame on every frame until the cause went away — frozen preview.
       try {
         if (energyRaw > 0) lastSoundRef.current = performance.now()
-        vj.update({ beat, energy, bass, barPhase, bassRaw, energyRaw, key })
+        // one emit for the whole cut: drive, palette, scene and posts sent apart reached the projector 33 ms from each other
+        eng.batch(() => vj.update({ beat, energy, bass, barPhase, bassRaw, energyRaw, key }))
         eng.notePhase(vj.getPhase())   // the track-change detector reads it after this listener
         // the release sweep sets effects itself and measures them: idle must not move the picture under it.
         // The watch is reset while it is not in charge: a silence from minutes ago
