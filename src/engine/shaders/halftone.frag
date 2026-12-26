@@ -10,7 +10,6 @@ uniform float uBeatPhase;
 uniform float uBassHit;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
-uniform vec3 uColor3;
 uniform vec2 uResolution;
 
 varying vec2 vUv;
