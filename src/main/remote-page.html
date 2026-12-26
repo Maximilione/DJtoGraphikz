@@ -591,12 +591,14 @@ function el(tag, cls, txt){
   return n
 }
 
-// fetch with a deadline: a hung connection on club wifi must not look connected
+// fetch with a deadline: a hung connection on club wifi must not look connected.
+// The timer is never cleared: fetch resolves at the headers, and a body that
+// stops half way must end too (an abort after the body is read does nothing).
 function tfetch(url, opt, ms){
   const ac = new AbortController()
-  const t = setTimeout(function(){ ac.abort() }, ms)
+  setTimeout(function(){ ac.abort() }, ms)
   opt.signal = ac.signal
-  return fetch(url, opt).finally(function(){ clearTimeout(t) })
+  return fetch(url, opt)
 }
 
 // No automatic retry: blackout and freeze are states, and a retry after a
@@ -818,8 +820,8 @@ function enter(){
 
 async function boot(){
   try {
-    // 8 s: /defs carries the look thumbnails. A hung wifi used to leave an empty page for ever.
-    const r = await tfetch('/defs', { headers: auth() }, 8000)
+    // 20 s, body included: /defs carries the look thumbnails. A hung wifi used to leave an empty page for ever.
+    const r = await tfetch('/defs', { headers: auth() }, 20000)
     if (r.status === 401) return logout(r)
     defs = await r.json()
   } catch (_) { conn(false); setTimeout(boot, 1200); return }
@@ -980,7 +982,7 @@ async function refreshLooks(rev){
   if (looksFetching) return
   looksFetching = true
   try {
-    const r = await tfetch('/looks', { headers: auth() }, 4000)
+    const r = await tfetch('/looks', { headers: auth() }, 20000)
     if (r.status === 401) return logout(r)
     const d = await r.json()
     if (holding) return   // rebuilding the grid would orphan the node under the finger; the poll retries
@@ -997,7 +999,7 @@ async function refreshDefs(rev){
   if (defsFetching) return
   defsFetching = true
   try {
-    const r = await tfetch('/defs', { headers: auth() }, 8000)
+    const r = await tfetch('/defs', { headers: auth() }, 20000)
     if (r.status === 401) return logout(r)
     const d = await r.json()
     if (holding) return

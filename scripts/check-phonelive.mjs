@@ -212,6 +212,18 @@ await check('schermata del codice: senza token il poll non chiede nulla (un 401 
   p.token = 'x'; await p.poll(); assert.equal(asked, 1)
 })
 
+await check('richiesta con limite: scatta anche se il corpo si ferma a meta\', e non tocca un corpo gia\' letto', async () => {
+  const srv = http.createServer((req, res) => { res.write('{"effects":['); if (req.url === '/ok') res.end(']}') })
+  await new Promise(r => srv.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${srv.address().port}`
+  const p = page(['tfetch'], { fetch, AbortController })
+  const r = await p.tfetch(url + '/ok', {}, 200)
+  assert.deepEqual(await r.json(), { effects: [] })
+  const hung = p.tfetch(url + '/', {}, 200).then(r => r.json()).then(() => 'letto', () => 'interrotto')
+  assert.equal(await Promise.race([hung, sleep(1500).then(() => 'appeso')]), 'interrotto')
+  srv.closeAllConnections(); srv.close()
+})
+
 await check('slider: il valore del rilascio non sorpassa quello ancora in volo', async () => {
   let inFlight = 0, most = 0, ok = true
   const got = []
