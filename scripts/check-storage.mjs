@@ -210,6 +210,7 @@ globalThis.__react = {
   Component: class {},
   memo: f => f,
   createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+  createPortal: node => node,
   useState: init => {
     const h = hook(() => ({ v: typeof init === 'function' ? init() : init }))
     h.set ??= x => { h.v = typeof x === 'function' ? x(h.v) : x }
@@ -252,7 +253,7 @@ const panels = await (async () => {
     plugins: [stubToasts, {
       name: 'stub-react',
       setup(b) {
-        b.onResolve({ filter: /^react$/ }, () => ({ path: 'react-stub', namespace: 'react' }))
+        b.onResolve({ filter: /^react(-dom)?$/ }, () => ({ path: 'react-stub', namespace: 'react' }))
         b.onLoad({ filter: /.*/, namespace: 'react' }, () => ({ contents: 'module.exports = globalThis.__react', loader: 'js' }))
       },
     }],
