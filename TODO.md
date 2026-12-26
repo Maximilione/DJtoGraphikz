@@ -12,22 +12,17 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 ## 2. CODICE — non si vede, ma costa
 
 - [ ] **Regola per i tag** — aggiungere `yarn check:enginestate` e `yarn check:render` ai controlli obbligatori di `CLAUDE.md`: la CI non può lanciarle · **S**, decisione tua
-- [ ] **Durata e indice nei WebM registrati** — solo sui computer che non registrano in MP4: i lettori non mostrano la durata e la ricerca è inaffidabile; vuole la riscrittura dell'intestazione a fine registrazione · **M**
 - [ ] **Release in bozza finché le tre build non sono finite** — oggi la release diventa pubblica con la prima build pronta, e un avvio a mano della Action da un branch pubblica lo stesso · **S**, decisione tua
 - [ ] **Beat a 150 BPM e 30 fps con uno stab in sincope** — 69% dei kick con un beat e 15% dei beat fuori (soglie 85% e 15%): il battito dura 12 fotogrammi esatti e lo stab cade sul bordo della finestra. A 60 e 100 fps, e a 128 e 170 BPM anche a 30 fps, è sopra il 95%. Due correzioni in `BeatTracker.ts` provate e scartate: peggiorano altri tempi. `check:beat` lo stampa come avviso · **M**
 - [ ] **Aggiornare Electron, electron-vite ed electron-builder**, obbligatorio prima della vendita — Electron 33 è fuori supporto. Su un ramo a parte, mai unito senza la prova sui tre sistemi. Da riverificare: permesso `midiSysex`, evento `console-message`, `protocol.handle` di `djg-media`, bytecode, fuse in `scripts/afterPack.cjs`, `contextIsolation` e preload, codec di `MediaRecorder`, versioni minime dei sistemi, lingue di Chromium con `en-US` sempre inclusa, AppImage · **L**
-- [ ] **Shader che leggono un pixel fisso con `texture2D`** — non vengono riconosciuti come memoria: a un passo della scala vengono ricampionati invece di ripartire · **S**
 - [ ] **Scatto alla prima comparsa di un effetto** — ora si misura (righe `[FirstDraw]` nel log): valutare `compileAsync` solo se i log di una serata mostrano il problema · **M**
-- [ ] **Posto caricato e poi brano demo** — con un file in riproduzione, a fine demo l'ingresso del Posto non si apre (`start()` in `useDemoTrack.ts` azzera `room`) · **S**
-- [ ] **Simple a 853 px** — la nota «Audio fermo: premi Ascolta la musica» finisce contro l'etichetta «ANTEPRIMA» · **S**
-- [ ] **LED dei pad con nomi diversi** — si accendono solo se ingresso e uscita del controller hanno lo stesso nome; altrimenti serve la scelta dell'uscita a mano · **S**
 
 ## 3. PROVE — vogliono una persona o un apparecchio, zero codice
 
 - [ ] **Limitatore dei lampi** — registrare `flash` a 185 BPM e `strobegrid` a 155 e 200 BPM con il limitatore acceso, misurarli con IRIS, conservare i rapporti e giudicarli a occhio in sala. Le suite provano solo la regola interna
 - [ ] **Registrazione con la musica** — almeno un'ora con la scheda vera, staccandola e riattaccandola: sincronia fra suono e immagine, fps con reel e REC insieme, file salvo chiudendo l'app mentre registra. `node scripts/check-recmedia.mjs` su macOS, Windows e Linux dice se lì si registra in MP4
 - [ ] **Copia di sicurezza** — salvataggio e ripristino nell'app installata, con un'uscita aperta in finestra, poi su Windows e Linux
-- [ ] **LED dei pad e PAR con canali in più** — controller vero (note e CC, cavo staccato, spegnimento alla chiusura, LED che si spengono da soli al rilascio) e fari veri da 7-8 canali e RGBW
+- [ ] **LED dei pad e PAR con canali in più** — controller vero, anche con l'uscita dal nome diverso scelta a mano (note e CC, cavo staccato, spegnimento alla chiusura, LED che si spengono da soli al rilascio) e fari veri da 7-8 canali e RGBW
 - [ ] **Auto VJ con materiale proprio** — clip vere MP4 e HAP «Nelle pause» e «Ogni 4 scene», logo «Sul drop» e «Nelle pause», grafiche che tornano dopo un crash della console
 - [ ] **Immagine di prova** — su un proiettore vero, dritto e capovolto
 - [ ] **Brano dimostrativo** — ascoltarlo dalle casse; timbri e volumi in `src/renderer/demoTrack.ts`
@@ -58,6 +53,14 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 - Pixel sorting come post: rimandato, costoso e di nicchia.
 
 ## ARCHIVIO — fatto
+
+### Chiuse il 2026-12-26 (v0.101)
+
+- [x] **Durata e indice nei WebM registrati**: REC e reel, scritti nello spazio lasciato in testa al file; il file di un crash si apre come prima
+- [x] **LED dei pad con nomi diversi**: uscita scelta a mano nel pannello MIDI
+- [x] **Posto caricato e poi brano demo**: a fine demo si apre l'ingresso del Posto
+- [x] **Shader che leggono un pixel fisso con `texture2D`**: riconosciuti quando l'indirizzo è scritto dentro la chiamata
+- [x] **Simple a 853 px**: la nota sull'audio sta in alto
 
 ### Chiuse il 2026-12-26 (v0.98 → v0.100)
 
