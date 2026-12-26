@@ -3,7 +3,7 @@ import { MIDI_CLOCK, MIDI_CONTINUE, MIDI_SONG_POSITION, MIDI_START, MIDI_STOP } 
 import { readJson, writeJson } from './storage'
 import { pushToast } from './components/Toasts/Toasts'
 import { getLook } from './looks'
-import { momentary } from './momentary'
+import { intensityRelease, momentary } from './momentary'
 import { POST_CATEGORIES } from './catalog'
 
 // Web MIDI learn — bindings route through the same dispatchCmd used by the
@@ -34,8 +34,30 @@ export interface MidiTarget {
    * screen, because recalling a slot is not undone by recalling it again.
    * Left out, the trigger has no momentary behaviour: tapping the tempo twice
    * is not the opposite of tapping it once.
+   *
+   * `'restore'` puts back a value that is not on/off: `capture` below reads it.
    */
-  hold?: 'toggle' | 'preset'
+  hold?: 'toggle' | 'preset' | 'restore'
+  /** For `'restore'`, called before the press: at release it gives the command that puts the value back, or null if it is there already */
+  capture?: (engine: Engine) => () => Cmd | null
+  /** For `'restore'`: what the press changes, see Momentary.press */
+  changes?: 'roll' | 'intensity'
+}
+
+/** The command turns off the division that is already on, and has no 0: going back to none is sending the one of now. */
+const captureRoll = (engine: Engine) => {
+  const before = engine.getBeatRoll()
+  return () => {
+    const now = engine.getBeatRoll()
+    return now === before ? null : { type: 'beatRoll', value: before || now }
+  }
+}
+const captureIntensity = (engine: Engine) => {
+  const before = engine.getIntensity()
+  return () => {
+    const now = engine.getIntensity(), back = intensityRelease(now, before)
+    return now === back ? null : { type: 'intensity', value: back }
+  }
 }
 
 // Derived from the one catalog: the hand-typed list had drifted three posts
@@ -76,6 +98,18 @@ export const MIDI_TARGETS: MidiTarget[] = [
     id: `look:${i}`, label: `Look ${i + 1}`, group: 'Look Bank', hold: 'preset' as const,
     toCmd: () => ({ type: 'look', value: i }),
   })),
+  { id: 'vjhold', label: 'Tieni scena', group: 'Trigger', hold: 'toggle', toCmd: () => ({ type: 'vjHold', value: '__toggle__' }) },
+  { id: 'vjnext', label: 'Prossima scena', group: 'Trigger', toCmd: () => ({ type: 'vjNext' }) },
+  { id: 'seq:next', label: 'Scaletta avanti', group: 'Trigger', toCmd: () => ({ type: 'seqNext' }) },
+  { id: 'seq:prev', label: 'Scaletta indietro', group: 'Trigger', toCmd: () => ({ type: 'seqPrev' }) },
+  ...[4, 8, 16].map(n => ({
+    id: `roll:${n}`, label: `Beat-roll 1/${n}`, group: 'Trigger', hold: 'restore' as const, changes: 'roll' as const,
+    capture: captureRoll, toCmd: () => ({ type: 'beatRoll', value: n }),
+  })),
+  { id: 'pal:next', label: 'Palette dopo', group: 'Trigger', toCmd: () => ({ type: 'paletteStep', value: 1 }) },
+  { id: 'pal:prev', label: 'Palette prima', group: 'Trigger', toCmd: () => ({ type: 'paletteStep', value: -1 }) },
+  { id: 'hit', label: 'Colpo di intensità', group: 'Trigger', hold: 'restore', changes: 'intensity', capture: captureIntensity, toCmd: () => ({ type: 'intensityHit' }) },
+  { id: 'reel', label: 'Salva reel', group: 'Trigger', toCmd: () => ({ type: 'reelSave' }) },
 ]
 
 const STORAGE_KEY = 'djtographikz-midi'
@@ -313,6 +347,9 @@ class MidiEngine {
             else restoreVj?.()
           } catch (err) { this.warnOnce(err) }
         }, typeof cmd.value === 'boolean' ? cmd.type : 'scene')
+      } else if (target.hold === 'restore') {
+        const dispatch = this.dispatch, back = target.capture!(this.engine)
+        momentary.press(`midi:${bkey}`, () => { const c = back(); if (c) dispatch(c) }, target.changes)
       }
       restoreVj = this.dispatch(cmd)
     } else {

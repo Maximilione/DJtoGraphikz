@@ -127,18 +127,28 @@ const bank = JSON.stringify([{ name: 'uno', thumb: '', preset: { name: 'uno', ef
 globalThis.localStorage = { getItem: k => k === 'djtographikz-looks' ? bank : null, setItem() {}, removeItem() {} }
 globalThis.requestAnimationFrame = fn => { frame = fn; return 1 }
 const appOut = await build({
-  stdin: { contents: "export { gamepad } from './gamepad'; export { midi } from './midi'", resolveDir: join(REPO, 'src/renderer') },
+  stdin: { contents: "export { gamepad } from './gamepad'; export { midi, MIDI_TARGETS } from './midi'; export { sanitizeCmd } from './phoneCmd'", resolveDir: join(REPO, 'src/renderer') },
   bundle: true, format: 'esm', write: false, platform: 'neutral', alias: { '@engine': join(REPO, 'src/engine') },
   plugins: [{ name: 'no-react', setup(b) {
     b.onResolve({ filter: /Toasts\/Toasts$/ }, () => ({ path: 't', namespace: 'stub' }))
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export function pushToast(m) { globalThis.toasts.push(m) }' }))
   } }],
 })
-const { gamepad, midi } = await import('data:text/javascript;base64,' + Buffer.from(appOut.outputFiles[0].text).toString('base64'))
+const { gamepad, midi, MIDI_TARGETS, sanitizeCmd } = await import('data:text/javascript;base64,' + Buffer.from(appOut.outputFiles[0].text).toString('base64'))
 let log = [], back = () => { log.push('vj') }
-let black = false
-const engine = { createPreset: () => 'prima', applyPreset: p => log.push(p), isBlackout: () => black }
-const dispatch = cmd => { if (cmd.type === 'blackout') black = cmd.value; log.push(cmd.type); return back }
+let black = false, roll = 0, level = 0
+const engine = { createPreset: () => 'prima', applyPreset: p => log.push(p), isBlackout: () => black,
+  getBeatRoll: () => roll, getIntensity: () => level }
+const dispatch = raw => {
+  // the validation and the effect of App's own dispatchCmd, for the commands with a value to put back
+  const cmd = sanitizeCmd(raw, { effects: new Set(), posts: new Set(), transitions: new Set(), blendModes: new Set(), genres: new Set(), sources: new Set() })
+  assert.ok(cmd, `comando rifiutato: ${JSON.stringify(raw)}`)
+  if (cmd.type === 'blackout') black = cmd.value
+  if (cmd.type === 'beatRoll') roll = roll === cmd.value ? 0 : cmd.value
+  if (cmd.type === 'intensity') level = cmd.value
+  if (cmd.type === 'intensityHit') level = level >= 1 ? 0 : 1
+  log.push(cmd.type); return back
+}
 gamepad.setBinding('look:0', { kind: 'btn', num: 0 }); gamepad.start(engine, dispatch)
 midi.setBinding('look:0', { kind: 'note', ch: 0, num: 60 }); await midi.start(engine, dispatch)
 frame()   // baseline
@@ -173,6 +183,44 @@ for (const [name, set] of Object.entries(sources)) {
   })
   bind[name]('autovj')
   check(`${name}: Auto VJ tenuto, al rilascio il ritorno che ha dato App e nessun secondo comando`, () => assert.deepEqual(hold(500), ['autovj', 'vj']))
+  bind[name]('vjhold')
+  check(`${name}: Tieni scena tenuto, al rilascio il ritorno che ha dato App`, () => assert.deepEqual(hold(500), ['vjHold', 'vj']))
+  for (const n of [4, 8, 16]) {
+    bind[name](`roll:${n}`)
+    check(`${name}: Beat-roll 1/${n}, tenuto torna com'era, un tocco resta`, () => {
+      for (const before of [0, 8]) {
+        const pressed = before === n ? 0 : n
+        roll = before; set(true); assert.equal(roll, pressed); clock += 500; set(false)
+        assert.equal(roll, before, `tenuto, prima ${before}`)
+        set(true); clock += 100; set(false)
+        assert.equal(roll, pressed, `tocco, prima ${before}`)
+        // another surface put the old value back, or a third one, while the pad was down
+        for (const meanwhile of [before, 4, 16]) {
+          roll = before; set(true); roll = meanwhile; clock += 500; set(false)
+          assert.equal(roll, before, `prima ${before}, intanto ${meanwhile}`)
+        }
+      }
+    })
+  }
+  bind[name]('hit')
+  check(`${name}: colpo di intensità, tenuto torna com'era, un tocco resta`, () => {
+    for (const [before, pressed] of [[0, 1], [0.8, 1], [1, 0]]) {
+      level = before; set(true); assert.equal(level, pressed); clock += 500; set(false)
+      assert.equal(level, before, `tenuto, prima ${before}`)
+      set(true); clock += 100; set(false)
+      assert.equal(level, pressed, `tocco, prima ${before}`)
+    }
+    level = 0.2; set(true); level = 0.9; clock += 500; set(false)
+    assert.equal(level, 0.9, "l'Intensità scelta intanto dall'Auto VJ resta")
+  })
+  check(`${name}: ogni voce nuova manda il suo comando`, () => {
+    const sent = { vjhold: 'vjHold', vjnext: 'vjNext', 'seq:next': 'seqNext', 'seq:prev': 'seqPrev', 'roll:4': 'beatRoll', 'roll:8': 'beatRoll', 'roll:16': 'beatRoll', 'pal:next': 'paletteStep', 'pal:prev': 'paletteStep', hit: 'intensityHit', reel: 'reelSave' }
+    for (const [id, type] of Object.entries(sent)) { bind[name](id); assert.deepEqual(hold(100), [type], id) }
+    // stored by id: a new one goes after all the old ones, none repeated
+    const ids = MIDI_TARGETS.map(t => t.id)
+    assert.deepEqual(ids.slice(-12), ['look:15', ...Object.keys(sent)])
+    assert.equal(new Set(ids).size, ids.length)
+  })
 }
 check('learn di un pulsante gia\' assegnato: passa al nuovo comando, con avviso', () => {
   bind.gamepad('look:0'); toasts.length = 0; log = []

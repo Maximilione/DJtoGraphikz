@@ -168,7 +168,7 @@ function cmdToastLabel(type: string, v: any): string {
     case 'vjInclude': return `${effectLabel(v)} torna nell'Auto VJ`
     case 'keepColors': return v ? 'Colori fissi' : 'Colori dell\'Auto VJ'
     case 'vjPace': return `Cambi: ${paceLabel(v).toLowerCase()}`
-    case 'vjHold': return v ? 'Tieni scena ON' : 'Tieni scena OFF'
+    case 'vjHold': return v === '__toggle__' ? 'Tieni scena' : v ? 'Tieni scena ON' : 'Tieni scena OFF'
     case 'magicMap': return 'Magic Mapping'
     case 'transitionBeatSync': return v ? 'Transizione a tempo ON' : 'Transizione a tempo OFF'
     case 'colorSpeed': return 'Velocità cambio colore'
@@ -1628,7 +1628,7 @@ export function App() {
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
-  // A look and the Auto VJ switch return what puts the Auto VJ (and the mark on the look's pad) back, for a pad (MIDI, gamepad) that holds them.
+  // A look, the Auto VJ switch and TIENI return what puts the Auto VJ (and the mark on the look's pad) back, for a pad (MIDI, gamepad) that holds them.
   const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }): (() => void) | undefined => {
     if (!engine) return
     // phone, OSC and MIDI can send anything: nothing unvalidated reaches the engine
@@ -1828,7 +1828,18 @@ export function App() {
         case 'vjInclude': setExcluded(v, false); break
         case 'keepColors': setKeepColors(v); break
         case 'vjPace': setPace(v); break
-        case 'vjHold': if (vjRef.current.isEnabled()) toggleVJHold(!!v); break
+        case 'vjHold': {
+          const was = vjRef.current.isHeld()
+          if (!vjRef.current.isEnabled()) break
+          restoreVj = () => { if (vjRef.current.isEnabled()) toggleVJHold(was) }
+          toggleVJHold(v === '__toggle__' ? !was : !!v)
+          break
+        }
+        // it says itself how it went
+        case 'reelSave':
+          if (reelRef.current) reelRef.current.save()
+          else pushToast('Reel spento: accendilo in Uscite', 'reel')
+          return
         case 'magicMap': magicMap(engine); break
         case 'transitionBeatSync': engine.setTransitionBeatSync(!!v); break
         case 'colorSpeed': engine.setColorTransitionSpeed(v); break
