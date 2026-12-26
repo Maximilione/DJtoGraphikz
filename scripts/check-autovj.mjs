@@ -223,7 +223,7 @@ function run(genre, script) {
       const spike = step.beats === false ? 0
         : step.soft ? 0.15 * Math.sin(2 * Math.PI * clock / beatMs)   // a kick faded in: no sharp attack, so no drop
         : 0.28 * Math.exp(-sinceBeat / 120)
-      const bassRaw = step.silent ? 0 : 0.5 + spike
+      const bassRaw = step.silent ? 0 : (step.bassRaw ?? 0.5) + spike
       const energyRaw = step.silent ? 0 : (step.energyRaw ?? 0.2)
       vj.update({ beat, energy: step.energy, bass: step.bass, barPhase, bassRaw, energyRaw }, clock)
       clock += 1000 / 60
@@ -489,6 +489,23 @@ check('spento e riacceso in pausa: la scena di pausa arriva e il drop taglia sul
     // the held look is not the break's: two bars and the break scene is on, as after a fresh start
     if (before >= 5000) assert.ok(sc[0].phase === 'break' && sc[0].t - (dropAt - before) < 8 * beatMs + 50, `riacceso ${before} ms prima: nessuna scena di pausa entro due battute`)
   }
+})
+
+// An app opened in silence and a set with no kick (Ambient, a warm-up): the
+// break's level was fixed at the silence, so the phase
+// stuck on the build.
+check('silenzio e poi musica senza cassa: prevale la pausa e le scene girano', () => {
+  const { events } = run('ambient', [
+    { ms: 20000, energy: 0, bass: 0, beats: false, silent: true },
+    ...Array.from({ length: 40 }, (_, i) => ({ ms: 500, energy: 0.3, bass: 0.1, beats: false, bassRaw: 0.4 * (i + 1) / 40, energyRaw: 0.25 * (i + 1) / 40 })),
+    { ms: 1160000, energy: 0.3, bass: 0.1, beats: false, bassRaw: 0.4, energyRaw: 0.25 },
+  ])
+  const to = [...events.filter(e => e.to), { t: 1200000 }]
+  const inBreak = to.slice(0, -1).reduce((ms, e, i) => ms + (e.to === 'break' ? to[i + 1].t - e.t : 0), 0)
+  assert.ok(inBreak > 0.8 * 1200000, `in pausa solo ${(inBreak / 12000) | 0}% del tempo`)
+  const sc = scenes(events)
+  const kinds = new Set(sc.map(e => e.scene.effect)).size
+  assert.ok(kinds >= 8, `${kinds} effetti diversi su ${sc.length} cambi`)
 })
 
 console.log(`\n${checks} controlli passati`)

@@ -1399,6 +1399,9 @@ export class AutoVJ {
     } else {
       this.kickBackSince = -1
     }
+    // the break's own level follows the room slowly: fixed at the entry (silence,
+    // before the set) any music without a kick read as a build for the whole night
+    if (this.phase === 'break' || this.phase === 'build') this.breakLoud += (this.loud - this.breakLoud) * k(30000)
     // the build: still no kick, but the room is getting louder than the break was
     if (this.phase === 'break' && t - this.breakSince > 4000 && this.loud - this.breakLoud > PHASE.buildAbove) {
       this.setPhase('build')
