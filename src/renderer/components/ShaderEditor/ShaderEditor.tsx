@@ -385,19 +385,19 @@ function ShaderEditorImpl({ engine, onManual }: ShaderEditorProps) {
         setError(`ISF: ${res.error}`)
         return
       }
-      setError(res.warnings.length ? `ISF: ${res.warnings.join(', ')}` : null)
       // imageInputs passed too: omitted, the engine inherits the previous shader's
       const ok = engine.setCustomShader(res.fragment, res.params, res.imageInputs)
       if (ok) {
         onManual?.()
+        replaceCode(res.fragment)   // it clears meta and the error: both go after
         meta.current = { params: res.params, imageInputs: res.imageInputs }
-        setCode(res.fragment)
         setLastApplied(res.fragment)
+        setError(res.warnings.length ? `ISF: ${res.warnings.join(', ')}` : null)
       } else {
         setError(`ISF: ${engine.getLastShaderError() || 'compilazione fallita'}`)
       }
     })
-  }, [engine, onManual])
+  }, [engine, onManual, replaceCode])
 
   // Import a Shadertoy shader: raw GLSL (one pass) or the API JSON (Buffer A-D)
   const importShadertoy = useCallback(() => {
@@ -408,24 +408,27 @@ function ShaderEditorImpl({ engine, onManual }: ShaderEditorProps) {
         setError(`Shadertoy: ${res.error}`)
         return
       }
-      setError(res.warnings.length ? `Shadertoy: ${res.warnings.join(', ')}` : null)
       if (engine.setCustomShader(res.fragment, res.params, res.imageInputs)) {
         onManual?.()
+        replaceCode(res.fragment)   // it clears meta and the error: both go after
         meta.current = { params: res.params, imageInputs: res.imageInputs }
-        setCode(res.fragment)
         setLastApplied(res.fragment)
+        setError(res.warnings.length ? `Shadertoy: ${res.warnings.join(', ')}` : null)
       } else {
         setError(`Shadertoy: ${engine.getLastShaderError() || 'compilazione fallita'}`)
       }
     })
-  }, [engine, onManual])
+  }, [engine, onManual, replaceCode])
 
   // Handle tab key in textarea
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // Escape, and Shift+Tab, are the way OUT. Tab used to be swallowed without
     // checking shiftKey and there was no escape hatch: once the focus landed in
     // here it could not leave by keyboard at all — a mouse was the only way out.
-    if (e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) return
+    // Escape does nothing by itself in a textarea: blurred, the next Tab moves on
+    // from here instead of indenting.
+    if (e.key === 'Escape') { e.currentTarget.blur(); return }
+    if (e.key === 'Tab' && e.shiftKey) return
     if (e.key === 'Tab') {
       e.preventDefault()
       const ta = e.currentTarget
@@ -475,7 +478,7 @@ function ShaderEditorImpl({ engine, onManual }: ShaderEditorProps) {
             onChange={e => setCode(e.target.value)}
             onKeyDown={handleKeyDown}
             spellCheck={false}
-            title="Fragment shader GLSL — Tab indenta, Shift+Tab esce dal campo"
+            title="Fragment shader GLSL — Tab indenta, Esc e poi Tab va avanti, Shift+Tab torna indietro"
           />
           <div className="u-hint" style={{ marginTop: '2px' }}>
             {code.split('\n').length} righe{code !== lastApplied ? ' · non applicato' : ''}
