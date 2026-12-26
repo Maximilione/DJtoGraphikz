@@ -1870,7 +1870,7 @@ export class Engine {
     const fromEffect = this.currentEffect
     this.transitionFrom = fromEffect
 
-    if (this.transitionDuration <= 0 || id === this.currentEffect) {
+    if (this.transitionDuration <= 0) {
       // Instant switch
       this.currentEffect = id
       this.disposeEffectMaterial(this.mainMaterial)

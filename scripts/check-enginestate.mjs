@@ -152,6 +152,20 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.transitionProgress > 0.2 && eng.transitionProgress < 0.7, 'durata letta dal vivo: progress ' + eng.transitionProgress)
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
 
+    // --- leaving an imported shader for the effect underneath it fades, on both windows
+    const wall: any = new Engine(mk(), { remote: true })
+    ok(eng.setCustomShader('void main() { gl_FragColor = vec4(1.0); }', [], []), 'lo shader di prova non compila')
+    wall.applyRemoteState(last)
+    ok(wall.isUsingCustomShader(), 'l\\'output non ha lo shader importato')
+    eng.setTransitionDuration(3)
+    eng.setEffect('tunnel', { immediate: true })
+    wall.applyRemoteState(last)
+    ok(eng.transitionProgress >= 0, 'dallo shader importato all\\'effetto sotto: taglio netto sulla console')
+    ok(wall.transitionProgress >= 0, 'dallo shader importato all\\'effetto sotto: taglio netto sull\\'output')
+    ok(!eng.isUsingCustomShader() && !wall.isUsingCustomShader(), 'lo shader importato e\\' rimasto in onda')
+    wall.dispose()
+    eng.setEffect('plasma'); eng.setTransitionDuration(0); eng.setEffect('tunnel')
+
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)
     eng.setEffect('rings')
