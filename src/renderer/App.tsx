@@ -46,6 +46,7 @@ import { SOURCE_META } from './components/ParamControls/ParamControls'
 import { allThumbs, onThumbs } from './fxThumbs'
 import { getFavs, setPickContext } from './fxPicks'
 import { allPalettes, cycleFollower, onPalettes } from './palettes'
+import { addFromPhone, phoneLibrary } from './phoneOverlays'
 import { remoteHoldKey, sanitizeCmd, stepPalette, type Known } from './phoneCmd'
 import { isfLibrary, refreshIsfLibrary } from './isfLibrary'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
@@ -150,6 +151,9 @@ function cmdToastLabel(type: string, v: any): string {
     case 'videoDeck': return 'Video deck'
     case 'cycle': return 'Cicla palette'
     case 'overlay': return 'Overlay'
+    case 'overlayText': return `Scritta «${v.text}»`
+    case 'overlayLibrary': return `Logo ${v}`
+    case 'overlayRemove': return 'Tolto'
     case 'shader': return `Shader ${v}`
     case 'onlyMine': return v ? 'Solo mie scene ON' : 'Solo mie scene OFF'
     case 'saveScene': return 'Scena salvata'
@@ -1543,6 +1547,8 @@ export function App() {
       sens: Math.round(engine.audioAnalyzer.getSensitivity() * 100) / 100,
       overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).slice(0, 24)
         .map(o => ({ id: o.id, name: o.name.slice(0, 40), visible: o.visible, opacity: Math.round(o.opacity * 100) / 100 })),
+      overBlack: engine.hasOverBlack(),
+      library: phoneLibrary(),
       // the ISF library by file name, and the one on the wall if it is one of them
       shaders: isf.map(f => f.name),
       shader: src ? isf.find(f => f.frag === src)?.name ?? null : null,
@@ -1719,6 +1725,19 @@ export function App() {
           engine.updateOverlay(v.id, { ...(v.visible !== undefined ? { visible: v.visible } : {}), ...(v.opacity !== undefined ? { opacity: v.opacity } : {}) })
           break
         }
+        // a logo decodes first: the word, and the phone's list, come when it is up
+        case 'overlayText': case 'overlayLibrary':
+          addFromPhone(engine, cmd.type, cmd.type === 'overlayText' ? v.text : v).then(added => {
+            if (!added) return
+            if (cmd.source) pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
+            pushPhoneExt()
+          }, (err: Error) => pushToast(err.message, 'overlay-phone', undefined, 'err'))
+          return
+        case 'overlayRemove':
+          // a playlist's graphics are its own to take down
+          if (v.startsWith('seq:') || !engine.getOverlays().some(o => o.id === v)) return
+          engine.removeOverlay(v)
+          break
         case 'onlyMine': {
           setOnlyMine(!!v)
           vjRef.current.setUserScenes(userScenesByGenre(loadUserScenes()), !!v)

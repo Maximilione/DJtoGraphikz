@@ -1,13 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { LIBRARY_EVENT } from '../shared/mediaFormats'
+
+// here, where all the callers pass (panels, playlists, parameters): whoever lists the library reads it again
+const changed = <T>(p: Promise<T>): Promise<T> => p.finally(() => window.dispatchEvent(new Event(LIBRARY_EVENT)))
 
 const api = {
   // Media library (persistent under ~/.djtographikz/assets)
   librarySave: (name: string, dataUrl: string): Promise<{ name: string; path: string }> =>
-    ipcRenderer.invoke('library:save', name, dataUrl),
+    changed(ipcRenderer.invoke('library:save', name, dataUrl)),
   librarySaveCopy: (name: string, sourcePath: string): Promise<{ name: string; path: string }> =>
-    ipcRenderer.invoke('library:save-copy', name, sourcePath),
+    changed(ipcRenderer.invoke('library:save-copy', name, sourcePath)),
   libraryList: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('library:list'),
-  libraryDelete: (name: string): Promise<void> => ipcRenderer.invoke('library:delete', name),
+  libraryDelete: (name: string): Promise<void> => changed(ipcRenderer.invoke('library:delete', name)),
 
   // Plugin dichiarativi (~/.djtographikz/plugins)
   listPlugins: (): Promise<import('../shared/plugins').LoadedPlugin[]> => ipcRenderer.invoke('plugins:list'),

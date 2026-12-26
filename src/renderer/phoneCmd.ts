@@ -29,6 +29,15 @@ const str = (x: unknown, max = 64): x is string => typeof x === 'string' && x.le
 // `in` also finds inherited keys: {type:'constructor'} passed and `...RANGES[t]`
 // spread a function — a TypeError reachable from any paired phone
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k)
+// what a sign cannot carry: control characters, and those that turn the writing direction round
+const UNSEEN = /[\p{Cc}\p{Bidi_Control}]/gu
+const SIGN_MAX = 60
+/** A sign as it can go on the wall, or null: empty, or too long */
+const signText = (x: unknown): string | null => {
+  if (typeof x !== 'string') return null
+  const t = x.replace(UNSEEN, c => /\s/.test(c) ? ' ' : '').replace(/\s+/g, ' ').trim()
+  return t.length <= SIGN_MAX && /[^\p{C}\p{Z}]/u.test(t) ? t : null
+}
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
 
 /** [min, max] of the single-number commands */
@@ -156,6 +165,9 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
       if (fin(v.opacity)) out.opacity = clamp(v.opacity, 0, 1)
       return Object.keys(out).length > 1 ? ok(out) : null
     }
+    case 'overlayText': { const text = isObj(v) ? signText(v.text) : null; return text ? ok({ text }) : null }
+    // a file name of the library and an overlay's id: App checks they exist
+    case 'overlayLibrary': case 'overlayRemove': return str(v, 128) ? ok(v) : null
   }
   return null   // unknown type: nothing to do
 }
