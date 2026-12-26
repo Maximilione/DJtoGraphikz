@@ -650,6 +650,20 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
     await click('Prova questo passo'); await act(() => root.render(ui.createElement(Host, { panel: false }))); await tick(50)
     assert.deepEqual(wall(), [], 'pannello chiuso')
   })
+  await group('selettore e prova quando i passi si spostano', async () => {
+    await mount([seq('Uno', ['a', 'b', 'c'])]); await click("Apri nell'editor")
+    const open = () => all(p => p.placeholder === 'Testo…').length
+    for (const [what, i, order] of [['Sposta il passo su', 1, 'bac'], ['Sposta il passo giù', 0, 'abc'], ['Duplica il passo', 0, 'aabc'], ['Togli il passo', 0, 'abc']]) {
+      await click('Aggiungi una grafica a questo passo', 1); await click('Prova questo passo', 1)
+      assert.equal(open(), 1)
+      await click(what, i)
+      assert.deepEqual([names().join(''), open(), wall()], [order, 0, []], what)
+    }
+    await click('Aggiungi una grafica a questo passo', 1)
+    const rows = all(p => p.onDrop)
+    await act(() => { rows[0].onDragStart(); rows[2].onDrop({ preventDefault() {} }) })
+    assert.deepEqual([names().join(''), open()], ['bca', 0], 'trascinamento')
+  })
   root.unmount(); await tick()
   Date.now = now; globalThis.setTimeout = later
   assert.deepEqual(errors, [])
