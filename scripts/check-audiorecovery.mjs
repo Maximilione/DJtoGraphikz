@@ -514,4 +514,11 @@ assert.equal((await listen(sub26(-43), 48000)).open, 0, 'ronzio a -43 dBFS: rest
 // a DC offset is not sound: neither the hiss floor nor the loud branch may hear it
 const hiss26 = setLevel(noise(48000 * 3), -70)
 for (const [dc, gain] of [[0.00316, 10], [0.05, 1]]) assert.equal((await listen(hiss26.map(v => v + dc), 48000, gain)).open, 0, `continua ${dc} con guadagno ${gain}: gate chiuso`)
+// kick over a held bassline: the hits used to miss nearly all of them (0 of 23 here)
+for (const sr of [44100, 48000, 96000]) {
+  const r = await listen(setLevel(track(sr, 11, 140, { bass: 0.12 }), -15), sr)
+  assert.ok(r.kicks >= 19 && r.kicks <= 27, `cassa su basso tenuto a ${sr} Hz: ${r.kicks} colpi su 23`)
+}
+assert.equal((await listen(setLevel(track(48000, 11, 140, { kick: 0 }), -15), 48000)).kicks, 0, 'basso tenuto senza cassa: nessun colpo')
+{ const { kicks } = await listen(setLevel(noise(48000 * 11), -15), 48000); assert.ok(kicks <= 4, `solo rumore: ${kicks} colpi in 10 s`) }
 console.log('audio recovery ok')

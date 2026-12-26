@@ -1113,7 +1113,8 @@ export class AudioAnalyzer {
 
     // Per-band hit pulses: adaptive threshold per band, decaying envelope
     const bandFluxN = this.bandFluxN
-    bandFluxN[0] = bandFlux[0] / binCount; bandFluxN[1] = bandFlux[1] / binCount; bandFluxN[2] = bandFlux[2] / binCount
+    // the bass by the width of a bin too: at 96 kHz half as many bins sit under 250 Hz
+    bandFluxN[0] = bandFlux[0] / binCount * binHz / 23.4375; bandFluxN[1] = bandFlux[1] / binCount; bandFluxN[2] = bandFlux[2] / binCount
     const hits = this.bandHits.update(bandFluxN, gated, dtF)
     this.data.bassHit = hits[0]
     this.data.midHit = hits[1]

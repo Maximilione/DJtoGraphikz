@@ -189,7 +189,7 @@ for (let f = 0; f * hop + N <= pcm.length; f++) {
   if (bt.beat) { beats++; beatTimes.push(tNow) }
   if (f % (FPS * 10) === 0) tempoLog.push(`${mmss(tNow)} ${bt.acfBpm.toFixed(1)}@${bt.acfConfidence.toFixed(2)} ${keyName(key)}${key ? (key.confidence * 100).toFixed(0) + '%' : ''}`)
   if (lockedAt < 0 && tracker.bpm() > 0) lockedAt = tNow
-  const hits = bandHits.update([bandFlux[0] / HALF, bandFlux[1] / HALF, bandFlux[2] / HALF], gated)
+  const hits = bandHits.update([bandFlux[0] / HALF * binHz / 23.4375, bandFlux[1] / HALF, bandFlux[2] / HALF], gated)
   // the pulse is set to 1 and decayed to 0.85 in the same frame: an onset is the frame it jumps
   const kick = hits[0] > 0.84 && prevHit <= 0.84
   prevHit = hits[0]
