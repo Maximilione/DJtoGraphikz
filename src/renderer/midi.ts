@@ -2,6 +2,7 @@ import type { Engine } from '@engine/Engine'
 import { MIDI_CLOCK, MIDI_CONTINUE, MIDI_SONG_POSITION, MIDI_START, MIDI_STOP } from '@engine/audio/MidiClock'
 import { readJson, writeJson } from './storage'
 import { pushToast } from './components/Toasts/Toasts'
+import { getLook } from './looks'
 import { momentary } from './momentary'
 import { POST_CATEGORIES } from './catalog'
 
@@ -23,8 +24,8 @@ export interface MidiTarget {
    * What a *held* note or pad does when it is let go, past the hold
    * threshold — a quick tap always latches.
    *
-   * `'toggle'` re-runs `toCmd`, which reads the current state and therefore
-   * inverts what the press did. `'preset'` restores the look that was on
+   * `'toggle'` goes back to the state found at press time, whatever another
+   * surface did meanwhile. `'preset'` restores the look that was on
    * screen, because recalling a slot is not undone by recalling it again.
    * Left out, the trigger has no momentary behaviour: tapping the tempo twice
    * is not the opposite of tapping it once.
@@ -251,24 +252,25 @@ class MidiEngine {
 
       const cmd = target.toCmd(1, this.engine)
       if (!cmd) return
+      // an empty slot changes nothing: letting go must not put back an old picture
+      if (target.hold === 'preset' && !getLook(cmd.value as number)) return
       let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = this.engine.createPreset('prima del richiamo')
         const engine = this.engine
         momentary.press(`midi:${bkey}`, () => {
           try { engine.applyPreset(before); restoreVj?.() } catch (err) { this.warnOnce(err) }
-        })
+        }, 'scene')
       } else if (target.hold === 'toggle') {
-        const engine = this.engine
         const dispatch = this.dispatch
-        // toCmd reads the state at release time, so running it again inverts
-        // whatever the press did.
+        // the value sent is the opposite of what was there; the Auto VJ sends
+        // none, and App hands back its own way out
         momentary.press(`midi:${bkey}`, () => {
           try {
-            const back = target.toCmd(1, engine)
-            if (back) dispatch(back)
+            if (typeof cmd.value === 'boolean') dispatch({ type: cmd.type, value: !cmd.value })
+            else restoreVj?.()
           } catch (err) { this.warnOnce(err) }
-        })
+        }, typeof cmd.value === 'boolean' ? cmd.type : 'scene')
       }
       restoreVj = this.dispatch(cmd)
     } else {

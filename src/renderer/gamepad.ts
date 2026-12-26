@@ -1,5 +1,6 @@
 import type { Engine } from '@engine/Engine'
 import { readJson, writeJson } from './storage'
+import { getLook } from './looks'
 import { momentary } from './momentary'
 import { MIDI_TARGETS, type Dispatch, type MidiTarget } from './midi'
 import { GamepadTracker, bindingKey, type GpBinding, type GpEvent, type GpFrame } from './gamepadLogic'
@@ -114,12 +115,17 @@ class GamepadEngine {
       if (!e.pressed) return
       const cmd = target.toCmd(1, engine)
       if (!cmd) return
+      if (target.hold === 'preset' && !getLook(cmd.value as number)) return   // empty slot, as in midi.ts
       let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = engine.createPreset('prima del richiamo')
-        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() })
+        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() }, 'scene')
       } else if (target.hold === 'toggle') {
-        momentary.press(`pad:${key}`, () => { const back = target.toCmd(1, engine); if (back) dispatch(back) })
+        // back to the state found at press time, as in midi.ts
+        momentary.press(`pad:${key}`, () => {
+          if (typeof cmd.value === 'boolean') dispatch({ type: cmd.type, value: !cmd.value })
+          else restoreVj?.()
+        }, typeof cmd.value === 'boolean' ? cmd.type : 'scene')
       }
       restoreVj = dispatch(cmd)
     } else {

@@ -209,31 +209,37 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   const from = app.indexOf('const dispatchCmd = useCallback(')
   const to = app.indexOf('\n  }, [engine, pushPhoneExt', from)
   assert.ok(from > 0 && to > from, 'dispatchCmd non trovata in App.tsx')
-  const js = (await transform(`function make() {${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
+  const vjFrom = app.indexOf('const captureVJ = useCallback('), vjTo = app.indexOf('\n  }, [toggleVJ, toggleVJHold])', vjFrom)
+  assert.ok(vjFrom > 0 && vjTo > vjFrom, 'captureVJ non trovata in App.tsx')
+  const js = (await transform(`function make() {${app.slice(vjFrom, vjTo)}\n  }, [])
+${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
   const mBundle = join(out, 'momentary.cjs')
   execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/momentary.ts'),
     '--bundle', '--format=cjs', '--platform=node', `--outfile=${mBundle}`], { cwd: REPO, stdio: 'pipe' })
-  const { momentary, intensityHit, intensityRelease } = createRequire(import.meta.url)(mBundle)
+  const { momentary, intensityHit, intensityRelease, postUndo } = createRequire(import.meta.url)(mBundle)
   const noop = () => {}
 
   /** App's dispatchCmd over a fake engine; anything it does not need is a no-op */
   const rig = (extra = {}) => {
-    const s = { blackout: false, freeze: false, intensity: 0.2, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
+    const s = { blackout: false, freeze: false, intensity: 0.2, push: 0.4, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
     const timers = []
     const engine = {
       isBlackout: () => s.blackout, setBlackout: x => { s.blackout = x },
       setFreeze: x => { s.freeze = x },
       getIntensity: () => s.intensity, setIntensity: x => { s.intensity = x },
+      getCamera: () => ({ push: s.push }), setCamera: c => { s.push = c.push },
       getBeatRoll: () => s.roll, setBeatRoll: x => { s.roll = x },
       isPostActive: id => s.posts.has(id), togglePost: id => { s.posts.has(id) ? s.posts.delete(id) : s.posts.add(id) },
+      getPostChain: () => [...s.posts].map(id => ({ id, amount: 1 })), batch: f => f(),
       createPreset: () => s.look, applyPreset: p => { s.look = p },
     }
     const known = {
-      engine, sanitizeCmd, remoteHoldKey, momentary, intensityHit, intensityRelease, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
+      engine, engineRef: { current: engine }, sanitizeCmd, remoteHoldKey, momentary, intensityHit, intensityRelease, postUndo, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
       blackoutRef: { current: false }, frozenRef: { current: false }, intensityRef: { current: 0.2 },
       vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
-      toggleVJ: on => { s.vj = on; if (!on) s.held = false }, toggleVJHold: h => { s.held = h },
-      getLook: () => ({ preset: 'richiamato' }), useCallback: f => f,
+      // as the real one: off gives back the user's Intensity and push, on without TIENI takes the phase's
+      toggleVJ: on => { s.vj = on; if (!on) { s.held = false; s.intensity = 0.1; s.push = 0 } else if (!s.held) { s.intensity = 0.35; s.push = 0.9 } }, toggleVJHold: h => { s.held = h },
+      getLook: i => i === 9 ? null : ({ preset: 'richiamato' }), useCallback: f => f,
       EXT_STABLE: new Set(), cmdToastLabel: () => '', ...extra,
       setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
     }
@@ -308,6 +314,25 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       new Function(...Object.keys(p), `${src}; addCurrent()`)(...Object.values(p))
       assert.deepEqual([saved.length, said.length], custom ? [0, 2] : [2, 0], `shader importato: ${custom}`)
     }
+  })
+  check('look su uno slot vuoto tenuto: quello che cambia intanto resta', () => {
+    const r = rig()
+    r.dispatch({ type: 'look', value: 9, hold: 'look:9' })
+    r.s.look = 'cambiato a mano'
+    r.dispatch({ type: 'release', value: 'look:9', heldMs: 400 })
+    assert.equal(r.s.look, 'cambiato a mano')
+  })
+  check("Auto VJ da un pad: il ritorno e' lo stato di prima, non l'inverso di adesso", () => {
+    const r = rig()
+    const back = r.dispatch({ type: 'autovj', value: '__toggle__' })
+    assert.equal(r.s.vj, false); back()
+    assert.deepEqual([r.s.vj, r.s.held], [true, true])
+    r.s.vj = false
+    const off = r.dispatch({ type: 'autovj', value: '__toggle__' })
+    assert.equal(r.s.vj, true)
+    r.dispatch({ type: 'look', value: 1 })   // switches it off
+    off()
+    assert.equal(r.s.vj, false)
   })
   check('il rilascio di sicurezza (telefono spento a meta\') trova la stessa chiave', () => {
     const now = performance.now.bind(performance)

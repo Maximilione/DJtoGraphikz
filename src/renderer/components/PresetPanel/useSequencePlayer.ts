@@ -9,6 +9,7 @@ import { registerSeqHandlers, pushSeqStatus } from './seqRemote'
 import { enterStep, clearStepOverlays } from './sequencePlayer'
 import { readLibraryImage } from '../OverlayPanel/OverlayPanel'
 import { shouldIgnoreHotkey } from '../../hotkeys'
+import { momentary } from '../../momentary'
 import { guardListener } from '../../safeListener'
 import { pushToast } from '../Toasts/Toasts'
 
@@ -134,6 +135,7 @@ export function useSequencePlayer(engine: Engine | null) {
     // a throw inside an effect unmounts the whole tree and disposes the
     // engine: a bad step skips its look, the sequence keeps walking
     try {
+      momentary.forgetLooks()   // a look held across the step would bring the old one back on release
       engine.applyPreset(step.preset, step.transition)
     } catch (e) {
       console.error('[Sequence] passo non applicabile', step.name, e)

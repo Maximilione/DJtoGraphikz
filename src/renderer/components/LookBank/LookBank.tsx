@@ -161,7 +161,7 @@ function LookBankImpl({ engine, onManual, bare, compactEmpty }: { engine: Engine
       const before = engine.createPreset('prima del richiamo')
       const lastWas = last
       const restoreVj = trigger(i)
-      momentary.press(`look:${i}`, () => { engine.applyPreset(before); restoreVj?.(); setLast(lastWas) })
+      momentary.press(`look:${i}`, () => { engine.applyPreset(before); restoreVj?.(); setLast(lastWas) }, 'scene')
     }
     // Shift can come up before the digit does, so the release is read off
     // e.code alone and never off shiftKey.
