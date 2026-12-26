@@ -44,6 +44,8 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
   const gridRef = useRef<HTMLDivElement>(null)
   /** slot to focus once the bank just committed is drawn, -1: none */
   const refocus = useRef(-1)
+  /** colors of a look overwritten → colors of the one put over it: how an 'Annulla' still finds the slot */
+  const savedOver = useRef(new WeakMap<object, [string, string, string]>())
 
   /**
    * Disk first, then screen. The writes and the toasts used to sit inside the
@@ -98,14 +100,17 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
     next[i] = { name: previous?.name ?? preset.name, preset, thumb }
     if (!commit(next)) return
     if (previous) {
+      if (previous.preset.colors) savedOver.current.set(previous.preset.colors, preset.colors)
       // Overwriting was the one destructive path with no way back, while
       // DELETING a look has had undo all along.
       pushToast(`Look ${i + 1} sovrascritto`, `look-save-${i}`, {
         label: 'Annulla',
         fn: () => {
           const back = [...looksRef.current]
-          // the look just saved may have been moved: colors is the one object a swap and a rename both keep
-          let at = back.findIndex(l => l?.preset.colors === preset.colors)
+          // the look just saved may have been moved: colors is the one object a swap and a rename both keep.
+          // Or saved over again: a second save in a row keeps this undo, the one to the original
+          let at = -1
+          for (let c: typeof preset.colors | undefined = preset.colors; at < 0 && c; c = savedOver.current.get(c)) at = back.findIndex(l => l?.preset.colors === c)
           if (at < 0) at = back[i] ? back.findIndex(l => !l) : i
           if (at < 0) { pushToast('Look Bank pieno: look non ripristinato', 'look-back', undefined, 'err'); return }
           back[at] = previous
@@ -309,6 +314,8 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
                 onKeyDown={e => {
                   if (e.key === 'Enter') commitRename()
                   if (e.key === 'Escape') setRenaming(-1)
+                  // the field goes away: on the body, the next Space would tap the tempo
+                  if (e.key === 'Enter' || e.key === 'Escape') requestAnimationFrame(() => focusSlot(gridRef.current, i))
                   e.stopPropagation()
                 }}
               />
