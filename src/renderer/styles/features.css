@@ -540,6 +540,12 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* finestra bassa (zoom dell'interfaccia al 125-150%): dieci schede e tre titoli
+   non ci stavano e il binario non scorre */
+@media (max-height: 540px) {
+  .sidebar-right .panel-header { min-height: 22px; }
+  .sidebar-right .rail-label { padding-block: 2px; }
+}
 .sidebar-right .panel-header > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .sidebar-right .panel-header:hover { background: var(--bg1); color: var(--text-primary); }
 .sidebar-right .panel-header[aria-expanded="true"] { background: var(--sel-bg); color: var(--text-primary); font-weight: 600; }
@@ -549,7 +555,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 /* a second open panel (saved state from before the rail) stays a tab: one drawer */
 .sidebar-right .panel:has(.panel-body) ~ .panel .panel-body { display: none; }
 .sidebar-right .panel-error { display: contents; }
-.sidebar-right .panel-error-body { grid-column: 1; grid-row: 1 / -1; padding: var(--s4); }
+.sidebar-right .panel-error-body { grid-column: 1; grid-row: 1 / -1; align-self: end; z-index: 1; background: var(--bg1); padding: var(--s4); }
 
 /* PanelBoundary: a panel that threw, kept out of the rest of the show */
 .panel-error .panel-header { color: var(--danger); cursor: default; }
