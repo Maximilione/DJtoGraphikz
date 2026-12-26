@@ -283,14 +283,18 @@ function logRenderer(tag: string, message: string) {
   emit(tag, message.slice(0, 4 * MAX_LINE), true)
 }
 
-/** webContents id -> window name: who sent a `log:renderer` line, decided by main, never by the tag */
-const WINDOWS = new Map<number, string>()
+/** webContents id -> window name, and the ` uscita=N` its lines end with: who sent a `log:renderer` line, decided by main, never by the tag */
+const WINDOWS = new Map<number, { name: string; where: string }>()
 
-/** Attach a window's console output (and crashes) to the session log */
-export function logWindow(win: BrowserWindow, name: string) {
+/**
+ * Attach a window's console output (and crashes) to the session log. From the
+ * second output on, every line ends with ` uscita=N`: same tag, another wall.
+ */
+export function logWindow(win: BrowserWindow, name: string, outputId = 1) {
+  const where = outputId > 1 ? ` uscita=${outputId}` : ''
   const id = win.webContents.id
   if (typeof id === 'number') {
-    WINDOWS.set(id, name)
+    WINDOWS.set(id, { name, where })
     win.webContents.once?.('destroyed', () => WINDOWS.delete(id))
   }
   win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
@@ -299,16 +303,16 @@ export function logWindow(win: BrowserWindow, name: string) {
     // log the same messages again through console.error (twice the I/O).
     if (level < 2) return
     const src = sourceId ? ` (${sourceId.split('/').pop()}:${line})` : ''
-    logRenderer(`${name}/${level >= 3 ? 'error' : 'warn'}`, message + src)
+    logRenderer(`${name}/${level >= 3 ? 'error' : 'warn'}`, message + src + where)
     // in dev the terminal still shows renderer errors, without re-entering the log
     if (level >= 3 && !app.isPackaged) process.stderr.write(`[${name.toUpperCase()} ERROR] ${message}${src}\n`)
   })
   win.webContents.on('render-process-gone', (_e, d) =>
-    logLine(`${name}/fatal`, `render process gone: ${d.reason} (exit ${d.exitCode})`))
+    logLine(`${name}/fatal`, `render process gone: ${d.reason} (exit ${d.exitCode})${where}`))
   win.webContents.on('did-fail-load', (_e, code, desc) =>
-    logLine(`${name}/fatal`, `did-fail-load ${code} ${desc}`))
-  win.webContents.on('unresponsive', () => logLine(`${name}/warn`, 'window unresponsive'))
-  win.webContents.on('responsive', () => logLine(`${name}/warn`, 'window responsive again'))
+    logLine(`${name}/fatal`, `did-fail-load ${code} ${desc}${where}`))
+  win.webContents.on('unresponsive', () => logLine(`${name}/warn`, `window unresponsive${where}`))
+  win.webContents.on('responsive', () => logLine(`${name}/warn`, `window responsive again${where}`))
 }
 
 /** Snapshot of the display topology and where the windows actually sit */
@@ -524,11 +528,11 @@ export function setupDebugLog() {
   ipcMain.on('log:renderer', (e, tag: unknown, message: unknown) => {
     if (typeof tag !== 'string' || typeof message !== 'string') return
     const t = cleanTag(tag)
-    const who = WINDOWS.get(e?.sender?.id)
+    const { name: who, where = '' } = WINDOWS.get(e?.sender?.id) ?? {}
     const claimed = t.split('/')[0]
     const forged = MAIN_ONLY.test(t) || (WINDOW_TAG.test(claimed) && claimed !== who)
     // under renderer/, whoever sent it: `output/fatal` from a window must not come out as a window's own tag
-    logRenderer(forged ? `renderer/${who ? `${who}.` : ''}${t.replace(/\//g, '.')}` : t, message)
+    logRenderer(forged ? `renderer/${who ? `${who}.` : ''}${t.replace(/\//g, '.')}` : t, message + where)
   })
   // What the show was doing, so a log can answer "which BPM, which phase,
   // which input" hours later. One line every 20s at most, whoever asks.

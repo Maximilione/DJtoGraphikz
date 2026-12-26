@@ -599,7 +599,7 @@ function createOutputWindow(id: number, cfg: OutputCfg): Output | null {
 
   // Output renderer errors were invisible until now: without this, a broken
   // projector window fails silently and looks like "black screen"
-  logWindow(win, 'output')
+  logWindow(win, 'output', id)
 
   // Initial-state handshake: replay cached engine state + overlays so the
   // projector never sits on defaults (output-main.ts subscribes at load)
