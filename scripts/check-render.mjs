@@ -6,7 +6,7 @@
  * as IPC does), audio through window.api.sendAudioData → setAudioData. Each
  * case reads the final frame (after the master pass) of BOTH and checks what
  * the projector would show: an image at all, blackout black, the master fader,
- * the post chain, the grade, the crossfader, a custom shader. A parity case then
+ * the post chain, the grade, the crossfader, a custom shader, a transition. A parity case then
  * moves every field of the state snapshot off its default and wants the two
  * windows' snapshots identical, field by field. The other suites check state and shaders one by
  * one; this is the one that looks at the whole chain end to end. ~30 s.
@@ -234,7 +234,17 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       ok(b && b.std > 6, w + ': crossfader su B ma non si vede il deck B ' + JSON.stringify(b))
     }
 
-    // 10. snapshot parity, stock effect first: every mirrored field off the value it had
+    // 10. a transition on the output: the console's type and duration, not a cut (NOT_MIRRORED leans on this)
+    eng.setCrossfade(0); eng.setEffect('rings', { immediate: true })
+    eng.setTransitionType('dissolve'); eng.setTransitionDuration(1)
+    eng.setEffect('plasma', { immediate: true }); await sleep(400)
+    ok(out.transitionProgress > 0 && out.transitionProgress < 1, 'output: la transizione non e\\' in corso, progress ' + out.transitionProgress)
+    ok(canon(out.transitionLive) === canon({ type: 'dissolve', duration: 1 }), 'output: transizione ' + canon(out.transitionLive))
+    await sleep(1200)
+    ok(out.transitionProgress === -1 && out.getCurrentEffect() === 'plasma', 'output: transizione mai finita, progress ' + out.transitionProgress)
+    eng.setTransitionType('crossfade'); eng.setTransitionDuration(0)
+
+    // 11. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
     eng.setEffect('rings', { immediate: true })
     eng.setActivePosts(['bloom', 'mirror']); eng.setPostAmount('mirror', 0.35)
