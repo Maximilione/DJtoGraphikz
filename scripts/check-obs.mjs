@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import http from 'node:http'
 import { tmpdir } from 'node:os'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -108,43 +109,6 @@ await check('feed: coda vuota azzera il conto; oltre il tetto di memoria si chiu
   assert.equal(feedStalled(mark, 10, FEED_HARD_BACKLOG + 1, 60_001), true)
 })
 
-// The repro of the bug, on localhost: a 3 MiB replay, then 30 frames a second,
-// to a reader that takes ~64 kB every 30 ms. Was: kicked and reconnected in a loop.
-await check('feed: lettore lento su socket vero (localhost), nessuna espulsione', async () => {
-  const http = await import('node:http')
-  const big = 'event: engine:state-update\ndata: ' + 'x'.repeat(3 << 20) + '\n\n'
-  let kicks = 0, conns = 0, received = 0
-  const srv = http.createServer((_q, res) => {
-    conns++
-    const mark = { drained: 0, at: Date.now() }
-    let queued = 0
-    const write = f => {
-      const backlog = res.writableLength
-      if (feedStalled(mark, queued - backlog, backlog, Date.now())) { kicks++; clearInterval(t); res.destroy(); return }
-      queued += Buffer.byteLength(f); res.write(f)
-    }
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-    const t = setInterval(() => write('event: audio:data\ndata: [1]\n\n'), 33)
-    write(big)
-    res.on('close', () => clearInterval(t))
-  })
-  await new Promise(r => srv.listen(0, '127.0.0.1', r))
-  const port = srv.address().port
-  let done = false
-  const connect = () => http.get({ port, host: '127.0.0.1' }, r => {
-    r.on('data', d => { received += d.length; r.pause(); setTimeout(() => r.resume(), 30) })
-    r.on('close', () => { if (!done) setTimeout(connect, 100) })
-    r.on('error', () => {})
-  }).on('error', () => {})
-  connect()
-  await new Promise(r => setTimeout(r, 2500))
-  done = true
-  srv.closeAllConnections(); srv.close()
-  assert.equal(kicks, 0)
-  assert.equal(conns, 1, 'nessuna riconnessione')
-  assert.ok(received > 3 << 20, `il primo stato e\' arrivato intero (${received} B)`)
-})
-
 // ---- the address pasted in OBS across restarts of the app ----
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'djg-obs-')))   // require.cache is keyed on the real path
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
@@ -161,17 +125,18 @@ await build({
 const require = createRequire(import.meta.url)
 const file = join(dir, 'obs-token')
 /** The app starting again: a fresh module over the same userData. Gives its token, its reset and what it logged */
-async function start() {
+async function start(replayOutput) {
   const handle = {}, log = []
   globalThis.__electron = { app: { getVersion: () => 't', getPath: () => dir }, ipcMain: { on() {}, handle: (ch, f) => { handle[ch] = f } } }
   delete require.cache[bundle]
   const real = { log: console.log, warn: console.warn }
   console.log = console.warn = (...a) => log.push(a.join(' '))
-  try { require(bundle).setupRemoteServer({ webContents: { send() {} } }); await new Promise(r => setTimeout(r, 200)) }
+  let publish
+  try { const m = require(bundle); publish = m.publishOutput; m.setupRemoteServer({ webContents: { send() {} } }, replayOutput); await new Promise(r => setTimeout(r, 200)) }
   finally { Object.assign(console, real) }
   const token = u => new URL(u).searchParams.get('token')
   const reset = () => { console.warn = (...a) => log.push(a.join(' ')); try { return token(handle['remote:reset']().obsUrl) } finally { console.warn = real.warn } }
-  return { url: handle['remote:info']().obsUrl, token: token(handle['remote:info']().obsUrl), reset, log }
+  return { url: handle['remote:info']().obsUrl, token: token(handle['remote:info']().obsUrl), reset, log, publish }
 }
 
 await check('indirizzo OBS: lo stesso dopo un riavvio, diverso dopo Nuovo codice, file 0600, mai nel log', async () => {
@@ -206,6 +171,108 @@ await check('indirizzo OBS: file rovinato rifatto; scrittura fallita non ferma n
   const b = await start()
   assert.match(b.token, /^[0-9a-f]{48}$/)
   assert.match(b.reset(), /^[0-9a-f]{48}$/)
+})
+
+// ---- the feed of the real server, with a reader as slow as a venue wifi ----
+let replay = []
+const srv = await start(send => { for (const r of replay) send(...r) })
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const audio = () => srv.publish('audio:data', { bass: 1, spectrum: new Uint8Array(2048) })
+
+/** A browser on the feed: takes `rate` bytes a second (0 = all), reconnects when closed, keeps what arrived */
+function listen(rate = 0) {
+  const c = { conns: 0, received: 0, frames: [], done: false }
+  const connect = () => {
+    if (c.done) return
+    c.conns++
+    const parts = []
+    c.req = http.get(srv.url.replace(/\/\/[^:]+/, '//127.0.0.1').replace('/output', '/events'), r => {
+      r.on('data', d => {
+        c.received += d.length; parts.push(d)
+        if (d.includes('\n\n')) {
+          const all = Buffer.concat(parts).toString(), end = all.lastIndexOf('\n\n') + 2
+          parts.length = 0; parts.push(Buffer.from(all.slice(end)))
+          for (const f of all.slice(0, end).split(/(?<=\n\n)/)) if (f.startsWith('event: ')) { const { event, data } = parseFrame(f); c.frames.push({ event, args: decodeEvent(data) }) }
+        }
+        if (rate) { r.pause(); setTimeout(() => r.resume(), d.length / rate * 1000) }
+      })
+      r.on('close', () => setTimeout(connect, 100))
+      r.on('error', () => {})
+    }).on('error', () => {})
+  }
+  connect()
+  c.stop = () => { c.done = true; c.req.destroy() }
+  c.of = event => c.frames.filter(f => f.event === event)
+  return c
+}
+/** 30 audio frames a second until `ok`, or `ms` */
+async function until(ok, ms) {
+  const t = setInterval(audio, 33), end = Date.now() + ms
+  while (!ok() && Date.now() < end) await sleep(20)
+  clearInterval(t)
+}
+const MB = 1 << 20
+
+await check('feed: primo stato da 3 MiB a un lettore lento: una connessione, stato intero, un overlay mandato intanto arriva dopo', async () => {
+  replay = [['engine:state-update', { big: 'x'.repeat(3 * MB) }]]
+  const c = listen(3 * MB)
+  await sleep(100)
+  srv.publish('overlay:add', { id: 'live' })
+  await until(() => c.of('overlay:add').length && c.of('audio:data').length > 3, 5000)
+  c.stop()
+  assert.equal(c.conns, 1, 'nessuna riconnessione')
+  assert.equal(c.of('engine:state-update')[0]?.args[0].big.length, 3 * MB)
+  assert.deepEqual(c.of('overlay:add').map(f => f.args[0].id), ['live'])
+  assert.ok(c.frames.indexOf(c.of('overlay:add')[0]) > c.frames.indexOf(c.of('engine:state-update')[0]))
+  assert.ok(c.of('audio:data').length > 3, 'finito il primo stato, l\'audio riprende')
+})
+
+await check('feed: un overlay che impiega piu\' dello stallo a passare non fa chiudere chi sta scaricando', async () => {
+  replay = [['overlay:add', { id: 'gif', dataUrl: 'x'.repeat(12 * MB) }]]
+  const c = listen(1.6 * MB), t0 = Date.now()
+  await until(() => c.of('overlay:add').length, 15_000)
+  c.stop()
+  assert.equal(c.conns, 1, `chiuso con ${c.received >> 10} kB ricevuti`)
+  assert.equal(c.of('overlay:add')[0]?.args[0].dataUrl.length, 12 * MB)
+  assert.ok(Date.now() - t0 > FEED_STALL_MS, 'la prova dura piu\' dello stallo')
+})
+
+await check('feed: BLACK premuto mentre passa un overlay grande arriva a coda svuotata, e vince l\'ultimo stato', async () => {
+  replay = []
+  const c = listen(8 * MB)
+  await sleep(100)
+  srv.publish('overlay:add', { id: 'gif', dataUrl: 'x'.repeat(8 * MB) })
+  srv.publish('engine:state-update', { blackout: false, n: 1 })
+  srv.publish('engine:state-update', { blackout: true, n: 2 })
+  await until(() => c.of('engine:state-update').length, 5000)
+  assert.deepEqual(c.of('engine:state-update').map(f => f.args[0].n), [2])
+  // a state with the images is never skipped, and the one skipped before it must not come after
+  srv.publish('overlay:add', { id: 'gif2', dataUrl: 'x'.repeat(4 * MB) })
+  srv.publish('engine:state-update', { n: 3 })
+  srv.publish('engine:state-update', { n: 4, customImages: { a: 'x' } })
+  await until(() => c.of('engine:state-update').length > 1, 5000)
+  await sleep(200)
+  c.stop()
+  assert.deepEqual(c.of('engine:state-update').map(f => f.args[0].n), [2, 4])
+})
+
+await check('feed: replay oltre il tetto di memoria: una connessione, tutti gli overlay in ordine', async () => {
+  replay = ['a', 'b', 'c'].map(id => ['overlay:add', { id, dataUrl: 'x'.repeat(12 * MB) }])
+  const c = listen()
+  await until(() => c.of('overlay:add').length === 3, 10_000)
+  c.stop()
+  assert.equal(c.conns, 1)
+  assert.deepEqual(c.of('overlay:add').map(f => f.args[0].id), ['a', 'b', 'c'])
+})
+
+await check('feed: chi smette davvero di leggere viene chiuso', async () => {
+  replay = [['overlay:add', { id: 'gif', dataUrl: 'x'.repeat(12 * MB) }]]
+  const c = listen(1)   // one chunk, then nothing
+  let closed = false
+  const warn = console.warn; console.warn = m => { closed ||= /client fermo/.test(m) }
+  await until(() => closed, FEED_STALL_MS + 3000)
+  console.warn = warn; c.stop()
+  assert.ok(closed)
 })
 
 console.log(`check-obs: ${checks} controlli ok`)

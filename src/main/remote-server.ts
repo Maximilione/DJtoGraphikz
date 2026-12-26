@@ -300,43 +300,93 @@ function saveOutputToken() {
     try { unlinkSync(outputTokenFile) } catch { /* not there, or a read-only disk */ }
   }
 }
-/** Per client: bytes handed to it so far, and its last sign of reading (see feedStalled) */
-const feedClients = new Map<ServerResponse, { queued: number; mark: FeedMark }>()
+/**
+ * Per client: one queue, sent a slice at a time. A single write counts as
+ * waiting until its last byte is out, so a large overlay on slow wifi looked
+ * like a client that had stopped reading; slices show it moving.
+ */
+interface FeedClient {
+  /** The show at connect: encoded one message at a time when its turn comes, out of the memory limit */
+  replay: (() => Buffer)[]
+  /** Messages that came after, in order, and their bytes */
+  live: Buffer[]
+  waiting: number
+  /** What is left of the message going out, and the size of the slice the socket has */
+  head: Buffer
+  sending: number
+  /** Bytes the socket took so far, and the last sign of reading (see feedStalled) */
+  drained: number
+  mark: FeedMark
+  /** The last state skipped for lag: states leave only on a change, so nothing else would bring it back */
+  pendingState: Buffer | null
+}
+const feedClients = new Map<ServerResponse, FeedClient>()
+const FEED_SLICE = 64 * 1024
 // Audio and state are "latest wins": a client this far behind gets the next
 // frame instead of a backlog of stale ones it would then show late
 const FEED_LAG_SKIP = 64 * 1024
 
+function feedPush(c: FeedClient, frame: Buffer) {
+  c.live.push(frame)
+  c.waiting += frame.length
+}
+
+/** Hands the socket the next slice; the one after leaves when this is out */
+function feedPump(res: ServerResponse, c: FeedClient) {
+  if (c.sending > 0 || feedClients.get(res) !== c) return   // busy, or the client was dropped meanwhile
+  if (c.head.length === 0) {
+    const replay = c.replay.shift()
+    if (replay) c.head = replay()
+    else {
+      if (c.pendingState && c.waiting <= FEED_LAG_SKIP) { feedPush(c, c.pendingState); c.pendingState = null }
+      const next = c.live.shift()
+      if (!next) return
+      c.waiting -= next.length
+      c.head = next
+    }
+  }
+  const slice = c.head.subarray(0, FEED_SLICE)
+  c.head = c.head.subarray(slice.length)
+  c.sending = slice.length
+  res.write(slice, err => {
+    if (err) return   // 'close' takes the client out
+    c.drained += slice.length
+    c.sending = 0
+    feedPump(res, c)
+  })
+}
+
 /**
- * The one way a frame reaches a feed client — replay at connect, live frames
+ * The one way a frame reaches a feed client after the replay — live frames
  * and heartbeat alike, so all of them count against the same limits.
- * False when the client was dropped instead.
+ * @param state the frame is an engine state: it replaces the one skipped before it
  */
-function feedWrite(res: ServerResponse, frame: string, droppable = false): boolean {
+function feedWrite(res: ServerResponse, frame: Buffer, droppable = false, state = false): void {
   const c = feedClients.get(res)
-  if (!c) return false
-  const backlog = res.writableLength
-  if (feedStalled(c.mark, c.queued - backlog, backlog, Date.now())) {
-    console.warn(`[Remote] feed OBS: client fermo con ${backlog >> 10} kB in coda, chiuso`)
+  if (!c) return
+  const backlog = c.waiting + c.sending
+  if (feedStalled(c.mark, c.drained, backlog, Date.now())) {
+    console.warn(`[Remote] feed OBS: client fermo con ${(backlog + c.head.length) >> 10} kB in coda, chiuso`)
     feedClients.delete(res)
     res.destroy()
-    return false
+    return
   }
-  if (droppable && backlog > FEED_LAG_SKIP) return true
-  c.queued += Buffer.byteLength(frame)
-  res.write(frame)   // overlays, slice, resolution: never skipped
-  return true
+  const lagging = c.replay.length > 0 || backlog + c.head.length > FEED_LAG_SKIP
+  if (state) c.pendingState = droppable && lagging ? frame : null
+  if (droppable && lagging) return
+  feedPush(c, frame)   // overlays, slice, resolution: never skipped
+  feedPump(res, c)
 }
 
 /** Same signature as `broadcastOutputs` in index.ts: the browsers are outputs too. */
 export function publishOutput(channel: string, ...args: unknown[]) {
   if (feedClients.size === 0) return
-  const frame = encodeEvent(channel, args)
+  const frame = Buffer.from(encodeEvent(channel, args))
   // A state carrying the ISF images is never skipped: App sends them only when
   // they change, so the next frame would not bring them back
-  const st = args[0] as Record<string, unknown> | null | undefined
-  const droppable = channel === 'audio:data' ||
-    (channel === 'engine:state-update' && !(st && typeof st === 'object' && 'customImages' in st))
-  for (const res of feedClients.keys()) feedWrite(res, frame, droppable)
+  const state = channel === 'engine:state-update'
+  const droppable = channel === 'audio:data' || (state && !(args[0] as { customImages?: unknown } | null | undefined)?.customImages)
+  for (const res of feedClients.keys()) feedWrite(res, frame, droppable, state)
 }
 
 // ---- phone live state (T6) ----
@@ -560,11 +610,15 @@ export function setupRemoteServer(
         'Connection': 'keep-alive',
         'Access-Control-Allow-Origin': '*',
       })
-      feedClients.set(res, { queued: 0, mark: { drained: 0, at: Date.now() } })
-      feedWrite(res, ': djtographikz output feed\n\n')
-      replayOutput((channel, ...args) => { feedWrite(res, encodeEvent(channel, args)) })
+      const c: FeedClient = {
+        replay: [], live: [], waiting: 0, sending: 0, drained: 0, pendingState: null,
+        head: Buffer.from(': djtographikz output feed\n\n'), mark: { drained: 0, at: Date.now() },
+      }
+      replayOutput((channel, ...args) => { c.replay.push(() => Buffer.from(encodeEvent(channel, args))) })
       res.on('close', () => feedClients.delete(res))
       res.on('error', () => feedClients.delete(res))
+      feedClients.set(res, c)
+      feedPump(res, c)
       return
     }
 
@@ -707,7 +761,7 @@ export function setupRemoteServer(
   // A peer gone without a FIN (wifi drop, OBS killed) is only found out by
   // writing to it: a comment line every 15 s, which EventSource ignores, and
   // the dead ones close instead of staying in the set for the whole night.
-  const heartbeat = setInterval(() => { for (const res of feedClients.keys()) feedWrite(res, ': ping\n\n') }, 15_000)
+  const heartbeat = setInterval(() => { for (const res of feedClients.keys()) feedWrite(res, Buffer.from(': ping\n\n')) }, 15_000)
   heartbeat.unref()
   setInterval(() => liveTick(Date.now()), LIVE_TICK_MS).unref()
 
