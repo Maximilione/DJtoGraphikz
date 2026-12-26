@@ -8,7 +8,12 @@ import { POST_CATEGORIES } from './catalog'
 // Web MIDI learn — bindings route through the same dispatchCmd used by the
 // phone remote and OSC, so MIDI can drive everything those can.
 
-export interface MidiBinding { kind: 'cc' | 'note'; ch: number; num: number }
+/** `port`: name of the input it was learned on. Bindings saved without one answer to any port. */
+export interface MidiBinding { kind: 'cc' | 'note'; ch: number; num: number; port?: string }
+/** Would one message fire both? */
+const sameInput = (a: MidiBinding, b: MidiBinding) =>
+  a.kind === b.kind && a.ch === b.ch && a.num === b.num && (!a.port || !b.port || a.port === b.port)
+const reverseKey = (b: MidiBinding) => `${b.port ?? ''}|${b.kind}:${b.ch}:${b.num}`
 type Cmd = { type: string; value?: unknown }
 /** What comes back undoes the command's side effects (a look switches the Auto VJ off), for a pad let go. */
 export type Dispatch = (cmd: Cmd) => void | (() => void)
@@ -213,6 +218,9 @@ class MidiEngine {
     else if (status === 0x80 || status === 0x90) { kind = 'note'; value = 0 } // note-off
     else return
 
+    // the name, not the id: the id can change between sessions
+    const port = (e.target as MIDIInput | null)?.name || undefined
+
     const msg = `${kind.toUpperCase()} ${num} ch${ch + 1}`
     const changed = msg !== this.lastMessage
     this.lastMessage = msg
@@ -220,8 +228,8 @@ class MidiEngine {
     // Learn mode: bind and consume. setBinding steals the message from any
     // other target in silence: say so, or the Blackout stops answering mid-show.
     if (this.learnTarget && value > 0) {
-      const b = { kind, ch, num }
-      const prevId = Object.keys(this.bindings).find(id => id !== this.learnTarget && this.bindings[id].kind === kind && this.bindings[id].ch === ch && this.bindings[id].num === num)
+      const b: MidiBinding = { kind, ch, num, port }
+      const prevId = Object.keys(this.bindings).find(id => id !== this.learnTarget && sameInput(this.bindings[id], b))
       const prevLabel = prevId && MIDI_TARGETS.find(t => t.id === prevId)?.label
       if (prevLabel) pushToast(`${bindingLabel(b)} spostato da ${prevLabel}`, 'midi-steal')
       this.setBinding(this.learnTarget, b)
@@ -230,7 +238,7 @@ class MidiEngine {
       return
     }
 
-    const target = this.reverse.get(`${kind}:${ch}:${num}`)
+    const target = this.reverse.get(reverseKey({ kind, ch, num, port })) ?? this.reverse.get(reverseKey({ kind, ch, num }))
     // the panel shows the last message: a fader sweep repeats the same one
     if (changed) this.notify()
     if (!target || !this.dispatch || !this.engine) return
@@ -317,7 +325,7 @@ class MidiEngine {
     // One message, one target: a second target learned on the same CC would
     // show as bound in the panel and never fire (the reverse map keeps one).
     for (const [id, o] of Object.entries(this.bindings)) {
-      if (id !== targetId && o.kind === b.kind && o.ch === b.ch && o.num === b.num) delete this.bindings[id]
+      if (id !== targetId && sameInput(o, b)) delete this.bindings[id]
     }
     this.bindings[targetId] = b
     this.persist()
@@ -336,7 +344,7 @@ class MidiEngine {
     this.lastCcValue.clear()
     for (const t of MIDI_TARGETS) {
       const b = this.bindings[t.id]
-      if (b) this.reverse.set(`${b.kind}:${b.ch}:${b.num}`, t)
+      if (b) this.reverse.set(reverseKey(b), t)
     }
   }
 

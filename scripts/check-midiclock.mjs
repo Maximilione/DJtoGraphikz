@@ -315,8 +315,9 @@ const midiOut = await build({
 const { midi } = await import('data:text/javascript;base64,' + Buffer.from(midiOut.outputFiles[0].text).toString('base64'))
 const A = port('a'), B = port('b')
 const wall = { frozen: false }, sent = []
+let last
 const fake = { audioAnalyzer: { midiClock: new MidiClock() }, isFrozen: () => wall.frozen }
-await midi.start(fake, cmd => { sent.push(cmd.type); if (cmd.type === 'freeze') wall.frozen = cmd.value })
+await midi.start(fake, cmd => { sent.push(cmd.type); last = cmd.value; if (cmd.type === 'freeze') wall.frozen = cmd.value })
 const say = (p, timeStamp, ...bytes) => p.onmidimessage({ data: Uint8Array.from(bytes), timeStamp, target: p })
 /** Interleaved ticks from `trains` [port, bpm, offset in ticks], from t0 for `ms`. */
 const trains = (t0, ms, ...list) => {
@@ -389,7 +390,24 @@ check('porta staccata col pad premuto: FREEZE si rilascia, una volta sola', () =
     now += 500
     access.onstatechange(); assert.equal(wall.frozen, true, 'la porta gia\' staccata rilascia di nuovo')
     say(B, 3, 0xb0, 20, 0); assert.equal(wall.frozen, false)
-  } finally { performance.now = realNow }
+  } finally { performance.now = realNow; A.state = 'connected'; access.onstatechange() }
+})
+
+// Faders go out on a timer: send what is pending now
+const fader = (p, ...bytes) => { last = undefined; say(p, 1, ...bytes); midi.flushFaders(); return last }
+const learn = (id, p, ...bytes) => { midi.learn(id); say(p, 1, ...bytes) }
+
+check('due controller sullo stesso CC: ognuno muove il suo comando', () => {
+  midi.setBinding('intensity', { kind: 'cc', ch: 0, num: 7 })   // saved before bindings had a port
+  assert.equal(fader(A, 0xb0, 7, 127), 1); assert.equal(fader(B, 0xb0, 7, 0), 0)
+  learn('crossfade', A, 0xb0, 7, 100)
+  assert.equal(midi.getBinding('intensity'), undefined, 'il binding senza porta vale ovunque: va spostato')
+  assert.equal(fader(A, 0xb0, 7, 127), 1)
+  assert.equal(fader(B, 0xb0, 7, 127), undefined, 'il CC 7 di B muove il crossfade imparato su A')
+  learn('master', B, 0xb0, 7, 100)
+  assert.equal(midi.getBinding('crossfade')?.port, 'a', 'il learn su B toglie il binding di A')
+  sent.length = 0; fader(A, 0xb0, 7, 127); fader(B, 0xb0, 7, 127)
+  assert.deepEqual(sent, ['crossfade', 'brightness'])
 })
 
 console.log(`\n${checks} controlli passati`)

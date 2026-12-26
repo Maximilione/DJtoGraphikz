@@ -75,7 +75,7 @@ export function MidiPanel({ engine }: MidiPanelProps) {
               return (
                 <div key={t.id} className="midi-row">
                   <span className="midi-label" title={t.label}>{t.label}</span>
-                  <span className="midi-binding">{bindingLabel(b)}</span>
+                  <span className="midi-binding" title={b?.port}>{bindingLabel(b)}</span>
                   <button
                     className={`btn btn-sm ${learning === t.id ? 'btn-danger' : 'btn-secondary'}`}
                     aria-label={`Learn ${t.label}`}
