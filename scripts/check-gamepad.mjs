@@ -98,6 +98,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
   requestMIDIAccess: async () => ({ inputs: new Map([['m', midiIn]]) }),
 } })
 const midiIn = { id: 'm', name: 'm', state: 'connected', onmidimessage: null }
+globalThis.toasts = []
 let pad = 0, clock = 1000, frame = null
 performance.now = () => clock
 globalThis.window = globalThis
@@ -109,7 +110,7 @@ const appOut = await build({
   bundle: true, format: 'esm', write: false, platform: 'neutral', alias: { '@engine': join(REPO, 'src/engine') },
   plugins: [{ name: 'no-react', setup(b) {
     b.onResolve({ filter: /Toasts\/Toasts$/ }, () => ({ path: 't', namespace: 'stub' }))
-    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export function pushToast() {}' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export function pushToast(m) { globalThis.toasts.push(m) }' }))
   } }],
 })
 const { gamepad, midi } = await import('data:text/javascript;base64,' + Buffer.from(appOut.outputFiles[0].text).toString('base64'))
@@ -134,3 +135,11 @@ for (const [name, set] of Object.entries(sources)) {
     back = () => { log.push('vj') }
   })
 }
+check('learn di un pulsante gia\' assegnato: passa al nuovo comando, con avviso', () => {
+  toasts.length = 0; log = []
+  gamepad.learn('tap'); pad = 1; frame(); pad = 0; frame()
+  assert.equal(gamepad.getBinding('look:0'), undefined, 'il pannello mostra ancora il vecchio comando')
+  assert.deepEqual(toasts, ['Pulsante 0 spostato da Look 1'])
+  pad = 1; frame(); pad = 0; frame()
+  assert.deepEqual(log, ['tap'])
+})
