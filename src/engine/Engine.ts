@@ -1970,8 +1970,12 @@ export class Engine {
     return this.addRateClocks(uniforms, defs)   // only a custom param that declares `clock`
   }
 
-  /** Load a custom GLSL fragment shader as the active effect */
-  setCustomShader(fragSource: string, params?: EffectParam[], imageInputs?: string[]): boolean {
+  /**
+   * Load a custom GLSL fragment shader as the active effect. `fresh`: picked by
+   * hand, so a different shader starts from its own defaults. Every custom one
+   * shares the '__custom__' bucket; looks and snapshots fill it before calling.
+   */
+  setCustomShader(fragSource: string, params?: EffectParam[], imageInputs?: string[], fresh = false): boolean {
     try {
       const defs = params ?? this.customParamDefs
       const imgs = imageInputs ?? this.customImageInputs
@@ -2013,6 +2017,7 @@ export class Engine {
       this.customImageInputs = imgs
       this.usingCustom = true
       this.invalidateParamDefs()   // same '__custom__' key, different params
+      if (fresh && fragSource !== this.customShaderSource) this.paramState['__custom__'] = {}
       this.customShaderSource = fragSource
       this.emitState()
       return true

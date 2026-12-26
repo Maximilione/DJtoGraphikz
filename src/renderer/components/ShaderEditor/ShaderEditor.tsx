@@ -387,7 +387,7 @@ function ShaderEditorImpl({ engine, onManual }: ShaderEditorProps) {
       }
       setError(res.warnings.length ? `ISF: ${res.warnings.join(', ')}` : null)
       // imageInputs passed too: omitted, the engine inherits the previous shader's
-      const ok = engine.setCustomShader(res.fragment, res.params, res.imageInputs)
+      const ok = engine.setCustomShader(res.fragment, res.params, res.imageInputs, true)
       if (ok) {
         onManual?.()
         meta.current = { params: res.params, imageInputs: res.imageInputs }
@@ -409,7 +409,7 @@ function ShaderEditorImpl({ engine, onManual }: ShaderEditorProps) {
         return
       }
       setError(res.warnings.length ? `Shadertoy: ${res.warnings.join(', ')}` : null)
-      if (engine.setCustomShader(res.fragment, res.params, res.imageInputs)) {
+      if (engine.setCustomShader(res.fragment, res.params, res.imageInputs, true)) {
         onManual?.()
         meta.current = { params: res.params, imageInputs: res.imageInputs }
         setCode(res.fragment)

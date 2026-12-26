@@ -361,6 +361,22 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(shows === 30, 'HAP in onda: una richiesta a fotogramma, ' + shows + ' su 30')
     eng.setCrossfade(0)
 
+    // --- custom shaders: they all share one bucket of params
+    const HEAD = 'precision highp float; varying vec2 vUv; uniform float uTime; '
+    const gls = (name: string, extra = '') => HEAD + 'uniform float ' + name + '; ' + extra + 'void main() { gl_FragColor = vec4(' + name + ', vUv, 1.0); }'
+    const def1 = (key: string, min: number, max: number, dflt: number) => [{ key, label: key, min, max, default: dflt }]
+    const uni = (e: any, key: string) => { e.applyParams(e.mainMaterial); return e.mainMaterial.uniforms[key].value }
+    const zoomA = gls('zoom'), zoomB = gls('zoom', '/* B */ ')
+    eng.setCustomShader(zoomA, def1('zoom', 0, 10, 2), [], true)
+    eng.setParamValue('zoom', 8); eng.setParamMapping('zoom', 'bass', 0.5)
+    ok(!eng.setCustomShader('void main() { rotto ', def1('zoom', 0, 1, 0.5), [], true) && eng.getParamState('zoom').value === 8, 'uno shader rifiutato azzera i cursori di quello in onda')
+    eng.setCustomShader(zoomA, def1('zoom', 0, 10, 2), [], true)
+    ok(eng.getParamState('zoom').value === 8, 'lo stesso shader riscelto perde i cursori')
+    eng.setCustomShader(zoomB, def1('zoom', 0, 1, 0.5), [], true)
+    ok(uni(eng, 'zoom') === 0.5 && last.effectParams.__custom__?.zoom?.source !== 'bass', 'shader nuovo coi parametri del precedente: ' + uni(eng, 'zoom') + ' ' + JSON.stringify(last.effectParams.__custom__))
+    eng.applyPreset(look({ customShader: zoomA, customParams: def1('zoom', 0, 10, 2), effectParams: { __custom__: { zoom: { value: 7, source: 'none', depth: 0.5 } } } }))
+    ok(uni(eng, 'zoom') === 7, 'un look perde i valori del suo shader: ' + uni(eng, 'zoom'))
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0

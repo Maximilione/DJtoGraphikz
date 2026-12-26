@@ -30,7 +30,7 @@ export function PluginPanel({ engine, sequences, persist, onManual }: Props) {
       if (!engine) return
       const res = loadISF(fx.source, fx.name)
       if ('error' in res) return void pushToast(`${fx.name}: ${res.error}`, `plug-${fx.id}`, undefined, 'err')
-      if (!engine.setCustomShader(res.fragment, res.params, res.imageInputs)) {
+      if (!engine.setCustomShader(res.fragment, res.params, res.imageInputs, true)) {
         return void pushToast(`${fx.name}: ${engine.getLastShaderError() || 'shader rifiutato'}`, `plug-${fx.id}`, undefined, 'err')
       }
       onManual?.()   // solo ora: uno shader rifiutato non spegne l'Auto VJ
