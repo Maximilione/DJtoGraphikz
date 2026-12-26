@@ -68,9 +68,9 @@ export class VjClips {
   }
 
   /** Auto VJ off or held */
-  stop(): ClipMove | null {
+  stop(seconds = SOFT): ClipMove | null {
     this.scenes = 0
-    return this.off(SOFT)
+    return this.off(seconds)
   }
 
   /** Cannot be read: never again in this session */

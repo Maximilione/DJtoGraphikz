@@ -359,7 +359,7 @@ export function App() {
   const [vjStatus, setVjStatus] = useState<VJStatus>({ effect: null, label: '', mine: false, count: 0, phase: 'groove' })
   // while one of the user's clips covers the scene, every «ora:» says so
   const [clipOn, setClipOn] = useState(false)
-  const shownStatus = useMemo(() => clipOn ? { ...vjStatus, label: `la tua clip, sopra ${vjStatus.label || '—'}` } : vjStatus, [clipOn, vjStatus])
+  const shownStatus = useMemo(() => clipOn ? { ...vjStatus, label: vjStatus.label ? `clip su ${vjStatus.label}` : 'la tua clip' } : vjStatus, [clipOn, vjStatus])
   const lastGenre = proposedGenre(vjPrefs)
   // hold: picture stays put, phase detection keeps running underneath — the
   // on/off toggle was the only way to pin a look, and it also surrendered
@@ -1126,7 +1126,7 @@ export function App() {
     if (eng && on && !vjRef.current.isEnabled()) preDriveRef.current = { intensity: eng.getIntensity(), push: eng.getCamera().push }
     const was = vjRef.current.isEnabled()
     vjRef.current.setEnabled(on)
-    if (!on) runClip(vjClips.stop())
+    if (!on) runClip(vjClips.stop(eng?.getTransitionDuration()))   // with the effect picked by hand, not after it
     if (eng && !on && preDriveRef.current) {
       const p = preDriveRef.current
       eng.setIntensity(p.intensity); setIntensity(p.intensity); eng.setCamera({ push: p.push })
