@@ -275,7 +275,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     const gl = eng.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context')
     let leds = 0
     eng.setPixelMap({ cols: 8, rows: 2, fps: 60 }); eng.onPixelFrame = () => { leds++ }
-    await sleep(200)
+    for (let i = 0; i < 30 && leds < 3; i++) await sleep(100)   // a loaded machine takes longer than one window
     ok(leds > 2, 'pixel map: nessun frame')
     ext.loseContext()
     await sleep(300)
@@ -290,7 +290,8 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.isFrozen() === false && last.frozen === false, 'freeze tenuto dopo il ripristino')
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
     ok(await frames() > 3, 'frame fermi dopo il ripristino')
-    leds = 0; await sleep(300)
+    leds = 0
+    for (let i = 0; i < 30 && leds < 3; i++) await sleep(100)
     ok(leds > 2, 'pixel map ferma dopo il ripristino del contesto')
 
     // --- pixel map pace: 60 Hz with 0.3 ms of jitter, ten seconds a rate
