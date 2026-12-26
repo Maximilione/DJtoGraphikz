@@ -29,6 +29,8 @@ const api = {
   // Asset operations
   importAssets: (): Promise<{ items: { name: string; ext: string; data: string }[]; skipped: string[] }> => ipcRenderer.invoke('asset:import'),
   pickSequence: (): Promise<{ name: string; dir: string; paths: string[]; note?: string } | null> => ipcRenderer.invoke('asset:pick-sequence'),
+  /** The frames of every saved deck clip: main deletes the converted sequences nobody has used for 90 days */
+  sweepSequences: (used: string[]): Promise<void> => ipcRenderer.invoke('asset:sweep-sequences', used),
   pickVideos: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-video'),
   pickModels: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-model'),
   pickImages: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-image'),

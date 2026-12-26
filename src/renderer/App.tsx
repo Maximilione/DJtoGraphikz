@@ -567,7 +567,11 @@ export function App() {
         }
         if (typeof saved.brightness === 'number') setBrightness(saved.brightness)
         setIntensity(eng.getIntensity())   // the engine restores it; the fader started at 0 and the I key read that
-        if (!selfTest) dailyBackup()   // only of data that has just proved readable
+        if (!selfTest) {
+          dailyBackup()   // only of data that has just proved readable
+          const deck = eng.getVideoDeck()
+          requestIdleCallback(() => { void window.api?.sweepSequences?.(deck.clips.flatMap(c => c.frames ?? [])) }, { timeout: 60_000 })
+        }
       } catch (err) {
         console.error('[Settings] ripristino fallito:', err)
         window.api?.logToFile?.('settings', `[Settings] ripristino fallito: ${err instanceof Error ? err.stack ?? err.message : String(err)}`)

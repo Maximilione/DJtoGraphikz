@@ -9,6 +9,9 @@ import { IMAGE_NATIVE, IMAGE_CONVERT, VIDEO_EXT, MODEL_EXT, CONVERT_RE, SEQ_RE, 
 import { sortNatural } from '../shared/imageSequence'
 import { inflateRawSync } from 'zlib'
 import { loadAllPlugins, type PluginFs } from '../shared/plugins'
+import { BACKUP_DIR } from './backupStore'
+import { logLine } from './debug-log'
+import { sweepSequences } from './seqSweep'
 
 const USER_DATA_DIR = join(homedir(), '.djtographikz')
 const ASSETS_DIR = join(USER_DATA_DIR, 'assets')
@@ -17,8 +20,7 @@ const PLUGINS_DIR = join(USER_DATA_DIR, 'plugins')
 /**
  * EXR/TIFF sequences converted to PNG. Not in tmpdir: a deck clip keeps
  * these paths in its saved settings and must still play next week.
- * shortcut: never cleaned, main cannot tell which folders a saved clip uses;
- * needs a "libera spazio" in the renderer when disk use becomes a complaint.
+ * Cleaned at startup: a folder goes when nothing has used it for 90 days (seqSweep.ts).
  */
 const SEQ_DIR = join(USER_DATA_DIR, 'sequences')
 
@@ -567,6 +569,17 @@ export function setupIpcHandlers(
       : 'frame convertiti in PNG (sips)'
     return { name, dir, paths: pngs, note }
   }
+
+  // `used`: the frames of the deck clips just restored
+  ipcMain.handle('asset:sweep-sequences', async (_event, used: unknown) => {
+    try {
+      const removed = await sweepSequences(SEQ_DIR, used, BACKUP_DIR)
+      if (removed) logLine('main', `sequenze convertite non usate da 90 giorni: ${removed} cartelle tolte`)
+    } catch (e) {
+      // the message of a file error carries the path: the code is enough
+      logLine('main/warn', `sequenze convertite: pulizia saltata (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`)
+    }
+  })
 
   ipcMain.handle('asset:read-file', (_event, filePath: string) => readAsset(filePath))
 

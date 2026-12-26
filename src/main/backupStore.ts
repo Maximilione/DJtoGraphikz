@@ -10,7 +10,7 @@ import { BACKUP_HEAD, BACKUP_MAX_BYTES } from '../shared/backupFormat'
  * Names and folders are decided here; every function answers with the path only
  * once the file is on disk, and throws otherwise.
  */
-const BACKUP_DIR = join(homedir(), '.djtographikz', 'backup')
+export const BACKUP_DIR = join(homedir(), '.djtographikz', 'backup')
 const DAILY_RE = /^\d{4}-\d{2}-\d{2}\.json$/
 const KEEP_DAILY = 7
 
