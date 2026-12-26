@@ -754,6 +754,7 @@ export class Engine {
   private feedbackLastFrame = -2
   private motionBlurLastFrame = -2
   private deckBLastFrame = -2
+  private bOnlyLastFrame = -2     // last frame drawn by deck B alone: straight to rtA, rtDeckB untouched
 
   // Post processing
   private postScene: THREE.Scene
@@ -3965,6 +3966,7 @@ export class Engine {
       // not start fading from the old one on the drop. (Frozen, the fade waits:
       // it leaves from the frame the room is looking at.)
       if (!this.frozen) this.advanceTransition(dt)
+      this.tickDeckVideo(bpm)   // the bars go on in the dark: the clip due must be loaded when the light returns
       this.renderMaster(this.rtA.texture) // masterMaterial outputs black when blackout
       this.syncAudioToOutput(bpm, beatDetected)
       return
@@ -3972,6 +3974,10 @@ export class Engine {
 
     // Frozen: keep showing the captured frame, skip the whole pipeline
     if (this.frozen && !this.freezeRequested) {
+      this.tickDeckVideo(bpm)
+      // deck B is still what the room is looking at: a release right after a clip change holds it, no black
+      if (this.frameCounter - this.deckBLastFrame === 1) this.deckBLastFrame = this.frameCounter
+      if (this.frameCounter - this.bOnlyLastFrame === 1) this.bOnlyLastFrame = this.frameCounter
       this.renderMaster(this.rtFreeze.texture)
       this.syncAudioToOutput(bpm, beatDetected)
       return
@@ -4001,6 +4007,7 @@ export class Engine {
     if (bOnly) {
       this.applyEffectUniforms(this.deckBMaterial!, time)
       this.renderEffect(this.deckBMaterial!, this.rtA)
+      this.bOnlyLastFrame = this.frameCounter
     } else {
       // Deck A → rtA (simulation passes first, then the quad or the geometry)
       this.renderEffect(this.mainMaterial, this.rtA)
@@ -4036,6 +4043,10 @@ export class Engine {
       else if (!videoMode) {
         this.applyEffectUniforms(this.deckBMaterial!, time)
         this.renderEffect(this.deckBMaterial!, this.rtDeckB)
+      } else if (this.frameCounter - this.bOnlyLastFrame === 1 && this.deckBMaterial) {
+        // the effect was on screen alone, drawn straight into rtA: hold it here until the clip has a frame
+        this.applyEffectUniforms(this.deckBMaterial, time)
+        this.renderEffect(this.deckBMaterial, this.rtDeckB)
       } else if (this.frameCounter - this.deckBLastFrame > 1) {
         // no clip frame yet and deck B was not on screen last frame: what the
         // target holds is not "the last frame" but an old one — black instead

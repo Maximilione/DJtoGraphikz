@@ -263,6 +263,27 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     }
     eng.setCrossfade(0)
 
+    // --- deck B on a clip still loading: what was on screen stays; black only if nothing was
+    const clipsOf = (k: number) => Array.from({ length: k }, (_, i) => ({ path: '/c' + i + '.webm', name: 'c' + i, bpm: 128 }))
+    const deckLit = () => { const px = new Uint8Array(4 * 64 * 64); eng.renderer.readRenderTargetPixels(eng.rtDeckB, 0, 0, 64, 64, px); return px.some((v, i) => i % 4 !== 3 && v > 8) }
+    let ticks = 0
+    eng.setEffect('tunnel'); eng.setDeckBEffect('plasma'); eng.setCrossfade(1)
+    eng.tickDeckVideo = () => { ticks++; return null }
+    eng.renderFrame()
+    eng.setVideoDeck({ enabled: true, clips: clipsOf(2) })
+    eng.renderFrame()
+    ok(deckLit(), 'fader tutto su B, da Effetto a Video: nero finche\\' la clip non e\\' pronta')
+    eng.setFreeze(true); eng.renderFrame()
+    ticks = 0
+    for (let i = 0; i < 5; i++) eng.renderFrame()
+    ok(ticks === 5, 'FREEZE: la clip corrente non si carica durante la pausa, ' + ticks + ' su 5')
+    eng.setFreeze(false); eng.renderFrame()
+    ok(deckLit(), 'rilascio del FREEZE con la clip in caricamento: nero')
+    eng.setBlackout(true); ticks = 0; eng.renderFrame()
+    ok(ticks === 1, 'BLACK: la clip corrente non si carica durante la pausa')
+    eng.setBlackout(false); eng.renderFrame()
+    ok(!deckLit(), 'rilascio del BLACK: torna il fotogramma vecchio del deck B')
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)
