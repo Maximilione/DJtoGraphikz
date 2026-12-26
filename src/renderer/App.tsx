@@ -1586,7 +1586,7 @@ export function App() {
           setLastLook(lookWas)
           engine.applyPreset(before)
           restoreVj?.()
-        }, 'scene')
+        }, 'look')
       } else if (cmd.type === 'post') {
         const id = v as PostId
         momentary.press(key, postUndo(engine, id), `post:${id}`)

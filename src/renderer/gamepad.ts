@@ -124,7 +124,7 @@ class GamepadEngine {
       let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = engine.createPreset('prima del richiamo')
-        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() }, 'scene')
+        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() }, 'look')
       } else if (target.hold === 'toggle') {
         // back to the state found at press time, as in midi.ts
         momentary.press(`pad:${key}`, () => {
