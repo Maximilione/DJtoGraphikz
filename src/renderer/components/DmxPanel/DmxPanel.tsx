@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { Engine } from '@engine/Engine'
 import { Panel } from '../Panel/Panel'
 import { sanitizePixelMap, universesFor, type PixelMapConfig } from '../../pixelmap'
+import { fittingFixtures, usedChannels } from '../../dmxFrame'
 import { loadDmxConfig, saveDmxConfig, type DmxConfig } from '../../useDmxOutput'
 
 /**
@@ -62,9 +63,9 @@ export function DmxPanel({ engine }: DmxPanelProps) {
   // sanitized on the way in: switching to sACN with universe 0 lands on 1, not on a group nobody listens to
   const setPm = (patch: Partial<PixelMapConfig>) => set({ pixelMap: sanitizePixelMap({ ...pm, ...patch }) })
   const pmMinU = pm.protocol === 'sacn' ? 1 : 0
-  // fixtures past channel 512 stay dark in silence (useDmxOutput breaks the loop there)
-  const chPerFixture = cfg.hasDimmer ? 4 : 3
-  const fit = Math.floor((513 - cfg.baseChannel) / chPerFixture)
+  // fixtures past channel 512 stay dark in silence (fillFixtures breaks the loop there)
+  const fit = fittingFixtures(cfg)
+  const used = usedChannels(cfg)
   const uni = universesFor(pm.cols, pm.rows)
 
   if (!engine) return null
@@ -113,8 +114,26 @@ export function DmxPanel({ engine }: DmxPanelProps) {
             <span className="label">Dimmer+RGB</span>
           </label>
         </div>
+        <div className="slider-row">
+          <span className="label">Canali per faro</span>
+          <CommitInput type="number" min={0} max={64} value={cfg.stride} aria-label="Canali per faro" aria-describedby="dmx-stride-hint"
+            onCommit={v => set({ stride: int(v, cfg.stride, 0, 64) })} style={{ width: 64 }} />
+          <label className="check-row" style={{ marginLeft: 8 }}>
+            <input type="checkbox" checked={cfg.white} onChange={e => set({ white: e.target.checked })} />
+            <span className="label">RGBW</span>
+          </label>
+        </div>
+        <div className="u-hint" id="dmx-stride-hint">
+          Quanti canali occupa ogni faro nella modalità scelta sul display, 0 = automatico. I canali in più restano a 0:
+          se il faro ha un dimmer generale o uno strobo, scegli una modalità in cui il dimmer è il primo canale.
+        </div>
+        {cfg.stride > 0 && cfg.stride < used && (
+          <div className="u-hint" style={{ color: 'var(--warning)' }}>Servono almeno {used} canali per faro</div>
+        )}
         {cfg.fixtures > fit && (
-          <div className="u-hint" style={{ color: 'var(--warning)' }}>Solo {fit} fixture entrano nell'universo: le altre restano spente</div>
+          <div className="u-hint" style={{ color: 'var(--warning)' }}>
+            {fit === 0 ? 'Nessuna fixture entra nell\'universo: abbassa il canale iniziale' : `Solo ${fit} fixture entrano nell'universo: le altre restano spente`}
+          </div>
         )}
         <div className="slider-row">
           <span className="label">Dimmer da</span>
