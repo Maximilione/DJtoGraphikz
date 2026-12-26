@@ -22,6 +22,7 @@ const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
 
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+import { captureThumb, getThumb } from ${JSON.stringify(join(REPO, 'src/renderer/fxThumbs'))}
 
 const mk = () => {
   const canvas = document.createElement('canvas')
@@ -149,6 +150,103 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     await sleep(1200)
     ok(eng.transitionProgress > 0.2 && eng.transitionProgress < 0.7, 'durata letta dal vivo: progress ' + eng.transitionProgress)
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
+
+    // --- interrupted transition: the side that weighs more stays on the wall, the one just dropped does not flash up
+    eng.setTransitionDuration(3)
+    eng.setEffect('plasma')
+    await sleep(300)
+    { const a = eng.transitionOldMaterial
+      eng.setEffect('rings')
+      ok(a && eng.transitionOldMaterial === a && eng.transitionProgress === 0 && last.transition?.fromEffect === 'tunnel', 'transizione interrotta all\\'inizio: il muro salta sull\\'effetto scartato')
+      eng.transitionProgress = 0.7
+      const b = eng.mainMaterial
+      eng.setEffect('plasma')
+      ok(eng.transitionOldMaterial === b && last.transition?.fromEffect === 'rings', 'transizione interrotta oltre la meta\\': deve uscire l\\'effetto entrato') }
+    // --- changes always closer than half the duration (a fast sequence): every effect still gets the wall in turn
+    eng.setTransitionDuration(0); eng.setEffect('tunnel'); eng.setTransitionDuration(3)
+    { const out = []
+      for (const id of ['plasma', 'rings', 'spiral', 'tunnel', 'plasma', 'rings', 'spiral']) { eng.setEffect(id); out.push(last.transition?.fromEffect); eng.transitionProgress = 0.47 }
+      ok(new Set(out).size === 4 && out[1] === out[0] && out.slice(2).every((e, i) => e !== out[i + 1]), 'cambi fitti: il muro resta fermo su ' + out.join(' ')) }
+    eng.setTransitionDuration(0); eng.setEffect('tunnel')
+    ok(!eng.transitionOldMaterial && eng.transitionProgress === -1, 'taglio secco a transizione in corso: resta l\\'effetto uscente')
+
+    // --- leaving a custom shader waits for the beat and fades like any other change, back to the effect under it too
+    eng.setCustomShader('void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }', [])
+    eng.setTransitionBeatSync(true); eng.setTransitionDuration(3)
+    eng.setEffect('tunnel')
+    ok(eng.isUsingCustomShader() && last.customShader, 'uscita dallo shader custom fuori dal beat')
+    await sleep(2300)
+    ok(!eng.isUsingCustomShader() && !last.customShader && eng.transitionProgress >= 0, 'ritorno all\\'effetto sotto lo shader: taglio secco, progress ' + eng.transitionProgress)
+    eng.setTransitionBeatSync(false); eng.setTransitionDuration(0); eng.setEffect('rings'); eng.setEffect('tunnel')
+
+    // --- the outgoing effect keeps its own Reazione
+    eng.setParamValue('reactivity', 0)
+    await sleep(100)
+    eng.setTransitionDuration(3); eng.setEffect('plasma'); eng.setParamValue('reactivity', 2)
+    await sleep(200)
+    ok(eng.transitionOldMaterial?.uniforms.uBass.value === 0 && eng.mainMaterial.uniforms.uBass.value > 0.5, 'Reazione dell\\'uscente: uBass ' + eng.transitionOldMaterial?.uniforms.uBass.value + ', entrante ' + eng.mainMaterial.uniforms.uBass.value)
+    eng.setParamValue('reactivity', 1)
+    eng.setTransitionDuration(0); eng.setEffect('tunnel'); eng.setParamValue('reactivity', 1)
+
+    // --- boot restore: one emit, whole, with the saved transition; colour speed and cycle palettes emit too
+    const kept = structuredClone(last)
+    e0 = emits
+    eng.applySettings({ ...kept, activeEffect: 'plasma', activePost: ['bloom'], brightness: 0.3, crossfade: 0.4, transitionDuration: 1.5 })
+    ok(emits === e0 + 1, 'ripristino: ' + (emits - e0) + ' emit, il primo a meta\\'')
+    ok(last.activeEffect === 'plasma' && last.brightness === 0.3 && last.crossfade === 0.4 && last.transitionDuration === 1.5, 'ripristino, ultimo stato: durata ' + last.transitionDuration + ', master ' + last.brightness)
+    eng.setColorTransitionSpeed(0.8)
+    ok(Math.abs(last.colorSpeed - 0.8) < 1e-6, 'velocita\\' colori non emessa: ' + last.colorSpeed)
+    eng.setCyclePalettes([['#111111', '#222222', '#333333'], ['#444444', '#555555', '#666666']])
+    ok(last.cycle.palettes.length === 2, 'palette del ciclo non emesse')
+    eng.applySettings({ ...kept, activeEffect: 'tunnel' })
+
+    // --- an output opened during a freeze: the show's palette at once, the capture only when things have arrived
+    { const late: any = new Engine(mk(), { remote: true })
+      const st = { ...structuredClone(last), frozen: true, colors: ['#ff0000', '#00ff00', '#0000ff'] }
+      late.applyRemoteState(st)
+      ok(String(late.getCurrentColors()) === String(st.colors), 'uscita nuova: palette ' + late.getCurrentColors())
+      late.renderFrame(); late.applyRemoteState(st); late.renderFrame()
+      ok(!late.isFrozen(), 'uscita nuova: congelato il primo fotogramma')
+      await sleep(2100)
+      late.renderFrame()
+      ok(late.isFrozen(), 'uscita nuova: FREEZE mai applicato')
+      late.applyRemoteState({ ...st, frozen: false })
+      ok(!late.isFrozen(), 'uscita nuova: FREEZE non si toglie')
+      late.applyRemoteState(st)
+      ok(late.isFrozen(), 'uscita gia\\' avviata: FREEZE in ritardo')
+      late.dispose() }
+
+    // --- a thumbnail is not taken off two blended effects
+    eng.setTransitionDuration(1); eng.setEffect('plasma')
+    await sleep(100)
+    await captureThumb(eng)
+    ok(!getThumb('plasma'), 'miniatura catturata a meta\\' dissolvenza')
+    await sleep(1200)
+    await captureThumb(eng)
+    ok(getThumb('plasma'), 'miniatura mai catturata a dissolvenza finita')
+    eng.setTransitionDuration(0); eng.setEffect('tunnel')
+
+    // --- a sequence step's transition is for that step alone, on the beat too
+    eng.setTransitionDuration(3)
+    eng.applyPreset(look({ effect: 'rings' }), 'wipe-left')
+    ok(last.transition?.type === 'wipe-left' && last.transitionType === 'crossfade', 'transizione del passo: ' + last.transition?.type + ', impostazione ' + last.transitionType)
+    eng.setTransitionBeatSync(true)
+    eng.applyPreset(look({ effect: 'plasma' }), 'radial')
+    await sleep(2300)
+    ok(eng.getCurrentEffect() === 'plasma' && last.transition?.type === 'radial', 'transizione del passo in coda sul beat: ' + last.transition?.type)
+    eng.setTransitionBeatSync(false)
+    eng.applyPreset(look({ effect: 'tunnel' }))
+    ok(last.transition?.type === 'crossfade', 'il passo senza transizione eredita ' + last.transition?.type)
+    eng.setTransitionDuration(0); eng.setEffect('rings'); eng.setEffect('tunnel')
+
+    // --- resetParams: the params a scene does not name go back to default, the other effects keep theirs
+    eng.setParamValue('speed', 0.6); eng.setParamMapping('speed', 'energy', 0.8)
+    eng.setEffect('plasma'); eng.setParamValue('speed', 0.6); eng.setParamMapping('speed', 'energy', 0.8)
+    eng.resetParams?.()
+    ok(eng.getParamState('speed').value === 1 && eng.getParamState('speed').source === 'none', 'resetParams: speed ' + JSON.stringify(eng.getParamState('speed')))
+    eng.setEffect('tunnel')
+    ok(eng.getParamState('speed').value === 0.6, 'resetParams ha toccato un altro effetto')
+    eng.resetParams?.()
 
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)

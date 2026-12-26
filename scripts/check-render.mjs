@@ -8,6 +8,8 @@
  * the projector would show: an image at all, blackout black, the master fader,
  * the post chain, the grade, the crossfader, a custom shader, the crop, keystone
  * and trim of one output. A parity case then
+
+ * the post chain, the grade, the crossfader, a custom shader, a transition. A parity case then
  * moves every field of the state snapshot off its default and wants the two
  * windows' snapshots identical, field by field. The other suites check state and shaders one by
  * one; this is the one that looks at the whole chain end to end. ~30 s.
@@ -313,6 +315,16 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     eng.setGrade({ exposure: 1.1 }); eng.setBrightness(0.5); await sleep(200)
     near((await wall({ gamma: 2 }))(0.9, 0.1), [180, 180, 180], 'master 50% con gamma 2')
     eng.setBrightness(1); eng.setCrossfade(1); await wall({})
+
+    // 10b. a transition on the output: the console's type and duration, not a cut (NOT_MIRRORED leans on this)
+    eng.setCrossfade(0); eng.setEffect('rings', { immediate: true })
+    eng.setTransitionType('dissolve'); eng.setTransitionDuration(1)
+    eng.setEffect('plasma', { immediate: true }); await sleep(400)
+    ok(out.transitionProgress > 0 && out.transitionProgress < 1, 'output: la transizione non e\\' in corso, progress ' + out.transitionProgress)
+    ok(canon(out.transitionLive) === canon({ type: 'dissolve', duration: 1 }), 'output: transizione ' + canon(out.transitionLive))
+    await sleep(1200)
+    ok(out.transitionProgress === -1 && out.getCurrentEffect() === 'plasma', 'output: transizione mai finita, progress ' + out.transitionProgress)
+    eng.setTransitionType('crossfade'); eng.setTransitionDuration(0)
 
     // 11. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)

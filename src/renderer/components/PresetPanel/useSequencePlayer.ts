@@ -133,8 +133,7 @@ export function useSequencePlayer(engine: Engine | null) {
     // a throw inside an effect unmounts the whole tree and disposes the
     // engine: a bad step skips its look, the sequence keeps walking
     try {
-      if (step.transition) engine.setTransitionType(step.transition)
-      engine.applyPreset(step.preset)
+      engine.applyPreset(step.preset, step.transition)
     } catch (e) {
       console.error('[Sequence] passo non applicabile', step.name, e)
     }

@@ -871,6 +871,9 @@ export class Engine {
   private blackout = false
   private frozen = false
   private freezeRequested = false
+  // Output window: what the console wants, and the earliest moment to capture it
+  private wantFrozen = false
+  private freezeNotBefore = 0
   private grade: Grade = { ...DEFAULT_GRADE }
 
   // Per-effect parameters (speed/reactivity + custom shader uniforms), audio-mappable
@@ -996,10 +999,13 @@ export class Engine {
    */
   private transitionLive: { type: TransitionType; duration: number } = { type: 'crossfade', duration: 0 }
   private transitionOldMaterial: THREE.ShaderMaterial | null = null
+  private transitionHeld = false  // the outgoing side was already kept once since the last transition that ended
+  private transitionOldScale = 1   // the outgoing effect's own reactivity (see audioScale)
   private rtTransition: THREE.WebGLRenderTarget
   private transitionMaterial: THREE.ShaderMaterial
   private transitionBeatSync = false
   private transitionPending: EffectId | null = null
+  private transitionPendingType: TransitionType = 'crossfade'
   private transitionPendingSince = 0
 
   // Overlays
@@ -1278,10 +1284,10 @@ export class Engine {
       this.rejectedShader = ''
       // every render target came back empty: a simulation must seed itself
       // again (uFrame 0), and the frozen frame is gone — holding it would
-      // hold black. On the output window the next snapshot freezes it again.
+      // hold black. The output window freezes again by itself (see followFreeze).
       for (const chain of this.chains.values()) chain.frames = 0
       this.dropPostHistory()
-      if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.emitState() }
+      if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.freezeNotBefore = performance.now() + 2000; this.emitState() }
     })
 
     this.handleResize()
@@ -1905,26 +1911,23 @@ export class Engine {
    * `immediate` skips the beat-sync queue. The Auto VJ and the idle fade pick
    * their own moment (a downbeat, the drop) and set the scene's params right
    * after: queued, those landed on the effect that was still on air.
+   * `transition` is the type for this change alone, the user's setting stays.
    */
-  setEffect(id: EffectId, opts?: { immediate?: boolean }) {
+  setEffect(id: EffectId, opts?: { immediate?: boolean; transition?: TransitionType }) {
     if (!Object.hasOwn(EFFECT_SHADERS, id)) return   // stale id from a preset/remote/settings
-    if (this.usingCustom) {
-      // leave custom-shader mode: rebuild the stock material even for the same id
-      this.usingCustom = false
-      this.startTransition(id)
-      return
-    }
-    // re-picking what is on air cancels a queued effect, or it fires on the next beat
-    if (id === this.currentEffect) { this.transitionPending = null; return }
+    // re-picking what is on air cancels a queued effect, or it fires on the next beat.
+    // Under a custom shader the same id is a real change: it leaves custom mode.
+    if (!this.usingCustom && id === this.currentEffect) { this.transitionPending = null; return }
 
     // If beat-sync is on and no beat right now, queue the transition
     if (this.transitionBeatSync && !opts?.immediate) {
       this.transitionPending = id
+      this.transitionPendingType = opts?.transition ?? this.transitionType
       this.transitionPendingSince = performance.now()
       return
     }
 
-    this.startTransition(id)
+    this.startTransition(id, opts?.transition)
   }
 
   private cancelCurrentTransition() {
@@ -1937,9 +1940,8 @@ export class Engine {
     this.transitionPending = null
   }
 
-  private startTransition(id: EffectId) {
-    // Always cancel existing transition first
-    this.cancelCurrentTransition()
+  private startTransition(id: EffectId, type = this.transitionType) {
+    this.transitionPending = null
 
     // perfScale is global, not per-effect: a heavy effect can crash it to 30%
     // and the slow climb-back (updatePerfScale) leaves the NEXT effect stuck
@@ -1956,11 +1958,11 @@ export class Engine {
     // Built before anything below changes: if it throws, currentEffect and
     // mainMaterial still describe what is on screen.
     const next = this.createEffectMaterial(id)
-    const fromEffect = this.currentEffect
-    this.transitionFrom = fromEffect
+    this.usingCustom = false
 
-    if (this.transitionDuration <= 0 || id === this.currentEffect) {
+    if (this.transitionDuration <= 0) {
       // Instant switch
+      this.cancelCurrentTransition()
       this.currentEffect = id
       this.disposeEffectMaterial(this.mainMaterial)
       this.mainMaterial = next
@@ -1969,13 +1971,26 @@ export class Engine {
       return
     }
 
-    // Start transition: keep old material, create new
-    this.transitionOldMaterial = this.mainMaterial
+    // Start transition: keep old material, create new. Interrupting one that has
+    // not reached half way, the wall still shows mostly the effect it was leaving:
+    // that one stays the outgoing side, or the one just dropped flashed up whole.
+    // Once only until a transition ends: a sequence faster than half the duration
+    // would otherwise sit on its first effect for good.
+    if (!this.transitionOldMaterial) this.transitionHeld = false
+    if (this.transitionOldMaterial && this.transitionProgress < 0.5 && !this.transitionHeld) {
+      this.transitionHeld = true
+      this.disposeEffectMaterial(this.mainMaterial)
+    } else {
+      this.disposeEffectMaterial(this.transitionOldMaterial)
+      this.transitionOldMaterial = this.mainMaterial
+      this.transitionFrom = this.currentEffect
+      this.transitionOldScale = this.audioScale   // still the last frame's, so the outgoing effect's
+    }
     this.mainMaterial = next
     this.quad.material = this.mainMaterial
     this.currentEffect = id
     this.transitionProgress = 0
-    this.transitionLive = { type: this.transitionType, duration: this.transitionDuration }
+    this.transitionLive = { type, duration: this.transitionDuration }
 
     // Emit state with transition info for output window. The panels listen
     // too: with a transition > 0 the grid, the "In onda" line and the params
@@ -2335,6 +2350,7 @@ export class Engine {
 
   setTransitionDuration(seconds: number) { this.transitionDuration = Math.max(0, seconds); this.emitState() }
   getTransitionDuration(): number { return this.transitionDuration }
+  isTransitioning(): boolean { return this.transitionProgress >= 0 }
 
   setTransitionBeatSync(enabled: boolean) { this.transitionBeatSync = enabled; this.emitState() }
   isTransitionBeatSync(): boolean { return this.transitionBeatSync }
@@ -2419,6 +2435,12 @@ export class Engine {
     const key = this.usingCustom ? '__custom__' : this.currentEffect
     if (!this.paramState[key]) this.paramState[key] = {}
     return this.paramState[key]
+  }
+
+  /** Back to the defaults, unmapped, for the effect on air: a scene sets only the params it names */
+  resetParams() {
+    this.paramState[this.usingCustom ? '__custom__' : this.currentEffect] = {}
+    this.emitState()
   }
 
   getParamState(key: string): ParamState {
@@ -2922,6 +2944,16 @@ export class Engine {
   }
   isFrozen(): boolean { return this.frozen }
 
+  /**
+   * Output window: freeze when the console is frozen, but not before this window
+   * has something worth holding. One opened during a freeze captured its first
+   * frame: video deck still black, no overlays, simulations at frame 0.
+   */
+  private followFreeze() {
+    if (this.wantFrozen === this.frozen || (this.wantFrozen && performance.now() < this.freezeNotBefore)) return
+    this.setFreeze(this.wantFrozen)
+  }
+
   /** Beat-roll: 4, 8 or 16 loops the effect clock over that fraction of a beat; 0 lets it run. */
   setBeatRoll(division: 0 | 4 | 8 | 16) {
     if (division === this.rollDivision) return
@@ -2963,6 +2995,14 @@ export class Engine {
 
   /** Restore a saved settings snapshot (same shape as EngineState). */
   applySettings(state: Partial<EngineState>) {
+    // One emit, at the end: App sends the first one at once, and after a console
+    // crash the walls got a half restored show (master at full, no post, deck A).
+    // The last one used to leave with the transition still at 0, and was saved so.
+    this.batch(() => { this.restoreSettings(state); this.emitState() })
+  }
+
+  /** applySettings's body: whoever calls it does the emit */
+  private restoreSettings(state: Partial<EngineState>) {
     const duration = this.transitionDuration
     this.transitionDuration = 0 // switch instantly while restoring
     if (state.customShader) {
@@ -3107,6 +3147,12 @@ export class Engine {
     this.presence = sanitizePresence(state.presence)
     if (state.activePost) this.setActivePosts(state.activePost, state.postAmounts)
     if (state.colors) this.setColors(state.colors[0], state.colors[1], state.colors[2])
+    if (this.remoteStateCount === 1) {
+      // a window that just opened starts on the show's palette, no lerp from the defaults
+      for (let i = 0; i < 3; i++) this.colors[i].copy(this.targetColors[i])
+      // shortcut: a fixed 2 s for clips, pictures and simulations to arrive; wait on their loads if a slow disk needs more
+      this.freezeNotBefore = performance.now() + 2000
+    }
 
     if (state.deckBEffect && state.deckBEffect !== this.deckBEffect) this.setDeckBEffect(state.deckBEffect)
     if (typeof state.crossfade === 'number') this.setCrossfade(state.crossfade)
@@ -3118,7 +3164,7 @@ export class Engine {
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.blackout === 'boolean') this.blackout = state.blackout
     if (typeof state.motionBlur === 'number') this.motionBlur = state.motionBlur
-    if (typeof state.frozen === 'boolean' && state.frozen !== this.frozen) this.setFreeze(state.frozen)
+    if (typeof state.frozen === 'boolean') { this.wantFrozen = state.frozen; this.followFreeze() }
     if (state.grade) this.setGrade(state.grade)
   }
 
@@ -3133,6 +3179,7 @@ export class Engine {
   setColorTransitionSpeed(speed: number) {
     // speed 0..1 → lerpSpeed 1.0 (instant) .. 0.005 (~3s)
     this.colorLerpSpeed = speed <= 0 ? 1.0 : 0.005 + (1.0 - speed) * 0.995
+    this.emitState()
   }
 
   getColorTransitionSpeed(): number {
@@ -3157,6 +3204,7 @@ export class Engine {
   setCyclePalettes(palettes: [string, string, string][]) {
     this.cyclePalettes = palettes
     this.cycleIndex = 0
+    this.emitState()
   }
 
   setCycleInterval(ms: number) {
@@ -3581,7 +3629,8 @@ export class Engine {
     }
   }
 
-  applyPreset(preset: Preset) {
+  /** `transition`: the type for this change alone (a sequence step's), the user's setting stays */
+  applyPreset(preset: Preset, transition?: TransitionType) {
     // an effect still queued for the beat belongs to the choice before this look:
     // when the look keeps the effect on air nothing else would cancel it
     this.transitionPending = null
@@ -3590,11 +3639,11 @@ export class Engine {
     // over the old effect. Always, because a shader that does not compile, an
     // effect id this build doesn't have (an older look) or one only queued for
     // the beat emit nothing themselves, and post and colours changed anyway.
-    this.batch(() => { this.recallPreset(preset); this.emitState() })
+    this.batch(() => { this.recallPreset(preset, transition); this.emitState() })
   }
 
   /** applyPreset's body: whoever calls it does the emit */
-  private recallPreset(preset: Preset) {
+  private recallPreset(preset: Preset, transition?: TransitionType) {
     this.presetGen++
     this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
@@ -3628,7 +3677,7 @@ export class Engine {
     }
 
     // same effect: a no-op, unless a custom shader is active — setEffect must exit custom mode
-    this.setEffect(preset.effect)
+    this.setEffect(preset.effect, { transition })
   }
 
   getCurrentEffect(): EffectId { return this.currentEffect }
@@ -3983,7 +4032,7 @@ export class Engine {
   private renderFrame() {
     this.frameCounter++
     this.lastFrameAt = performance.now()
-    if (this.remote) this.ensureRemoteSize()
+    if (this.remote) { this.ensureRemoteSize(); this.followFreeze() }
     // blackout and freeze skip the pipeline: their empty frames read as headroom
     // and the scale climbed for a load that is not there. Clearing perfLastNow
     // keeps the first real frame from measuring the pause.
@@ -4098,7 +4147,7 @@ export class Engine {
         (beatDetected || performance.now() - this.transitionPendingSince > 2000)) {
       const pending = this.transitionPending
       this.transitionPending = null
-      this.startTransition(pending)
+      this.startTransition(pending, this.transitionPendingType)
     }
 
     // Palette cycling
@@ -4216,8 +4265,11 @@ export class Engine {
       // Effect transition blending
       if (this.advanceTransition(dt)) {
         // Render old effect → rtTransition
+        const scale = this.audioScale
+        this.audioScale = this.transitionOldScale
         this.applyEffectUniforms(this.transitionOldMaterial!, time)
         this.renderEffect(this.transitionOldMaterial!, this.rtTransition)
+        this.audioScale = scale
 
         // Blend old + new → the free target
         const tu = this.transitionMaterial.uniforms
