@@ -160,6 +160,16 @@ check('fine battuta: nessuna rotazione torna indietro', () => {
   }
 })
 
+check('ringworld: l`onda di colore avanza sempre, anche se il clock non e` sul battere', () => {
+  const bar = formula('ringworld', /float bar = ([^;]+);/), sw = formula('ringworld', /float sw = ([^;]+);/)
+  let last = -Infinity
+  for (let b = 100; b < 116; b += 0.01) {
+    const v = { uBeatClock: b, uBarPhase: G.fract((b + 2) / 4), key: 0.5 }, tint = bar(v) - 1 + sw(v)
+    assert.ok(tint >= last - 1e-9, `battito ${b.toFixed(2)}: il colore torna da ${last.toFixed(2)} a ${tint.toFixed(2)}`)
+    last = tint
+  }
+})
+
 // ---- uBeatClock on the kick ----
 const wrap = d => d - Math.round(d)
 
