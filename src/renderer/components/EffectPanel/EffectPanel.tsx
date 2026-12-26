@@ -331,12 +331,13 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     // computed outside the updater: StrictMode runs updaters twice, and a toast in there would show twice
     const next = new Set(cycleSelection)
     if (next.has(idx)) next.delete(idx); else next.add(idx)
-    if (engine && cycleEnabled) {
+    if (engine) {
       const palettes = allPalettes()
         .filter((_, i) => next.has(i))
         .map(p => p.colors)
+      // with the cycle off too: the engine keeps the choice when this panel unmounts
       if (palettes.length >= 2) engine.setCyclePalettes(palettes)
-      else pushToast('Scegli almeno 2 palette per il ciclo', 'cycle-min', undefined, 'err')
+      else if (cycleEnabled) pushToast('Scegli almeno 2 palette per il ciclo', 'cycle-min', undefined, 'err')
     }
     setCycleSelection(next)
   }, [engine, cycleEnabled, cycleSelection])
