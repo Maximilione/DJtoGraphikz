@@ -238,8 +238,8 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
 
   const selectIsf = useCallback((fx: IsfFx) => {
     if (!engine) return
-    onManual?.()
     if (engine.setCustomShader(fx.frag, fx.params, fx.imageInputs)) {
+      onManual?.()   // only now: a rejected shader does not switch the Auto VJ off
       setIsfError(null)
     } else {
       setIsfError(engine.getLastShaderError() || 'errore sconosciuto')

@@ -203,7 +203,7 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
 // The press and the release live in different branches and must name the same
 // key: four of the six used to differ as soon as the server added `session`.
 {
-  const { transform } = await import('esbuild')
+  const { transform, transformSync } = await import('esbuild')
   const app = readFileSync(join(REPO, 'src/renderer/App.tsx'), 'utf8')
   const from = app.indexOf('const dispatchCmd = useCallback(')
   const to = app.indexOf('\n  }, [engine, pushPhoneExt', from)
@@ -216,7 +216,7 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   const noop = () => {}
 
   /** App's dispatchCmd over a fake engine; anything it does not need is a no-op */
-  const rig = () => {
+  const rig = (extra = {}) => {
     const s = { blackout: false, freeze: false, intensity: 0.2, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
     const timers = []
     const engine = {
@@ -233,14 +233,14 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
       toggleVJ: on => { s.vj = on; if (!on) s.held = false }, toggleVJHold: h => { s.held = h },
       getLook: () => ({ preset: 'richiamato' }), useCallback: f => f,
-      EXT_STABLE: new Set(), cmdToastLabel: () => '',
+      EXT_STABLE: new Set(), cmdToastLabel: () => '', ...extra,
       setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
     }
     // `with` over a proxy: every other App identifier resolves to a no-op
     const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : k in t ? t[k] : noop })
     const dispatch = new Function('scope', `with (scope) { ${js}\nreturn make() }`)(scope)
     const snap = () => JSON.stringify({ ...s, posts: [...s.posts] })
-    return { s, dispatch, snap, timers }
+    return { s, engine, dispatch, snap, timers }
   }
   const HOLDS = [['blackout', true, 'blackout'], ['freeze', true, 'freeze'], ['intensityHit', undefined, 'int'],
     ['beatRoll', 8, 'roll:8'], ['post', 'bloom', 'post:bloom'], ['look', 1, 'look:1']]
@@ -268,6 +268,21 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
     r.s.vj = false
     assert.equal(r.dispatch({ type: 'look', value: 1 }), undefined)
     assert.equal(r.dispatch({ type: 'post', value: 'bloom' }), undefined)
+  })
+  check('shader dal telefono o dalla griglia: uno rifiutato lascia acceso l\'Auto VJ, uno buono lo spegne', () => {
+    const panel = readFileSync(join(REPO, 'src/renderer/components/EffectPanel/EffectPanel.tsx'), 'utf8')
+    const a = panel.indexOf('const selectIsf = useCallback('), b = panel.indexOf('const togglePost', a)
+    assert.ok(a > 0 && b > a, 'selectIsf non trovata in EffectPanel.tsx')
+    const src = transformSync(panel.slice(a, b), { loader: 'ts' }).code
+    for (const good of [false, true]) {
+      const r = rig({ isfLibrary: () => ({ ok: [{ name: 'x' }] }) })
+      r.engine.setCustomShader = () => good; r.engine.getLastShaderError = () => 'errore'
+      r.dispatch({ type: 'shader', value: 'x' })
+      assert.equal(r.s.vj, !good, `telefono, shader ${good ? 'buono' : 'rifiutato'}`)
+      let manual = 0
+      new Function('useCallback', 'engine', 'onManual', 'setIsfError', `${src}; return selectIsf`)(f => f, r.engine, () => { manual++ }, () => {})({})
+      assert.equal(manual, good ? 1 : 0, `griglia, shader ${good ? 'buono' : 'rifiutato'}`)
+    }
   })
   check('il rilascio di sicurezza (telefono spento a meta\') trova la stessa chiave', () => {
     const now = performance.now.bind(performance)

@@ -1553,8 +1553,8 @@ export function App() {
           // only a shader of the loaded library, as the effect panel offers them
           const fx = isfLibrary().ok.find(f => f.name === v)
           if (!fx) break
-          toggleVJ(false)
-          if (!engine.setCustomShader(fx.frag, fx.params, fx.imageInputs)) pushToast(`Shader "${fx.name}": ${engine.getLastShaderError() || 'errore'}`, 'isf-phone', undefined, 'err')
+          if (engine.setCustomShader(fx.frag, fx.params, fx.imageInputs)) toggleVJ(false)
+          else pushToast(`Shader "${fx.name}": ${engine.getLastShaderError() || 'errore'}`, 'isf-phone', undefined, 'err')
           break
         }
         case 'post': engine.togglePost(v); break
