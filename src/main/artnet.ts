@@ -70,7 +70,7 @@ export function ifaceOut(name: unknown, all: IfTable = networkInterfaces()): { a
 // getifaddrs 60 times a second for an answer that changes when a cable does
 let ifaceCache: { name: unknown; at: number; out: ReturnType<typeof ifaceOut> } = { name: '', at: 0, out: null }
 function ifaceOutCached(name: unknown): ReturnType<typeof ifaceOut> {
-  const now = Date.now()
+  const now = performance.now()   // monotonic: the system time can be set back
   if (ifaceCache.name !== name || now - ifaceCache.at > 2000) ifaceCache = { name, at: now, out: ifaceOut(name) }
   return ifaceCache.out
 }
@@ -98,7 +98,7 @@ type Lookup = (host: string, opts: { family: 4 }, cb: (err: Error | null, ip?: s
 const resolved = new Map<string, { ip: string | null; at: number }>()
 export const RESOLVE_TTL_MS = 30_000
 export const RESOLVE_RETRY_MS = 3_000
-export function hostIp(h: string, now = Date.now(), look: Lookup = lookup as Lookup): string | null {
+export function hostIp(h: string, now = performance.now(), look: Lookup = lookup as Lookup): string | null {
   if (!h || isIP(h)) return h
   let r = resolved.get(h)
   if (!r || now - r.at > (r.ip === null ? RESOLVE_RETRY_MS : RESOLVE_TTL_MS)) {

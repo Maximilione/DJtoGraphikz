@@ -34,6 +34,7 @@ async function load(entry) {
   return require(outfile)
 }
 const { toCmd, createThrottle, rateGate, OSC_MAX_EMITS_PER_S, OSC_MAX_PACKETS_PER_S } = await load('src/main/osc-server.ts')
+const { hostIp, nextSeq, ifaceOut, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
 
 let failed = 0
 const check = async (name, fn) => {
@@ -102,6 +103,24 @@ await check('OSC: la mappa del throttle non cresce con indirizzi che non tornano
     await sleep(1050)
   }
   assert.ok(send.size() <= 600, `${send.size()} voci`)
+})
+
+await check('ora di sistema riportata indietro di un\'ora: OSC e DNS non si fermano', async () => {
+  const real = Date.now
+  const got = []
+  let lookups = 0
+  const look = (_h, _o, cb) => { lookups++; cb(null, '10.0.0.5') }
+  try {
+    const send = createThrottle(c => got.push(c))
+    send('/djg/blackout', 1); hostIp('nodo-ora.invalid', undefined, look)
+    Date.now = () => real() - 3_600_000
+    await sleep(50); send('/djg/blackout', 2)
+    assert.deepEqual(got, [1, 2])
+    const mono = performance.now
+    performance.now = () => mono.call(performance) + RESOLVE_TTL_MS + 1
+    try { hostIp('nodo-ora.invalid', undefined, look) } finally { performance.now = mono }
+    assert.equal(lookups, 2)
+  } finally { Date.now = real }
 })
 
 await check('OSC: tetto ai datagrammi al secondo, prima del parsing', () => {
@@ -184,7 +203,6 @@ await check('OSC: piu\' /djg/post insieme accendono tutti i post, un id inventat
 })
 
 // ---- ArtNet / sACN ----
-const { hostIp, nextSeq, ifaceOut, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
 
 await check('DNS: un nome che non risolve costa una ricerca ogni pochi secondi, non una a frame', () => {
   let lookups = 0

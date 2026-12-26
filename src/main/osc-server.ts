@@ -224,7 +224,7 @@ function loadSetting(): { enabled: boolean; allow: string } {
 
 /** True for the first `max` calls of each second, false for the rest */
 export function rateGate(max: number): (now: number) => boolean {
-  let winStart = 0
+  let winStart = -Infinity
   let n = 0
   return now => {
     if (now - winStart >= 1000) { winStart = now; n = 0 }
@@ -237,12 +237,13 @@ export function rateGate(max: number): (now: number) => boolean {
  * flush keeps the final fader value (the release position must never be
  * dropped). Over that, OSC_MAX_EMITS_PER_S for all addresses together: a
  * command past the budget is held like a throttled one, not lost.
- * Pure but for the clock: scripts/check-net.mjs drives it.
+ * Pure but for the clock: scripts/check-net.mjs drives it. Monotonic, not
+ * Date.now(): the system time set back an hour held every command for that hour.
  */
 export function createThrottle(emit: (cmd: unknown) => void) {
   const lastSent = new Map<string, number>()
   const trailing = new Map<string, { cmd: unknown }>()
-  let winStart = 0
+  let winStart = -Infinity
   let winCount = 0
   /** Takes a slot of this second's budget and returns 0, or the ms until the next second */
   const slot = (now: number): number => {
@@ -251,7 +252,7 @@ export function createThrottle(emit: (cmd: unknown) => void) {
     return winStart + 1000 - now
   }
   const flush = (addr: string, entry: { cmd: unknown }) => {
-    const now = Date.now()
+    const now = performance.now()
     const wait = slot(now)
     if (wait > 0) { setTimeout(flush, wait, addr, entry); return }
     trailing.delete(addr)
@@ -261,8 +262,8 @@ export function createThrottle(emit: (cmd: unknown) => void) {
   const send = (addr: string, cmd: unknown) => {
     const pending = trailing.get(addr)
     if (pending) { pending.cmd = cmd; return } // flush already scheduled — latest wins
-    const now = Date.now()
-    let wait = THROTTLE_MS - (now - (lastSent.get(addr) ?? 0))
+    const now = performance.now()
+    let wait = THROTTLE_MS - (now - (lastSent.get(addr) ?? -Infinity))
     if (wait <= 0) wait = slot(now)
     if (wait <= 0) {
       // an entry older than the throttle says nothing any more: keep the map small
@@ -296,7 +297,7 @@ export function setupOscServer(controlWindow: BrowserWindow): void {
   const gate = rateGate(OSC_MAX_PACKETS_PER_S)
   const onMessage = (msg: Buffer, rinfo: { address: string }) => {
     if (allowed.size > 0 && !allowed.has(rinfo.address)) return
-    if (!gate(Date.now())) return
+    if (!gate(performance.now())) return
     const packets: Buffer[] = []
     unpackPackets(msg, packets)
     for (const b of packets) {
