@@ -417,6 +417,21 @@ check('Pro DJ Link collegato a brano in corso: il primo id non e\' un cambio, il
   run(det, 0, 40, {})
   assert.equal(det.feedProLink(7, 40000), null)
   assert.equal(det.feedProLink(8, 45000)?.trackId, 8)
+  // choosing Pro DJ Link as the tempo source drops the tempo reference before the first id arrives
+  const d2 = new TrackChangeDetector()
+  run(d2, 0, 40, {})
+  d2.resetTempo()
+  assert.equal(d2.feedProLink(7, 40000), null, 'BPM passato a Pro DJ Link a meta\' brano')
+  assert.equal(d2.feedProLink(8, 45000)?.trackId, 8)
+  // the cable goes in with the mode already chosen: no tempo reading ever counted
+  const d3 = new TrackChangeDetector()
+  run(d3, 0, 40, { bpmConfidence: 0 })
+  assert.equal(d3.feedProLink(7, 40000), null, 'cavo collegato a meta\' brano')
+  // silence, then the deck names the first song: that one is a change
+  const d4 = new TrackChangeDetector()
+  run(d4, 0, 3, { bpm: 0, key: null })
+  run(d4, 3000, 40, { bpm: 0, key: null, phase: 'break' })
+  assert.equal(d4.feedProLink(7, 43000)?.trackId, 7, 'prima canzone dopo il silenzio')
 })
 
 check('dopo Pro DJ Link l\'euristica audio tace 30 s, poi riparte', () => {
