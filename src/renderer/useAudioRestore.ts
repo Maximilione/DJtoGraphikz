@@ -102,7 +102,7 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
       if (stale || a.generation !== gen) return
       const id = inputs.some(d => d.deviceId === s.deviceId) ? pickInput(inputs, s.deviceId) : (s.deviceId ?? '')
       if (a.currentDeviceId === id) return
-      return a.start(id).then(apply)
+      return a.restore(id).then(apply)
     }).catch((err: unknown) => {
       console.warn('[Audio] ripristino ingresso fallito:', err)
       // Live has no Audio panel: a grey dot was the only sign

@@ -533,6 +533,17 @@ let opened26; reset(); polls = []; unmount(); a = new AudioAnalyzer(); devices =
 gumImpl = () => new Promise(r => { opened26 = () => r(mkStream('Scarlett 2i2 USB')) })
 await mount(a); poll(); assert.deepEqual(saved(), { deviceId: 'c', running: true, bpmMode: 'tap' })
 opened26(); await tick(5); poll(); assert.equal(saved().running, true); assert.equal(saved().bpmMode, 'tap')
+// 27. the restore at launch fails: it goes on trying, like a card that drops during the night
+await boot({ deviceId: 'c', running: true }, [])   // no input at all yet
+assert.equal(a.getStatus(), 'reconnecting'); assert.equal(toasts.length, 1, 'l\'errore si dice comunque')
+devices = [CARD]; await devchange()
+assert.equal(a.getStatus(), 'running', 'scheda accesa dopo l\'avvio: ripresa'); assert.equal(a.currentLabel, CARD.label); assert.equal(a.fallbackFrom, null)
+const busy27 = async () => { throw err('NotReadableError') }
+unmount(); reset(); polls = []; a = new AudioAnalyzer(); devices = [CARD]; gumImpl = busy27; save({ deviceId: 'c', running: true })
+await mount(a); assert.equal(a.getStatus(), 'reconnecting', 'scheda occupata all\'avvio')
+gumImpl = byList; await devchange(); assert.equal(a.getStatus(), 'running', 'scheda liberata: ripresa')
+unmount(); reset(); polls = []; a = new AudioAnalyzer(); devices = [CARD]; gumImpl = async () => { throw err('NotAllowedError') }
+await mount(a); assert.equal(a.getStatus(), 'stopped', 'permesso negato: non si insiste'); assert.ok(a.lastError)
 //NEXT
 a.stop(); unmount()
 console.log('audio recovery ok')
