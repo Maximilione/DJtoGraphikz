@@ -98,7 +98,7 @@ function parseShadertoy(source: string, fileName: string): ShadertoyResult | { e
   const warnings: string[] = []
 
   // ---- plain GLSL paste: one pass ----
-  if (!trimmed.startsWith('{')) {
+  if (!/^[{[]/.test(trimmed)) {
     if (!hasMainImage(trimmed)) {
       return { error: 'Non sembra uno shader Shadertoy: manca void mainImage(out vec4, in vec2)' }
     }
