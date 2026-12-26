@@ -92,6 +92,14 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.applyRecommendedMapping('constructor')
     ok(await frames() > 3, 'id del prototipo ferma i frame')
 
+    // --- Velocita\\' only where it moves something; a saved value there is ignored, not an error
+    const keys = () => eng.getParamDefs().map((d: any) => d.key)
+    eng.applyPreset(look({ effect: 'spiral', effectParams: { spiral: { speed: { value: 2, source: 'energy', depth: 0.5 } } } }))
+    ok(eng.getCurrentEffect() === 'spiral' && !keys().includes('speed') && keys().includes('reactivity'), 'spiral mostra Velocita\\': ' + keys())
+    ok(await frames() > 3, 'speed salvata su spiral ferma i frame')
+    eng.setEffect('tunnel', { immediate: true })
+    ok(keys().includes('speed'), 'tunnel senza Velocita\\': ' + keys())
+
     // --- beat sync: queued by hand, immediate for the Auto VJ / idle
     eng.setEffect('tunnel', { immediate: true })
     eng.setTransitionBeatSync(true)

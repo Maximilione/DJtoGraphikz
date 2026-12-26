@@ -107,6 +107,16 @@ export const COMMON_PARAMS: EffectParam[] = [
   { key: 'reactivity', label: 'Reazione', min: 0, max: 2, default: 1 },
 ]
 
+/**
+ * Effects that run on the beat alone: no shader of theirs reads uTime and none
+ * has a 'time' clock, so `speed` would move nothing. The panels do not list it;
+ * a saved value stays where it is. `check-rateclock` derives the list again.
+ */
+export const NO_SPEED: ReadonlySet<string> = new Set([
+  'spiral', 'pump', 'roll', 'spaceghost', 'opticon', 'chatter', 'airdancers',
+  'mirrorball', 'twistcube', 'weldbots', 'crownsplash',
+])
+
 // Per-effect curated params. Key == GLSL uniform name in the effect's .frag.
 // `clock` marks a rate: the shader reads `<key>Clock` instead of multiplying a
 // running clock by `<key>`. An effect's own `speed` reaches its shader (plain

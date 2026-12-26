@@ -24,7 +24,7 @@ const load = async (entry) => {
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
 const { AutoVJ, GENRE_CONFIGS, FAMILY, BREAK_CUT, DROP_CUT, PHASE_DRIVE } = await load('src/engine/AutoVJ.ts')
-const { EFFECT_PARAMS, COMMON_PARAMS } = await load('src/engine/EffectParams.ts')
+const { EFFECT_PARAMS, COMMON_PARAMS, NO_SPEED } = await load('src/engine/EffectParams.ts')
 
 // keep in sync with PostId in src/engine/Engine.ts — this list is a literal
 // copy (the type itself is erased at runtime) and had drifted silently: it
@@ -48,6 +48,7 @@ check('ogni scena nomina effetto, parametri e post-FX veri', () => {
       assert.ok(defs, `${genre}: effetto sconosciuto '${sc.effect}'`)
       assert.ok(FAMILY[sc.effect], `${genre}: '${sc.effect}' senza famiglia`)
       const keys = new Set(defs.map(d => d.key))
+      assert.ok(!(sc.params?.speed && NO_SPEED.has(sc.effect)), `${genre}/${sc.phase}/${sc.effect}: 'speed' non muove questo effetto`)
       for (const [key, sp] of Object.entries(sc.params ?? {})) {
         assert.ok(keys.has(key) || COMMON.has(key), `${genre}/${sc.effect}: parametro '${key}' inesistente`)
         const def = defs.find(d => d.key === key) ?? COMMON_PARAMS.find(d => d.key === key)
