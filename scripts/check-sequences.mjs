@@ -639,7 +639,7 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   const gfx = name => [{ kind: name.endsWith('.gif') ? 'gif' : 'image', name, dataUrl: 'data:image/png;base64,AAAA', opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }]
   const seq = (name, steps, extra) => ({ name, mode: 'manual', loop: true, defaultHold: 8, steps: steps.map(n => ({ name: n, preset: look(n), hold: 8, overlays: gfx(n + '.png') })), ...extra })
   let player, root, box
-  const Host = ({ panel }) => { player = ui.useSequencePlayer(engine); return ui.createElement('div', null, panel && ui.createElement(ui.PresetPanel, { engine, player }), ui.createElement(ui.Toasts)) }
+  const Host = ({ panel, onManual }) => { player = ui.useSequencePlayer(engine); return ui.createElement('div', null, panel && ui.createElement(ui.PresetPanel, { engine, player, onManual }), ui.createElement(ui.Toasts)) }
   const mount = async list => {
     root?.unmount(); await tick()
     store.set('djtographikz-playlists', JSON.stringify(list))
@@ -722,6 +722,24 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
     assert.deepEqual(wall(), ['b.png'], 'provato un altro passo: resta solo la sua')
     await click('Prova questo passo'); await act(() => root.render(ui.createElement(Host, { panel: false }))); await tick(50)
     assert.deepEqual(wall(), [], 'pannello chiuso')
+  })
+  await group('la prova di un passo spegne l’Auto VJ prima del look', async () => {
+    const calls = [], { applyPreset, addOverlay } = engine
+    engine.applyPreset = (p, t) => calls.push(`look ${p.name} ${t}`)
+    engine.addOverlay = async function (name, d, id) { calls.push(`grafica ${name}`); return addOverlay.call(this, name, d, id) }
+    try {
+      const s = seq('Uno', ['a', 'b']); s.steps[0].transition = 'radial'
+      await mount([s])
+      await act(() => root.render(ui.createElement(Host, { panel: true, onManual: () => calls.push('manuale') })))
+      await click("Apri nell'editor")
+      await click('Prova questo passo')
+      assert.deepEqual(calls, ['manuale', 'look a radial', 'grafica a.png'])
+      await click('Prova questo passo')
+      assert.equal(calls.length, 3, 'togliere la prova non tocca l’Auto VJ')
+      await click('Prova questo passo', 1)
+      assert.equal(calls[3], 'manuale')
+      await click('Prova questo passo', 1)
+    } finally { Object.assign(engine, { applyPreset, addOverlay }) }
   })
   await group('selettore e prova quando i passi si spostano', async () => {
     await mount([seq('Uno', ['a', 'b', 'c'])]); await click("Apri nell'editor")
