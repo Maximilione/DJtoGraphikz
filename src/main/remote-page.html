@@ -1431,7 +1431,7 @@ function applyState(j){
   if (!dragging.master) setText($('master_v'), Math.round(num(e.brightness, 1) * 100) + '%')
   const wall = $('wall')
   if (e.blackout) wall.dataset.s = 'black'; else if (e.frozen) wall.dataset.s = 'freeze'; else delete wall.dataset.s
-  setText($('wkick'), e.blackout ? 'BLACK' : e.frozen ? 'FREEZE' : '')
+  setText($('wkick'), [e.blackout ? 'BLACK' : e.frozen ? 'FREEZE' : '', (j.ext && j.ext.flash) || ''].filter(Boolean).join(' · '))
 
   // AutoVJ: desktop is the source of truth; optimistic tap corrected here
   if (j.vj) {
