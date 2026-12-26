@@ -91,6 +91,26 @@ check("learn di un trigger: l'asse si prende solo oltre la soglia, mai verso -1"
   assert.deepEqual(learn(1, -1), { kind: 'axis', num: 0 })
 })
 
+check('learn di una levetta che non riposa esattamente a zero', () => {
+  for (const rest of [-0.1, -0.03, 0, 0.004, 0.03, 0.1]) for (const dir of [1, -1]) for (const steps of [1, 6, 60]) for (const trigger of [true, false]) {
+    const t = new GamepadTracker()
+    t.poll(0, fr([], [rest]))
+    let got = null, after = false
+    for (let i = 1; i <= steps; i++) {
+      const f = fr([], [rest + (dir - rest) * i / steps]), e = t.poll(0, f)
+      if (got) after ||= e.some(x => x.pressed)
+      got ??= t.learnCandidate(0, f, e, trigger)
+    }
+    const want = trigger && dir < 0 ? null : { kind: 'axis', num: 0 }
+    assert.deepEqual(got, want, `riposo ${rest}, verso ${dir}, ${steps} fotogrammi, trigger ${trigger}`)
+    if (trigger) assert.ok(!after, 'il resto della corsa fa scattare il comando appena assegnato')
+  }
+  const t = new GamepadTracker()
+  t.poll(0, fr([], [0.9]))   // riposa a fondo scala: il tremolio non e' una scelta
+  const f = fr([], [1])
+  assert.equal(t.learnCandidate(0, f, t.poll(0, f), true), null)
+})
+
 // --- a look held on a pad: letting go gives back the look AND what the command itself
 // switched off (the Auto VJ). dispatch returns that way back; without one, only the look.
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {

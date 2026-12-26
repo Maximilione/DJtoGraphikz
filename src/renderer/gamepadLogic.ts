@@ -23,8 +23,9 @@ export const AXIS_PRESS_AT = 0.75
 export const DEAD_ZONE = 0.12
 /** an axis must move by this much (0..1 scale) to count as a new value: debounce for noisy sticks */
 export const AXIS_STEP = 0.01
-/** learn: an axis must travel this far from where it rested (0..1 scale) to be picked */
-export const LEARN_TRAVEL = 0.5
+/** learn: an axis must travel this far from where it rested (0..1 scale) to be picked.
+ *  Below 0.5, the whole throw of a stick: one resting a hair off centre never gets there. */
+export const LEARN_TRAVEL = 0.4
 
 export const bindingKey = (b: GpBinding) => `${b.kind}:${b.num}`
 
