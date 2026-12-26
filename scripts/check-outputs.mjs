@@ -455,4 +455,12 @@ await checkMain('main: la console si apre sul portatile anche col puntatore sul 
   r.covers(r.live()[0], 2)
 })
 
+await checkMain('main: un\'uscita nuova non prende la tastiera, e l\'app torna nel Dock', async () => {
+  const r = await room([L, A, B])
+  r.set([2, 3])
+  r.crash(r.live()[1]); r.painted()
+  for (const w of r.wins.slice(1)) { assert.ok(w.shown); assert.ok(!w.activated) }
+  assert.ok(r.calls.dock > 0)
+})
+
 console.log(`\n${checks} controlli passati`)

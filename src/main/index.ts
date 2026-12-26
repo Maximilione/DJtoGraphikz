@@ -216,7 +216,7 @@ function setOutputFullscreen(o: Output, on: boolean) {
   if (on) {
     if (own) o.lostDisplayId = undefined   // projecting again (by hand or on return): nothing to restore
     win.setAlwaysOnTop(true, 'screen-saver')   // covers menu bar and Dock
-    try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }) } catch { /* not macOS */ }
+    try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }) } catch { /* not macOS */ }
     if (!win.isVisible()) win.showInactive()   // never re-show: that flashes
     // A normal-level window cannot sit under the menu bar, so at creation macOS
     // shrinks it (1080 -> 1050) and the projector keeps a strip of desktop on
@@ -520,6 +520,20 @@ function createControlWindow(): BrowserWindow {
   return win
 }
 
+/**
+ * The call that pins an output on every Space also turns the app into an
+ * accessory: no Dock icon, no Cmd+Tab, no menu bar. It is kept, because it is
+ * also what stops Cmd+H from hiding the walls, and the icon is asked back.
+ * Once, after the last window: Electron ignores a hide that comes within a
+ * second of a show, and the next output would be hideable.
+ */
+let dockTimer: NodeJS.Timeout | undefined
+function showInDock() {
+  if (SELFTEST) return
+  clearTimeout(dockTimer)
+  dockTimer = setTimeout(() => { void app.dock?.show() }, 1500)
+}
+
 /** `was`: the crashed output this one replaces, to come back on the display it was on */
 function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | null {
   // The configured display wins; otherwise an external screen nobody else is
@@ -550,6 +564,7 @@ function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | 
     // this app, so there is no transition that can strand or freeze the surface
     frame: false,
     backgroundColor: '#000000',
+    show: false,          // shown inactive below: B, F and PANIC are keys of the console
     paintWhenInitiallyHidden: true,
     // macOS reserves the menu-bar strip on every display, shrinking the window
     // to 1050 of 1080 and leaving desktop visible at the top of the projection
@@ -563,6 +578,7 @@ function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | 
     }
   })
   ghost(win)
+  win.showInactive()
 
   const out: Output = { id, win, cfg, displayId: externalDisplay?.id ?? null, draggedFrom: was?.draggedFrom }
   outputs.set(id, out)
@@ -573,6 +589,7 @@ function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | 
   try {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   } catch { /* not macOS */ }
+  showInDock()
 
   // If no external display, show as a regular window for dev.
   // We still wait for the first painted frame before raising the window, so the
