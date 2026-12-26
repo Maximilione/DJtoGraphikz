@@ -1976,7 +1976,8 @@ export class Engine {
   /** Load a custom GLSL fragment shader as the active effect */
   setCustomShader(fragSource: string, params?: EffectParam[], imageInputs?: string[]): boolean {
     try {
-      const defs = params ?? this.customParamDefs
+      // somebody else's file (ISF, plugin, preset, set): a label that is not text throws in React
+      const defs = (params ?? this.customParamDefs).map(d => typeof d.label === 'string' ? d : { ...d, label: String(d.key) })
       const imgs = imageInputs ?? this.customImageInputs
       const parts = splitCustomPasses(fragSource)
       const bufPasses: EffectPass[] = parts.slice(0, -1).map(p => ({ frag: p.frag, buffer: p.buffer, clamp: p.clamp }))
