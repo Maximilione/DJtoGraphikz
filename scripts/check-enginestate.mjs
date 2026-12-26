@@ -406,6 +406,17 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.setCustomShader(gls('luminance'), def1('luminance', 0, 1, 0.5), []) && uni(eng, 'luminance') === 0.5, 'ingresso luminance rifiutato: ' + eng.getLastShaderError())
     ok(eng.setCustomShader('#define luminance(c) dot(c, vec3(0.3))\\n' + HEAD + 'void main() { gl_FragColor = vec4(luminance(vec3(vUv, 0.0))); }', []), '#define luminance rifiutata: ' + eng.getLastShaderError())
     ok(eng.setCustomShader(HEAD + 'void main() { float l = luminance(vec3(vUv, 0.0)); gl_FragColor = vec4(l); }', []), 'la luminance() di three non si puo\\' piu\\' usare: ' + eng.getLastShaderError())
+    const put = (main: string, top = '') => HEAD + top + ' void main() { gl_FragColor = vec4(0.0); ' + main + ' }'
+    for (const src of [
+      // three's own, next to a local, a parameter, a comment or a macro that only share its name
+      put('float luminance = luminance(vec3(vUv, 0.0)); gl_FragColor.r = luminance;'),
+      put('gl_FragColor.r = f(vec3(vUv, 0.0), luminance(vec3(1.0)));', 'float f(vec3 c, float luminance) { return c.x * luminance; }'),
+      put('gl_FragColor.r = LUM(vec3(vUv, 0.0));', '// float luminance\\n#define LUM luminance\\n'),
+      // the shader's own, whatever the type or the position in the list
+      put('luminance(gl_FragColor.rgb);', 'void luminance(inout vec3 c) { c *= 0.5; }'),
+      put('gl_FragColor = viewMatrix(1.0)[0];', 'mat4x4 viewMatrix(float a) { return mat4x4(a); }'),
+      put('gl_FragColor.r = a * luminance;', 'float a = max(0.5, 1.0), luminance = 0.5;'),
+    ]) ok(eng.setCustomShader(src, []), 'shader valido rifiutato: ' + src.slice(HEAD.length) + ' ' + eng.getLastShaderError())
 
     // --- same GLSL, new limits in the header: they reach the output window and come back with a look
     const out3: any = new Engine(mk(), { remote: true })
