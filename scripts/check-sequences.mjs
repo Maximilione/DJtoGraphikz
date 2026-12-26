@@ -523,5 +523,105 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   console.log('N11: lettura e parse del file di import nel worker, stessi esiti di prima')
 }
 
+// --- the real hook and the real panel, on react-dom and a document that only
+//     keeps the tree: what is clicked is the props React put on the nodes ---
+{
+  const uiBundle = join(out, 'ui.cjs')
+  execFileSync('npx', ['esbuild', '--bundle', '--format=cjs', '--platform=node', '--jsx=automatic', '--loader:.css=empty',
+    `--alias:@engine=${join(REPO, 'src/engine')}`, '--define:process.env.NODE_ENV="development"', '--log-level=error', `--outfile=${uiBundle}`],
+  { cwd: REPO, input: `
+    export { createElement } from 'react'
+    export { createRoot } from 'react-dom/client'
+    export { flushSync } from 'react-dom'
+    export { useSequencePlayer } from './src/renderer/components/PresetPanel/useSequencePlayer'
+    export { PresetPanel } from './src/renderer/components/PresetPanel/PresetPanel'
+    export { Toasts } from './src/renderer/components/Toasts/Toasts'` })
+
+  class El {
+    constructor(name) { this.nodeType = 1; this.nodeName = this.tagName = name.toUpperCase(); this.namespaceURI = 'http://www.w3.org/1999/xhtml'; this.kids = []; this.style = { setProperty() {} } }
+    get ownerDocument() { return globalThis.document }
+    get firstChild() { return this.kids[0] ?? null }
+    get options() { return this.kids }
+    set textContent(v) { this.kids = [] }
+    appendChild(c) { c.parentNode?.removeChild(c); this.kids.push(c); c.parentNode = this; return c }
+    insertBefore(c, b) { c.parentNode?.removeChild(c); this.kids.splice(this.kids.indexOf(b), 0, c); c.parentNode = this; return c }
+    removeChild(c) { this.kids.splice(this.kids.indexOf(c), 1); c.parentNode = null; return c }
+    setAttribute() {} removeAttribute() {} addEventListener() {} removeEventListener() {} getAttribute() { return null } hasAttribute() { return false } focus() {}
+  }
+  const store = new Map()
+  const saved = { window: globalThis.window, document: globalThis.document, localStorage: globalThis.localStorage }
+  const doc = Object.assign(new El('#document'), { nodeType: 9, createElement: n => new El(n), createElementNS: (_, n) => new El(n), createTextNode: v => Object.assign(new El('#text'), { nodeType: 3, nodeValue: v }) })
+  doc.documentElement = new El('html'); doc.body = new El('body'); doc.activeElement = doc.body; doc.defaultView = globalThis
+  Object.assign(globalThis, {
+    window: globalThis, document: doc, HTMLIFrameElement: class {}, HTMLElement: El,
+    addEventListener() {}, removeEventListener() {},
+    api: { sendRemoteSeq() {}, libraryList: async () => [], logToFile() {} },
+  })
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) } })
+  if (!globalThis.navigator) globalThis.navigator = { userAgent: '' }
+  const ui = await import('file://' + uiBundle)
+  // toasts with the same key merge for 1.5 s; the ones that last 5 s are warnings and undos
+  const { now } = Date, { setTimeout: later } = globalThis
+  let skip = 0, longToasts = 0
+  Date.now = () => now() + skip
+  globalThis.setTimeout = (fn, ms, ...a) => { if (ms === 5000) longToasts++; return later(fn, ms, ...a) }
+  const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
+
+  const audio = { isRunning: false, mode: 'auto', midi: false, link: false, getBpmMode() { return this.mode }, hasMidiClock() { return this.midi }, hasProLink() { return this.link } }
+  const engine = {
+    ...fakeHost(), applied: [], audioAnalyzer: audio,
+    applyPreset(p) { this.applied.push(p.name) }, setTransitionType() {}, onAudioFrame: () => () => {}, onTrackChange: () => () => {},
+    // a GIF takes its time to decode
+    async addOverlay(name, _d, id) { if (name.endsWith('.gif')) await tick(30); engine.items.push({ id, name }) },
+  }
+  const gfx = name => [{ kind: name.endsWith('.gif') ? 'gif' : 'image', name, dataUrl: 'data:image/png;base64,AAAA', opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }]
+  const seq = (name, steps, extra) => ({ name, mode: 'manual', loop: true, defaultHold: 8, steps: steps.map(n => ({ name: n, preset: look(n), hold: 8, overlays: gfx(n + '.png') })), ...extra })
+  let player, root, box
+  const Host = ({ panel }) => { player = ui.useSequencePlayer(engine); return ui.createElement('div', null, panel && ui.createElement(ui.PresetPanel, { engine, player }), ui.createElement(ui.Toasts)) }
+  const mount = async list => {
+    root?.unmount(); await tick()
+    store.set('djtographikz-playlists', JSON.stringify(list))
+    store.set('djtographikz-panels', '{"presets":false}')
+    box = new El('div'); root = ui.createRoot(box)
+    ui.flushSync(() => root.render(ui.createElement(Host, { panel: true })))
+    await tick(5)
+    await click('Mostra le scalette')
+    engine.applied.length = 0
+  }
+  const props = n => n[Object.keys(n).find(k => k.startsWith('__reactProps$'))] ?? {}
+  const all = (match, n = box) => [...(match(props(n), n) ? [props(n)] : []), ...n.kids.flatMap(k => all(match, k))]
+  const act = async fn => { ui.flushSync(fn); await tick(5) }
+  const by = what => all(p => p.title === what || p['aria-label'] === what || p.children === what)
+  const click = async (what, i = 0) => { const b = by(what)[i]; assert.ok(b && !b.disabled, `pulsante "${what}" ${i}`); await act(() => b.onClick({})) }
+  const names = () => by('Nome del passo').map(p => p.value)
+  const rename = v => act(() => by('Nome del passo')[0].onChange({ target: { value: v } }))
+  const wall = () => seqIds(engine).map(id => engine.items.find(o => o.id === id).name)
+  const onDisk = () => JSON.parse(store.get('djtographikz-playlists')).map(s => s.steps.map(x => x.name).join(''))
+  const errors = []
+  const group = async (name, fn) => { try { await fn() } catch (e) { errors.push(`${name}: ${e.message.split('\n').slice(0, 12).join(' ')}`) } }
+
+  await group('avviso di audio fermo', async () => {
+    const warns = async (mode, a) => {
+      await mount([seq('Uno', ['a'], { mode })])
+      Object.assign(audio, { isRunning: false, mode: 'auto', midi: false, link: false }, a)
+      longToasts = 0
+      await act(() => player.start(player.sequences[0]))
+      return longToasts > 0
+    }
+    const cases = [
+      ['beats', { midi: true }, true], ['beats', { mode: 'midi', midi: true }, false], ['beats', { mode: 'midi' }, true],
+      ['beats', { mode: 'manual' }, false], ['beats', { mode: 'tap' }, false], ['beats', { link: true }, true],
+      ['beats', { mode: 'prodjlink', link: true }, false], ['beats', { isRunning: true }, false],
+      ['track', { link: true }, false], ['track', { mode: 'manual' }, true], ['track', { midi: true }, true],
+    ]
+    for (const [mode, a, want] of cases) assert.equal(await warns(mode, a), want, `${mode} ${JSON.stringify(a)}`)
+  })
+  root.unmount(); await tick()
+  Date.now = now; globalThis.setTimeout = later
+  assert.deepEqual(errors, [])
+  for (const [k, v] of Object.entries(saved)) Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v })
+  console.log('riproduzione ed editor: scaletta salvata in onda, prova, spostamenti, Annulla, avviso di audio fermo')
+}
+
 rmSync(out, { recursive: true, force: true })
 console.log('OK: migrazione, durate per passo, scorrimento della scaletta, modi track/manual, grafica di passo')

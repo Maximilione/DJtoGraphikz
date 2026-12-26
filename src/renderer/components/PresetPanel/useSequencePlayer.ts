@@ -84,7 +84,11 @@ export function useSequencePlayer(engine: Engine | null) {
     // Beat and Canzone wait for the signal: with the audio off the playlist
     // sat on step 1 for ever, shown as playing. Said once, start not blocked.
     const a = engine?.audioAnalyzer
-    if ((seq.mode === 'beats' || seq.mode === 'track') && a && !a.isRunning && !a.hasMidiClock() && !a.hasProLink()) {
+    // A clock counts only when the BPM mode follows it; Pro DJ Link names the song in any mode.
+    const bpm = a?.getBpmMode()
+    const signal = !a || a.isRunning || (bpm === 'midi' && a.hasMidiClock())
+      || (seq.mode === 'track' ? a.hasProLink() : bpm === 'manual' || bpm === 'tap' || (bpm === 'prodjlink' && a.hasProLink()))
+    if ((seq.mode === 'beats' || seq.mode === 'track') && !signal) {
       pushToast("Audio fermo: la scaletta non avanzerà finché non riparte. Usa N per forzare", 'seq-noaudio', undefined, 'err')
     }
     setPlayingSeq(seq)
