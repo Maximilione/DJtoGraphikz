@@ -310,6 +310,30 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       ok(tall === '255,0,0' && left() === '0,0,255' && s.x === 1 && s.y === 1, 'clip 16:9 in verticale: a sinistra ' + tall + ', in 16:9 ' + left() + ', scala lasciata a ' + s.x + ',' + s.y)
       eng.removeOverlay(o.id) }
 
+    // --- transparency of a HAP clip: deck A shows through; an effect on B stays opaque whatever alpha it writes
+    if (eng.renderer.extensions.get('WEBGL_compressed_texture_s3tc')) {
+      const clear = new Uint8Array(16 * 16)
+      for (let i = 0; i < 16; i++) clear.set([0, 0, 0, 0, 0, 0, 0, 0, 0xe0, 0x07], i * 16)   // DXT5: alpha 0 over green
+      const hap: any = { frame: { format: 'dxt5', data: clear }, bufferTime: 1, width: 16, height: 16, status: 'hap', dispose() {} }
+      eng.teardownDeckHap(); eng.deckHap = hap; eng.uploadHapTexture(hap)
+      eng.setCrossfade(1)
+      eng.tickDeckVideo = () => eng.deckHapTex
+      eng.renderFrame()
+      const mixed = () => { eng.renderPass(eng.deckMixMaterial, eng.rtTransition); const px = new Uint8Array(4); eng.renderer.readRenderTargetPixels(eng.rtTransition, 20, 20, 1, 1, px); return px[1] }
+      eng.renderer.setRenderTarget(eng.rtA); eng.renderer.clear()
+      eng.deckMixMaterial.uniforms.tDeckA.value = eng.rtA.texture
+      const seen = mixed()
+      ok(seen === 0, 'clip HAP trasparente: copre il deck A, verde ' + seen)
+      eng.tickDeckVideo = () => null
+      eng.renderFrame()
+      ok(eng.deckMixMaterial.uniforms.uBAlpha.value === 1, 'ultimo fotogramma HAP tenuto: la trasparenza cambia')
+      eng.setVideoDeck({ enabled: false }); eng.setCrossfade(0.5); eng.renderFrame()
+      ok(eng.deckMixMaterial.uniforms.uBAlpha.value === 0, 'effetto sul deck B: il suo alpha buca il deck')
+      eng.teardownDeckHap()
+    }
+    delete eng.tickDeckVideo
+    eng.setVideoDeck({ enabled: false, clips: [] }); eng.setCrossfade(0)
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)

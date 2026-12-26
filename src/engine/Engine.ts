@@ -1135,7 +1135,7 @@ export class Engine {
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: deckmixFrag,
       uniforms: {
-        tDeckA: { value: null }, tDeckB: { value: null },
+        tDeckA: { value: null }, tDeckB: { value: null }, uBAlpha: { value: 0 },
         uMix: { value: 0 }, uBlend: { value: 0 },
         uMaskMode: { value: 0 }, uMaskSoft: { value: 0.25 },
         uResolution: { value: this.resolution }, uBass: { value: 0 }, uBeat: { value: 0 },
@@ -4040,6 +4040,11 @@ export class Engine {
     // included: tickDeckVideo is what stops it, or it decodes unseen for hours.
     const deckVideoTex = (this.crossfade > 0.001 || videoMode || this.deckVideoPath || this.deckSeq || this.deckHap) ? this.tickDeckVideo(bpm) : null
     if (!bOnly && this.crossfade > 0.001 && (this.deckBMaterial || videoMode)) {
+      // Only a HAP clip has a transparency of its own: effects write any alpha, and
+      // the clear below is meant black. Holding the last frame holds its flag too.
+      const du = this.deckMixMaterial.uniforms
+      const held = !deckVideoTex && videoMode && this.frameCounter - this.deckBLastFrame <= 1
+      if (!held) du.uBAlpha.value = deckVideoTex && deckVideoTex === this.deckHapTex ? 1 : 0
       if (deckVideoTex) this.blitDeckClip(deckVideoTex)
       else if (!videoMode) {
         this.applyEffectUniforms(this.deckBMaterial!, time)
@@ -4060,7 +4065,6 @@ export class Engine {
       // ponytail: that hold is ~100-300 ms on a local file; preload the next clip
       // in a second <video> if it reads as a hiccup.
 
-      const du = this.deckMixMaterial.uniforms
       du.tDeckA.value = cur.texture
       du.tDeckB.value = this.rtDeckB.texture
       du.uMix.value = this.crossfade
