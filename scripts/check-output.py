@@ -76,7 +76,8 @@ def main() -> int:
     print("avvio app…")
     # DJG_GATE_PREVIEW=1 runs the BUILT output (bytecode main/preload,
     # obfuscated renderer) instead of the dev server: the release gate for
-    # what actually ships, run once after `yarn build`.
+    # what actually ships. `yarn preview` does not rebuild (a rebuild would
+    # skip the obfuscation): run `yarn build` right before.
     # DJG_GATE_CMD=<path to the packaged binary> gates the installed app itself
     # (fuses, asar integrity, bytecode, obfuscation, all at once).
     cmd = (os.environ["DJG_GATE_CMD"].split() if os.environ.get("DJG_GATE_CMD")
