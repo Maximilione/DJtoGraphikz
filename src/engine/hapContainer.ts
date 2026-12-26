@@ -145,6 +145,52 @@ export interface HapTrack {
   frameAt(timeSec: number): Promise<HapFrame>
 }
 
+/**
+ * One decoder worker per window, shared by every clip: Snappy on a 4K HapY
+ * frame takes 20 ms and more, longer than a 60 fps frame. undefined = not
+ * started yet, null = not available (node, or it failed to start): decoded here.
+ */
+let worker: Worker | null | undefined
+let lastJob = 0
+const jobs = new Map<number, { resolve: (f: HapFrame) => void; reject: (e: Error) => void }>()
+
+function startWorker(): Worker | null {
+  if (typeof Worker === 'undefined') return null
+  try {
+    const w = new Worker(new URL('./hap.worker.ts', import.meta.url), { type: 'module' })
+    w.onmessage = (e: MessageEvent<{ id: number; frame?: HapFrame; error?: string }>) => {
+      const { id, frame, error } = e.data
+      const job = jobs.get(id)
+      jobs.delete(id)
+      if (frame) job?.resolve(frame)
+      else job?.reject(new Error(error))
+    }
+    // nobody waits for ever: the frames in flight fail, the next ones are decoded here
+    const fail = (e: Event) => {
+      e.preventDefault()
+      w.terminate()
+      worker = null
+      for (const job of jobs.values()) job.reject(new Error('HAP: decodificatore in background non disponibile'))
+      jobs.clear()
+    }
+    w.onerror = fail
+    w.onmessageerror = fail
+    return w
+  } catch { return null }
+}
+
+/** `raw` must own its buffer: it is moved to the worker, not copied. */
+async function decodeFrame(raw: Uint8Array, fourcc: HapFourcc, width: number, height: number): Promise<HapFrame> {
+  if (worker === undefined) worker = startWorker()
+  const w = worker
+  if (!w) return decodeHapFrame(raw, fourcc, width, height)
+  return new Promise((resolve, reject) => {
+    const id = ++lastJob
+    jobs.set(id, { resolve, reject })
+    w.postMessage({ id, raw, fourcc, width, height }, [raw.buffer])
+  })
+}
+
 /** Rightmost sample whose cts is <= target — frames are all-intra, so any one is a valid seek target. */
 function sampleIndexAt(samples: HapSample[], cts: number): number {
   let lo = 0, hi = samples.length - 1
@@ -218,7 +264,7 @@ export async function probeHapTrack(path: string): Promise<HapTrack | null> {
       const cts = Math.max(0, timeSec) * timescale
       const s = samples[sampleIndexAt(samples, cts)]
       const raw = await fetchRange(path, s.offset, s.offset + s.size - 1)
-      return decodeHapFrame(raw, fourcc as HapFourcc, width, height)
+      return decodeFrame(raw, fourcc as HapFourcc, width, height)
     },
   }
 }
@@ -289,6 +335,7 @@ export class HapPlayer {
       this.failures = 0
       if (!this.dead) { this.frame = buf; this.bufferTime = timeSec }
     }).catch(err => {
+      if (this.dead) return
       this.pending = false
       this.lastRequested = -1   // retry on the next tick: a still or a paused clip would stay blank
       // ...but not forever: a file gone or corrupt used to be fetched and logged 60 times a second

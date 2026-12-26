@@ -323,6 +323,45 @@ await check('hap: frame illeggibili → errore segnalato una volta dopo N tentat
   assert.ok(stats.requests >= 2 && stats.requests <= 30, `${stats.requests} tentativi`)
 })
 
+await check('hap: decodifica nel worker, errori come rifiuto, ripiego se il worker muore', async () => {
+  // the real worker file behind a Worker that moves buffers the way the browser does
+  const bundle = async (file, name) => {
+    const outfile = join(TMP, name)
+    await build({ entryPoints: [join(REPO, file)], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent', define: { 'import.meta.url': '"file:///x/"' } })
+    return 'file://' + outfile
+  }
+  let w = null, inWorker = 0, dies = false
+  globalThis.self = { postMessage(msg, { transfer = [] } = {}) { const data = structuredClone(msg, { transfer }); setImmediate(() => w.onmessage({ data })) } }
+  globalThis.Worker = class {
+    constructor(url) { assert.match(String(url), /hap\.worker\.ts$/); w = this }
+    terminate() { this.dead = true }
+    postMessage(msg, transfer) {
+      const data = structuredClone(msg, { transfer })
+      setImmediate(() => { if (dies) return this.onerror({ preventDefault() {} }); inWorker++; globalThis.self.onmessage({ data }) })
+    }
+  }
+  try {
+    await import(await bundle('src/engine/hap.worker.ts', 'hap_worker.cjs'))
+    const { probeHapTrack: probe, HapPlayer: Player } = await import(await bundle('src/engine/hapContainer.ts', 'hap_in_worker.cjs'))
+    serve(mov())
+    const track = await probe('/x/clip.mov')
+    assert.deepEqual([...(await track.frameAt(1)).data], [...hapFrame(1).subarray(4)], 'vista su un buffer spostato')
+    assert.equal(inWorker, 1)
+    serve(mov({ fourcc: 'HapY' }))
+    await assert.rejects((await probe('/x/y.mov')).frameAt(0), /non combacia/)
+    serve(mov())
+    const p = new Player('/x/clip.mov')
+    await p.ready()
+    dies = true
+    await quiet(async () => { p.show(0); await new Promise(r => setTimeout(r, 10)) })
+    assert.ok(w.dead && !p.frame, 'worker caduto: fotogramma rifiutato, non in attesa per sempre')
+    p.show(0)
+    await new Promise(r => setTimeout(r, 10))
+    assert.deepEqual([...p.frame.data], [...hapFrame(0).subarray(4)], 'e poi decodificato qui')
+    assert.equal(inWorker, 2)
+  } finally { delete globalThis.Worker; delete globalThis.self }
+})
+
 // ---------------------------------------------------------------- GIF
 const le16 = n => [n & 255, n >> 8]
 /** `frames` image blocks of fw x fh on a sw x sh logical screen; each is a few bytes of LZW whatever it declares. */
