@@ -84,7 +84,7 @@ function hoistGlobalInits(rawBody: string): { body: string; inits: string[] } {
 /** Inject statements at the top of every main() (an #if can hold two), not of a commented-out one */
 function injectMain(body: string, stmts: string[]): string {
   if (stmts.length === 0) return body
-  return body.replace(/^(?:(?!\/\/).)*void\s+main\s*\(\s*(void)?\s*\)\s*\{/gm, m => m + '\n  ' + stmts.join('\n  '))
+  return body.replace(/^(?:(?!\/\/).)*void\s+main\s*\(\s*(void)?\s*\)(?:\s|\/\/[^\n]*\n)*\{/gm, m => m + '\n  ' + stmts.join('\n  '))
 }
 
 /**

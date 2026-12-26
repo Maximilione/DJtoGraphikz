@@ -154,6 +154,13 @@ check('ISF bool and long are globals set from a float, in every main()', () => {
   assert.match(r.fragment, /^\/\/ void main\(\) \{$/m)
 })
 
+check('ISF: a comment between main() and its brace does not lose the inputs', () => {
+  const head = [{ NAME: 'inv', TYPE: 'bool', DEFAULT: true }, { NAME: 'mode', TYPE: 'long', VALUES: [0, 1], DEFAULT: 1 }]
+  // the brace inside the comment is not the one that opens main
+  const f = isf(head, 'float t = TIME * 2.0;\nvoid main() // entry { point // here\n// and here\n{ gl_FragColor = vec4(inv ? float(mode) * t : 0.0); }').fragment
+  assert.match(f, /\n\{\s*inv = inv_f > 0\.5;\s*mode = int\(mode_f \+ 0\.5\);\s*t = TIME \* 2\.0;\s*gl_FragColor/)
+})
+
 check('ISF with MIN = MAX leaves the param panel standing', () => {
   const r = isf([{ NAME: 'solo', TYPE: 'float', MIN: 1, DEFAULT: 1 }, { NAME: 'uno', TYPE: 'long', VALUES: [0] }], 'void main() {}')
   assert.match(paramPanel(fakeEngine(r)), /solo/)
