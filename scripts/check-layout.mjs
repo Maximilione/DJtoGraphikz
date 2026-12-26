@@ -35,7 +35,7 @@ const bar = o => `<div class="top-bar">
   ${o.seq ? '<button class="btn btn-sm" style="max-width:180px"><svg width="12" height="12"></svg><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Serata principale lunga 3/12</span></button>' : ''}
   <div class="spacer"></div>
   <div class="tb-group tb-right"><span class="tb-quick">${icon()}${o.rec ? '' : icon()}${icon()}</span>
-  ${o.rec ? `<button class="btn btn-sm btn-danger">${ic} REC</button>` : ''}
+  ${o.rec ? `<button class="btn btn-sm btn-danger">${ic} REC <span class="rec-time">00:00</span></button>` : ''}
   ${o.lost ? '<button class="btn btn-sm output-reopen">Riapri uscite</button>' : '<span class="chip output-chip"><svg width="14" height="14"></svg><span class="output-chip-name">Output · EPSON PJ · FS</span></span>'}
   <span class="tb-tools"><button class="btn btn-sm">Strumenti <svg width="12" height="12"></svg></button></span>${icon('help')}</div></div>`
 
