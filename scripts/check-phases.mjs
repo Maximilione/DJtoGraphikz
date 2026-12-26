@@ -12,7 +12,7 @@
  *     node scripts/check-phases.mjs mix.mp3 --breakBass 0.2 --dropBass 0.5
  *     node scripts/check-phases.mjs mix.mp3 --csv /tmp/phases.csv
  *
- * Needs ffmpeg on the PATH. The analyser is reproduced, not reused: it lives
+ * Needs ffmpeg on the PATH, except for a mono 16-bit WAV at 44100 Hz. The analyser is reproduced, not reused: it lives
  * on a Web Audio AnalyserNode (Blackman window, 2048-point FFT, 0.4 smoothing,
  * -90..-10 dB bytes) and those numbers are copied here so the bands match.
  */
@@ -20,7 +20,7 @@ import { build } from 'esbuild'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const load = async (entry) => {
@@ -53,10 +53,30 @@ for (const k of Object.keys(TRACK_CHANGE)) { const v = opt(k); if (v !== undefin
 const SR = 44100
 const FFT = 2048
 const FPS = 60
-const ff = spawnSync('ffmpeg', ['-v', 'error', '-i', file, ...(from ? ['-ss', String(from)] : []), ...(to ? ['-to', String(to)] : []),
-  '-ac', '1', '-ar', String(SR), '-f', 'f32le', '-'], { maxBuffer: 2 ** 31 })
-if (ff.status !== 0) { console.error('ffmpeg:', ff.stderr.toString()); process.exit(1) }
-const pcm = new Float32Array(ff.stdout.buffer, ff.stdout.byteOffset, ff.stdout.byteLength / 4)
+/** A mono 16-bit PCM WAV at SR is read as it is, without ffmpeg; null for anything else */
+function readWav(b) {
+  if (b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('latin1', 8, 12) !== 'WAVE') return null
+  let ok = false
+  for (let at = 12; at + 8 <= b.length;) {
+    const id = b.toString('latin1', at, at + 4), size = b.readUInt32LE(at + 4), body = at + 8
+    if (id === 'fmt ') ok = b.readUInt16LE(body) === 1 && b.readUInt16LE(body + 2) === 1 && b.readUInt32LE(body + 4) === SR && b.readUInt16LE(body + 14) === 16
+    if (id === 'data') {
+      if (!ok) return null
+      const out = new Float32Array(Math.floor(Math.min(size, b.length - body) / 2))
+      for (let i = 0; i < out.length; i++) out[i] = b.readInt16LE(body + i * 2) / 32768
+      return out.subarray(Math.round(from * SR), to ? Math.round(to * SR) : undefined)
+    }
+    at = body + size + (size & 1)
+  }
+  return null
+}
+let pcm = /\.wav$/i.test(file) ? readWav(readFileSync(file)) : null
+if (!pcm) {
+  const ff = spawnSync('ffmpeg', ['-v', 'error', '-i', file, ...(from ? ['-ss', String(from)] : []), ...(to ? ['-to', String(to)] : []),
+    '-ac', '1', '-ar', String(SR), '-f', 'f32le', '-'], { maxBuffer: 2 ** 31 })
+  if (ff.status !== 0) { console.error('ffmpeg:', ff.stderr.toString()); process.exit(1) }
+  pcm = new Float32Array(ff.stdout.buffer, ff.stdout.byteOffset, ff.stdout.byteLength / 4)
+}
 const seconds = pcm.length / SR
 console.log(`${file}: ${seconds.toFixed(0)} s, genere ${GENRE_CONFIGS[genre].label}, soglie ${JSON.stringify(PHASE)}`)
 
@@ -309,7 +329,6 @@ for (const c of trackChanges) console.log(`  ${mmss(c.at).padStart(6)}  ${c.reas
 
 const cuesFile = opt('cues')
 if (cuesFile) {
-  const { readFileSync } = await import('node:fs')
   const cues = readFileSync(cuesFile, 'utf8').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
     const [time, kind] = l.split(/\s+/)
     const [m, s] = time.split(':').map(Number)
