@@ -108,9 +108,12 @@ export function stepImpact(rt: ImpactRuntime, st: ImpactState, inp: ImpactInput)
   }
   const k = st.intensity
 
-  // Energy chaser: a slow one-pole (~2 s) towards the phase's gain
+  // Energy chaser: a slow one-pole (~2 s) towards the phase's gain, at once on
+  // the drop: its flash and first kick are over before the chaser leaves the break
+  const drop = inp.phase === 'peak' && (rt.prevPhase === 'build' || rt.prevPhase === 'break')
   const target = st.follow ? PHASE_GAIN[inp.phase] : 1
-  rt.gain += (target - rt.gain) * (1 - Math.exp(-dt / 2))
+  if (drop) rt.gain = target
+  else rt.gain += (target - rt.gain) * (1 - Math.exp(-dt / 2))
   const g = Math.min(rt.gain, IMPACT_LIMITS.gain) * k
 
   // Kick: shake envelope + spring impulse
@@ -131,7 +134,6 @@ export function stepImpact(rt: ImpactRuntime, st: ImpactState, inp: ImpactInput)
   if (Math.abs(rt.punchPos) < 1e-5 && Math.abs(rt.punchVel) < 1e-4) { rt.punchPos = 0; rt.punchVel = 0 }
 
   // Flash: highs rising edge (soft) and the drop (build/break -> peak)
-  const drop = inp.phase === 'peak' && (rt.prevPhase === 'build' || rt.prevPhase === 'break')
   if (drop) rt.flashEnv = 1
   else if (inp.highHit > 0.6 && rt.prevHigh <= 0.6) rt.flashEnv = Math.max(rt.flashEnv, 0.45)
   rt.prevHigh = inp.highHit
