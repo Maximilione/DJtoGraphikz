@@ -28,9 +28,9 @@ const NAME_RULES: Rule[] = [
 export const SKIP_KEYS = ['speed', 'reactivity'] as const
 const SKIP = new Set<string>(SKIP_KEYS)
 
-/** The shader body, declarations stripped — split once per shader, not once per param */
+/** The shader body, declarations and IsfLoader's `mode = int(mode_f…` lines stripped — split once per shader, not once per param */
 function bodyLines(src: string): string[] {
-  return src.split('\n').filter(l => !/^\s*uniform\b|^\s*#define\b|^\s*varying\b/.test(l))
+  return src.split('\n').filter(l => !/^\s*uniform\b|^\s*#define\b|^\s*varying\b|^\s*(\w+) = (?:int\()?\1_f\b/.test(l))
 }
 
 const CLOCK = '\\b(?:uTime|uBeatClock|uBassTime|TIME|iTime|time)\\b'

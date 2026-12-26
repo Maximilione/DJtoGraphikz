@@ -81,10 +81,10 @@ function hoistGlobalInits(rawBody: string): { body: string; inits: string[] } {
   return { body: lines.join('\n'), inits }
 }
 
-/** Inject statements at the top of main() */
+/** Inject statements at the top of every main() (an #if can hold two), not of a commented-out one */
 function injectMain(body: string, stmts: string[]): string {
   if (stmts.length === 0) return body
-  return body.replace(/void\s+main\s*\(\s*(void)?\s*\)\s*\{/, m => m + '\n  ' + stmts.join('\n  '))
+  return body.replace(/^(?:(?!\/\/).)*void\s+main\s*\(\s*(void)?\s*\)\s*\{/gm, m => m + '\n  ' + stmts.join('\n  '))
 }
 
 /**
@@ -152,16 +152,21 @@ function parseISF(source: string, fileName: string): IsfResult | { error: string
       const def = typeof input.DEFAULT === 'number' ? input.DEFAULT
         : input.DEFAULT === true ? 1
         : min
-      uniformDecls.push(`uniform ${type === 'bool' ? 'bool' : 'float'} ${name};`)
-      // bool uniforms are driven with 0/1 floats; three.js coerces on upload
-      params.push({ key: name, label: input.LABEL || name, min, max, default: Math.max(min, Math.min(max, def)) })
+      if (type === 'bool') {
+        // a `uniform bool` is uploaded as an int, so 0.88 of a beat would truncate to off.
+        // A global and not a #define: the name may also be a function parameter
+        uniformDecls.push(`uniform float ${name}_f;\nbool ${name};`)
+        mainInits.push(`${name} = ${name}_f > 0.5;`)
+      } else uniformDecls.push(`uniform float ${name};`)
+      params.push({ key: type === 'bool' ? `${name}_f` : name, label: input.LABEL || name, min, max, default: Math.max(min, Math.min(max, def)) })
     } else if (type === 'long') {
       // dropdown-style int: expose as a stepless float slider over VALUES range
       const vals: number[] = Array.isArray(input.VALUES) && input.VALUES.length ? input.VALUES : [0, 1]
       const min = Math.min(...vals)
       const max = Math.max(...vals)
       const def = typeof input.DEFAULT === 'number' ? input.DEFAULT : min
-      uniformDecls.push(`uniform float ${name}_f;\n#define ${name} int(${name}_f + 0.5)`)
+      uniformDecls.push(`uniform float ${name}_f;\nint ${name};`)
+      mainInits.push(`${name} = int(${name}_f + 0.5);`)
       params.push({ key: `${name}_f`, label: input.LABEL || name, min, max, default: Math.max(min, Math.min(max, def)) })
     } else if (type === 'color') {
       // plain global (not #define, not uniform): assignable, constant init is
