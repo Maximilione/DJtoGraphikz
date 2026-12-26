@@ -205,4 +205,36 @@ check('releaseWhere rilascia solo il suo spazio dei nomi', () => {
   assert.equal(m.isDown('midi:note:0:36'), true)
 })
 
+// The real hook, with a React that runs every effect once on given states
+// (sequences, playingSeq, stepIndex, playing: the order useState is called in).
+{
+  const hook = await build({
+    stdin: { contents: "export { useSequencePlayer } from './components/PresetPanel/useSequencePlayer'; export { momentary } from './momentary'", resolveDir: join(REPO, 'src/renderer') },
+    bundle: true, format: 'esm', write: false, platform: 'neutral', alias: { '@engine': join(REPO, 'src/engine') },
+    plugins: [{ name: 'stub', setup(b) {
+      b.onResolve({ filter: /^react$|OverlayPanel$|Toasts$/ }, a => ({ path: a.path, namespace: 'stub' }))
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, a => ({ contents: a.path === 'react'
+        ? 'const S = globalThis.__states; let i = 0; export const useState = () => [S[i++], () => {}], useEffect = f => { f() }, useCallback = f => f, useMemo = f => f(), useRef = v => ({ current: v })'
+        : 'export const pushToast = () => {}, readLibraryImage = () => {}' }))
+    } }],
+  })
+  const seq = { name: 's', mode: 'manual', loop: true, steps: [{ name: 'passo 4', hold: 8, preset: 'passo 4' }] }
+  globalThis.__states = [[seq], seq, 0, true]
+  globalThis.window = { addEventListener() {}, removeEventListener() {} }
+  const { useSequencePlayer, momentary: m } =
+    await import('data:text/javascript;base64,' + Buffer.from(hook.outputFiles[0].text).toString('base64'))
+  check('la scaletta cambia passo sotto un look tenuto: resta il passo nuovo, e il nero torna via', () => {
+    const wall = { look: 'look tenuto', black: true, roll: 4, post: true }
+    now = 0
+    m.press('look:2', () => { wall.look = 'passo 3' }, 'scene')
+    m.press('q', () => { wall.post = false }, 'post:bloom')
+    m.press('b', () => { wall.black = false }, 'blackout')
+    m.press(',', () => { wall.roll = 0 }, 'roll')
+    useSequencePlayer({ applyPreset: p => { wall.look = p }, getOverlays: () => [], batch: f => f() })
+    now += HOLD_MS + 1
+    for (const k of ['look:2', 'q', 'b', ',']) m.release(k)
+    assert.deepEqual(wall, { look: 'passo 4', black: false, roll: 0, post: true })
+  })
+}
+
 console.log(`\n${checks} controlli passati`)

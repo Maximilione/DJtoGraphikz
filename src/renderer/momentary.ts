@@ -46,7 +46,7 @@ export class Momentary {
   /**
    * Record a press. `revert` is called on release only if the key was held —
    * so callers apply their change first, then hand over the way back.
-   * `group` names what the press changes (`scene`, `roll`, `blackout`...):
+   * `group` names what the press changes (`scene`, `post:<id>`, `roll`, `blackout`...):
    * presses that overlap on the same thing are undone together, see release().
    */
   press(key: string, revert: () => void, group?: string): void {
@@ -89,6 +89,15 @@ export class Momentary {
   /** Release every key under a namespace, undoing the held ones — for a controller that just went away. */
   releaseWhere(prefix: string): void {
     for (const k of [...this.held.keys()]) if (k.startsWith(prefix)) this.release(k)
+  }
+
+  /**
+   * A playlist step has just taken the wall: the presses that would put back
+   * the previous step's picture (looks, effects, posts) are forgotten, not
+   * undone. Blackout, freeze, Intensity and beat-roll still go back.
+   */
+  forgetLooks(): void {
+    for (const [k, p] of [...this.held]) if (p.group === 'scene' || p.group?.startsWith('post:')) this.held.delete(k)
   }
 
   /**

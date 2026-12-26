@@ -1379,7 +1379,7 @@ export function App() {
         const id = HOTKEY_POSTS[k]
         const was = engine.isPostActive(id)
         engine.togglePost(id)
-        momentary.press(k, () => { if (engine.isPostActive(id) !== was) engine.togglePost(id) })
+        momentary.press(k, () => { if (engine.isPostActive(id) !== was) engine.togglePost(id) }, `post:${id}`)
       } else if (k === ' ') {
         e.preventDefault()
         tapBpm()
@@ -1515,7 +1515,7 @@ export function App() {
         const was = engine.isPostActive(id)
         momentary.press(key, () => {
           if (engine.isPostActive(id) !== was) engine.togglePost(id)
-        })
+        }, `post:${id}`)
       } else if (cmd.type === 'blackout') {
         // the same undo as the B key: back to what was on before the press
         const prev = blackoutRef.current
