@@ -15,7 +15,15 @@ export class RecordTap {
   private stream: MediaStream | null = null
   private readonly off: () => void
 
-  constructor(private readonly audio: AudioAnalyzer) {
+  /** Null when there is no way to have it: whoever records goes on with the picture alone. */
+  static open(audio: AudioAnalyzer): RecordTap | null {
+    try { return new RecordTap(audio) } catch (e) {
+      console.warn(`[rec] no audio for the recording: ${(e as Error).message}`)
+      return null
+    }
+  }
+
+  private constructor(private readonly audio: AudioAnalyzer) {
     // With nothing plugged in the track would carry no samples at all, and the muxer waits for them
     const silence = new ConstantSourceNode(this.ctx, { offset: 0 })
     silence.connect(this.dest)

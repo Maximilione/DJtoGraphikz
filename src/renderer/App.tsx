@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { AudioPanel } from './components/AudioPanel/AudioPanel'
 import { Splitter, resetSize } from './components/Splitter/Splitter'
 import { Toasts, pushToast } from './components/Toasts/Toasts'
+import { RecTime } from './components/RecTime/RecTime'
 import { useVisibleInterval } from './components/useVisibleInterval'
 import { encodeGif, gifTiming, barsSeconds } from './gifEncoder'
 import { EffectPanel } from './components/EffectPanel/EffectPanel'
@@ -52,6 +53,9 @@ import { selectGivesBack, shouldIgnoreHotkey } from './hotkeys'
 import { momentary, intensityHit, intensityRelease, postUndo } from './momentary'
 import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
+import { RecordTap } from '@engine/audio/RecordTap'
+import { NO_MUSIC, useRecording } from './useRecording'
+import { dropMp4, recordExt, recordOptions, withRecordType } from './recording'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
 import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, lookOf, type LookBefore, type PendingImages } from './sessionResume'
@@ -59,7 +63,7 @@ import { readJson, writeJson, writeJsonText, writeString, readString } from './s
 import { midi } from './midi'
 import { gamepad } from './gamepad'
 import { PanelBoundary } from './components/PanelBoundary/PanelBoundary'
-import { growingFile, saveBlob, stampedName } from './download'
+import { saveBlob, stampedName } from './download'
 import { useDmxOutput, notifyDmxConfigChanged } from './useDmxOutput'
 import { magicMap, pickEffect } from './autoMapping'
 import { AUDIO_STORE_KEY, DMX_STORE_KEY, parseRes, type Venue } from './venues'
@@ -894,53 +898,7 @@ export function App() {
     if (await saveBlob(blob, stampedName('png'))) pushToast('Screenshot salvato in Download', 'shot')
   }, [engine])
 
-  // WebM recording of the preview canvas, written to disk as it goes
-  const [recording, setRecording] = useState(false)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const toggleRecording = useCallback(() => {
-    if (recorderRef.current) {
-      try { recorderRef.current.stop() } catch { /* already inactive */ }
-      recorderRef.current = null
-      setRecording(false)
-      return
-    }
-    if (!canvasRef.current) return
-    const stream = canvasRef.current.captureStream(60)
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-      ? 'video/webm;codecs=vp9' : 'video/webm'
-    let rec: MediaRecorder
-    try {
-      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 12_000_000 })
-    } catch (e) {
-      stream.getTracks().forEach(t => t.stop())
-      pushToast(`Registrazione non disponibile: ${(e as Error).message}`, 'rec', undefined, 'err')
-      return
-    }
-    try {
-      rec.start(1000) // 1s chunks on disk: a crash loses at most a second
-    } catch (e) {
-      stream.getTracks().forEach(t => t.stop())
-      pushToast(`Registrazione non avviata: ${(e as Error).message}`, 'rec', undefined, 'err')
-      return
-    }
-    const file = growingFile(stampedName('webm'), () => {
-      if (recorderRef.current === rec) {
-        recorderRef.current = null
-        setRecording(false)
-        try { rec.stop() } catch { /* already inactive */ }
-      }
-      pushToast('Registrazione interrotta: controlla spazio e permessi della cartella Download', 'rec', undefined, 'err')
-    })
-    rec.ondataavailable = e => { if (e.data.size > 0) file.write(e.data) }
-    rec.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop())
-      if (await file.close()) pushToast('Registrazione salvata in Download', 'rec')
-    }
-    recorderRef.current = rec
-    setRecording(true)
-  }, [])
-  // a recording still running at unmount is saved, not leaked
-  useEffect(() => () => { try { recorderRef.current?.stop() } catch { /* inactive */ } }, [])
+  const { recording, toggleRecording } = useRecording(canvasRef, engineRef)
 
   // GIF export: N seconds (or N bars at the current BPM) of the preview, looped, no dependencies
   const [gifMenu, setGifMenu] = useState(false)
@@ -1035,14 +993,16 @@ export function App() {
         ctx.drawImage(src, sx, sy, sw, sh, 0, 0, W, H)
       })
       const stream = canvas.captureStream(REEL_FPS)
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm'
+      const tap = s.audio ? RecordTap.open(engine.audioAnalyzer) : null
+      if (tap) stream.addTrack(tap.track)
+      else if (s.audio) pushToast(NO_MUSIC, 'reel', undefined, 'err')
       const buf = new ReelBuffer<Blob>()
       const recs: (MediaRecorder | null)[] = [null, null]
       let pending: ReelLap<Blob> | null = null
       let warned = false
       const download = (lap: ReelLap<Blob>) => {
         const secs = Math.round((performance.now() - lap.startedAt) / 1000)
-        void saveBlob(new Blob(lap.chunks, { type: 'video/webm' }), reelFileName(new Date()))
+        void saveBlob(new Blob(lap.chunks, { type: lap.chunks[0].type }), reelFileName(new Date(), recordExt(lap.chunks[0].type)))
           .then(ok => ok && pushToast(`Reel salvato · ${secs} s · ${W}×${H}`, 'reel'))
       }
       const tick = () => {
@@ -1054,13 +1014,18 @@ export function App() {
           // In a setInterval a throw here repeated every second and the reel
           // silently stopped saving: one toast, and the slot stays empty.
           try {
-            const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 })
+            const rec = withRecordType(!!tap, type => {
+              const r = new MediaRecorder(stream, recordOptions(type, 8_000_000))
+              r.start(CHUNK_MS)
+              return r
+            })
             const lap = buf.started(slot, now)
             rec.ondataavailable = e => {
               if (e.data.size > 0) lap.chunks.push(e.data)
               if (pending === lap) { pending = null; download(lap) }
             }
-            rec.start(CHUNK_MS)
+            // an MP4 that fails once running: the lap starts again, on WebM
+            rec.onerror = () => { if (dropMp4(rec.mimeType) && buf.laps[slot] === lap) buf.laps[slot] = null }
             recs[slot] = rec
           } catch (e) {
             recs[slot] = null
@@ -1093,12 +1058,13 @@ export function App() {
         clearInterval(timer); clearTimeout(dropTimer); pending = null
         for (const r of recs) if (r && r.state !== 'inactive') r.stop()
         stream.getTracks().forEach(t => t.stop())
+        tap?.close()
         unFrame()
       }
     }
-    // a checkbox must not throw away 30 s of buffer: rebuild only when the picture changes
+    // a checkbox must not throw away 30 s of buffer: rebuild only when the file changes
     const apply = (s: ReelSettings) => {
-      const rebuild = !cur || cur.enabled !== s.enabled || cur.height !== s.height
+      const rebuild = !cur || cur.enabled !== s.enabled || cur.height !== s.height || cur.audio !== s.audio
       cur = s
       if (rebuild) arm(s)
     }
@@ -1942,9 +1908,9 @@ export function App() {
     <button
       className={`btn btn-sm${recording ? ' btn-danger' : mode === 'live' ? '' : ' btn-icon'}`}
       onClick={toggleRecording}
-      title={recording ? 'Ferma e salva la registrazione WebM' : 'Registra la preview in WebM'}
-      aria-label={recording ? 'Ferma e salva la registrazione WebM' : 'Registra la preview in WebM'}>
-      {recording ? <><IconStop /> REC</> : <><IconRecord />{mode === 'live' ? ' Registra' : ''}</>}
+      title={recording ? 'Ferma e salva la registrazione' : 'Registra la preview in Download'}
+      aria-label={recording ? 'Ferma e salva la registrazione' : 'Registra la preview in Download'}>
+      {recording ? <><IconStop /> REC <RecTime /></> : <><IconRecord />{mode === 'live' ? ' Registra' : ''}</>}
     </button>
   )
 
@@ -2089,7 +2055,7 @@ export function App() {
                 <span className={`tb-menu-quick${mode === 'live' ? ' always' : ''}`}>
                   <button className="btn btn-sm" onClick={screenshot} title="Screenshot PNG"><IconCamera /> Foto</button>
                   {!recording && (
-                    <button className="btn btn-sm" onClick={toggleRecording} title="Registra la preview in WebM"><IconRecord /> Registra</button>
+                    <button className="btn btn-sm" onClick={toggleRecording} title="Registra la preview in Download"><IconRecord /> Registra</button>
                   )}
                   <button className="btn btn-sm" onClick={() => { closeTools(); setShowRemote(true) }} title="Remote dal telefono (QR + codice)"><IconPhone /> Telefono</button>
                 </span>

@@ -3,13 +3,13 @@ import { readJson, writeJson } from './storage'
 /**
  * Reel automatico (I4): gli ultimi secondi del muro, in 9:16, pronti da postare.
  *
- * Un WebM di MediaRecorder e' decodificabile solo dal primo chunk in poi: l'header
+ * Un file di MediaRecorder e' decodificabile solo dal primo chunk in poi: l'header
  * sta li', e un buffer circolare che butta via i chunk vecchi butta via anche
  * quello. Quindi niente anello di chunk: due recorder sulla stessa stream,
  * ognuno riparte da zero ogni LAP_MS, il secondo sfalsato di mezzo giro. In
  * ogni istante quello piu' vecchio ha dietro di se' fra 15 e 30 s interi e
  * autonomi — e' quello che si salva. Il costo e' un encoder in piu'; il
- * guadagno e' che il file e' sempre un WebM valido senza rimontarlo.
+ * guadagno e' che il file e' sempre valido senza rimontarlo.
  *
  * Qui solo la politica (quando ripartire, cosa salvare, come ritagliare), con
  * un clock passato da fuori: il check la fa girare senza browser.
@@ -20,10 +20,12 @@ export interface ReelSettings {
   height: 1280 | 1920
   /** salva anche sul drop dell'Auto VJ */
   onDrop: boolean
+  /** la musica dentro: vale per il reel e per la registrazione */
+  audio: boolean
 }
 
 export const REEL_KEY = 'djtographikz-reel'
-export const REEL_DEFAULTS: ReelSettings = { enabled: false, height: 1280, onDrop: false }
+export const REEL_DEFAULTS: ReelSettings = { enabled: false, height: 1280, onDrop: false, audio: true }
 
 const listeners = new Set<(s: ReelSettings) => void>()
 
@@ -33,6 +35,7 @@ export function loadReelSettings(): ReelSettings {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : REEL_DEFAULTS.enabled,
     height: raw.height === 1920 ? 1920 : 1280,
     onDrop: typeof raw.onDrop === 'boolean' ? raw.onDrop : REEL_DEFAULTS.onDrop,
+    audio: typeof raw.audio === 'boolean' ? raw.audio : REEL_DEFAULTS.audio,
   }
 }
 
@@ -67,8 +70,8 @@ export function cropRect(w: number, h: number): [number, number, number, number]
 export const localStamp = (d: Date): string =>
   new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 23).replace(/[:.]/g, '-')
 
-export function reelFileName(d: Date): string {
-  return `djtographikz-reel-${localStamp(d)}.webm`
+export function reelFileName(d: Date, ext: string): string {
+  return `djtographikz-reel-${localStamp(d)}.${ext}`
 }
 
 export interface ReelLap<T> { startedAt: number; chunks: T[] }

@@ -13,9 +13,11 @@ import assert from 'node:assert/strict'
 
 process.env.TZ = 'Europe/Rome'   // con il runner in UTC, un nome in UTC passerebbe
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
-const out = await build({ entryPoints: [join(REPO, 'src/renderer/reel.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
-const { ReelBuffer, LAP_MS, STAGGER_MS, CHUNK_MS, DROP_DELAY_MS, cropRect, reelFileName } =
-  await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
+const load = async f => {
+  const out = await build({ entryPoints: [join(REPO, f)], bundle: true, format: 'esm', write: false, platform: 'neutral' })
+  return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
+}
+const { ReelBuffer, LAP_MS, STAGGER_MS, CHUNK_MS, DROP_DELAY_MS, cropRect, reelFileName, loadReelSettings, saveReelSettings, REEL_KEY } = await load('src/renderer/reel.ts')
 
 let checks = 0
 const check = (name, fn) => { fn(); checks++; console.log('  ok', name) }
@@ -95,9 +97,65 @@ check('ritaglio 9:16 centrato su 16:9, 9:16 e 4:3', () => {
 
 check('nome file con data e ora, senza caratteri vietati', () => {
   // l'ora e' quella dell'orologio di chi salva, anche dopo mezzanotte e con un fuso
-  const name = reelFileName(new Date(2026, 9, 2, 0, 15, 30, 123))
+  const name = reelFileName(new Date(2026, 9, 2, 0, 15, 30, 123), 'webm')
   assert.equal(name, 'djtographikz-reel-2026-10-02T00-15-30-123.webm')
+  assert.equal(reelFileName(new Date(2026, 9, 2, 0, 15, 30, 123), 'mp4'), 'djtographikz-reel-2026-10-02T00-15-30-123.mp4')
   assert.ok(!/[:/\\]/.test(name))
+})
+
+check('impostazioni: la musica e\' accesa anche per chi le aveva salvate prima, spenta resta spenta', () => {
+  const store = new Map()
+  globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
+  assert.equal(loadReelSettings().audio, true)
+  store.set(REEL_KEY, JSON.stringify({ enabled: true, height: 1920, onDrop: true }))
+  assert.deepEqual(loadReelSettings(), { enabled: true, height: 1920, onDrop: true, audio: true })
+  store.set(REEL_KEY, JSON.stringify({ enabled: true, audio: 'no' }))
+  assert.equal(loadReelSettings().audio, true, 'valore rotto')
+  saveReelSettings({ ...loadReelSettings(), audio: false })
+  assert.equal(loadReelSettings().audio, false)
+})
+
+const { pickRecordType, withRecordType, dropMp4, recordExt, mp4Size } = await load('src/renderer/recording.ts')
+const MP4_AV = 'video/mp4;codecs=avc1.64002A,mp4a.40.2', MP4_V = 'video/mp4;codecs=avc1.64002A'
+const VP9_AV = 'video/webm;codecs=vp9,opus', VP9_V = 'video/webm;codecs=vp9', PLAIN = 'video/webm'
+
+check('formato: MP4 se c\'e\', poi WebM vp9, poi WebM; mai opus in un MP4, mai un audio promesso che non c\'e\'', () => {
+  const all = [MP4_AV, MP4_V, VP9_AV, VP9_V, PLAIN]
+  for (let bits = 0; bits < 2 ** all.length; bits++) {
+    const has = t => (bits >> all.indexOf(t)) & 1
+    for (const audio of [true, false]) {
+      const [mp4, vp9] = audio ? [MP4_AV, VP9_AV] : [MP4_V, VP9_V]
+      const type = pickRecordType(t => !!has(t), audio)
+      assert.equal(type, has(mp4) ? mp4 : has(vp9) ? vp9 : PLAIN)
+      assert.equal(recordExt(type), type === mp4 ? 'mp4' : 'webm')
+    }
+  }
+})
+
+check('MP4 che fallisce: una prova in WebM, e WebM per il resto della sessione', () => {
+  globalThis.MediaRecorder = { isTypeSupported: () => true }
+  const warn = console.warn; console.warn = () => {}
+  try {
+    const asked = []
+    const go = type => { asked.push(type); if (recordExt(type) === 'mp4') throw new Error('no'); return type }
+    assert.throws(() => withRecordType(true, type => { asked.push(type); throw new Error('mai') }), /mai/)
+    assert.deepEqual(asked, [MP4_AV, VP9_AV], 'due prove, non un giro infinito')
+    assert.equal(withRecordType(true, go), VP9_AV)
+    assert.equal(withRecordType(false, go), VP9_V)
+    assert.equal(asked.length, 4, 'MP4 non si richiede piu\'')
+    assert.equal(dropMp4(MP4_AV), false); assert.equal(dropMp4(VP9_AV), false)
+  } finally { console.warn = warn }
+})
+
+check('misura dell\'MP4: lati pari, al massimo 1080p, anche in verticale', () => {
+  assert.deepEqual(mp4Size(1920, 1080), [1920, 1080])
+  assert.deepEqual(mp4Size(3840, 2160), [1920, 1080])
+  assert.deepEqual(mp4Size(1080, 1920), [1080, 1920])
+  assert.deepEqual(mp4Size(3840, 720), [1920, 360])
+  for (let w = 1; w < 4000; w += 37) for (const h of [1, 361, 777, 1081, 2000]) {
+    const [W, H] = mp4Size(w, h)
+    assert.ok(W >= 2 && H >= 2 && W % 2 === 0 && H % 2 === 0 && Math.max(W, H) <= 1920 && Math.min(W, H) <= 1080, `${w}x${h}: ${W}x${H}`)
+  }
 })
 
 console.log(`\n${checks} controlli passati`)

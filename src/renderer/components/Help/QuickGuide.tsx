@@ -94,8 +94,8 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
 
         <h3 style={h3Style}>Registrazione</h3>
         <p style={pStyle}>
-          Il pulsante rosso in alto registra la preview in WebM; lo screenshot cattura il frame corrente.
-          I file vanno in Download. Il rendering non si ferma durante la registrazione.
+          Il pulsante rosso in alto registra la preview con la musica (si toglie in PRO &gt; Uscite, «Con la musica»); lo screenshot cattura il frame corrente.
+          I file vanno in Download, scritti man mano: se l’app si chiude resta quello registrato fin lì. Il rendering non si ferma durante la registrazione.
         </p>
 
         <h3 style={h3Style}>Uscite</h3>
