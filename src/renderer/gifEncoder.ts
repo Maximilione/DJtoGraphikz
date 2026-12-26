@@ -6,7 +6,7 @@ export interface GifFrameIn { data: Uint8ClampedArray | Uint8Array } // RGBA, wi
 export interface GifOptions {
   width: number
   height: number
-  /** per-frame delay in 1/100 s */
+  /** per-frame delay in 1/100 s, also fractional: the rounding is spread over the frames */
   delayCs: number
   dither?: boolean
   onProgress?: (done: number, total: number) => void
@@ -198,7 +198,7 @@ export async function encodeGif(frames: GifFrameIn[], o: GifOptions): Promise<Ui
   for (let f = 0; f < frames.length; f++) {
     const idx = indexFrame(frames[f].data, w, h, pal, cache, o.dither)
     // graphic control: disposal 1 (leave), no transparency
-    out.pushAll([0x21, 0xf9, 4, 0x04, ...u16(Math.max(2, o.delayCs)), 0, 0])
+    out.pushAll([0x21, 0xf9, 4, 0x04, ...u16(Math.max(2, Math.round((f + 1) * o.delayCs) - Math.round(f * o.delayCs))), 0, 0])
     out.pushAll([0x2c, 0, 0, 0, 0, ...u16(w), ...u16(h), 0, 8]) // LZW min code size 8, whatever the table size
     lzwEncode(idx, out)
     o.onProgress?.(f + 1, frames.length)
@@ -209,10 +209,10 @@ export async function encodeGif(frames: GifFrameIn[], o: GifOptions): Promise<Ui
   return out.done().slice()
 }
 
-/** Frame count and per-frame delay (cs) for a capture of `seconds` at `fps`. */
+/** Frame count and per-frame delay (cs, not rounded) for a capture of `seconds` at `fps`. */
 export function gifTiming(seconds: number, fps: number): { frames: number; delayCs: number } {
   const frames = Math.max(1, Math.round(seconds * fps))
-  return { frames, delayCs: Math.max(2, Math.round((seconds * 100) / frames)) }
+  return { frames, delayCs: Math.max(2, (seconds * 100) / frames) }
 }
 
 /** Seconds for N bars of 4 beats at `bpm`. */

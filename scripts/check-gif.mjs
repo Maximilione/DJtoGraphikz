@@ -81,9 +81,20 @@ await check('palette: al massimo 256 colori, un solo colore resta uno', () => {
 })
 
 await check('tempi: fps, ritardo, battute', () => {
-  assert.deepEqual(gifTiming(5, 15), { frames: 75, delayCs: 7 })
+  assert.equal(gifTiming(5, 15).frames, 75)
   assert.equal(barsSeconds(2, 120), 4)
   assert.equal(barsSeconds(1, 128), 1.875)
+})
+
+await check('tempi: la GIF dura quanto la cattura, non il 5% in più', async () => {
+  const px = { data: new Uint8ClampedArray(4).fill(255) }
+  for (const s of [3, 5, 8, barsSeconds(2, 142), barsSeconds(2, 174), barsSeconds(1, 70)]) {
+    const { frames, delayCs } = gifTiming(s, 15)
+    const g = await encodeGif(Array(frames).fill(px), { width: 1, height: 1, delayCs })
+    const delays = decompressFrames(parseGIF(g.buffer), false).map(f => f.delay / 10)
+    assert.equal(delays.reduce((a, b) => a + b), Math.round(s * 100), `${s.toFixed(3)} s`)
+    assert.ok(delays.every(d => d === 6 || d === 7), `ritardi ${[...new Set(delays)]}`)
+  }
 })
 
 const dec = await build({ entryPoints: [join(REPO, 'src/engine/GifDecoder.ts')], bundle: true, format: 'esm', write: false, platform: 'node' })
