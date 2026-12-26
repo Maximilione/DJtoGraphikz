@@ -376,7 +376,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   tribal: [
     { key: 'blades', label: 'Tomoe', min: 3, max: 16, default: 3 },
     { key: 'spikes', label: 'Punte', min: 0, max: 1, default: 0.6 },
-    { key: 'turn', label: 'Velocità', min: 0, max: 2, default: 0.5, clock: 'time' },
+    { key: 'turn', label: 'Rotazione', min: 0, max: 2, default: 0.5, clock: 'time' },
   ],
   chevrons: [
     { key: 'lanes', label: 'Corsie', min: 1, max: 12, default: 5 },

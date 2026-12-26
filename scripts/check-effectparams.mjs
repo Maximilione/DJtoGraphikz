@@ -17,11 +17,18 @@ const out = await build({
   entryPoints: [join(REPO, 'src/engine/EffectParams.ts')],
   bundle: true, format: 'esm', write: false, platform: 'neutral',
 })
-const { sanitizeEffectParams, presetShapeOk, AUDIO_SOURCES } =
+const { sanitizeEffectParams, presetShapeOk, AUDIO_SOURCES, COMMON_PARAMS, EFFECT_PARAMS } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
 let checks = 0
 const check = (name, fn) => { fn(); checks++; console.log('  ok', name) }
+
+check('nessun effetto mostra due cursori con lo stesso nome', () => {
+  for (const [id, own] of Object.entries(EFFECT_PARAMS)) {
+    const labels = [...COMMON_PARAMS.filter(c => !own.some(d => d.key === c.key)), ...own].map(d => d.label)
+    assert.equal(new Set(labels).size, labels.length, `${id}: ${labels}`)
+  }
+})
 
 check('uno stato buono passa intatto, ma e\' una copia', () => {
   const good = { tunnel: { speed: { value: 1.5, source: 'bass', depth: -0.4, lfoRate: 8 }, twist: { value: 0, source: 'none', depth: 0.5 } } }
