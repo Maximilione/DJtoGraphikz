@@ -224,8 +224,13 @@ export function App() {
   const outputRes = `${primaryOut.width}x${primaryOut.height}`
   const [brightness, setBrightness] = useState(1)
   // Last master the room actually saw: Ripristina goes back there, not to 100%.
+  // Only once it has settled for a second: the steps of a pull down to zero are not a level to go back to.
   const lastMasterRef = useRef(1)
-  useEffect(() => { if (brightness >= 0.05) lastMasterRef.current = brightness }, [brightness])
+  useEffect(() => {
+    if (brightness < 0.05) return
+    const t = setTimeout(() => { lastMasterRef.current = brightness }, 1000)
+    return () => clearTimeout(t)
+  }, [brightness])
   const [blackout, setBlackout] = useState(false)
   const [frozen, setFrozen] = useState(false)
   // Mirrors for the hotkeys: they read and write these synchronously in the
@@ -2141,7 +2146,8 @@ export function App() {
               if (blackout) { setBlackout(false); engine?.setBlackout(false) }
               if (brightness < 0.05) {
                 // a ~0.4 s ramp to the last master: a dark room is never slammed to full
-                const from = brightness, to = lastMasterRef.current, t0 = performance.now()
+                // from the engine: React is still at 0 mid-ramp, and a second click went back to black
+                const from = engine?.getBrightness() ?? brightness, to = lastMasterRef.current, t0 = performance.now()
                 const step = (now: number) => {
                   const k = Math.min(1, (now - t0) / 400), v = from + (to - from) * k
                   // the engine ramps per frame; React hears only the end (was ~24 App renders)
