@@ -6,6 +6,7 @@ import { Panel } from '../Panel/Panel'
 import { effectLabel, postLabel } from '../../catalog'
 import { pushToast } from '../Toasts/Toasts'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT, type UserScene } from '../../userScenes'
+import { sceneLabel } from '../../vjScene'
 import { setExcluded, useVjPrefs } from '../../vjPrefs'
 import { IconClose } from '../Icons/Icons'
 
@@ -47,10 +48,10 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
   // saved a moment ago, before the event re-read it here, was overwritten.
   const addCurrent = () => {
     if (!engine) return
-    // a scene names a stock effect: saved, this one would be the effect under the shader with its params at 0
-    if (engine.isUsingCustomShader()) { pushToast('Uno shader importato non può diventare una scena: salvalo come look', 'save-scene', undefined, 'err'); return }
     const phase = savePhase || vjStatus.phase
-    const next = [...loadUserScenes(), sceneFromLook(engine, vjGenre, phase)]
+    const scene = sceneFromLook(engine, vjGenre, phase)
+    if (typeof scene === 'string') { pushToast(scene, 'save-scene', undefined, 'err'); return }
+    const next = [...loadUserScenes(), scene]
     // disk first: a scene shown as saved with the quota full was gone at restart
     if (saveUserScenes(next)) setMine(next)
   }
@@ -101,7 +102,7 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
               {(['break', 'build', 'groove', 'peak'] as Phase[]).map(ph => <option key={ph} value={ph}>{phaseTitle(ph)}</option>)}
             </select>
             <button type="button" className="btn" onClick={addCurrent} disabled={!engine}
-              title="Salva l'effetto corrente con parametri, mapping audio e post-FX come scena di questo genere">
+              title="Salva l'effetto corrente con parametri, mapping audio e post-FX come scena di questo genere. Uno shader importato entra sempre con un taglio netto; sul drop, solo se è già andato in onda da quando l'app è aperta">
               + Look corrente come scena
             </button>
           </div>
@@ -114,7 +115,7 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
               <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
                 {mineHere.map(m => (
                   <li key={m.id} className="u-row" style={{ minHeight: 28 }}>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{effectLabel(m.effect)} · {PHASE_LABEL[m.phase]}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{sceneLabel(m)} · {PHASE_LABEL[m.phase]}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
                     <button type="button" className="btn btn-sm" onClick={() => remove(m.id)} aria-label={`Rimuovi la scena ${m.name}`} title="Rimuovi"><IconClose size={14} /></button>
                   </li>
                 ))}

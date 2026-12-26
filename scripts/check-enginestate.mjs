@@ -23,6 +23,7 @@ const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
 import { captureThumb, getThumb } from ${JSON.stringify(join(REPO, 'src/renderer/fxThumbs'))}
+import { applyScene } from ${JSON.stringify(join(REPO, 'src/renderer/vjScene'))}
 import { MappingPanel } from ${JSON.stringify(join(REPO, 'src/renderer/components/MappingPanel/MappingPanel'))}
 import { createElement } from ${JSON.stringify(join(REPO, 'node_modules/react'))}
 import { createRoot } from ${JSON.stringify(join(REPO, 'node_modules/react-dom/client'))}
@@ -933,6 +934,18 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setCustomShader(gls('reactivity'), def1('reactivity', 0, 1, 0.25), [], true)
     eng.setParamValue('reactivity', 0.75)
     ok(uni(eng, 'reactivity') === 0.75, 'l\\'ingresso reactivity non arriva allo shader: ' + uni(eng, 'reactivity'))
+
+    // --- an Auto VJ scene with an imported shader: refused on a drop until compiled, left with the fade asked for
+    { const src = HEAD + 'uniform float giro; void main() { gl_FragColor = vec4(giro, 0.2, 0.1, 1.0); }'
+      const mine: any = { effect: 'plasma', phase: 'break', posts: [], shader: { frag: src, params: def1('giro', 0, 2, 0.5) }, params: { giro: { value: 1.5, source: 'none' } } }
+      eng.setEffect('tunnel', { immediate: true })
+      ok(!applyScene(eng, mine, { type: 'crossfade', seconds: 0 }) && !eng.isUsingCustomShader(), 'scena con shader mai compilato entrata sul drop')
+      ok(applyScene(eng, mine, { type: 'crossfade', seconds: 1 }) && eng.getCustomShaderSource() === src && eng.getParamState('giro').value === 1.5, 'scena con shader non applicata')
+      const stock: any = { effect: 'tunnel', phase: 'groove', posts: [] }   // the effect that was under the shader
+      applyScene(eng, stock, { type: 'crossfade', seconds: 1 })
+      ok(!eng.isUsingCustomShader() && eng.transitionProgress === 0 && eng.transitionLive.duration === 1 && eng.transitionOldMaterial?.uniforms.giro, 'dallo shader all\\'effetto senza la dissolvenza chiesta')
+      ok(applyScene(eng, mine, { type: 'crossfade', seconds: 0 }), 'shader gia\\' compilato rifiutato sul drop')
+      ok(!applyScene(eng, { ...mine, shader: { frag: 'void main() { rotto ' } }, { type: 'crossfade', seconds: 1 }) && eng.getCustomShaderSource() === src, 'shader rotto: la scena e\\' passata') }
 
     // --- names three.js declares on its own, defined again by an imported shader, buffer passes included
     const own = HEAD + 'vec3 cameraPosition = vec3(0.0); bool isOrthographic = false; float luminance(vec3 c) { return c.g; } mat3 viewMatrix(vec3 a) { return mat3(a, a, a); } void main() { gl_FragColor = vec4(luminance(vec3(0.0, 1.0, 0.0)) + cameraPosition.x + viewMatrix(vec3(0.0))[0].x); }'

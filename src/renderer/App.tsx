@@ -47,7 +47,8 @@ import { allThumbs, onThumbs } from './fxThumbs'
 import { getFavs, setPickContext } from './fxPicks'
 import { allPalettes, cycleFollower, onPalettes } from './palettes'
 import { remoteHoldKey, sanitizeCmd, stepPalette, type Known } from './phoneCmd'
-import { isfLibrary, refreshIsfLibrary } from './isfLibrary'
+import { isfLibrary, onIsfLibrary, refreshIsfLibrary } from './isfLibrary'
+import { applyScene, sceneLabel } from './vjScene'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
@@ -330,10 +331,13 @@ export function App() {
   }
   const vjPrefs = useVjPrefs()
   useEffect(() => {
+    // a shader missing a moment ago (the library still loading, a file just imported) gets another chance
+    const offLib = onIsfLibrary(() => vjRef.current.retryRefused())
     // not from the render: an exclusion must be in before the skip() that follows it
     const apply = () => { const p = getVjPrefs(); vjRef.current.setExcluded(p.excluded); vjRef.current.setPace(p.pace) }
     apply()
-    return onVjPrefs(apply)
+    const offPrefs = onVjPrefs(apply)
+    return () => { offLib(); offPrefs() }
   }, [])
   // Pro: gli FX stanno sotto il Look Bank; sotto 1100px tornano nella sidebar
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1100px)').matches)
@@ -613,31 +617,13 @@ export function App() {
     vj.onSceneChange = (scene, cut, phase) => {
       // one state change for the whole scene: effect + a setter per param used
       // to emit ~10 snapshots in the same frame, each one re-rendering panels
-      eng.batch(() => {
-        // the Auto VJ decides how to move into a scene (the drop cuts, a break
-        // fades slow); the user's own transition comes back right after
-        const prevType = eng.getTransitionType()
-        const prevSeconds = eng.getTransitionDuration()
-        eng.setTransitionType(cut.type)
-        eng.setTransitionDuration(cut.seconds)
-        // immediate: the Auto VJ already waited for its downbeat, and with
-        // beat sync the params below would land on the outgoing effect
-        eng.setEffect(scene.effect, { immediate: true })
-        eng.setTransitionType(prevType)
-        eng.setTransitionDuration(prevSeconds)
-        // tuned params + audio mappings make the scene, not just the effect. The ones
-        // it does not name go back to default, or the peak ran at the build's speed.
-        // Not when setEffect refused the id: the effect on air is not this scene's.
-        if (!eng.isUsingCustomShader() && eng.getCurrentEffect() === scene.effect) eng.resetParams()
-        for (const [key, sp] of Object.entries(scene.params ?? {})) {
-          if (typeof sp.value === 'number') eng.setParamValue(key, sp.value)
-          if (sp.source) eng.setParamMapping(key, sp.source, sp.depth ?? 0.5, sp.lfoRate)
-          else eng.setParamMapping(key, 'none', 0.5)
-        }
-      })
-      setVjStatus(prev => ({ effect: scene.effect, label: effectLabel(scene.effect), mine: !!vj.getCurrentScene()?.mine, count: prev.count + 1, phase }))
+      let applied = false
+      eng.batch(() => { applied = applyScene(eng, scene, cut) })
+      if (!applied) return false
+      setVjStatus(prev => ({ effect: scene.shader ? null : scene.effect, label: sceneLabel(scene), mine: !!vj.getCurrentScene()?.mine, count: prev.count + 1, phase }))
       // the drop is the hard cut into peak — the reel (I4) may want it
       if (phase === 'peak' && cut.seconds === 0) reelRef.current?.drop()
+      return true
     }
     vj.onPostChange = (posts, amounts) => eng.setActivePosts(posts, amounts)
     vj.onPhaseChange = (phase) => setVjStatus(prev => ({ ...prev, phase }))
@@ -1145,7 +1131,7 @@ export function App() {
   // The effect named by the button that was pressed, on air or not any more
   const excludeFromVJ = useCallback((id: EffectId) => {
     const cur = vjRef.current.getCurrentScene()
-    const onAir = cur?.scene.effect === id
+    const onAir = !!cur && !cur.scene.shader && cur.scene.effect === id
     if (onAir && cur.mine) { pushToast(MINE_NOT_EXCLUDED, 'vj-exclude'); return }
     setExcluded(id, true)
     pushToast(`${effectLabel(id)} non torna più nell'Auto VJ`, `vj-exclude-${id}`, { label: 'Annulla', fn: () => setExcluded(id, false) })
@@ -1523,6 +1509,7 @@ export function App() {
     if (!engine) return
     const vj = vjRef.current
     const genre = vj.getGenre()
+    const onAir = vj.getCurrentScene()?.scene
     const isf = isfLibrary().ok
     const src = engine.getCustomShaderSource()
     const ext = {
@@ -1534,7 +1521,7 @@ export function App() {
       favs: getFavs(),
       audio: engine.audioAnalyzer.getStatus(),
       vjHeld: vj.isHeld(),
-      vjFx: vj.getCurrentScene()?.scene.effect ?? null,
+      vjFx: onAir && !onAir.shader ? onAir.effect : null,
       vjMine: !!vj.getCurrentScene()?.mine,
       keepColors: getVjPrefs().keepColors,
       vjPace: getVjPrefs().pace,
@@ -1726,10 +1713,10 @@ export function App() {
           break
         }
         case 'saveScene': {
-          // as in the Auto VJ panel: a scene cannot carry a shader
-          if (engine.isUsingCustomShader()) { pushToast('Uno shader importato non può diventare una scena: salvalo come look', 'save-scene', undefined, 'err'); return }
           const vj = vjRef.current
-          const list = [...loadUserScenes(), sceneFromLook(engine, vj.getGenre(), vj.getPhase())]
+          const scene = sceneFromLook(engine, vj.getGenre(), vj.getPhase())
+          if (typeof scene === 'string') { pushToast(scene, 'save-scene', undefined, 'err'); return }
+          const list = [...loadUserScenes(), scene]
           if (!saveUserScenes(list)) {
             // not on disk = not a scene; the quota toast speaks once a minute, this one every time
             pushToast('Scena non salvata: spazio esaurito', 'save-scene', undefined, 'err')

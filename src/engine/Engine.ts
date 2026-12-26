@@ -2163,7 +2163,7 @@ export class Engine {
    * Is this very shader already on air? The header counts too: MIN, MAX and
    * DEFAULT are not in the GLSL, and two versions of a plugin can differ only there.
    */
-  private hasCustomShader(source: string, params?: EffectParam[]): boolean {
+  hasCustomShader(source: string, params?: EffectParam[]): boolean {
     return this.usingCustom && source === this.customShaderSource
       && (!params || JSON.stringify(textLabels(params)) === JSON.stringify(this.customParamDefs))
   }
@@ -2215,6 +2215,7 @@ export class Engine {
         return false
       }
 
+      this.compiled.add(fragSource)
       // Cancel any in-progress transition
       this.cancelCurrentTransition()
       this.perfCeil = 1   // a new effect: the ceiling the old one hit is not its own (see startTransition)
@@ -2512,6 +2513,8 @@ export class Engine {
 
   isUsingCustomShader(): boolean { return this.usingCustom }
   getCustomShaderSource(): string { return this.usingCustom ? this.customShaderSource : '' }
+  /** Picture on air per image input, as a data URL */
+  getCustomImages(): Record<string, string> { return this.usingCustom ? this.customImages : {} }
   getCustomImageInputs(): string[] { return this.usingCustom ? this.customImageInputs : [] }
 
   /** An effect's own params; hasOwn, or an id like `constructor` reads a function off the table's prototype */
@@ -3776,12 +3779,12 @@ export class Engine {
    * lands after another shader, look or pick by hand is thrown away, not put on
    * the wrong one.
    */
-  private loadPresetImages(preset: Preset) {
+  loadPresetImages(preset: Pick<Preset, 'customShader' | 'customImagePaths'>) {
     const paths = preset.customImagePaths
     const shader = preset.customShader
     // a shader that did not compile left the old one up: its inputs are not this look's
     if (!paths || !this.readImage || !this.usingCustom || this.customShaderSource !== shader) return
-    const gen = this.presetGen
+    const gen = ++this.presetGen   // the Auto VJ comes here without a look
     for (const [name, path] of Object.entries(paths)) {
       if (typeof path !== 'string' || !this.customImageInputs.includes(name) || this.customImagePaths[name] === path) continue
       const before = this.customImages[name]
@@ -4089,6 +4092,9 @@ export class Engine {
   private lastFrameAt = 0
   // Which effects this window has drawn (a slow imported shader: its source), the materials
   // still to be drawn, and the first draws being timed. Empty but for the first set once the show runs.
+  private compiled = new Set<string>()
+  /** This imported shader was already on air in this session: bringing it back does not stall a drop */
+  wasCompiled(source: string): boolean { return this.compiled.has(source) }
   private drawnOnce = new Set<string>()
   private neverDrawn = new Map<THREE.ShaderMaterial, string>()
   private firstDraws: { id: string; ms: number; gap: number; at: number; frame: number }[] = []

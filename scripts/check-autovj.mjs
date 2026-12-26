@@ -13,6 +13,8 @@
  *
  * - with the preferences untouched it picks as it always did; an excluded
  *   effect never comes back, the pace moves the phrase and nothing else
+ * - an imported shader is a scene of its own; one that cannot go on air is
+ *   turned down once, and the picture stays
  *
  *     node scripts/check-autovj.mjs
  */
@@ -27,7 +29,7 @@ const load = async (entry) => {
   const out = await build({ entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform: 'neutral' })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
-const { AutoVJ, GENRE_CONFIGS, FAMILY, phraseBars, BREAK_CUT, DROP_CUT, PHASE_DRIVE } = await load('src/engine/AutoVJ.ts')
+const { AutoVJ, GENRE_CONFIGS, FAMILY, phraseBars, BREAK_CUT, DROP_CUT, PHASE_DRIVE, sceneKey } = await load('src/engine/AutoVJ.ts')
 const { EFFECT_PARAMS, COMMON_PARAMS, NO_SPEED } = await load('src/engine/EffectParams.ts')
 
 // keep in sync with PostId in src/engine/Engine.ts — this list is a literal
@@ -707,6 +709,155 @@ check('prossima scena: subito, nella fase in corso; niente se spento o fermo', (
   assert.equal(vj.getCurrentScene(), was)
   vj.setHeld(false); vj.setEnabled(false); vj.skip()
   assert.equal(got.length, 2)
+})
+
+// ---------------------------------------------------------------- imported shaders
+const SCREEN = { ...DROP_CUT, seconds: 1 }
+const isf = (file, phase = 'groove') => ({ effect: 'plasma', phase, posts: [], shader: { file } })
+/** An Auto VJ on a genre of its own scenes, and a log of what reaches the wall */
+const rig = (list, scene = () => {}) => {
+  const vj = new AutoVJ(), log = []
+  const cfg = { scenes: [], palettes: [['#ff0000', '#ff0000', '#ff0000'], ['#00ff00', '#00ff00', '#00ff00']], phraseBars: 8, cut: SCREEN, preferredBpm: 140 }
+  vj.setGenre('trance'); vj.setUserScenes({ trance: list }, true)
+  vj.onSceneChange = (sc, cut) => { log.push(sc); return scene(sc, cut) }
+  vj.onPostChange = p => log.push(['post', p])
+  vj.setEnabled(true)
+  return { vj, log, go: (cut = SCREEN, phase = 'groove') => vj['switchTo'](cfg, phase, cut) }
+}
+check('shader importati: nei recenti sono se stessi, non l\'effetto che sta sotto', () => {
+  assert.equal(sceneKey(isf('a.fs')), 'isf:a.fs')
+  assert.equal(sceneKey({ effect: 'plasma', phase: 'peak', posts: [] }), 'plasma')
+  const src = f => ({ effect: 'plasma', phase: 'peak', posts: [], shader: { frag: f } })
+  assert.match(sceneKey(src('void main(){}')), /^src:[a-z0-9]{1,8}$/)
+  assert.notEqual(sceneKey(src('a')), sceneKey(src('b')))
+  const list = [isf('a.fs'), isf('b.fs'), isf('c.fs'), { effect: 'plasma', phase: 'groove', posts: [] }]
+  const { log, go } = rig(list)
+  for (let i = 0; i < 60; i++) go()
+  const on = log.filter(x => x.phase).map(sceneKey)
+  assert.equal(on.length, 60)
+  for (let i = 3; i < 60; i++) assert.equal(new Set(on.slice(i - 3, i + 1)).size, 4, `ripetuto: ${on.slice(i - 3, i + 1)}`)
+})
+check('scena rifiutata: un solo altro tentativo, poi resta tutto com\'era', () => {
+  const list = ['a', 'b', 'c', 'd'].map(f => isf(f + '.fs'))
+  const no = new Set(['isf:a.fs'])
+  const { vj, log, go } = rig(list, sc => !no.has(sceneKey(sc)))
+  for (let i = 0; i < 40; i++) go()
+  const seen = log.filter(x => x.phase).map(sceneKey)
+  assert.equal(seen.filter(k => k === 'isf:a.fs').length, 1, 'rifiutata e riproposta nella stessa serata')
+  assert.equal(log.filter(x => x[0] === 'post').length, 40, 'un cambio perso per una scena rifiutata')
+  // a throw and a plain undefined are both "accepted", as ever
+  for (const k of ['isf:b.fs', 'isf:c.fs', 'isf:d.fs']) no.add(k)
+  const err = console.error; console.error = () => {}
+  const t = rig(list, () => { throw new Error('x') }); t.go(); console.error = err
+  assert.equal(t.log.length, 2)
+  const memory = () => JSON.stringify([vj['recent'], vj['recentFamilies'], [...vj['shown']], vj['switchesOnPalette'], vj['beatsSinceSwitch'], vj.getCurrentScene()])
+  vj['beatsSinceSwitch'] = 7
+  const before = memory(), n = log.length
+  go()
+  assert.equal(log.length, n + 2, `tentativi: ${log.length - n}`)
+  assert.ok(log.slice(n).every(x => x.phase), 'post cambiati senza la scena')
+  assert.equal(memory(), before)
+  go(); go()
+  assert.equal(memory(), before)
+  assert.equal(log.length, n + 3, 'tutte rifiutate: si insiste')
+  no.clear(); vj.retryRefused(); go()
+  assert.equal(log.length, n + 5)
+})
+check('shader rifiutato sul drop perche\' mai compilato: resta buono per un cambio dolce', () => {
+  const { log, go } = rig([isf('a.fs')], (_, cut) => cut.seconds > 0)
+  go(DROP_CUT); assert.equal(log.length, 1)
+  go(); assert.equal(log.length, 3)
+})
+
+// ---- userScenes.ts and vjScene.ts, on a fake engine
+const mem = {}
+globalThis.localStorage = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v }, removeItem: k => { delete mem[k] } }
+const HEADER = '/*{"INPUTS":[{"NAME":"zoom","TYPE":"float","MIN":0,"MAX":4,"DEFAULT":1},{"NAME":"foto","TYPE":"image"}]}*/\nvoid main(){ gl_FragColor = vec4(zoom); }'
+let files = [{ name: 'mio.fs', source: HEADER }]
+globalThis.window = { api: { listIsf: async () => files } }
+const ui = await build({
+  stdin: { resolveDir: join(REPO, 'src/renderer'), loader: 'ts', contents: "export * from './userScenes'; export * from './vjScene'; export * from './isfLibrary'" },
+  bundle: true, format: 'esm', write: false, platform: 'neutral', jsx: 'automatic', nodePaths: [join(REPO, 'node_modules')], mainFields: ['module', 'main'],
+  loader: { '.frag': 'text', '.vert': 'text', '.png': 'empty', '.css': 'empty' }, banner: { js: 'const process = { env: {} };' },
+  plugins: [{ name: 'engine', setup(b) { b.onResolve({ filter: /^@engine\// }, a => ({ path: join(REPO, 'src/engine', a.path.slice(8) + '.ts') })) } }],
+})
+const S = await import('data:text/javascript;base64,' + Buffer.from(ui.outputFiles[0].text).toString('base64'))
+await new Promise(r => { S.onIsfLibrary(r); S.refreshIsfLibrary() })
+const lib = S.isfLibrary().ok[0]
+assert.ok(lib, 'ISF di prova non letto')
+
+const PLAIN = 'void main(){ gl_FragColor = vec4(1.); }'
+const DEF = { key: 'giro', label: 'giro', min: 0, max: 2, default: 0.5 }
+/** Only what the two files touch; `bad` is a source that does not compile */
+const fake = (over = {}) => {
+  const e = { fx: 'tunnel', src: '', defs: [], inputs: [], paths: {}, imgs: {}, p: {}, compiled: new Set(), calls: [], type: 'dissolve', secs: 3, ...over }
+  return Object.assign(e, {
+    getCurrentEffect: () => e.fx, isUsingCustomShader: () => !!e.src, getCustomImages: () => e.imgs,
+    getParamDefs: () => [...COMMON_PARAMS, ...(e.src ? e.defs : EFFECT_PARAMS[e.fx])],
+    getParamState: k => e.p[k] ?? { value: 0.5, source: 'none', depth: 0.5 },
+    getActivePosts: () => ['bloom'], getPostChain: () => [{ id: 'bloom', amount: 0.7 }],
+    createPreset: () => ({ customShader: e.src || undefined, customParams: e.defs, customImageInputs: e.inputs, customImagePaths: Object.keys(e.paths).length ? e.paths : undefined }),
+    hasCustomShader: f => e.src === f, wasCompiled: f => e.compiled.has(f),
+    setCustomShader: (f, defs, inputs) => { e.calls.push('compile'); if (f === 'bad') return false; Object.assign(e, { src: f, defs, inputs }); e.compiled.add(f); return true },
+    loadPresetImages: x => e.calls.push(x.customImagePaths),
+    setEffect: id => { e.calls.push([id, e.type, e.secs]); e.fx = id; e.src = '' },
+    getTransitionType: () => e.type, setTransitionType: x => { e.type = x }, getTransitionDuration: () => e.secs, setTransitionDuration: x => { e.secs = x },
+    resetParams: () => { e.p = {} }, setParamValue: (k, value) => { e.p[k] = { ...e.p[k], value } },
+    setParamMapping: (k, source, depth, lfoRate) => { e.p[k] = { ...e.p[k], source, depth, ...(lfoRate && { lfoRate }) } },
+  })
+}
+const roundTrip = sc => JSON.parse(JSON.stringify(sc))
+/** What a fresh start would read back: the module keeps its own copy, so it is loaded again */
+const reread = async list => {
+  mem[S.USER_SCENES_KEY] = JSON.stringify(list)
+  const again = await import('data:text/javascript;base64,' + Buffer.from(ui.outputFiles[0].text + '\n//2').toString('base64'))
+  return again.loadUserScenes()
+}
+
+const fromFile = S.sceneFromLook(fake({ src: lib.frag, defs: lib.params, inputs: ['foto'], imgs: { foto: 'data:x' }, paths: { foto: '/lib/x.png' }, p: { zoom: { value: 3, source: 'bass', depth: 0.4 } } }), 'trance', 'break')
+const pasted = S.sceneFromLook(fake({ src: PLAIN, defs: [DEF], p: { giro: { value: 1.5, source: 'none', depth: 0.5 } } }), 'trance', 'peak')
+check('look con uno shader: la scena porta lo shader, non l\'effetto che sta sotto', () => {
+  assert.deepEqual(fromFile.shader, { file: 'mio.fs', images: { foto: '/lib/x.png' } })
+  assert.deepEqual([fromFile.name, S.sceneLabel(fromFile)], ['mio.fs', 'mio.fs'])
+  assert.deepEqual(fromFile.params.zoom, { value: 3, source: 'bass', depth: 0.4, lfoRate: undefined })
+  assert.deepEqual(pasted.shader, { frag: PLAIN, params: [DEF] })
+  assert.equal(S.sceneLabel(pasted), 'Shader incollato')
+  assert.match(S.sceneFromLook(fake({ src: PLAIN, inputs: ['foto'], imgs: { foto: 'data:x' } }), 'trance', 'peak'), /non in libreria/)
+  assert.equal(S.sceneFromLook(fake({ src: PLAIN, inputs: ['foto'] }), 'trance', 'peak').shader.images.foto, '', 'immagine mai scelta: la scena si salva')
+  assert.match(S.sceneFromLook(fake({ src: PLAIN + ' '.repeat(200 * 1024) }), 'trance', 'peak'), /troppo lungo/)
+  // a stock look, as it always was
+  const plain = S.sceneFromLook(fake({ fx: 'plasma' }), 'trance', 'groove')
+  assert.ok(!('shader' in plain) && plain.effect === 'plasma' && plain.name === 'plasma')
+  assert.deepEqual(new Set(Object.keys(plain.params)), new Set([...COMMON_PARAMS, ...EFFECT_PARAMS.plasma].map(d => d.key)))
+  assert.deepEqual(S.userScenesByGenre([pasted, plain]).trance.map(x => !!x.shader), [true, false])
+})
+const old = { id: '1', genre: 'trance', phase: 'break', effect: 'plasma', params: {}, posts: [], name: 'plasma', savedAt: '' }
+const broken = [null, 'x', [], {}, { file: 3 }, { file: '' }, { file: 'a.fs', frag: PLAIN }, { frag: 'x'.repeat(200 * 1024 + 1) }, { frag: PLAIN, params: 'x' }, { frag: PLAIN, params: [{ key: 'a' }] }, { frag: PLAIN, images: ['a'] }, { frag: PLAIN, images: { a: 1 } }]
+const reload = await reread([old, fromFile, pasted, ...broken.map(shader => ({ ...old, shader }))])
+check('scene rilette dal disco: vecchie uguali, con lo shader rovinato scartate intere', () => {
+  assert.deepEqual(reload, JSON.parse(JSON.stringify([old, fromFile, pasted])))
+})
+check('scena con shader sul motore: parametri, immagini, drop mai in attesa del compilatore', () => {
+  const e = fake()
+  assert.equal(S.applyScene(e, roundTrip(fromFile), DROP_CUT), false)
+  assert.deepEqual([e.calls, e.src], [[], ''], 'mai compilato: sul drop si e\' provato')
+  assert.equal(S.applyScene(e, roundTrip(fromFile), BREAK_CUT), true)
+  assert.deepEqual([e.src, e.defs, e.inputs], [lib.frag, lib.params, ['foto']])
+  assert.deepEqual(e.calls, ['compile', { foto: '/lib/x.png' }])
+  assert.deepEqual([e.p.zoom.value, e.p.zoom.source], [3, 'bass'])
+  // out of the shader with the transition asked for, and the user's own put back
+  assert.equal(S.applyScene(e, { effect: 'plasma', phase: 'peak', posts: [], params: { zoom: { value: 2 } } }, BREAK_CUT), true)
+  assert.deepEqual(e.calls.at(-1), ['plasma', 'crossfade', 2.5])
+  assert.deepEqual([e.src, e.type, e.secs, e.p.zoom.value], ['', 'dissolve', 3, 2])
+  assert.equal(S.applyScene(e, roundTrip(fromFile), DROP_CUT), true, 'gia\' compilato: sul drop va')
+  e.calls.length = 0
+  S.applyScene(e, roundTrip(fromFile), DROP_CUT)
+  assert.ok(!e.calls.includes('compile'), 'gia\' in onda: ricompilato')
+  assert.equal(S.applyScene(e, roundTrip(pasted), BREAK_CUT), true)
+  assert.deepEqual([e.src, e.defs, e.p.giro.value], [PLAIN, [DEF], 1.5])
+  assert.equal(S.applyScene(e, { ...old, shader: { file: 'sparito.fs' } }, BREAK_CUT), false)
+  assert.equal(S.applyScene(e, { ...old, shader: { frag: 'bad' } }, BREAK_CUT), false)
+  assert.equal(e.src, PLAIN, 'rifiutata: e\' cambiato qualcosa')
 })
 
 console.log(`\n${checks} controlli passati`)
