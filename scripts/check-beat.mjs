@@ -149,18 +149,21 @@ assert.ok(Math.abs(lastBpm - 95) < 2, `prior 95, kick ogni 316 ms: resta 95, non
 // syncopation: with a stab every 3/16 the grid must stay on the kick, not
 // re-anchor on every stab (that ran the beat count at 4/3 of the tempo).
 // Measured after the tempo locks (first 8 s skipped): how many kicks got a
-// beat within 60 ms, and how many beats fell nowhere near a kick.
-{
-  const seconds = 40, bpm = 128, period = 60 / bpm
-  run(bpm, seconds, true)
-  const beats = lastBeatTimes.filter(t => t > 8)
+// beat within 60 ms, and how many beats fell nowhere near a kick. At 30 fps too,
+// the rate of a struggling machine.
+for (const fps of [100, 60, 30]) for (const bpm of [128, 150, 170]) {
+  const seconds = 40, period = 60 / bpm
+  run(bpm, seconds, true, { fps })
+  // a beat is confirmed one frame after its peak (BeatFrame.beat): at 30 fps that frame
+  // plus the sampling is up to 67 ms, over the 60 ms below with the grid right on the kick
+  const beats = lastBeatTimes.map(t => t - 1 / fps).filter(t => t > 8)
   const kicks = []
   for (let t = Math.ceil(8 / period) * period; t < seconds; t += period) kicks.push(t)
   const near = (t, arr) => arr.some(k => Math.abs(k - t) < 0.06)
   const hit = kicks.filter(k => near(k, beats)).length / kicks.length
   const stray = beats.filter(b => !near(b, kicks)).length / beats.length
   const ok = hit > 0.85 && stray < 0.15
-  console.log(`128 BPM con stab in sincope: ${(hit * 100).toFixed(0)}% dei kick hanno un beat, ${(stray * 100).toFixed(0)}% dei beat sono fuori dal kick ${ok ? 'ok' : 'FALLITO'}`)
+  console.log(`${bpm} BPM a ${fps} fps con stab in sincope: ${(hit * 100).toFixed(0)}% dei kick hanno un beat, ${(stray * 100).toFixed(0)}% dei beat sono fuori dal kick ${ok ? 'ok' : 'FALLITO'}`)
   console.log('   accettati per: ' + JSON.stringify(lastAccepted))
   if (!ok) failures++
 }
