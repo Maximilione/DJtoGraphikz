@@ -84,7 +84,7 @@ let kept: { draft: Sequence; index: number } | null = null
 let removals = 0
 
 function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
-  const { sequences, persist, playingSeq, stepIndex, playing, step, stop: stopSequence, next: seqNext, prev: seqPrev } = player
+  const { sequences, persist, playingSeq, stepIndex, playing, step, stop: stopSequence, replace, next: seqNext, prev: seqPrev } = player
   const [tab, setTab] = useState<'presets' | 'playlist' | 'plugin'>('presets')
 
   // Presets
@@ -356,13 +356,14 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
     const seq = { ...draft, name }
     if (!asNew && editingIndex >= 0) {
       if (!persist(sequences.map((s, i) => (i === editingIndex ? seq : s)))) return
+      replace(sequences[editingIndex], seq)
       pushToast(`Scaletta "${name}" aggiornata`, undefined, undefined, 'ok')
     } else {
       if (!persist([...sequences, seq])) return
       setEditingIndex(sequences.length)
       pushToast(`Scaletta "${name}" salvata`, undefined, undefined, 'ok')
     }
-  }, [draft, editingIndex, sequences, persist])
+  }, [draft, editingIndex, sequences, persist, replace])
 
   // ---- Playback ----
 

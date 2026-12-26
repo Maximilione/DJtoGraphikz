@@ -43,12 +43,17 @@ function loadSequences(): Sequence[] {
 export function useSequencePlayer(engine: Engine | null) {
   const [sequences, setSequences] = useState<Sequence[]>(loadSequences)
   const [playingSeq, setPlayingSeq] = useState<Sequence | null>(null)
-  const [stepIndex, setStepIndex] = useState(0)
+  // One object, so `held` ends with its step: the step on air as it was before
+  // Salva replaced the playlist
+  const [pos, setPos] = useState<{ index: number; held?: SequenceStep }>({ index: 0 })
+  const stepIndex = pos.index
   const [playing, setPlaying] = useState(false)
   const timerRef = useRef<number>(0)
   const beatCountRef = useRef(0)
 
-  const step: SequenceStep | undefined = playingSeq?.steps[stepIndex]
+  const step: SequenceStep | undefined = playingSeq ? pos.held ?? playingSeq.steps[stepIndex] : undefined
+  // from the playlist as saved: a held step's number may be in the unit it had before
+  const hold = playingSeq?.steps[stepIndex]?.hold ?? 0
 
   /** disk first, then the screen — false means nothing was written */
   const persist = useCallback((list: Sequence[]): boolean => {
@@ -61,22 +66,22 @@ export function useSequencePlayer(engine: Engine | null) {
     // The next index is computed here, not inside the state updater: React may
     // run an updater more than once, and stopping playback from inside one made
     // the end of a sequence depend on how many times that happened
-    setStepIndex(p => {
-      const n = nextIndex(p, playingSeq?.steps.length ?? 0, playingSeq?.loop ?? false)
+    setPos(p => {
+      const n = nextIndex(p.index, playingSeq?.steps.length ?? 0, playingSeq?.loop ?? false)
       if (n < 0) {
         queueMicrotask(() => setPlaying(false))   // end of a non-looping run
         return p
       }
-      return n
+      return { index: n }
     })
   }, [playingSeq])
 
   const prev = useCallback(() => {
-    setStepIndex(p => manualStep(p, playingSeq?.steps.length ?? 0, playingSeq?.loop ?? false, -1))
+    setPos(p => ({ index: manualStep(p.index, playingSeq?.steps.length ?? 0, playingSeq?.loop ?? false, -1) }))
   }, [playingSeq])
 
   const next = useCallback(() => {
-    setStepIndex(p => manualStep(p, playingSeq?.steps.length ?? 0, true, 1))  // manual skip always wraps
+    setPos(p => ({ index: manualStep(p.index, playingSeq?.steps.length ?? 0, true, 1) }))  // manual skip always wraps
   }, [playingSeq])
 
   const start = useCallback((seq: Sequence, from = 0) => {
@@ -92,7 +97,7 @@ export function useSequencePlayer(engine: Engine | null) {
       pushToast("Audio fermo: la scaletta non avanzerà finché non riparte. Usa N per forzare", 'seq-noaudio', undefined, 'err')
     }
     setPlayingSeq(seq)
-    setStepIndex(from)
+    setPos({ index: from })
     setPlaying(true)
   }, [engine])
 
@@ -101,13 +106,26 @@ export function useSequencePlayer(engine: Engine | null) {
     setPlayingSeq(null)
   }, [])
 
+  /**
+   * The running playlist was saved again from the editor: go on with the new
+   * one. The step on air stays as it is until the next change, or saving would
+   * redo its look on the wall; only its time starts over.
+   */
+  const replace = useCallback((old: Sequence, seq: Sequence) => {
+    if (playingSeq !== old) return
+    setPlayingSeq(seq)
+    setPos(p => p.index < seq.steps.length
+      ? { index: p.index, held: p.held ?? old.steps[p.index] }
+      : { index: seq.steps.length - 1 })
+  }, [playingSeq])
+
   // Timer advance — the hold belongs to the CURRENT step, so the interval is
   // re-armed on every step instead of running at one fixed rate
   useEffect(() => {
     if (!playing || !playingSeq || playingSeq.mode !== 'timer' || !step) return
-    timerRef.current = window.setTimeout(advance, step.hold * 1000)
+    timerRef.current = window.setTimeout(advance, hold * 1000)
     return () => clearTimeout(timerRef.current)
-  }, [playing, playingSeq, step, advance])
+  }, [playing, playingSeq, step, hold, advance])
 
   // Beat advance — counts beats up to this step's hold
   useEffect(() => {
@@ -118,11 +136,11 @@ export function useSequencePlayer(engine: Engine | null) {
     return engine.onAudioFrame(guardListener('scaletta', beatDetected => {
       if (!beatDetected) return
       beatCountRef.current++
-      if (beatCountRef.current < step.hold) return
+      if (beatCountRef.current < hold) return
       beatCountRef.current = 0
       advance()
     }))
-  }, [playing, playingSeq, step, engine, advance])
+  }, [playing, playingSeq, step, hold, engine, advance])
 
   // Track advance — one step per song, on Engine.onTrackChange
   useEffect(() => {
@@ -193,8 +211,8 @@ export function useSequencePlayer(engine: Engine | null) {
 
   // one object per change, not per render: App re-renders often (fps, BPM,
   // toasts) and a fresh object here re-rendered PresetPanel every time
-  return useMemo(() => ({ sequences, persist, playingSeq, stepIndex, playing, step, start, stop, next, prev }),
-    [sequences, persist, playingSeq, stepIndex, playing, step, start, stop, next, prev])
+  return useMemo(() => ({ sequences, persist, playingSeq, stepIndex, playing, step, start, stop, replace, next, prev }),
+    [sequences, persist, playingSeq, stepIndex, playing, step, start, stop, replace, next, prev])
 }
 
 export type SequencePlayer = ReturnType<typeof useSequencePlayer>

@@ -600,6 +600,23 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   const errors = []
   const group = async (name, fn) => { try { await fn() } catch (e) { errors.push(`${name}: ${e.message.split('\n').slice(0, 12).join(' ')}`) } }
 
+  await group('scaletta in onda salvata dall’editor', async () => {
+    await mount([seq('Uno', ['a', 'b']), seq('Due', ['c', 'd'])])
+    await act(() => player.start(player.sequences[1]))
+    await click("Apri nell'editor", 1)
+    await rename('c2')
+    await click('Salva')
+    assert.equal(player.sequences.indexOf(player.playingSeq), 1, 'quella in onda è quella in lista')
+    assert.deepEqual(engine.applied, ['c'], 'salvare non rifà il look del passo in onda')
+    await act(() => player.next()); await act(() => player.next())
+    assert.equal(player.step.name, 'c2', 'al giro dopo c’è la versione nuova')
+    await act(() => player.next())
+    await click('Togli il passo', 1); await click('Salva')
+    assert.equal(player.stepIndex, 0, 'il passo che non c’è più: si va all’ultimo')
+    await click('Elimina la scaletta', 1)
+    assert.equal(player.playing, false, 'eliminarla la ferma')
+    assert.deepEqual(wall(), [])
+  })
   await group('avviso di audio fermo', async () => {
     const warns = async (mode, a) => {
       await mount([seq('Uno', ['a'], { mode })])
