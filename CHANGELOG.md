@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.100.1-beta] — 2026-12-26
+
+### Fixed
+- Solo prove automatiche, l'app è identica alla 0.100.0: una suite che passa non fallisce più perché Chrome tiene ancora occupata la sua cartella temporanea.
+
 ## [0.100.0-beta] — 2026-12-26
 
 Le funzioni che mancavano rispetto agli altri programmi per VJ e quasi tutto il TODO. Da sapere prima di una serata: il limitatore dei lampi è acceso a ogni avvio e da circa 185 BPM cambia l'aspetto delle scene a strobo; con un microfono come ingresso la registrazione contiene anche le voci; la pagina del telefono già aperta va ricaricata.

@@ -20,7 +20,8 @@
  */
 import { build } from 'esbuild'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
+import { cleanTmp } from './clean-tmp.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -161,7 +162,7 @@ try {
   results = (await Promise.all(shards.map((l, s) => shard(l, s)))).flat()
 } finally {
   for (const p of children) p.kill()
-  rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  cleanTmp(T)
 }
 
 /** 1 = one colour carries ≥ 75% of the chroma, 2 = one is under 10%, else 3 */

@@ -12,7 +12,8 @@
  */
 import { build } from 'esbuild'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
+import { cleanTmp } from './clean-tmp.mjs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -1405,7 +1406,7 @@ try {
   console.error('check:enginestate — la finestra non ha dato un risultato (DEBUG=1 per i log)')
   process.exit(1)
 } finally {
-  rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  cleanTmp(T)
 }
 if (!res.sim) console.warn('  nota: nessuna simulazione multi-pass trovata, ripartenza di uFrame non verificata')
 if (res.hapSkipped) console.warn('  nota: la GPU non ha le texture S3TC, caso HAP saltato')

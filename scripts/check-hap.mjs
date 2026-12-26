@@ -25,6 +25,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { cleanTmp } from './clean-tmp.mjs'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 import * as SnappyJS from 'snappyjs'
@@ -375,7 +376,7 @@ document.getElementById('out').textContent = JSON.stringify(out)
       })
     }
   // Chrome's children may still be writing the profile when the parent is gone
-  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }
+  } finally { cleanTmp(dir) }
 }
 
 console.log(`[check-hap] ${checks} check passati`)
