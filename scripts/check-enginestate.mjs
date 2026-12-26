@@ -338,6 +338,12 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.updateOverlay(gif.id, { gifSync: 'free' })
     run(10, () => eng.renderFrame())
     ok(Math.abs(gif._gifFrameIndex - 250) <= 2, 'GIF libera a 25 fps: ' + gif._gifFrameIndex + ' fotogrammi in 10 s, attesi 250')
+    // 50 fps GIF on a 30 Hz projector: frames are skipped, the speed is the GIF's
+    for (const g of gif._gifFrames) g.delay = 20
+    const at30 = gif._gifFrameIndex
+    let half = 0
+    run(10, () => { if (half++ % 2) eng.renderFrame() })
+    ok(Math.abs(gif._gifFrameIndex - at30 - 500) <= 2, 'GIF libera a 50 fps su uscita a 30 Hz: ' + (gif._gifFrameIndex - at30) + ' fotogrammi in 10 s, attesi 500')
     eng.updateOverlay(gif.id, { gifSync: 'bpm' })
     run(1, () => eng.renderFrame())
     const g0 = gif._gifFrameIndex, c0 = eng.beatClock

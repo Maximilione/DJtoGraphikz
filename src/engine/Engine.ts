@@ -4158,15 +4158,13 @@ export class Engine {
             next = frameAtBeat(this.beatClock, n, n)
             overlay._gifLastAdvance = now
           } else {
-            const delay = overlay._gifFrames[shown].delay
-            const due = (overlay._gifLastAdvance || 0) + delay
-            if (now >= due) {
-              next = (shown + 1) % n
-              // from when it was due, not from now: the rest of the frame was lost
-              // every time. More than one delay late (window stalled, overlay just
-              // shown again): start over from now.
-              overlay._gifLastAdvance = now - due > delay ? now : due
-            }
+            // from when each frame was due, not from now: the rest of the frame was
+            // lost every time. Frames shorter than ours are skipped, or the GIF slows
+            // down. Far too late (window stalled, overlay just shown again): start over from now.
+            let at = overlay._gifLastAdvance || 0
+            if (now - at > 250 + overlay._gifFrames[shown].delay) { next = (shown + 1) % n; at = now }
+            else while (now >= at + overlay._gifFrames[next].delay) { at += overlay._gifFrames[next].delay; next = (next + 1) % n }
+            overlay._gifLastAdvance = at
           }
 
           if (next !== shown) {
