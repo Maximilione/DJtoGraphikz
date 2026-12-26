@@ -25,6 +25,8 @@ const T = mkdtempSync(join(tmpdir(), 'djg-render-'))
 
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+import { loadISF } from ${JSON.stringify(join(REPO, 'src/engine/IsfLoader'))}
+import { loadShadertoy } from ${JSON.stringify(join(REPO, 'src/engine/ShadertoyLoader'))}
 
 const mk = () => {
   const canvas = document.createElement('canvas')
@@ -233,6 +235,38 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       ok(a && a.std < 2 && a.chroma > 300, w + ': lo shader custom non e\\' in onda ' + JSON.stringify(a))
       ok(b && b.std > 6, w + ': crossfader su B ma non si vede il deck B ' + JSON.stringify(b))
     }
+
+    // 9b. imported shaders, by their pixels: green = right, red = wrong
+    eng.setCrossfade(0)
+    const VERDE = 'vec4(0.0, 1.0, 0.0, 1.0)', ROSSO = 'vec4(1.0, 0.0, 0.0, 1.0)'
+    const importa = async (r: any, what: string, then?: () => void) => {
+      if (!ok2(!r.error && eng.setCustomShader(r.fragment, r.params, r.imageInputs), what + ': rifiutato ' + (r.error ?? eng.getLastShaderError()))) return
+      then?.(); await sleep(300)
+      const g = await both()
+      // pure green has luma ~182, the red ~54
+      for (const w of ['C', 'R']) ok((g as any)[w]?.std < 2 && (g as any)[w].mean > 120, w + ': ' + what + ' ' + JSON.stringify((g as any)[w]))
+    }
+    const ok2 = (c: any, w: string) => { ok(c, w); return c }
+    const isfSrc = (meta: any, body: string) => loadISF('/*' + JSON.stringify(meta) + '*/\\n' + body)
+    await importa(isfSrc({ INPUTS: [{ NAME: 'invert', TYPE: 'bool', LABEL: 'Inverti' }, { NAME: 'mode', TYPE: 'long', VALUES: [0, 1, 2], DEFAULT: 2 }] },
+      'int g(int mode) { return mode; }\\nvoid main() { gl_FragColor = invert && g(mode) == 2 ? ' + VERDE + ' : ' + ROSSO + '; }'),
+      'ISF: bool a 0.88 e long usato come nome di parametro', () => eng.setParamValue('invert_f', 0.88))
+    eng.setCustomShader('void main() { gl_FragColor = vec4(1.0); }', [{ key: 'q', label: { it: 'Quanto' }, min: 0, max: 1, default: 0 }], [])
+    ok(eng.getParamDefs().find((d: any) => d.key === 'q')?.label === 'q', 'etichetta non testuale arrivata ai pannelli')
+    await importa(isfSrc({ INPUTS: [], PASSES: [{ TARGET: 'stato', PERSISTENT: true }, {}] },
+      'void main() { if (PASSINDEX == 0) gl_FragColor = FRAMEINDEX == 0 ? ' + VERDE + ' : IMG_THIS_PIXEL(stato); else gl_FragColor = IMG_THIS_PIXEL(stato); }'),
+      'ISF: stato preparato al fotogramma 0')
+    const leggi = (wrap: string) => [{ channel: 0, id: 'a', ctype: 'buffer', sampler: { wrap } }]
+    const foto = (id: string) => ({ channel: 1, id, ctype: 'texture' })
+    await importa(loadShadertoy(JSON.stringify({ Shader: { renderpass: [
+      { type: 'buffer', outputs: [{ id: 'a' }], inputs: [...leggi('clamp'), foto('x')],
+        code: 'void mainImage(out vec4 o, in vec2 f) { o = vec4(f.x < iResolution.x * 0.5 ? 0.0 : 1.0, 0.0, texture(iChannel1, vec2(0.5)).a, 0.25); }' },
+      { type: 'image', outputs: [{ id: 'i' }], inputs: [...leggi('clamp'), foto('y')],
+        code: 'void mainImage(out vec4 o, in vec2 f) { bool bene = texture(iChannel0, vec2(0.5)).a == 0.25 && texture(iChannel0, vec2(-0.1, 0.5)).r < 0.5'
+          + ' && iChannelResolution[1].xy == vec2(1.0) && iChannelResolution[0].xy == iResolution.xy; o = bene ? ' + VERDE + ' : ' + ROSSO + '; }' },
+    ] } })), 'Shadertoy: alfa dei buffer, bordi e misura dei canali')
+    ok(eng.customImageInputs.join() === 'iChannel1,iChannel1_2', 'Shadertoy: due immagini sullo stesso canale ' + eng.customImageInputs)
+    eng.setCrossfade(1)
 
     // 10. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
