@@ -45,6 +45,11 @@ export function QuickGuide({ onClose }: QuickGuideProps) {
           3. Quando qualcosa ti piace, salvalo come look. Da lì in poi il live è richiamare look a tempo.
           Deck, Media, Uscite, Posti e MIDI sono in modalità PRO; LIVE mostra solo preview e Look Bank.
         </p>
+        <p style={pStyle}>
+          Attenzione, epilessia fotosensibile: molti effetti, soprattutto Club & Strobo, lampeggiano a tutto schermo,
+          e l'Auto VJ li sceglie da solo. Possono scatenare crisi nelle persone fotosensibili: avvisa il pubblico
+          all'ingresso. L'app non ha una modalità che elimini i lampi.
+        </p>
 
         <h3 style={h3Style}>Look Bank</h3>
         <p style={pStyle}>
