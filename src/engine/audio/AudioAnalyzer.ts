@@ -99,6 +99,9 @@ export class AudioAnalyzer {
   private keyAnalyser: AnalyserNode | null = null
   private keyData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private stream: MediaStream | null = null
+  /** A file has no stream of its own: made when a recording asks for one */
+  private fileStream: MediaStreamAudioDestinationNode | null = null
+  private recordListeners = new Set<() => void>()
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private waveData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   /** Float samples for the gate: the byte waveform is one step per -42 dBFS, a quiet input is all 128 */
@@ -398,6 +401,7 @@ export class AudioAnalyzer {
     old?.getTracks().forEach(t => t.stop())
     this.source = ctx.createMediaStreamSource(stream)
     this.source.connect(this.gainNode)
+    for (const fn of this.recordListeners) fn()
     // the old track may have ended meanwhile: a live stream is in, no restart needed
     clearTimeout(this.restartTimer); this.restartTimer = 0; this.restartAttempts = 0
     this.probeFails = 0
@@ -405,6 +409,23 @@ export class AudioAnalyzer {
     this.resetLevels()   // tempo and phase carry over; the old input's level does not
     console.warn('[AudioAnalyzer] input available again — switched to it, analysis not restarted')
     this.noteInput(stream, ins)
+  }
+
+  /** What is playing, before the input gain, for whoever records it. Null while no input is open. */
+  recordStream(): MediaStream | null {
+    if (!this.running) return null
+    if (this.sourceKind !== 'file') return this.stream
+    if (!this.fileStream && this.context && this.source) {
+      this.fileStream = this.context.createMediaStreamDestination()
+      this.source.connect(this.fileStream)
+    }
+    return this.fileStream?.stream ?? null
+  }
+
+  /** `fn` runs each time recordStream() has something else to give. */
+  onRecordStream(fn: () => void): () => void {
+    this.recordListeners.add(fn)
+    return () => { this.recordListeners.delete(fn) }
   }
 
   getStatus(): 'running' | 'reconnecting' | 'stopped' {
@@ -786,6 +807,7 @@ export class AudioAnalyzer {
     this.lastUpdateAt = 0
     this.resetLevels()
     this.running = true
+    for (const fn of this.recordListeners) fn()
 
     void this.initBpmLibrary(gen, ctx)
   }
@@ -908,6 +930,8 @@ export class AudioAnalyzer {
     this.source = null
     this.gainNode = null
     this.stream = null
+    this.fileStream = null
+    for (const fn of this.recordListeners) fn()
   }
 
   // ---- File transport ----

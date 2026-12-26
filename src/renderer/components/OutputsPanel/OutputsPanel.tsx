@@ -207,7 +207,7 @@ export function OutputsPanel({ engine, displays, outputs, onChange }: OutputsPan
           )
         })()}
 
-        <div className="slider-row" title="Tiene in memoria gli ultimi 30 s della preview ritagliati 9:16. V, il chip Reel in alto o (se attivo) il drop dell'Auto VJ salvano gli ultimi 15–30 s in WebM, pronti da postare">
+        <div className="slider-row" title="Tiene in memoria gli ultimi 30 s della preview ritagliati 9:16. V, il chip Reel in alto o (se attivo) il drop dell'Auto VJ salvano gli ultimi 15–30 s, pronti da postare">
           <label className="check-row">
             <input type="checkbox" checked={reel.enabled} onChange={e => setReelCfg({ enabled: e.target.checked })} />
             <span className="label">Reel 9:16</span>
@@ -219,6 +219,10 @@ export function OutputsPanel({ engine, displays, outputs, onChange }: OutputsPan
           <label className="check-row">
             <input type="checkbox" checked={reel.onDrop} disabled={!reel.enabled} onChange={e => setReelCfg({ onDrop: e.target.checked })} />
             <span className="label">anche sul drop</span>
+          </label>
+          <label className="check-row" title="Registra l'ingresso che l'app sta ascoltando. Se è un microfono registra anche le voci. I social possono bloccare i brani protetti. Vale per il reel e per il pulsante Registra: una registrazione già partita non cambia">
+            <input type="checkbox" checked={reel.audio} onChange={e => setReelCfg({ audio: e.target.checked })} />
+            <span className="label">Con la musica</span>
           </label>
         </div>
       </div>

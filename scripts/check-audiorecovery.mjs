@@ -675,4 +675,15 @@ devices = [MIC, CARD2, moved]; await devchange(); assert.equal(a.currentDeviceId
 await boot(chosen, [MIC, moved, dev('c8', CARD.label)]); assert.equal(a.fallbackFrom, CARD.label)
 await boot({ deviceId: 'c', running: true }, [MIC, moved]); assert.equal(a.currentDeviceId, 'c9'); assert.equal(a.fallbackFrom, '')
 a.stop(); unmount()
+// 34. whoever records follows the input: drop, fallback, swap back without a restart, Stop
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList
+let heard = []; const offRec = a.onRecordStream(() => heard.push(a.recordStream()?.t.label ?? null))
+assert.equal(a.recordStream(), null)
+await a.start('c'); assert.equal(heard.at(-1), CARD.label)
+devices = [MIC]; streams.at(-1).t.onended(); heard = []; await timers.find(t => t.ms === 1000)(); await tick()
+assert.deepEqual(heard, [null, MIC.label], 'silenzio, poi il ripiego')
+devices = [MIC, CARD]; await devchange(); await tick()
+assert.equal(heard.at(-1), CARD.label, 'scambio a caldo'); assert.equal(a.recordStream(), a.stream)
+a.stop(); assert.equal(heard.at(-1), null); assert.equal(a.recordStream(), null)
+offRec(); const h34 = heard.length; await a.start('c'); assert.equal(heard.length, h34); a.stop()
 console.log('audio recovery ok')

@@ -38,12 +38,18 @@ export function stampedName(ext: string): string {
   return `djtographikz-${localStamp(new Date())}.${ext}`
 }
 
+/** Chunks waiting for a slow disk, in bytes: they are in RAM */
+export const QUEUE_MAX = 200e6
+
 /**
  * A capture written to Download while it grows. `onError` runs once, at the
- * first write that fails; what was written until then stays on disk.
+ * first write that fails; what was written until then stays on disk. `onBehind`
+ * once too, when the disk is QUEUE_MAX behind: stop, what is queued is still written.
  */
-export function growingFile(name: string, onError: () => void) {
+export function growingFile(name: string, onError: () => void, onBehind: () => void) {
   let failed = false
+  let queued = 0
+  let behind = false
   const fail = (e: unknown) => {
     if (failed) return
     failed = true
@@ -55,8 +61,10 @@ export function growingFile(name: string, onError: () => void) {
   tail.catch(fail)
   return {
     write(chunk: Blob) {
-      tail = tail.then(async id => { await window.api.recChunk(id, await chunk.arrayBuffer()); return id })
+      queued += chunk.size
+      tail = tail.then(async id => { await window.api.recChunk(id, await chunk.arrayBuffer()); queued -= chunk.size; return id })
       tail.catch(fail)
+      if (queued > QUEUE_MAX && !behind && !failed) { behind = true; onBehind() }
     },
     /** true when the whole capture is on disk */
     close: (): Promise<boolean> => tail.then(id => window.api.recClose(id)).then(() => true, e => { fail(e); return false }),
