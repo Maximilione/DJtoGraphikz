@@ -20,6 +20,8 @@ export interface EffectParam {
    * — see stepRateClock.
    */
   clock?: 'time' | 'beat' | 'bass'
+  /** A selector, not an amount: the Intensity macro leaves it alone whatever its key weighs. */
+  fixed?: boolean
 }
 
 /** Uniform that carries the integral of a rate param */
@@ -627,7 +629,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   kickworks: [
     { key: 'density', label: 'Scintille', min: 24, max: 64, default: 40 },
     { key: 'gravity', label: 'Gravità', min: 0, max: 1.5, default: 0.6 },
-    { key: 'burst', label: 'Tipo', min: 0, max: 4, default: 0 },
+    { key: 'burst', label: 'Tipo', min: 0, max: 4, default: 0, fixed: true },
     { key: 'trail', label: 'Scia', min: 0.2, max: 1.5, default: 0.7 },
   ],
   eyewall: [
@@ -928,12 +930,12 @@ export const INTENSITY_WEIGHTS: Record<string, number> = {
  * `intensity` 0 returns `base` untouched: that is the contract the whole macro
  * rests on, because the fader must give back exactly the scene that was set by
  * hand. A positive weight heads for `def.max`, a negative one for `def.min`,
- * and a key with no weight never moves.
+ * and a key with no weight, or a `fixed` param, never moves.
  */
 export function intensityValue(def: EffectParam, base: number, intensity: number): number {
   if (intensity <= 0) return base
   const w = INTENSITY_WEIGHTS[def.key]
-  if (!w) return base
+  if (!w || def.fixed) return base
   const target = w > 0 ? def.max : def.min
   return base + Math.min(1, intensity) * Math.abs(w) * (target - base)
 }

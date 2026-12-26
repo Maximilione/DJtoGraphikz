@@ -43,6 +43,12 @@ check('un parametro senza peso non si muove mai', () => {
   assert.equal(intensityValue(def, 0.2, 1), 0.2)
 })
 
+check('il tipo di fuoco di Fireworks resta quello scelto, lo Scoppio di Shatter sale', () => {
+  const burst = (fx) => EFFECT_PARAMS[fx].find(p => p.key === 'burst')
+  for (const type of [0, 1, 2, 3, 4]) for (const i of [0.45, 0.75, 1]) assert.equal(intensityValue(burst('kickworks'), type, i), type)
+  assert.ok(intensityValue(burst('shatter'), 1, 0.75) > 1)
+})
+
 check('peso positivo va verso il massimo, mai oltre', () => {
   const v = intensityValue(speed, speed.default, 1)
   assert.ok(v > speed.default, `${v} non e' salito`)
