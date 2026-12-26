@@ -60,6 +60,13 @@ async function load(file) {
   return import('file://' + outfile)
 }
 
+// the bundles read these modules at call time: a stand-in put here is the one they use
+const require = createRequire(import.meta.url)
+// except execFile, which ipc-handlers promisifies as it loads: this one goes in first, and calls onSips
+const cp = require('child_process'), realExecFile = cp.execFile
+let onSips = () => {}
+cp.execFile = (cmd, args, opts, cb) => { onSips(args, opts); return realExecFile(cmd, args, opts, cb) }
+
 const { planRange, mediaResponse, mediaMime } = await load('src/main/mediaRange.ts')
 const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
@@ -70,8 +77,6 @@ const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
 const { parseGIF } = await import('gifuct-js')
 
-// the bundles read these modules at call time: a stand-in put here is the one they use
-const require = createRequire(import.meta.url)
 let checks = 0
 const check = async (name, fn) => { await fn(); checks++; console.log('  ok', name) }
 const quiet = async fn => {
@@ -450,17 +455,18 @@ await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le carte
   // one broken frame in the middle, and enough of them to need more than one sips
   for (let i = 2; i <= 25; i++) copyFileSync(join(src, 'f1.tiff'), join(src, `f${i}.tiff`))
   writeFileSync(join(src, 'f7.tiff'), 'non un tiff')
-  const cp = require('child_process'), real = cp.execFile
-  cp.execFile = (cmd, args, opts, cb) => {
+  let seen = 0
+  onSips = (args, opts) => {
     const frames = args.filter(a => a.startsWith(src)).length
+    seen += frames
     assert.ok(opts.timeout / frames >= 10_000, `${opts.timeout} ms per ${frames} fotogrammi`)
-    return real(cmd, args, opts, cb)
   }
   try {
     const partial = await ipc['asset:pick-sequence']()
+    assert.equal(seen, 25, 'ogni fotogramma passa da sips una volta')
     assert.equal(partial.paths.length, 24)
     assert.match(partial.note, /24 frame su 25/)
-  } finally { cp.execFile = real }
+  } finally { onSips = () => {} }
 })
 
 await check('file ._ di macOS: né tra i fotogrammi di una sequenza né tra gli shader', async () => {
