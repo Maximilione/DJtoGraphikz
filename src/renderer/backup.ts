@@ -114,5 +114,5 @@ export function dailyBackup(): void {
     try {
       if (hasOwnWork(localStorage)) await window.api.saveBackup('daily', exportAll(localStorage, (await window.api.getAppInfo()).version))
     } catch (e) { console.warn('[Copia] copia automatica non riuscita:', e) }   // main has the reason in the log
-  })
+  }, { timeout: 60_000 })   // a computer that is never idle needs the copy too
 }
