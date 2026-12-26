@@ -41,7 +41,7 @@ let deviceNumber = FIRST_DEVICE
 let iface: Iface | null = null
 const devices = new Map<number, { name: string; ip: string; seen: number }>()
 const masters = new Map<number, boolean>()
-/** rekordbox id loaded on each deck, from its last status (0 = empty). */
+/** rekordbox id playing on each deck, from its last status (0 = stopped or empty: a track only loaded is not a new song). */
 const tracks = new Map<number, number>()
 /** last beat heard from each deck — the stand-in for "master" when no deck claims it. */
 const beatAt = new Map<number, number>()
@@ -186,7 +186,7 @@ function start(win: BrowserWindow): void {
     const s = parseStatus(msg)
     if (!s || !fromAnnounced(devices, s.device, from)) return
     masters.set(s.device, s.master)
-    tracks.set(s.device, s.trackId)
+    tracks.set(s.device, s.playing ? s.trackId : 0)
     checkTrack()
   })
   sockets = [announce, beats, status]

@@ -62,14 +62,14 @@ const KEEP_ALIVE = hex(
 )
 
 /** CDJ status, 0xd4 bytes, from deck #1: playing, master, on air, track id 0x1234. */
-function statusPacket({ device = 1, flags = 0x40 | 0x20 | 0x08, beat = 2 } = {}) {
+function statusPacket({ device = 1, flags = 0x40 | 0x20 | 0x08, beat = 2, trackId = 0x1234 } = {}) {
   const b = Buffer.alloc(0xd4)
   MAGIC.copy(b, 0)
   b[0x0a] = 0x0a
   b.write('CDJ-2000nexus', 0x0b, 'latin1')
   b[0x1f] = 0x01; b[0x20] = 0x03; b[0x21] = device
   b.writeUInt16BE(0xd4 - 0x24, 0x22)
-  b.writeUInt32BE(0x1234, 0x2c)
+  b.writeUInt32BE(trackId, 0x2c)
   b[0x89] = flags
   b.writeUInt16BE(12800, 0x92)
   b[0xa6] = beat
@@ -144,6 +144,11 @@ check('lo stato di un CDJ dice chi e\' master e cosa suona', () => {
   assert.equal(slave.master, false)
   assert.equal(parseStatus(statusPacket().subarray(0, 0x38)), null, 'uno stato da mixer (corto) non e\' un CDJ')
   assert.equal(parseStatus(beatPacket()), null)
+})
+
+check('i lettori prima dei nexus (pacchetto corto) dicono "in play" nello stato a 0x7b', () => {
+  const old = state => { const b = statusPacket({ flags: 0x20 }).subarray(0, 0xd0); b[0x7b] = state; return parseStatus(b).playing }
+  assert.deepEqual([3, 4, 5, 6].map(old), [true, true, false, false])
 })
 
 // ---- clock ----
@@ -346,6 +351,17 @@ check('i battiti del mixer (#33) non escono, il mixer resta in elenco', () => se
   hear(50001, beatPacket({ device: 1 }), '169.254.20.11')
   assert.equal(got('prolink:beat').length, 1)
   assert.deepEqual(got('prolink:devices').at(-1).map(d => d.device), [33, 1])
+}))
+
+check('un brano caricato su un lettore fermo non e\' un cambio: conta al Play, una volta', () => session(hear => {
+  const FROM = '169.254.20.11', status = (flags, trackId) => hear(50002, statusPacket({ flags, trackId }), FROM)
+  hear(50000, hello(1, FROM), FROM)
+  for (const id of [10, 11, 12]) status(0x20, id)
+  assert.equal(got('prolink:track').length, 0)
+  status(0x60, 12); status(0x20, 12); status(0x60, 12)
+  assert.deepEqual(got('prolink:track').map(t => t.trackId), [12])
+  status(0x60, 13)
+  assert.deepEqual(got('prolink:track').map(t => t.trackId), [12, 13])
 }))
 
 console.log(`\n${checks} controlli passati`)

@@ -118,6 +118,8 @@ export function parseKeepAlive(b: Buffer): LinkDevice | null {
  * CDJ status, port 50002, 0xd4 bytes on a CDJ-2000 and longer on newer decks.
  * Beat Link `CdjStatus`: flags at 0x89 (0x40 playing, 0x20 tempo master,
  * 0x10 synced, 0x08 on air), rekordbox id at 0x2c, beat-within-bar at 0xa6.
+ * Players older than the nexus send shorter packets without the playing bit:
+ * there the play state at 0x7b says it (3 playing, 4 looping), as Beat Link does.
  * Mixers send type 0x0a too but far shorter: the length check skips them.
  */
 export function parseStatus(b: Buffer): LinkStatus | null {
@@ -126,7 +128,7 @@ export function parseStatus(b: Buffer): LinkStatus | null {
   return {
     device: b[0x21],
     name: readName(b, 0x0b),
-    playing: (flags & 0x40) !== 0,
+    playing: b.length >= 0xd4 ? (flags & 0x40) !== 0 : b[0x7b] === 3 || b[0x7b] === 4,
     master: (flags & 0x20) !== 0,
     onAir: (flags & 0x08) !== 0,
     trackId: b.readUInt32BE(0x2c),
