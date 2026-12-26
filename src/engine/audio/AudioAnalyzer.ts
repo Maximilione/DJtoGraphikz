@@ -464,10 +464,21 @@ export class AudioAnalyzer {
     return true
   }
 
+  /** The input that was playing when the operator chose another source: a choice that fails goes back to it. */
+  private lastGood: { id?: string; wanted: { deviceId: string; label: string } | null } | null = null
+  /** Kept as it is while another choice is still opening: nothing plays then, and the card before both is still the way back. */
+  private noteGood() {
+    if (this.running && this.sourceKind === 'device') this.lastGood = { id: this.lastDeviceId, wanted: this.wanted }
+    return this.lastGood
+  }
+  private async switchBack(prev: NonNullable<AudioAnalyzer['lastGood']>): Promise<void> {
+    console.warn('[AudioAnalyzer] switch failed — back on the previous input')
+    this.wanted = prev.wanted
+    await this.begin(prev.id).catch(e2 => { if (!this.giveUp(e2)) this.scheduleRestart('switch back failed') })
+  }
+
   async start(deviceId?: string): Promise<void> {
-    // what is playing now: a switch that fails goes back to it
-    const prev = this.running && this.sourceKind === 'device' && this.lastDeviceId !== deviceId
-      ? { id: this.lastDeviceId, wanted: this.wanted } : null
+    const prev = this.noteGood()
     // From outside (panel, restore, onboarding) this is a choice: nothing lost is wanted back
     this.wanted = null
     try {
@@ -476,18 +487,14 @@ export class AudioAnalyzer {
       // The operator picked an input that will not open. The error still goes up
       // (the panel shows it), but the one that was working is not left torn down:
       // a wrong click in the menu used to cost the audio until the next Start.
-      if (prev) {
-        console.warn('[AudioAnalyzer] switch failed — back on the previous input')
-        this.wanted = prev.wanted
-        await this.begin(prev.id).catch(e2 => { if (!this.giveUp(e2)) this.scheduleRestart('switch back failed') })
-      }
+      if (prev && prev.id !== deviceId) await this.switchBack(prev)
       throw err
     }
   }
 
   /** start() for the automatic paths (recovery, devicechange): keeps what was lost. */
   private async begin(deviceId?: string, auto = true): Promise<void> {
-    this.stop()
+    this.halt()
     const gen = this.gen
     this.devChangeMissed = false
     this.userStopped = false
@@ -510,6 +517,7 @@ export class AudioAnalyzer {
     }
     // Superseded while the last await was in flight: the stream we opened is ours to drop.
     if (gen !== this.gen) { opened.forEach(o => o.getTracks().forEach(t => t.stop())); return }
+    this.lastGood = null
     // On a fallback: the lost input may be listed and just not opening yet — no devicechange will say when it does
     if (this.wanted) this.probeLater(restartPlan(0).delayMs)
     if (this.devChangeMissed) { this.devChangeMissed = false; void this.onDeviceChange() }
@@ -648,7 +656,8 @@ export class AudioAnalyzer {
    * with a transport you can rewind.
    */
   async startFile(file: File): Promise<void> {
-    this.stop()
+    const prev = this.noteGood()
+    this.halt()
     const gen = this.gen
     this.userStopped = false
     this.fatal = ''
@@ -692,12 +701,15 @@ export class AudioAnalyzer {
       }
       console.log('[AudioAnalyzer] file:', file.name, `${el.duration.toFixed(1)}s`,
         'sample rate:', this.context.sampleRate)
+      this.lastGood = null
     } catch (err) {
       // Superseded (Stop, or a second file chosen while this one loaded): the
       // graph belongs to whoever superseded us, and the user gets no false error.
       // Current: a file that will not play must not leave half a graph behind.
       if (gen !== this.gen) return
       this.teardown()
+      // A photo dropped on the panel by mistake must not cost the live input
+      if (prev) await this.switchBack(prev)
       throw err
     }
   }
@@ -824,6 +836,12 @@ export class AudioAnalyzer {
   }
 
   stop(): void {
+    this.lastGood = null
+    this.halt()
+  }
+
+  /** stop() for whoever is about to open something else */
+  private halt(): void {
     this.gen++
     this.userStopped = true
     clearTimeout(this.restartTimer)

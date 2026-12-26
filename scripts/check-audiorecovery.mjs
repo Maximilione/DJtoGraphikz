@@ -563,4 +563,24 @@ for (const tonic of [2, 6, 7]) {
   const [lo, hi] = [(await listen(chords27(48000, tonic), 48000)).key, (await listen(chords27(96000, tonic), 96000)).key]
   assert.deepEqual([hi.tonic, hi.mode], [lo.tonic, lo.mode], `tonalita' a 96 kHz diversa da quella a 48 (tonica ${tonic})`)
 }
+
+// 28. a choice that fails goes back to the input that played, also when another choice was still opening
+const flaky28 = async c => { const id = c.audio.deviceId?.exact; if (id === 'busy') throw err('NotReadableError'); return byList(c) }
+const onCard = async () => { reset(); a = new AudioAnalyzer(); devices = [MIC, CARD, dev('busy', 'Occupata')]; gumImpl = flaky28; await a.start('c') }
+await onCard()
+const slow28 = a.start('m')   // the first switch is still opening when the second is made
+await assert.rejects(a.start('busy'), { name: 'NotReadableError' }); await slow28; await tick()
+assert.equal(a.getStatus(), 'running'); assert.equal(a.currentDeviceId, 'c', 'due cambi rapidi: si torna alla scheda che suonava')
+assert.equal(open(), 1); assert.equal(live(), 1); assert.equal(a.lastGood, null)
+// Stop is final: a failure after it does not bring anything back
+await onCard(); a.stop(); await assert.rejects(a.start('busy')); assert.equal(a.getStatus(), 'stopped', 'dopo Stop non si torna a niente')
+// a file that cannot be read, left on the panel by mistake: the live input comes back
+globalThis.URL.createObjectURL = () => 'blob:x'; globalThis.URL.revokeObjectURL = () => {}
+globalThis.Audio = class { pause() {} play() { return Promise.resolve() } set onerror(f) { if (f) queueMicrotask(f) } }
+await onCard(); await assert.rejects(a.startFile({ name: 'foto.pdf' }), /foto\.pdf/)
+assert.equal(a.getStatus(), 'running'); assert.equal(a.getSourceKind(), 'device'); assert.equal(a.currentDeviceId, 'c', 'file illeggibile: torna l\'ingresso di prima')
+assert.equal(open(), 1); assert.equal(live(), 1)
+// on a fallback, the lost card is still wanted after the round trip
+await drop(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB', 'la scheda persa resta attesa')
+a.stop(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); assert.equal(a.getStatus(), 'stopped')
 console.log('audio recovery ok')
