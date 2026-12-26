@@ -372,7 +372,7 @@ const lookBank = list => {
     names: () => panels.loadLooks().map(l => l && (l.preset.colors[0])),
     hit: async (i, e) => { p.act(() => inSlot(i, 'look-hit').onClick({ detail: 1, ...e })); await settle() },
     del: (i, detail = 1) => p.act(() => inSlot(i, 'look-del').onClick({ detail })),
-    empty: async (i, detail) => { p.act(() => slots()[i].props.onClick({ detail, currentTarget: { parentElement: null } })); await settle() },
+    empty: async (i, detail) => { p.act(() => slots()[i].props.onClick({ detail })); await settle() },
     drag: (a, z) => p.act(() => { slots()[a].props.onDragStart(); slots()[z].props.onDrop({ preventDefault() {} }) }),
     rename: (i, name) => {
       p.act(() => inSlot(i, 'look-edit').onClick())
