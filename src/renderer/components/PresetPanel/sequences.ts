@@ -494,6 +494,11 @@ export async function readBundle(file: Blob): Promise<ReturnType<typeof unpackSe
   return unpackSequences(JSON.parse(await file.text()))
 }
 
+/** How many presets use a shader picture that is not in `library`: their export carries paths, not pictures */
+export function missingImages(presets: Preset[], library: Set<string>): number {
+  return presets.filter(p => Object.values(strMap(p.customImagePaths) ?? {}).some(path => !library.has(path))).length
+}
+
 /** The media keys the steps actually use: a picture no step shows is not worth a place in the library */
 export function usedMedia(seqs: Sequence[]): Set<string> {
   const used = new Set<string>()

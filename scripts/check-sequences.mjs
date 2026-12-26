@@ -30,7 +30,7 @@ for (const [src, dst] of [['sequences.ts', bundle], ['sequencePlayer.ts', player
 }
 
 const { migrate, migrateAll, clampHold, nextIndex, prevIndex, moveStep, totalHold, indexAfterRemoval, indexAfterInsert, sequencesUsing, usesHold,
-  packSequences, unpackSequences, readBundle, localizeSequences, usedMedia, isImageDataUrl, freeName, dataUrlBytes, BUNDLE_FORMAT } =
+  packSequences, unpackSequences, readBundle, localizeSequences, usedMedia, missingImages, isImageDataUrl, freeName, dataUrlBytes, BUNDLE_FORMAT } =
   await import('file://' + bundle)
 // main's side of the same door; `electron` is only touched inside setupIpcHandlers
 writeFileSync(join(out, 'electron.cjs'), 'module.exports = {}')
@@ -331,6 +331,10 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   assert.deepEqual(unpackSequences([look('A'), look('B')]).sequences, [], 'i preset non diventano scalette vuote')
   const holes = unpackSequences([{ name: 'x', steps: [{ preset: look('a') }, { preset: { name: 'senza colori' } }, null] }])
   assert.deepEqual([holes.sequences[0].steps.length, holes.badSteps], [1, 2], 'i passi scartati si contano')
+
+  const withPic = { ...look('isf'), customImagePaths: { tex: '/lib/logo.png' } }
+  assert.equal(missingImages([look('a'), withPic, { ...look('b'), customImagePaths: 'rotto' }], new Set()), 1, 'preset con immagini fuori dal file')
+  assert.equal(missingImages([withPic], new Set(['/lib/logo.png'])), 0)
 
   // a hostile or broken file: nothing that is not a base64 image gets near the library
   const png = 'data:image/png;base64,AAAA'
