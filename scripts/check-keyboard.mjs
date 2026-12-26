@@ -193,9 +193,11 @@ try {
   await key(' ')
   ok('Auto VJ: lo Spazio lo accende', await at(`el.ariaPressed === 'true'`))
   await reach('Prossima scena', 'button', /^Prossima scena/)
-  const scene = await js(`document.querySelector('.row-item .row-sub').textContent`)
-  await key('Enter'); await sleep(300)
-  ok('Prossima scena: Invio cambia subito', await js(`document.querySelector('.row-item .row-sub').textContent`) !== scene)
+  const scene = () => js(`document.querySelector('.row-item .row-sub').textContent`)
+  const before = await scene()
+  // the draw is random and may land on the same effect with other colours: three tries
+  for (let i = 0; i < 3 && await scene() === before; i++) { await key('Enter'); await sleep(300) }
+  ok('Prossima scena: Invio cambia subito', await scene() !== before)
   ok('Prossima scena: il fuoco resta lì', await at(`/Prossima scena/.test(el.textContent)`))
 
   await reach('BLACK', '.btn-black', /^BLACK/, true)
