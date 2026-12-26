@@ -410,7 +410,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('groove', 'blinds', ['filmgrain'], { slats: v(14), open: a(0.5, 'bass', 0.5), tilt: v(0.2) }),
       s('groove', 'cage', ['bloom', 'chromatic'], { size: v(1), thickness: v(2), spin: v(0.6) }),
       s('groove', 'cathedral', ['bloom', 'godrays'], { density: v(1.4), rays: a(1, 'bass', 0.5), sway: v(0.6) }),
-      s('groove', 'pulsar', ['bloom'], { lines: v(40), peaks: a(1.3, 'bass', 0.5), flow: v(0.5) }),
+      s('groove', 'pulsar', ['bloom'], { lines: v(40), peaks: a(1.3, 'bass', 0.5), flow: v(0.35) }),
       s('groove', 'matrix', ['bloom', 'scanlines'], { cols: v(48), fallspeed: a(1, 'bass', 0.4), trailfade: v(0.85) }),
       s('groove', 'grid', ['bloom', 'scanlines'], { density: v(1.6), fogamt: a(0.25, 'energy', 0.3), wavefreq: a(2, 'bass', 0.35) }),
       s('groove', 'raymarch', ['bloom', 'chromatic', 'outline'], { speed: v(0.8), repscale: v(1.6), glowk: a(0.7, 'bass', 0.5), camfov: v(1.15) }),

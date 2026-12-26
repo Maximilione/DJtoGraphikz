@@ -353,7 +353,7 @@ export const RECOMMENDED: Record<string, Record<string, Recommendation>> = {
   },
   pulsar: {
     peaks: { source: 'bass', depth: 0.4, value: 0.7 },
-    flow: { source: 'energy', depth: 0.3, value: 0.05 },
+    flow: { source: 'energy', depth: 1, value: 0.05 },
   },
   cathedral: {
     rays: { source: 'bass', depth: 0.3, value: 0.7 },
