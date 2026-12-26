@@ -82,6 +82,27 @@ for (const [t, min] of NON_TEXT) {
   }
 }
 
+// The names printed over a thumbnail: the worst one is white, and the plate
+// behind them has to hold on its own.
+console.log()
+const valueOf = v => { const m = v.match(/^var\(--([\w-]+)\)$/); return parse(m ? token(m[1]) : v) }
+const rule = (sel, prop) => {
+  const body = css.match(new RegExp(`(?:^|\\n)${sel.replace(/\./g, '\\.')} \\{([^}]*[\\s;]${prop}:[^}]*)\\}`))?.[1]
+  if (!body) throw new Error(`regola ${sel} con ${prop} non trovata`)
+  return valueOf(body.match(new RegExp(`(?:^|[\\s;])${prop}:\\s*([^;]+);`))[1].trim())
+}
+{
+  const plate = over(rule('.look-slot .look-name', 'background'), [255, 255, 255, 1])
+  const r = ratio(rule('.look-slot .look-name', 'color'), plate)
+  const ok = r >= 4.5
+  if (!ok) failures++
+  console.log(`nome del look su miniatura bianca ${r.toFixed(2)}${ok ? '' : ' ✗'}`)
+  // the focused pad must not look like the last recalled one
+  const same = String(rule('.look-slot .look-hit:focus-visible', 'outline-color')) === String(parse(token('sel-line')))
+  if (same) failures++
+  console.log(`anello di fuoco dei pad diverso dal segno "ultimo"${same ? ' ✗' : ''}`)
+}
+
 console.log()
 if (failures) { console.error(`FALLITO: ${failures} coppie sotto la soglia`); process.exit(1) }
 console.log('OK: ogni testo passa 4.5:1, ogni bordo 3:1')
