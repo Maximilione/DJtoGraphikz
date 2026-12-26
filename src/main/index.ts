@@ -24,6 +24,7 @@ import { setupIpcHandlers } from './ipc-handlers'
 import { publishOutput, setupRemoteServer } from './remote-server'
 import { setupOscServer } from './osc-server'
 import { setupProDjLink } from './prodjlink'
+import { setupStagelinq } from './stagelinq'
 import { setupRecording } from './recording'
 import { setupBackup } from './backupStore'
 import { setupUpdateCheck } from './update-check'
@@ -1065,6 +1066,7 @@ app.whenReady().then(async () => {
   })
   setupOscServer(controlWindow)
   setupProDjLink(controlWindow)
+  setupStagelinq(controlWindow)
   setupUpdateCheck(() => controlWindow)
   setupArtnet()
 

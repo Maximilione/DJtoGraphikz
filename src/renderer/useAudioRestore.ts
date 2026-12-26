@@ -80,10 +80,11 @@ export async function openSaved(a: AudioAnalyzer, s: SavedAudioSettings, stale =
  * ends, is stopped or gives way to one that cannot be read. Called a few times a second, true = nothing more to wait for.
  */
 function afterFile(a: AudioAnalyzer, s: SavedAudioSettings): () => boolean {
-  let demo = false
+  // loaded while the demo plays: the demo opens the input itself (roomLoaded in useDemoTrack). Loaded before it, it is ours
+  let demo = a.getFileName() === DEMO_NAME
   return () => {
     if (a.getSourceKind() === 'file') {
-      demo = a.getFileName() === DEMO_NAME   // it opens the input itself: roomLoaded in useDemoTrack
+      demo &&= a.getFileName() === DEMO_NAME
       if (demo || a.isLooping() || !(a.getDuration() > 0 && a.getCurrentTime() >= a.getDuration() - 0.05)) return false
       a.stop()
     } else if (!a.fileRefused && (demo || !a.isUserStopped())) return true   // another input chosen meanwhile
@@ -130,6 +131,7 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
     apply()
     // Live does not mount AudioPanel, whose effect was the only one to start the listener in main
     window.api?.setProLink?.(s.bpmMode === 'prodjlink')
+    window.api?.setStagelinq?.(s.bpmMode === 'stagelinq')
     let stale = false
     let timer = 0
     // Not before the restore is done: an analyser still stopped would save running: false

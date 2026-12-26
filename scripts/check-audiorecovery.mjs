@@ -676,6 +676,9 @@ for (const end of [an => an.stop(), an => { an.mediaEl.loop = false; an.mediaEl.
   file(); await mount(a, 2); await a.start('m'); poll(); await tick(5); assert.equal(a.currentDeviceId, 'm', 'un altro ingresso scelto a mano vince')
   file(); save({ deviceId: 'c', running: false }); await mount(a, 3); a.stop(); poll(); await tick(5); assert.equal(a.isRunning, false, 'Posto con l\'audio spento')
   file('Brano dimostrativo.wav'); save({ deviceId: 'c', running: true }); await mount(a, 4); poll(); a.stop(); poll(); await tick(5); assert.equal(a.isRunning, false, 'il brano demo apre da se\'')
+  a.stop(); file(); save({ deviceId: 'c', running: true }); await mount(a, 7); poll(); file('Brano dimostrativo.wav'); poll(); await tick(5)
+  assert.equal(a.getSourceKind(), 'file', 'Posto caricato prima del brano demo: la demo suona fino in fondo'); a.stop(); poll(); await tick(5)
+  assert.deepEqual([a.isRunning, a.currentDeviceId], [true, 'c'], 'poi si apre l\'ingresso del Posto')
   // a file dropped over it by mistake: nothing plays and nobody chose another input
   for (const [n, name] of [[5, 'mio.mp3'], [6, 'Brano dimostrativo.wav']]) {
     file(name); save({ deviceId: 'c', running: true }); await mount(a, n); poll(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); poll(); await tick(5)

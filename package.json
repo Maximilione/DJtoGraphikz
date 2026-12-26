@@ -1,6 +1,6 @@
 {
   "name": "djtographikz",
-  "version": "0.100.1-beta",
+  "version": "0.101.0-beta",
   "private": true,
   "license": "UNLICENSED",
   "description": "Real-time audio-reactive visual generator for tekno club nights",
@@ -28,6 +28,7 @@
     "check:beat": "node scripts/check-beat.mjs",
     "check:midiclock": "node scripts/check-midiclock.mjs",
     "check:prodjlink": "node scripts/check-prodjlink.mjs",
+    "check:stagelinq": "node scripts/check-stagelinq.mjs",
     "check:dryrun": "python3 scripts/check-dryrun.py",
     "check:gamepad": "node scripts/check-gamepad.mjs",
     "check:gif": "node scripts/check-gif.mjs",
@@ -76,6 +77,7 @@
     "check:palette-use": "node scripts/check-palette-use.mjs",
     "check:soundcheck": "node scripts/check-soundcheck.mjs",
     "check:obs": "node scripts/check-obs.mjs",
+    "check:webm": "node scripts/check-webm.mjs",
     "check:reel": "node scripts/check-reel.mjs",
     "check:layout": "node scripts/check-layout.mjs",
     "check:contrast": "node scripts/check-contrast.mjs",

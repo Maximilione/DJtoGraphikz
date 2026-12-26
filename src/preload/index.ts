@@ -167,7 +167,9 @@ const api = {
 
   // Pro DJ Link (CDJ tempo over the booth LAN) — off until the renderer asks
   setProLink: (on: boolean) => ipcRenderer.send('prolink:enable', on),
-  onProLinkBeat: (callback: (beat: { device: number; name: string; bpm: number; pitch: number; beatInBar: number; master?: boolean }) => void) => {
+  // Denon players (StagelinQ): same events as Pro DJ Link below
+  setStagelinq: (on: boolean) => ipcRenderer.send('stagelinq:enable', on),
+  onProLinkBeat: (callback: (beat: { device: number; name: string; bpm: number; beatInBar: number; master?: boolean; lateMs?: number }) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, beat: any) => callback(beat)
     ipcRenderer.on('prolink:beat', handler)
     return () => { ipcRenderer.removeListener('prolink:beat', handler) }
@@ -177,13 +179,13 @@ const api = {
     ipcRenderer.on('prolink:devices', handler)
     return () => { ipcRenderer.removeListener('prolink:devices', handler) }
   },
-  // A new track (rekordbox id) on the followed deck — once per change
-  onProLinkTrack: (callback: (track: { device: number; trackId: number; master: boolean }) => void) => {
+  // A new track (rekordbox id) on the followed deck — once per change, and once more when its title arrives
+  onProLinkTrack: (callback: (track: { device: number; trackId: number; master: boolean; title?: string; artist?: string }) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, track: any) => callback(track)
     ipcRenderer.on('prolink:track', handler)
     return () => { ipcRenderer.removeListener('prolink:track', handler) }
   },
-  // A port that would not bind: main has stopped the link
+  // A port that would not bind: main has stopped the link and says so in full
   onProLinkError: (callback: (message: string) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, message: string) => callback(message)
     ipcRenderer.on('prolink:error', handler)

@@ -4,6 +4,19 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.101.0-beta] — 2026-12-26
+
+### Added
+- Modo BPM «StagelinQ»: tempo, battuta, titolo e cambio brano dai lettori Denon (Engine OS) in rete. Spento finché non lo scegli; mai provato su un lettore vero (7fd252c)
+- Pro DJ Link: titolo e artista del brano accanto allo stato nel pannello Audio. Con un solo CDJ precedente al 3000 il titolo non arriva; mai provato su un lettore vero (3fc3938)
+- MIDI, «LED di …»: se il controller chiama ingresso e uscita con nomi diversi, l'uscita dei LED si sceglie a mano (5198213)
+
+### Fixed
+- Registrazioni e reel in WebM, sui computer che non scrivono MP4: i lettori mostrano la durata e la ricerca funziona. Un file interrotto da un crash si apre come prima, senza durata (660b4f4)
+- Un Posto caricato con un file in riproduzione, seguito dal brano demo: a fine demo si apre l'ingresso del Posto (efd2e92)
+- Shader importati che usano un pixel fisso come memoria con `texture2D`: al cambio di scala ripartono invece di leggere un valore mescolato con i vicini (229cc81)
+- Simple in finestra stretta: la nota «Audio fermo» non finisce più contro l'etichetta della preview (79ca98d)
+
 ## [0.100.1-beta] — 2026-12-26
 
 ### Fixed

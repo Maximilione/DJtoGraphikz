@@ -160,5 +160,17 @@ check('interruttore spento, chiusura e perdita del motore: si spengono solo i LE
   assert.ok(timer, 'il motore torna, i LED no')
   assert.deepEqual(wire.map(m => m.join(' ')).filter(m => m.endsWith('127')), lit)
 })
+check('uscita con un altro nome: si sceglie a mano, resta scelta, e cambiandola si spegne la vecchia', () => {
+  wall.black = true; tick(); padOut.name = 'Pad OUT'; access.onstatechange(); tick()
+  assert.deepEqual(midi.ledChoices(), [{ input: 'Pad', output: '', outputs: ['Pad OUT', 'Knob', 'Synth'] }])
+  wire.length = 0; midi.setLedOutput('Pad', 'Pad OUT')
+  assert.ok(wire.some(m => m.join(' ') === 'o1 144 36 127'), 'il LED si accende')
+  assert.ok(!wire.some(m => m[0] === 'o3'), 'niente alle altre uscite')
+  assert.equal(store['djtographikz-midi-led-out'], '{"Pad":"Pad OUT"}')
+  clock += 10; log.length = 0; say(padIn, 0x90, 36, 127); assert.deepEqual(log, [], 'l\'eco vale anche qui')
+  wire.length = 0; midi.setLedOutput('Pad', 'Synth')
+  assert.ok(wire.some(m => m.join(' ') === 'o1 144 36 0') && wire.some(m => m.join(' ') === 'o3 144 36 127'))
+  padOut.name = 'Pad'; midi.setLedOutput('Pad', ''); assert.deepEqual(midi.ledChoices(), [])
+})
 
 console.log(`\n${checks} controlli passati`)

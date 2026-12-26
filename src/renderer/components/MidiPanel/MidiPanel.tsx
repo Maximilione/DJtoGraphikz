@@ -68,6 +68,15 @@ export function MidiPanel({ engine }: MidiPanelProps) {
         <div className="u-hint" id="midi-led-hint">
           Per i pad collegati a BLACKOUT, FREEZE, Auto VJ, Tieni scena, Beat-roll e Look. Se il controller si comporta in modo strano, spegnilo.
         </div>
+        {midi.ledsOn && midi.ledChoices().map(c => (
+          <label key={c.input} className="u-row" style={{ gap: 'var(--s2)' }}>
+            <span className="label">LED di {c.input}</span>
+            <select value={c.output} onChange={e => midi.setLedOutput(c.input, e.target.value)}>
+              <option value="">Scegli l'uscita</option>
+              {[...new Set([...c.outputs, ...(c.output ? [c.output] : [])])].map(o => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </label>
+        ))}
         {learning && (
           <div className="midi-learning">
             Muovi un controllo per «{MIDI_TARGETS.find(t => t.id === learning)?.label}»…{' '}

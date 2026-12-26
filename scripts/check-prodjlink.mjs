@@ -12,6 +12,7 @@ import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
+import { connect, createServer } from 'node:net'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -26,7 +27,7 @@ async function load(entry, platform) {
   })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
-const { parseBeat, parseKeepAlive, parseStatus, buildKeepAlive, MAGIC } = await load('src/main/prodjlink-packets.ts', 'node')
+const { parseBeat, parseKeepAlive, parseStatus, buildKeepAlive, buildDbMessage, parseDbMessage, askingNumber, DB_PORT_QUERY, MAGIC } = await load('src/main/prodjlink-packets.ts', 'node')
 const { ifaceForAnnounce, refreshIface, fromAnnounced } = await load('src/main/prodjlink.ts', 'node')
 const { ProDjLinkClock } = await load('src/engine/audio/ProDjLinkClock.ts', 'neutral')
 
@@ -62,13 +63,14 @@ const KEEP_ALIVE = hex(
 )
 
 /** CDJ status, 0xd4 bytes, from deck #1: playing, master, on air, track id 0x1234. */
-function statusPacket({ device = 1, flags = 0x40 | 0x20 | 0x08, beat = 2, trackId = 0x1234 } = {}) {
+function statusPacket({ device = 1, flags = 0x40 | 0x20 | 0x08, beat = 2, trackId = 0x1234, source = 0, slot = 3, type = 1 } = {}) {
   const b = Buffer.alloc(0xd4)
   MAGIC.copy(b, 0)
   b[0x0a] = 0x0a
   b.write('CDJ-2000nexus', 0x0b, 'latin1')
   b[0x1f] = 0x01; b[0x20] = 0x03; b[0x21] = device
   b.writeUInt16BE(0xd4 - 0x24, 0x22)
+  b[0x28] = source; b[0x29] = slot; b[0x2a] = type
   b.writeUInt32BE(trackId, 0x2c)
   b[0x89] = flags
   b.writeUInt16BE(12800, 0x92)
@@ -308,15 +310,16 @@ check('un lettore sul cavo (169.254) scalza chi si annuncia dalla wifi, un numer
 
 // ---- the listener itself, on fake sockets ----
 
-const net = { sockets: {}, sent: [], ipc: {} }
+const net = { sockets: {}, sent: [], ipc: {}, connect: () => { throw new Error('nessuno doveva collegarsi') } }
 globalThis.__net = net
 const listener = await build({
   entryPoints: [join(REPO, 'src/main/prodjlink.ts')], bundle: true, format: 'esm', write: false, platform: 'node',
   plugins: [{ name: 'fake-net', setup(b) {
-    b.onResolve({ filter: /^(electron|dgram|os)$/ }, a => ({ path: a.path, namespace: 'stub' }))
+    b.onResolve({ filter: /^(electron|dgram|os|net)$/ }, a => ({ path: a.path, namespace: 'stub' }))
     b.onLoad({ filter: /.*/, namespace: 'stub' }, a => ({ contents: {
       electron: 'export const app = { on() {} }, ipcMain = { on: (n, f) => { __net.ipc[n] = f } }',
       dgram: `export const createSocket = () => { const s = { on(n, f) { s[n] = f }, bind(p) { __net.sockets[p] = s }, send() {}, close() {}, setBroadcast() {} }; return s }`,
+      net: 'export const connect = o => __net.connect(o)',
       os: `export const networkInterfaces = () => ({ all: ${JSON.stringify(ALL.map(i => ({ ...i, family: 'IPv4', internal: false })))} })`,
     }[a.path] }))
   } }],
@@ -363,5 +366,125 @@ check('un brano caricato su un lettore fermo non e\' un cambio: conta al Play, u
   status(0x60, 13)
   assert.deepEqual(got('prolink:track').map(t => t.trackId), [12, 13])
 }))
+
+// ---- title and artist: a player with a real dbserver, on localhost ----
+
+const num = (v, size = 4) => { const b = Buffer.alloc(1 + size); b[0] = { 1: 0x0f, 2: 0x10, 4: 0x11 }[size]; b.writeUIntBE(v, 1, size); return b }
+const text = t => { const s = Buffer.from(t + '\0', 'utf16le').swap16(), n = Buffer.alloc(5); n[0] = 0x26; n.writeUInt32BE(s.length / 2, 1); return Buffer.concat([n, s]) }
+/** A dbserver message as the player writes it; written here apart from the module's own builder. */
+const dbMsg = (txid, type, ...args) => Buffer.concat([
+  num(0x872349ae), num(txid), num(type, 2), num(args.length, 1),
+  hex('14 0000000c'), Buffer.from(Array.from({ length: 12 }, (_, i) => i < args.length ? (typeof args[i] === 'string' ? 2 : 6) : 0)),
+  ...args.map(a => typeof a === 'string' ? text(a) : num(a)),
+])
+const item = (kind, label) => dbMsg(2, 0x4101, 0, 0, label.length * 2 + 2, label, 2, '', kind, 0, 0, 0, 0, 0)
+
+check('i messaggi al dbserver hanno i byte dell\'analisi dysentery', () => {
+  assert.equal(DB_PORT_QUERY.toString('hex'), '0000000f' + Buffer.from('RemoteDBServer').toString('hex') + '00')
+  assert.equal(buildDbMessage(0xfffffffe, 0, 2).toString('hex'), '11872349ae11fffffffe1000000f01140000000c0600000000000000000000001100000002')
+  assert.deepEqual(buildDbMessage(1, 0x2002, 0x02010301, 99), dbMsg(1, 0x2002, 0x02010301, 99))
+})
+
+check('messaggio del dbserver: intero si legge, troncato aspetta, malformato e\' un errore', () => {
+  // the high bytes of the item type are what a CDJ-3000 adds
+  const m = item(0x01000004, 'Ünder ▲')
+  const got = parseDbMessage(Buffer.concat([m, hex('11 87')]))
+  assert.equal(got.size, m.length)
+  assert.equal(got.args[3], 'Ünder ▲\0')
+  for (let n = 0; n < m.length; n++) assert.equal(parseDbMessage(m.subarray(0, n)), null, `troncato a ${n}`)
+  assert.throws(() => parseDbMessage(hex('11 00000000 11 00000001')), 'magic')
+  assert.throws(() => parseDbMessage(hex('99')), 'tipo di campo sconosciuto')
+  const huge = Buffer.from(dbMsg(1, 0x4101, 'x')); huge.writeUInt32BE(0x7fffffff, 33)
+  assert.throws(() => parseDbMessage(huge), 'una stringa da 4 GB non si aspetta: si chiude')
+  const many = Buffer.from(dbMsg(1, 0x4000)); many[14] = 200
+  assert.throws(() => parseDbMessage(many), '200 argomenti')
+})
+
+check('con che numero si chiede: 1-4, presente, diverso dal lettore, non collegato a lui', () => {
+  const old = device => ({ device, name: 'CDJ-2000nexus', ip: '' })
+  assert.equal(askingNumber(old(1), [{ device: 1, source: 1 }]), 0, 'un solo CDJ: nessun numero')
+  assert.equal(askingNumber(old(1), [{ device: 1, source: 1 }, { device: 2, source: 1 }, { device: 3, source: 3 }]), 3)
+  assert.equal(askingNumber(old(1), [{ device: 5, source: 5 }]), 0)
+  assert.equal(askingNumber({ device: 1, name: 'CDJ-3000', ip: '' }, []), 1, 'il CDJ-3000 risponde anche da solo')
+})
+
+const TRACK = [dbMsg(2, 0x4001, 1, 0), item(4, 'Acid Rain'), item(7, 'Tizio\nCaio'), item(2, 'Album'), dbMsg(2, 0x4201)]
+/** `answer(type, socket)`: what the player does with each request. Collects them in `asked`. */
+async function player(answer, run) {
+  const asked = [], live = new Set()
+  const server = onData => new Promise(res => {
+    const s = createServer(c => { live.add(c); c.on('close', () => live.delete(c)); c.on('error', () => {}); onData(c) })
+    s.listen(0, '127.0.0.1', () => res(s))
+  })
+  const db = await server(c => {
+    let buf = Buffer.alloc(0), greeted = false
+    c.on('data', d => {
+      buf = Buffer.concat([buf, d])
+      if (!greeted && buf.length >= 5) { greeted = true; c.write(buf.subarray(0, 5)); buf = buf.subarray(5) }
+      for (let m; greeted && (m = parseDbMessage(buf)); buf = buf.subarray(m.size)) { asked.push(m); answer(m.type, c) }
+    })
+  })
+  const query = await server(c => c.once('data', d => {
+    assert.deepEqual(d, DB_PORT_QUERY)
+    const p = Buffer.alloc(2); p.writeUInt16BE(db.address().port); c.write(p.subarray(0, 1)); setTimeout(() => c.write(p.subarray(1)), 5)
+  }))
+  net.connect = o => connect({ ...o, host: '127.0.0.1', port: o.port === 12523 ? query.address().port : o.port })
+  const log = console.log; console.log = () => {}
+  net.sent.length = 0
+  net.ipc['prolink:enable'](null, true)
+  const A = '169.254.20.11', B = '169.254.20.12', hear = (p, pkt, from) => net.sockets[p].message(pkt, { address: from })
+  const until = async (ok, what) => { for (let i = 0; !ok(); i++) { assert.ok(i < 400, `mai arrivato: ${what}`); await new Promise(r => setTimeout(r, 10)) } }
+  try {
+    hear(50000, hello(1, A), A); hear(50000, hello(2, B), B)
+    hear(50002, statusPacket({ device: 2, flags: 0, source: 2 }), B)
+    await run({ asked, live, until, play: trackId => hear(50002, statusPacket({ trackId, source: 1 }), A), beat: () => hear(50001, beatPacket({ device: 1 }), A) })
+  } finally {
+    net.ipc['prolink:enable'](null, false)
+    await until(() => live.size === 0, 'chiusura dei collegamenti allo spegnimento')
+    console.log = log; db.close(); query.close()
+  }
+}
+const good = (type, c) => {
+  if (type === 0) c.write(dbMsg(0xfffffffe, 0x4000, 0, 1))
+  if (type === 0x2002) c.write(dbMsg(1, 0x4000, 0x2002, 3))
+  // split where it hurts: mid message, several messages per read
+  if (type === 0x3000) { const all = Buffer.concat(TRACK); c.write(all.subarray(0, 70)); setTimeout(() => c.write(all.subarray(70)), 10) }
+}
+const checkAsync = async (name, fn) => { await fn(); checks++; console.log('  ok', name) }
+
+await checkAsync('titolo e artista arrivano dal dbserver, chiesti una volta col numero dell\'altro lettore', () => player(good, async p => {
+  p.play(77)
+  assert.deepEqual(got('prolink:track'), [{ device: 1, trackId: 77, master: true }], 'il cambio brano non aspetta il titolo')
+  await p.until(() => got('prolink:track').length === 2, 'titolo')
+  assert.deepEqual(got('prolink:track')[1], { device: 1, trackId: 77, master: true, title: 'Acid Rain', artist: 'Tizio Caio' })
+  await p.until(() => p.asked.length === 4, 'saluto finale')
+  assert.deepEqual(p.asked.map(m => [m.type, m.args]), [
+    [0, [2]], [0x2002, [0x02010301, 77]], [0x3000, [0x02010301, 0, 3, 0, 3, 0]], [0x0100, []]])
+  p.play(77)
+  assert.equal(got('prolink:track').length, 2)
+}))
+
+for (const [name, answer] of [
+  ['brano sconosciuto al lettore', (t, c) => t === 0 ? good(t, c) : c.write(dbMsg(1, 0x4000, 0x2002, 0xffffffff))],
+  ['risposta che non e\' del protocollo', (t, c) => c.write('HTTP/1.1 400 Bad Request\r\n\r\n')],
+  ['collegamento caduto a meta\' titolo', (t, c) => t === 0x3000 ? c.end(Buffer.concat(TRACK).subarray(0, 90)) : good(t, c)],
+  ['lettore muto', () => {}],
+]) await checkAsync(`${name}: niente titolo, i battiti continuano, allo spegnimento non resta un socket`, () => player(answer, async p => {
+  p.play(5)
+  await p.until(() => p.asked.length > 0, 'domanda')
+  await new Promise(r => setTimeout(r, 50))
+  p.beat()
+  assert.equal(got('prolink:beat').length, 1)
+  assert.deepEqual(got('prolink:track'), [{ device: 1, trackId: 5, master: true }])
+}))
+
+await checkAsync('caduto il collegamento, il titolo si richiede al keep-alive dopo', () => {
+  let falls = 1
+  return player((t, c) => t === 0x2002 && falls-- > 0 ? c.destroy() : good(t, c), async p => {
+    p.play(6)
+    await p.until(() => got('prolink:track').length === 2, 'titolo al secondo tentativo')
+    assert.equal(got('prolink:track')[1].title, 'Acid Rain')
+  })
+})
 
 console.log(`\n${checks} controlli passati`)

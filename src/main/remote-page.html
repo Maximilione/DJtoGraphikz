@@ -1325,8 +1325,8 @@ function renderExt(x, e, bpm){
     $('bpm').style.color = lostAudio ? 'var(--danger)' : ''
     setText($('bpmlbl'), lostAudio ? 'AUDIO' : 'TAP')
     const ext = $('bpmext')
-    ext.hidden = !(x.bpmMode === 'midi' || x.bpmMode === 'prodjlink')
-    if (!ext.hidden) setText(ext, (x.bpmMode === 'midi' ? 'Tempo da MIDI clock' : 'Tempo da Pro DJ Link') + ': TAP e ±1 lo sostituiscono, si riattiva solo dal desktop')
+    ext.hidden = !(x.bpmMode === 'midi' || x.bpmMode === 'prodjlink' || x.bpmMode === 'stagelinq')
+    if (!ext.hidden) setText(ext, (x.bpmMode === 'midi' ? 'Tempo da MIDI clock' : x.bpmMode === 'stagelinq' ? 'Tempo da StagelinQ' : 'Tempo da Pro DJ Link') + ': TAP e ±1 lo sostituiscono, si riattiva solo dal desktop')
   }
   const c = e.cycle
   if (c) {

@@ -583,8 +583,23 @@ interface PassChain {
   fixedPixels: boolean
 }
 
-// shortcut: a pass that reads its fixed texel through texture2D is not recognised, declare it in the source if one turns up
-const readsFixedPixel = (frag: string) => /\btexelFetch\w*\s*\(|\bIMG_PIXEL\s*\(/.test(frag.replace(/^#define IMG_PIXEL\(.*$/m, ''))
+/** An address of numbers and sizes only: the same texel for every pixel. */
+const FIXED_ADDRESS = /^(?:\bvec2\b|\bfloat\b|\b(?:\w*Resolution|\w*Size|RENDERSIZE)\b(?:\[\d\])?(?:\.[xyz]+)?|[\d.+\-*/\s(),])+$/
+/** Reads a buffer (not one of our `uSpectrum`-like tables) at a fixed address, through a sampling function */
+function samplesFixedPixel(frag: string): boolean {
+  for (const m of frag.matchAll(/\b(?:texture(?:2D)?|IMG_NORM_PIXEL)\s*\(\s*(?!u[A-Z])\w+\s*,/g)) {
+    const from = m.index + m[0].length
+    let to = from
+    for (let open = 1; to < frag.length; to++) {
+      if (frag[to] === '(') open++
+      else if (frag[to] === ')' && --open === 0) break
+    }
+    if (FIXED_ADDRESS.test(frag.slice(from, to))) return true
+  }
+  return false
+}
+// shortcut: an address kept in a variable or a macro is not recognised, write it inside the call if one turns up
+const readsFixedPixel = (frag: string) => /\btexelFetch\w*\s*\(|\bIMG_PIXEL\s*\(/.test(frag.replace(/^#define IMG_PIXEL\(.*$/m, '')) || samplesFixedPixel(frag)
 
 interface SimBuffer { read: THREE.WebGLRenderTarget; write: THREE.WebGLRenderTarget; scale: number; rows: number; cols: number }
 
@@ -1169,9 +1184,9 @@ export class Engine {
   /** A playlist starts: a pause or a change from before it must not turn its first page. */
   resetTrackChange(): void { this.trackChange.reset() }
   notePhase(phase: Phase): void { this.phase = phase }
-  /** A Pro DJ Link status named this rekordbox id on the followed deck. */
+  /** The player on the network named this track (rekordbox id, or StagelinQ's own) on the followed deck. */
   noteProLinkTrack(trackId: number): void {
-    const ev = this.trackChange.feedProLink(trackId, performance.now())
+    const ev = this.trackChange.feedProLink(trackId, performance.now(), this.audioAnalyzer.getBpmMode() === 'stagelinq' ? 'StagelinQ' : undefined)
     if (ev) this.emitTrackChange(ev)
   }
   private emitTrackChange(ev: TrackChangeEvent): void {

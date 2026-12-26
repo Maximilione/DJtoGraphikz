@@ -115,6 +115,7 @@ export const MIDI_TARGETS: MidiTarget[] = [
 
 const STORAGE_KEY = 'djtographikz-midi'
 const LED_KEY = 'djtographikz-midi-led'
+const LED_OUT_KEY = 'djtographikz-midi-led-out'
 const LED_EVERY_MS = 100
 /** A controller that sends back what it receives does it within this */
 const ECHO_MS = 50
@@ -224,6 +225,34 @@ class MidiEngine {
   private ledOnAt = new Map<string, number>()
   private ledWarned = false
 
+  /** input name -> name of the output its LEDs are on, for a controller that calls them differently */
+  private ledOut = readJson<Record<string, string> | null>(LED_OUT_KEY, null) ?? {}
+
+  private outputPorts() {
+    return [...this.access?.outputs.values() ?? []].filter(o => o.state === 'connected').map(o => ({ id: o.id, name: deviceName(o.name ?? ''), out: o }))
+  }
+
+  /** The controllers here whose LEDs have no output of the same name, or one picked by hand. */
+  ledChoices(): { input: string; output: string; outputs: string[] }[] {
+    const outputs = [...new Set(this.outputPorts().map(o => o.name))]
+    return [...new Set(this.deviceNames.map(deviceName))]
+      .filter(n => outputs.length && (n in this.ledOut || !outputs.includes(n)))
+      .map(input => ({ input, output: this.ledOut[input] ?? '', outputs }))
+  }
+
+  /** `output` empty: back to the one of the same name */
+  setLedOutput(input: string, output: string) {
+    const on = this.ledsOn
+    this.ledsOn = false
+    this.armLeds()   // off on the old output first: nobody would do it later
+    const { [input]: _, ...rest } = this.ledOut
+    this.ledOut = output ? { ...rest, [input]: output } : rest
+    writeJson(LED_OUT_KEY, this.ledOut)
+    this.ledsOn = on
+    this.armLeds()
+    this.notify()
+  }
+
   setLeds(on: boolean) {
     this.ledsOn = on
     writeJson(LED_KEY, on)
@@ -247,11 +276,11 @@ class MidiEngine {
       autovj: false, vjhold: false, ...this.vj?.(),
       looks: Object.keys(this.bindings).some(id => id.startsWith('look:')) ? loadLooks() : [],
     }
-    // shortcut: an output is matched to its input by name; a controller that names them differently stays dark. Let the user pick the output if that shows up.
-    const outputs = [...this.access.outputs.values()].filter(o => o.state === 'connected')
-      .map(o => ({ id: o.id, name: deviceName(o.name ?? ''), out: o }))
-    const names = this.deviceNames.map(deviceName)
-    const { msgs, sent } = ledMessages(this.bindings, state, outputs.filter(o => names.includes(o.name)), this.ledSent)
+    const outputs = this.outputPorts()
+    // an output goes by the name of its input, the one bindings hold
+    const names = [...new Set(this.deviceNames.map(deviceName))]
+    const ports = outputs.flatMap(o => names.filter(n => (this.ledOut[n] ?? n) === o.name).map(name => ({ id: o.id, name })))
+    const { msgs, sent } = ledMessages(this.bindings, state, ports, this.ledSent)
     this.ledSent = sent
     for (const { port, kind, ch, num, on } of msgs) {
       if (on) this.ledOnAt.set(reverseKey({ kind, ch, num, port: port.name }), performance.now())
