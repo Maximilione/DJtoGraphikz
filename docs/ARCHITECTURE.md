@@ -188,7 +188,8 @@ While the value stands still `rotspeedClock` grows exactly like
 - An effect's own `speed` is the slope of `uTime` and does not reach the
   shader, unless its def carries `clock`: then the shader gets plain `speed`
   and `speedClock` (`'beat'`: beats times speed; `'time'`: `uTime` from the
-  effect's start).
+  effect's start). An imported shader's `speed` input stays at its DEFAULT and
+  `uTime` runs at value / DEFAULT, so `TIME * speed` goes at the slider's value.
 
 ### `uSpectrum`
 

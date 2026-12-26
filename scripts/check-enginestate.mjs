@@ -377,6 +377,20 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.applyPreset(look({ customShader: zoomA, customParams: def1('zoom', 0, 10, 2), effectParams: { __custom__: { zoom: { value: 7, source: 'none', depth: 0.5 } } } }))
     ok(uni(eng, 'zoom') === 7, 'un look perde i valori del suo shader: ' + uni(eng, 'zoom'))
 
+    // --- an ISF input called speed: TIME * speed runs at the slider's value, whatever the default
+    for (const [dflt, value] of [[5, 5], [0.2, 0.2], [5, 2], [0, 3], [1, 2]]) {
+      eng.setCustomShader(gls('speed', '/* ' + dflt + ' */ '), def1('speed', 0, 10, dflt), [], true)
+      eng.setParamValue('speed', value)
+      run(0.1, () => eng.renderFrame())   // the first frame catches up with the time since the last one
+      const t0 = eng.effectTime
+      run(1, () => eng.renderFrame())
+      const rate = (eng.effectTime - t0) * uni(eng, 'speed')
+      ok(Math.abs(rate - value) < 0.05 * value, 'speed con default ' + dflt + ' e cursore ' + value + ': TIME*speed avanza di ' + rate + ' al secondo')
+    }
+    eng.setCustomShader(gls('reactivity'), def1('reactivity', 0, 1, 0.25), [], true)
+    eng.setParamValue('reactivity', 0.75)
+    ok(uni(eng, 'reactivity') === 0.75, 'l\\'ingresso reactivity non arriva allo shader: ' + uni(eng, 'reactivity'))
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0

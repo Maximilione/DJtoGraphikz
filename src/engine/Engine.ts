@@ -3939,7 +3939,8 @@ export class Engine {
     let speed = 1
     this.audioScale = 1
     for (const def of this.getParamDefs()) {
-      if (def.key === 'speed') speed = this.effParamValue(def)
+      // a custom shader multiplies TIME by its own `speed` uniform, which stays at the default (applyParams)
+      if (def.key === 'speed') speed = this.effParamValue(def) / (this.usingCustom && !def.clock && def.default ? def.default : 1)
       else if (def.key === 'reactivity') this.audioScale = this.effParamValue(def)
     }
     this.applyParams(this.mainMaterial)
@@ -4244,14 +4245,13 @@ export class Engine {
   /** Push the active effect's param values onto one of its pass materials */
   private applyParams(mat: THREE.ShaderMaterial) {
     for (const def of this.getParamDefs()) {
-      if (def.key === 'reactivity') continue
       // An effect's own speed is the slope of uTime; its shader gets the value
       // only when the def declares a clock. A shader that declares `speed`
       // without one would multiply its clocks by it: fed live it would square
-      // the slider and jump on every move, so it keeps seeing the default.
-      if (def.key === 'speed' && !def.clock) continue
+      // the slider and jump on every move, so it keeps seeing the default
+      // (1 for a default of 0, which would hold the shader still for good).
       const u = mat.uniforms[def.key]
-      if (u) u.value = this.effParamValue(def)
+      if (u) u.value = def.key === 'speed' && !def.clock ? def.default || 1 : this.effParamValue(def)
     }
   }
 
