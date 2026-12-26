@@ -192,6 +192,29 @@ export function pickDisplay(
 }
 
 /**
+ * Which outputs go to the screen the list asks for, all in one move.
+ *
+ * Decided together because a screen is free also when the output on it is
+ * leaving: one at a time, two swapped walls each waited for the other for good.
+ * An output whose window was moved by hand (`draggedFrom`: the screen the list
+ * still says) stays where it is until another screen is chosen for it.
+ */
+export function movesTogether(
+  displays: DisplayInfo[],
+  list: { id: number; displayId: number | null; wanted: number | null; draggedFrom?: number | null }[],
+): Map<number, number> {
+  let moving = list.filter(o => o.wanted !== null && o.wanted !== o.displayId && o.wanted !== o.draggedFrom &&
+    displays.some(d => d.id === o.wanted))
+  // who stays put blocks whoever wants its screen, who then stays put too
+  for (let before = -1; before !== moving.length;) {
+    before = moving.length
+    moving = moving.filter((o, i) => !list.some(x => x.displayId === o.wanted && !moving.includes(x)) &&
+      !moving.slice(0, i).some(x => x.wanted === o.wanted))
+  }
+  return new Map(moving.map(o => [o.id, o.wanted!]))
+}
+
+/**
  * Whether the projector should take the screen `added` that was just plugged
  * in: same cable, another port or adapter, and the id is a new one.
  *

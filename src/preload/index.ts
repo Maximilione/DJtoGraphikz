@@ -193,7 +193,8 @@ const api = {
   toggleOutputFullscreen: (id?: number) => ipcRenderer.send('output:toggle-fullscreen', id),
 
   // Multi-output: the renderer owns the list, main makes the windows match it
-  setOutputs: (list: unknown[]) => ipcRenderer.send('outputs:set', list),
+  // (`removed`: position of the output just taken off the list)
+  setOutputs: (list: unknown[], removed?: number) => ipcRenderer.send('outputs:set', list, removed),
   /** Output window only: which rectangle of the show this wall presents */
   onOutputSlice: (callback: (cfg: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, cfg: unknown) => callback(cfg)

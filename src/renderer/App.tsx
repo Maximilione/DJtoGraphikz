@@ -2103,7 +2103,7 @@ export function App() {
                     // fullscreen flips have no dedicated event — re-read after the switch
                     setTimeout(refreshOutputInfo, 400)
                   }}
-                  title="Fullscreen della finestra di output">
+                  title="Fullscreen della finestra di output. Se copre la console, Esc la riporta in finestra">
                   <IconFullscreen /> Fullscreen output
                 </button>
               </div>
