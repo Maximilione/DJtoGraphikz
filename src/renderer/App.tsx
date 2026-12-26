@@ -1692,6 +1692,8 @@ export function App() {
       pushToast(`Console ripartita dopo un errore. Ripresi: ${back.join(', ')}`, 'resume', undefined, 'err')
       window.api?.logToFile?.('resume', `[Resume] ripresi: ${back.join(', ')}`)
     }
+    // main keeps the last status across a reload: with nothing resumed the phone would go on showing the Auto VJ on
+    try { window.api?.sendRemoteVj({ enabled: vjRef.current.isEnabled(), genre: vjRef.current.getGenre() }) } catch (_) {}
     const upSince = performance.now()
     let black = engine.isBlackout()
     const id = setInterval(() => {

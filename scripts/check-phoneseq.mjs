@@ -10,7 +10,7 @@
  *   node scripts/check-phoneseq.mjs
  */
 import { execFileSync } from 'child_process'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -127,6 +127,11 @@ check('ripresa: il record si legge una volta sola', () => {
   globalThis.sessionStorage = { getItem() { throw new Error('SecurityError') }, setItem() { throw new Error('SecurityError') } }
   assert.equal(takeResume(), null); saveResume({ vj: null, seq: null, blackout: true })
   delete globalThis.sessionStorage
+})
+check('ripartenza: lo stato dell\'Auto VJ va al telefono anche senza ripresa', () => {
+  const app = readFileSync(join(REPO, 'src/renderer/App.tsx'), 'utf8')
+  const effect = app.slice(app.indexOf('const r = parseResume('), app.indexOf('const upSince ='))
+  assert.match(effect, /\n    }\n(    \/\/.*\n)*    try \{ window\.api\?\.sendRemoteVj\(/)
 })
 
 rmSync(out, { recursive: true, force: true })
