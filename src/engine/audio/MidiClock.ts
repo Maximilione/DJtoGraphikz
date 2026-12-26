@@ -74,6 +74,9 @@ export class MidiClock {
   private positioned = false
   /** Between Stop and the next Start/Continue: ticks still come, but the song is not moving. */
   private stopped = false
+  /** Where the song stands while stopped (`ticks` and `positioned` at Stop, or from the pointer since): Continue resumes here. */
+  private songTicks = 0
+  private songPositioned = false
 
   /**
    * One MIDI status byte. `data1`/`data2` only matter for the song-position
@@ -130,6 +133,12 @@ export class MidiClock {
         break
 
       case MIDI_CONTINUE:
+        if (this.stopped) {
+          // the ticks heard meanwhile only told the tempo
+          this.ticks = this.songTicks
+          this.positioned = this.songPositioned
+          this.pendingBeat = false
+        }
         this.stopped = false
         this.transportRunning = true
         this.everStarted = true
@@ -139,6 +148,10 @@ export class MidiClock {
 
       case MIDI_STOP:
         this.transportRunning = false
+        if (!this.stopped) {
+          this.songTicks = this.ticks
+          this.songPositioned = this.positioned
+        }
         this.stopped = true
         // a beat crossed just before Stop must not fire on Continue
         this.pendingBeat = false
@@ -149,6 +162,8 @@ export class MidiClock {
         const sixteenths = (data2 << 7) | data1
         this.ticks = sixteenths * TICKS_PER_SIXTEENTH
         this.positioned = true
+        this.songTicks = this.ticks
+        this.songPositioned = true
         this.lastTickAt = 0
         break
       }
@@ -167,6 +182,8 @@ export class MidiClock {
     this.pendingBeat = false
     this.positioned = false
     this.stopped = false
+    this.songTicks = 0
+    this.songPositioned = false
   }
 
   /** Has this clock ever seen a tick? Used to offer the mode, not to trust it. */
