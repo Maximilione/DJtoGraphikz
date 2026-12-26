@@ -1,13 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { LIBRARY_EVENT } from '../shared/mediaFormats'
+
+// here, where all the callers pass (panels, playlists, parameters): whoever lists the library reads it again
+const changed = <T>(p: Promise<T>): Promise<T> => p.finally(() => window.dispatchEvent(new Event(LIBRARY_EVENT)))
 
 const api = {
   // Media library (persistent under ~/.djtographikz/assets)
   librarySave: (name: string, dataUrl: string): Promise<{ name: string; path: string }> =>
-    ipcRenderer.invoke('library:save', name, dataUrl),
+    changed(ipcRenderer.invoke('library:save', name, dataUrl)),
   librarySaveCopy: (name: string, sourcePath: string): Promise<{ name: string; path: string }> =>
-    ipcRenderer.invoke('library:save-copy', name, sourcePath),
+    changed(ipcRenderer.invoke('library:save-copy', name, sourcePath)),
   libraryList: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('library:list'),
-  libraryDelete: (name: string): Promise<void> => ipcRenderer.invoke('library:delete', name),
+  libraryDelete: (name: string): Promise<void> => changed(ipcRenderer.invoke('library:delete', name)),
 
   // Plugin dichiarativi (~/.djtographikz/plugins)
   listPlugins: (): Promise<import('../shared/plugins').LoadedPlugin[]> => ipcRenderer.invoke('plugins:list'),
@@ -25,6 +29,8 @@ const api = {
   // Asset operations
   importAssets: (): Promise<{ items: { name: string; ext: string; data: string }[]; skipped: string[] }> => ipcRenderer.invoke('asset:import'),
   pickSequence: (): Promise<{ name: string; dir: string; paths: string[]; note?: string } | null> => ipcRenderer.invoke('asset:pick-sequence'),
+  /** The frames of every saved deck clip: main deletes the converted sequences nobody has used for 90 days */
+  sweepSequences: (used: string[]): Promise<void> => ipcRenderer.invoke('asset:sweep-sequences', used),
   pickVideos: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-video'),
   pickModels: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-model'),
   pickImages: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-image'),
@@ -45,10 +51,19 @@ const api = {
     return () => { ipcRenderer.removeListener('download:done', handler) }
   },
 
-  // WebM recording, written to Download as it grows
+  // Recording, written to Download as it grows
   recOpen: (name: string): Promise<number> => ipcRenderer.invoke('rec:open', name),
   recChunk: (id: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('rec:chunk', id, data),
+  /** Free bytes on the disk that holds Download */
+  getRecFree: (): Promise<number> => ipcRenderer.invoke('rec:free'),
   recClose: (id: number): Promise<void> => ipcRenderer.invoke('rec:close', id),
+
+  /**
+   * A copy of the whole preparation (src/renderer/backup.ts), written by main:
+   * 'manual' in Download, 'before' a restore and 'daily' in ~/.djtographikz/backup.
+   * Returns the path once it is on disk, rejects otherwise.
+   */
+  saveBackup: (kind: 'manual' | 'before' | 'daily', text: string): Promise<string> => ipcRenderer.invoke('backup:save', kind, text),
 
   /** localStorage to disk now, instead of when Chromium gets round to it */
   flushStorage: () => ipcRenderer.send('storage:flush'),
@@ -72,6 +87,9 @@ const api = {
    * returns its path; null if it could not be written.
    */
   saveDiagnostics: (): Promise<string | null> => ipcRenderer.invoke('log:bundle'),
+  getAppInfo: (): Promise<{ version: string; platform: string; arch: string }> => ipcRenderer.invoke('app:info'),
+  /** THIRD_PARTY_LICENSES.txt in the system's reader; false if it could not be opened */
+  openLicenses: (): Promise<boolean> => ipcRenderer.invoke('app:open-licenses'),
   notifyOutputPainted: () => ipcRenderer.send('output:painted'),
   /**
    * Release gate: the effect it wants verified, or ''. Read straight from the
@@ -94,6 +112,8 @@ const api = {
   selfTestSlice: process.env.DJG_SELFTEST_SLICE || '',
   /** Release sweep: walk every effect/post/chain and probe the projector after each (scripts/check-sweep.py) */
   selfTestSweep: process.env.DJG_SELFTEST_SWEEP || '',
+  /** Any gate at all, also with none of the options above */
+  selfTestOn: process.env.DJG_SELFTEST ? '1' : '',
   onSelfTestShot: (cb: () => void) => { ipcRenderer.on('selftest:shot', cb); return () => ipcRenderer.removeListener('selftest:shot', cb) },
   sendSelfTestData: (buf: ArrayBuffer) => ipcRenderer.send('selftest:data', buf),
 
@@ -171,7 +191,7 @@ const api = {
   },
 
   // Output window status (U1.3)
-  getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] }> =>
+  getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; anyFullscreen?: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] }> =>
     ipcRenderer.invoke('output:info'),
   reopenOutput: () => ipcRenderer.send('output:reopen'),
   onOutputChanged: (callback: () => void) => {
@@ -207,6 +227,14 @@ const api = {
     ipcRenderer.on('output:set-resolution', handler)
     return () => ipcRenderer.removeListener('output:set-resolution', handler)
   },
+  /** Test card on every output window; main keeps it only while the console lives */
+  setTestCard: (on: boolean) => ipcRenderer.send('outputs:test-card', on),
+  /** Output window only: its number, null = back to the show */
+  onOutputTestCard: (callback: (n: number | null) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, n: number | null) => callback(n)
+    ipcRenderer.on('output:test-card', handler)
+    return () => ipcRenderer.removeListener('output:test-card', handler)
+  },
   onOutputDisplayHz: (callback: (hz: number) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, hz: number) => callback(hz)
     ipcRenderer.on('output:display-hz', handler)
@@ -230,7 +258,7 @@ const api = {
   },
 
   // Overlay sync (control → output)
-  sendOverlayAdd: (data: { id: string; name: string; dataUrl: string; opacity: number; scale: number; offsetX: number; offsetY: number; visible: boolean; gifSync: string; displace: number; source?: unknown }) =>
+  sendOverlayAdd: (data: { id: string; name: string; dataUrl: string; opacity: number; scale: number; offsetX: number; offsetY: number; visible: boolean; gifSync: string; displace: number; blend?: string; clean?: boolean; overBlack?: boolean; fade?: number; source?: unknown }) =>
     ipcRenderer.send('overlay:add', data),
   sendOverlayRemove: (id: string) => ipcRenderer.send('overlay:remove', id),
   sendOverlayUpdate: (id: string, updates: Record<string, unknown>) => ipcRenderer.send('overlay:update', id, updates),

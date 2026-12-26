@@ -19,7 +19,7 @@ import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync, truncateSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync, truncateSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
@@ -45,10 +45,11 @@ process.env.HOME = process.env.USERPROFILE = HOME
 process.env.TMPDIR = process.env.TMP = process.env.TEMP = SYSTMP
 const ipc = {}
 let picked = []
+const appEvents = {}
 const DL = join(TMP, 'download')
 mkdirSync(DL)
 globalThis.__electron = {
-  app: { getPath: () => DL, getVersion: () => '1.0.0', isPackaged: true },
+  app: { on: (ev, fn) => { appEvents[ev] = fn }, getPath: () => DL, getVersion: () => '1.0.0', isPackaged: true },
   net: {},
   ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: picked }) },
@@ -76,9 +77,10 @@ const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
 const { setupIpcHandlers, unzipEntries, saveToLibrary, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
+const { sweepSequences } = await load('src/main/seqSweep.ts')
 const { isNewer, setupUpdateCheck } = await load('src/main/update-check.ts')
 const { setupRecording } = await load('src/main/recording.ts')
-const { growingFile, saveBlob, stampedName } = await load('src/renderer/download.ts')
+const { growingFile, saveBlob, stampedName, QUEUE_MAX } = await load('src/renderer/download.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
 const { parseModel, MESH_MAX_VERTS } = await load('src/engine/meshModel.ts')
@@ -556,6 +558,70 @@ await check('sequenze: una seconda richiesta mentre la prima lavora non ne avvia
   assert.equal((await ipc['asset:pick-sequence']()).paths.length, 2, 'finita la prima si riparte')
 })
 
+await check('sequenze convertite: si cancella solo ciò che nessuno usa da 90 giorni', async () => {
+  const DAY = 24 * 3600_000, T = Date.UTC(2026, 11, 26)
+  const root = join(TMP, 'pulizia'), dir = join(root, 'sequences'), copies = join(root, 'backup'), away = join(root, 'altrove')
+  const daysOld = (p, d, now = T) => utimesSync(p, (now - d * DAY) / 1000, (now - d * DAY) / 1000)
+  const add = (name, d, now) => { const p = join(dir, name); mkdirSync(p); writeFileSync(join(p, 'f1.png'), ''); daysOld(p, d, now); return p }
+  const age = (p, now = T) => Math.round((now - statSync(p).mtimeMs) / DAY)
+  const copy = (f, text) => { mkdirSync(copies, { recursive: true }); writeFileSync(join(copies, f), text) }
+  mkdirSync(dir, { recursive: true }); mkdirSync(away); daysOld(away, 200)
+
+  // first round: the date is still the one of the conversion
+  const first = add('seq-prima1', 200)
+  const link = join(dir, 'seq-linkA1'); symlinkSync(away, link)
+  assert.equal(await sweepSequences(dir, [], copies, T), 0)
+  assert.equal(age(first), 0, 'mai usata finora: conta da oggi')
+  assert.equal(age(away), 200, 'il collegamento non si segue')
+  assert.equal(await sweepSequences(dir, [], copies, T + 89 * DAY), 0)
+  assert.equal(await sweepSequences(dir, [], copies, T + 91 * DAY), 1, 'nessuna copia ancora fatta: si pulisce lo stesso')
+  assert.ok(!existsSync(first))
+
+  const used = add('seq-usata1', 200), inCopy = add('seq-copia1', 200), recent = add('seq-nuova1', 10), gone = add('seq-perso1', 200)
+  const others = [add('mie-foto', 200), add('seq-a-mano', 200)]
+  writeFileSync(join(dir, 'seq-fileA1'), ''); daysOld(join(dir, 'seq-fileA1'), 200)
+  // a path as localStorage holds it: JSON inside JSON, here with the separators of Windows
+  const settings = JSON.stringify({ videoDeck: { clips: [{ frames: ['C:\\u\\sequences\\seq-copia1\\f1.png'] }] } })
+  const text = JSON.stringify({ format: 'djtographikz-backup', version: 1, data: { 'djtographikz-settings': settings } })
+  const all = [used, inCopy, recent, gone, ...others, link, join(dir, 'seq-fileA1')]
+  const intact = why => { for (const p of all) assert.ok(existsSync(p), `${why}: ${p}`) }
+
+  for (const bad of [undefined, null, 'x', {}, [7], [join(used, 'f1.png'), null]]) assert.equal(await sweepSequences(dir, bad, copies, T), 0)
+  intact('elenco non valido')
+  copy('2026-12-26.json', text)
+  copy('prima-del-ripristino-2026-12-01-120000.json', text.slice(20))
+  await assert.rejects(sweepSequences(dir, [], copies, T), /illeggibile/)
+  rmSync(join(copies, 'prima-del-ripristino-2026-12-01-120000.json'))
+  mkdirSync(join(copies, '2026-12-25.json'))
+  await assert.rejects(sweepSequences(dir, [], copies, T), { code: 'EISDIR' })
+  rmSync(join(copies, '2026-12-25.json'), { recursive: true })
+  intact('copia illeggibile')
+
+  const paths = [join(used, 'f1.png'), join(dir, '..', 'altrove', 'x.png'), `${dir}/seq-perso1/../../altrove/x.png`, '']
+  assert.equal(await sweepSequences(dir, paths, copies, T), 1)
+  assert.ok(!existsSync(gone))
+  all.splice(all.indexOf(gone), 1)
+  intact('pulizia')
+  assert.deepEqual([age(used), age(recent), age(away)], [0, 10, 200], 'si rinnova solo la data di quella usata')
+
+  // no marker, no deletion: here it can neither be read nor written
+  rmSync(join(dir, '.pulizia-v1'))
+  symlinkSync(join(root, 'manca', 'x'), join(dir, '.pulizia-v1'))
+  for (let i = 0; i < 2; i++) await assert.rejects(sweepSequences(dir, [], copies, T + i * 200 * DAY), { code: 'ENOENT' })
+  intact('marcatore non scrivibile')
+
+  // the door the window uses, on the folders of the app
+  const real = join(HOME, '.djtographikz', 'sequences')
+  mkdirSync(real, { recursive: true })
+  await ipc['asset:sweep-sequences'](null, [])
+  const stale = join(real, 'seq-scade1')
+  mkdirSync(stale); utimesSync(stale, 1, 1)
+  await ipc['asset:sweep-sequences'](null, 'x')
+  assert.ok(existsSync(stale))
+  await ipc['asset:sweep-sequences'](null, [])
+  assert.ok(!existsSync(stale))
+})
+
 await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo stesso zip', async () => {
   const isf = join(HOME, '.djtographikz', 'isf')
   mkdirSync(isf, { recursive: true })
@@ -655,9 +721,11 @@ await check('registrazione: su disco mentre si registra, in ordine; pagina chius
   const until = async cond => { for (let i = 0; i < 200 && !cond(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(cond()) }
   let errors = 0
   const onError = () => { errors++ }
+  let behind = 0
+  const onBehind = () => { behind++ }
 
   const a = join(DL, 'djtographikz-2026-10-01T22-15-30-123.webm')
-  const rec = growingFile('djtographikz-2026-10-01T22-15-30-123.webm', onError)
+  const rec = growingFile('djtographikz-2026-10-01T22-15-30-123.webm', onError, onBehind)
   rec.write(slow('uno ', 40)); rec.write(slow('due ', 0))
   await until(() => existsSync(a) && readFileSync(a, 'utf8') === 'uno due ')   // before any stop
   rec.write(slow('tre', 20))
@@ -665,11 +733,29 @@ await check('registrazione: su disco mentre si registra, in ordine; pagina chius
   assert.equal(readFileSync(a, 'utf8'), 'uno due tre')
   assert.equal(errors, 0)
 
-  assert.equal(await growingFile(stampedName('webm'), onError).close(), true, 'il nome che usa l\'app passa')
+  for (const ext of ['webm', 'mp4']) assert.equal(await growingFile(stampedName(ext), onError, onBehind).close(), true, 'il nome che usa l\'app passa')
+  assert.ok(await ipc['rec:free']() > 0, 'spazio libero dove sta Download')
+
+  // a disk that does not keep up: said once, and what is queued is still written
+  const late = growingFile('djtographikz-2026-10-01T22-16-00-000.mp4', onError, onBehind)
+  const big = text => Object.assign(slow(text, 20), { size: QUEUE_MAX / 2 })
+  late.write(big('A')); late.write(big('B')); assert.equal(behind, 0)
+  late.write(big('C')); late.write(big('D')); assert.equal(behind, 1)
+  assert.equal(await late.close(), true)
+  assert.equal(readFileSync(join(DL, 'djtographikz-2026-10-01T22-16-00-000.mp4'), 'utf8'), 'ABCD')
+  assert.equal(errors, 0)
+
+  // the app quits while recording: closed, readable
+  const quit = growingFile('djtographikz-2026-10-01T22-17-00-000.mp4', onError, onBehind)
+  const q = join(DL, 'djtographikz-2026-10-01T22-17-00-000.mp4')
+  quit.write(slow('fine', 0)); await until(() => existsSync(q) && readFileSync(q, 'utf8') === 'fine')
+  appEvents['will-quit']()
+  await quiet(async () => { assert.equal(await quit.close().then(() => ipc['rec:chunk'](null, 1e9, new ArrayBuffer(1))).catch(() => 'rifiutato'), 'rifiutato', 'id sconosciuto') })
+  assert.equal(readFileSync(q, 'utf8'), 'fine')
 
   await quiet(async () => {
     // reloaded or crashed console: the file keeps what it had, the old handle is refused
-    const cut = growingFile('djtographikz-2026-10-01T22-20-00-000.webm', onError)
+    const cut = growingFile('djtographikz-2026-10-01T22-20-00-000.webm', onError, onBehind)
     const b = join(DL, 'djtographikz-2026-10-01T22-20-00-000.webm')
     cut.write(slow('resta', 0))
     await until(() => existsSync(b) && readFileSync(b, 'utf8') === 'resta')
@@ -679,10 +765,10 @@ await check('registrazione: su disco mentre si registra, in ordine; pagina chius
     assert.equal(errors, 1, 'un solo avviso')
     assert.equal(readFileSync(b, 'utf8'), 'resta')
 
-    for (const name of ['../fuori.webm', 'djtographikz-2026-10-01T1/../../x.webm', 'djtographikz-2026-10-01T22-15-30-123.webm']) {
-      assert.equal(await growingFile(name, onError).close(), false, `${name}: rifiutato o già esistente`)
+    for (const name of ['../fuori.webm', 'djtographikz-2026-10-01T22-15-30-124.exe', 'djtographikz-2026-10-01T1/../../x.webm', 'djtographikz-2026-10-01T22-15-30-123.webm']) {
+      assert.equal(await growingFile(name, onError, onBehind).close(), false, `${name}: rifiutato o già esistente`)
     }
-    assert.equal(errors, 4)
+    assert.equal(errors, 5)
     assert.equal(readFileSync(a, 'utf8'), 'uno due tre', 'un file esistente non si sovrascrive')
   })
 })

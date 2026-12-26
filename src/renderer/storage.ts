@@ -42,7 +42,14 @@ export function readJson<T>(key: string, fallback: T, quarantine = true): T {
   try { raw = localStorage.getItem(key) } catch { return fallback }
   if (raw === null) return fallback
   try {
-    return JSON.parse(raw) as T
+    const value = JSON.parse(raw)
+    // a list where a map belongs, a number where a list does: as unreadable as a
+    // broken byte, and a `null` handed to a module that reads at import was a blank window
+    if (fallback !== null && typeof fallback === 'object') {
+      if (value === null) return fallback
+      if (typeof value !== 'object' || Array.isArray(value) !== Array.isArray(fallback)) throw new Error('forma sbagliata')
+    }
+    return value as T
   } catch {
     // Keep the bytes. They are the user's presets or looks, and the next write
     // would erase them.
@@ -78,6 +85,14 @@ function flushSoon() {
   flushTimer = setTimeout(() => globalThis.window?.api?.flushStorage?.(), FLUSH_AFTER_MS)
 }
 
+/**
+ * After a restored copy (backup.ts) and until the reload: what this page still
+ * holds is the old preparation, and its timers and `pagehide` flushes would put
+ * it back. Writes answer true, so nobody reports a full store.
+ */
+let suspended = false
+export function suspendWrites(): void { suspended = true }
+
 /** false = nothing was written. Callers must not show what they did not save. */
 export function writeJson(key: string, value: unknown): boolean {
   if (!writeJsonText(key, JSON.stringify(value))) return false
@@ -87,6 +102,7 @@ export function writeJson(key: string, value: unknown): boolean {
 
 /** writeJson for a caller that already has the string (the session snapshot compares it first). No flush to disk: see flushSoon. */
 export function writeJsonText(key: string, json: string): boolean {
+  if (suspended) return true
   try {
     localStorage.setItem(key, json)
     return true
@@ -120,6 +136,7 @@ export function readString(key: string): string | null {
 }
 
 export function writeString(key: string, value: string): boolean {
+  if (suspended) return true
   try {
     localStorage.setItem(key, value)
     return true

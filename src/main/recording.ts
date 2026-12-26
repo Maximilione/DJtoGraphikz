@@ -1,10 +1,10 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
-import { open, type FileHandle } from 'fs/promises'
+import { open, statfs, type FileHandle } from 'fs/promises'
 import { join } from 'path'
 import { logLine } from './debug-log'
 
 /**
- * The WebM of a set, written to Download while it is recorded. In the renderer
+ * The recording of a set, written to Download while it is recorded. In the renderer
  * it lived in RAM until stop: a quit, a reload or a crash lost all of it, and
  * past 1.5 GB it had to stop by itself. The renderer sends one chunk at a time
  * and waits for it (growingFile in download.ts), so the order is the call order.
@@ -18,7 +18,7 @@ export function setupRecording(win: BrowserWindow) {
   }
 
   ipcMain.handle('rec:open', async (_e, name: string) => {
-    if (typeof name !== 'string' || !/^djtographikz-\d{4}-\d{2}-\d{2}T[\d-]+\.webm$/.test(name)) throw new Error('nome non valido')
+    if (typeof name !== 'string' || !/^djtographikz-\d{4}-\d{2}-\d{2}T[\d-]+\.(mp4|webm)$/.test(name)) throw new Error('nome non valido')
     const file = await open(join(app.getPath('downloads'), name), 'wx')
     files.set(file.fd, file)
     return file.fd
@@ -35,9 +35,15 @@ export function setupRecording(win: BrowserWindow) {
     }
   })
   ipcMain.handle('rec:close', (_e, id: number) => release(id))
+  // Download can be on another disk than the user data (disk:free)
+  ipcMain.handle('rec:free', async () => {
+    const s = await statfs(app.getPath('downloads'))
+    return s.bavail * s.bsize
+  })
 
   // the recorder went away with its page: what is on disk stays, only the handle goes
   const releaseAll = () => { for (const id of [...files.keys()]) release(id)?.catch(() => {}) }
   win.webContents.on('did-navigate', releaseAll)
   win.webContents.on('render-process-gone', releaseAll)
+  app.on('will-quit', releaseAll)
 }

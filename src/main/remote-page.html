@@ -54,6 +54,12 @@
     width:100%; min-height:48px; background:var(--panel); color:var(--ink);
     border:1px solid var(--line); border-radius:var(--r); padding:10px 12px; font-size:14px;
   }
+  /* 16px: under that iOS zooms the page when the field takes the focus */
+  #ovtext { min-width:0; min-height:48px; background:var(--panel); color:var(--ink); border:1px solid var(--line);
+    border-radius:var(--r); padding:10px 12px; font:inherit; font-size:16px; }
+  #ovtext::placeholder { color:var(--mute); }
+  #ovtext:focus { outline:none; border-color:var(--acc); }
+  #ovsend { flex:none; min-width:96px; }
   /* faders: a hardware cap, not a browser slider. --v is written by fill() */
   input[type=range] {
     -webkit-appearance:none; appearance:none; width:100%; height:44px; border-radius:6px;
@@ -148,7 +154,7 @@
   #panic { margin-left:10px; color:var(--danger); border:2px solid var(--danger); }
   #panic:active { background:rgba(255,68,85,.25); }
   #panic.armed { font-size:11px; border:1px dashed var(--armed); color:var(--armed); background:rgba(255,170,0,.12); }
-  #panic.undo { color:var(--acc); border-color:var(--acc); }
+  #panic.undo, #vjexcl.undo { color:var(--acc); border-color:var(--acc); }
   #tabs { display:flex; padding:14px 0 4px; }
   #tabs button { flex:1; border:0; background:none; border-radius:0; min-height:48px;
     display:flex; align-items:center; justify-content:center; gap:2px;
@@ -201,6 +207,10 @@
   .empty-note b { display:block; color:var(--ink); margin-bottom:2px; }
   #rolls button, #vjhold, #inthit { font-family:ui-monospace,monospace; }
   #vjhold { flex:1; min-height:60px; font-size:12px; }
+  #vjcolors, #vjexcl { min-height:48px; font-size:12px; }
+  /* the opposite of TIENI: at the bottom, on its own */
+  #vjexcl { margin-top:24px; }
+  #vjexcl:not(.armed):not(.undo) { color:var(--mute); }
   #inthit { flex:none; min-width:72px; min-height:48px; font-size:12px; }
   #livepin .prow { margin-top:4px; }
   #livepin #seqnow { margin-bottom:var(--s2); }
@@ -220,7 +230,7 @@
   .grid3 button.thumb { min-height:56px; color:#fff; text-shadow:0 1px 3px #000; }
   .grid3 button.on { box-shadow:inset 0 0 0 2px var(--acc); border-color:var(--acc); color:#fff; }
   /* file names without a space (clips, shaders, palettes from a picture) widened the page */
-  #shaders button, #vdclips button, .palbtn .plabel, #seqlist button { overflow-wrap:anywhere; }
+  #shaders button, #vdclips button, #ovlogos button, .palbtn .plabel, #seqlist button { overflow-wrap:anywhere; }
   #pwrap { margin-top:0; }
   #fxcats { display:flex; gap:6px; overflow-x:auto; padding:6px; scrollbar-width:none; }
   #fxcats::-webkit-scrollbar { display:none; }
@@ -418,8 +428,12 @@
         <button id="autovj">AUTO VJ</button>
         <button id="vjhold">TIENI SCENA</button>
       </div>
+      <div class="row bigrow gap"><button id="vjnext" aria-label="Prossima scena">PROSSIMA</button></div>
       <select id="genre" class="gap" aria-label="Genere"></select>
       <div class="hint" id="vjinfo"></div>
+      <div class="seg" id="vjpace" role="group" aria-label="Quanto spesso cambia"><button data-p="2">CALMO</button><button data-p="1">NORMALE</button><button data-p="0.5">VELOCE</button></div>
+      <div class="row gap"><button id="vjcolors">TIENI QUESTI COLORI</button></div>
+      <div class="row"><button id="vjexcl">NON MOSTRARLO PI&Ugrave;</button></div>
       <div class="sect" id="seqsect">Scalette</div>
       <div id="seqlist"></div>
       <div class="hint" id="seqhint" hidden></div>
@@ -467,10 +481,14 @@
         <div class="grid3 gap" id="vdclips"></div>
         <div class="prow gap"><span class="plbl">Battute/clip</span><select id="vdbars"></select></div>
       </div>
-      <div id="ovwrap" hidden>
-        <div class="sect">Overlay</div>
-        <div id="ovlist"></div>
+      <div class="sect">Overlay</div>
+      <div class="prow">
+        <input type="text" id="ovtext" maxlength="60" placeholder="Scritta sul muro&hellip;" aria-label="Scritta sul muro" autocomplete="off">
+        <button id="ovsend" disabled>INVIA</button>
       </div>
+      <details class="fold" id="ovlib" hidden><summary>Loghi</summary><div class="grid3" id="ovlogos"></div></details>
+      <div class="hint">Dal telefono al massimo 6 scritte e loghi insieme.</div>
+      <div id="ovlist"></div>
       <div class="sect">Catena Post FX</div>
       <div id="chain"></div>
       <button class="gap" id="postclear" style="width:100%">Rimuovi tutti i post FX</button>
@@ -664,17 +682,19 @@ async function fire(k){
 // the duration measured here (heldMs), immune to wifi jitter. holding keeps
 // the poll from rebuilding the node under the finger.
 const HOLD_ARM_MS = 120
+const HOLD_ALIVE_MS = 20000 // under REMOTE_HOLD_MAX_MS (App.tsx), with room for a lost one
 const HOLD_MS = 250        // momentary.ts: a release under this leaves the press latched
 let holding = 0
 const activeHolds = new Set()
 // onFail: the press did not get through (an optimistic look on the button goes back)
 function holdBtn(node, makePress, relValue, onFire, onFail){
-  let timer = 0, down = 0, armed = false, pressed = null
-  const done = function(){ if (down) { down = 0; holding--; activeHolds.delete(cancel) } clearTimeout(timer); timer = 0 }
+  let timer = 0, alive = 0, down = 0, armed = false, pressed = null
+  const done = function(){ if (down) { down = 0; holding--; activeHolds.delete(cancel) } clearTimeout(timer); timer = 0; clearInterval(alive) }
   // POSTs race on slow wifi: a release landing first finds nothing to undo
   // A lost release left the strobe or the look on the wall. A release is
   // idempotent (a second one finds nothing held), so unlike blackout it can
-  // be retried; the app also lets go by itself after REMOTE_HOLD_MAX_MS.
+  // be retried; the app also lets go by itself after REMOTE_HOLD_MAX_MS
+  // without a holdAlive, so a dead phone does not keep the wall black.
   const release = function(ms){
     const p = pressed; pressed = null
     const c = { type: 'release', value: relValue, heldMs: ms }
@@ -688,6 +708,7 @@ function holdBtn(node, makePress, relValue, onFire, onFail){
     armed = false
     timer = setTimeout(function(){
       timer = 0; armed = true
+      alive = setInterval(function(){ send({ type: 'holdAlive', value: relValue }) }, HOLD_ALIVE_MS)
       if (onFire) onFire()
       pressed = cmd(makePress(true))
       pressed.then(function(ok){ if (ok === false && onFail) onFail() })
@@ -709,16 +730,40 @@ function holdBtn(node, makePress, relValue, onFire, onFail){
   node.addEventListener('pointercancel', cancel)
   node.addEventListener('pointerleave', cancel)
 }
-// Two taps for a destructive button: the first arms it for 2.5 s
-function arm(btn, armedText, fn){
+// Two taps for a destructive button: the first arms it for 2.5 s (onArm: what it was about, then)
+function arm(btn, armedText, fn, onArm){
   const label = btn.textContent
   let at = 0
   btn.addEventListener('click', function(){
     if (Date.now() - at < 2500) { at = 0; btn.classList.remove('armed'); btn.textContent = label; fn(); return }
-    at = Date.now(); btn.classList.add('armed'); btn.textContent = armedText
+    if (onArm) onArm()
+    at = Date.now(); btn.classList.add('armed'); btn.textContent = typeof armedText === 'function' ? armedText() : armedText
     // at = 0 once fired: the label may be someone else's by now (PANIC's ANNULLA)
     setTimeout(function(){ if (at && Date.now() - at >= 2400) { btn.classList.remove('armed'); btn.textContent = label } }, 2600)
   })
+}
+
+// "Non mostrarlo più": the effect named is the one shown at the FIRST tap, the
+// scene may change before the second. Then ANNULLA for 5 s, as PANIC does; the
+// capture listener runs before arm()'s.
+function wireExclude(btn){
+  const label = btn.textContent
+  let id = '', undoT = 0
+  const endUndo = function(){ clearTimeout(undoT); undoT = 0; btn.classList.remove('undo'); btn.textContent = label }
+  btn.addEventListener('click', function(ev){
+    if (!undoT) return
+    ev.stopImmediatePropagation()
+    endUndo(); cmd({ type: 'vjInclude', value: id })
+  }, true)
+  // under a clip the wall does not show which effect goes: the button says it
+  arm(btn, function(){ return local.clip ? 'TOGLIERE ' + postLabelFx(id).toUpperCase() + '? È SOTTO LA CLIP' : 'SICURO?' }, function(){
+    if (!id) return
+    cmd({ type: 'vjExclude', value: id }).then(function(ok){
+      if (ok === false) return
+      btn.classList.add('undo'); btn.textContent = 'ANNULLA'
+      undoT = setTimeout(endUndo, 5000)
+    })
+  }, function(){ id = local.vjFx })
 }
 
 // Wire a range input: throttle + drag-key + optional live value readout
@@ -1193,6 +1238,8 @@ function fxLabel(e){
   for (let i = 0; i < list.length; i++) if (list[i].id === e.activeEffect) return list[i].label
   return e.activeEffect || '—'
 }
+// the console's words: a clip of the Auto VJ covers the effect, which stays the one named
+function onWall(e){ return (e.clipShow && e.clipShow.on ? 'clip su ' : '') + fxLabel(e) }
 
 // ---- scalette: the app is the source of truth, the phone only mirrors it ----
 let seqBusy = false, seqArm = 0
@@ -1258,8 +1305,17 @@ function renderExt(x, e, bpm){
     setOn($('vjhold'), !!x.vjHeld)
     $('vjhold').disabled = !local.autovj
     if (typeof x.sens === 'number' && !dragging['sens']) { setRange($('sens'), x.sens); setText($('sens_v'), fmtV(x.sens)) }
-    setText($('vjinfo'), (local.autovj ? 'Fase ' + x.phase + ' · ' : '') + x.scenes + ' scene salvate per questo genere')
+    $('vjnext').disabled = !local.autovj || !!x.vjHeld
+    document.querySelectorAll('#vjpace button').forEach(function(b){ setOn(b, Number(b.dataset.p) === x.vjPace) })
+    setOn($('vjcolors'), !!x.keepColors)
+    // the user's own scenes leave from the app's Auto VJ panel, not from here
+    local.vjFx = local.autovj && !x.vjMine ? x.vjFx : null
+    local.clip = !!(e.clipShow && e.clipShow.on)
+    const ex = $('vjexcl')
+    ex.disabled = !local.vjFx && !ex.classList.contains('armed') && !ex.classList.contains('undo')
+    setText($('vjinfo'), (local.autovj ? 'Fase ' + x.phase + ' · ' : '') + (local.autovj && x.vjMine ? 'in onda una tua scena · ' : '') + x.scenes + ' scene salvate per questo genere')
     renderOverlays(x.overlays || [])
+    renderLogos(x.library || [])
     renderFavs(x.favs || [])
     renderShaders(x.shaders || [], x.shader || '')
     // AUTO in the strip: a tap on an effect or a look switches the Auto VJ off with no sign outside LIVE
@@ -1303,8 +1359,7 @@ function renderExt(x, e, bpm){
 
 const ovEls = {}
 function renderOverlays(list){
-  const wrap = $('ovwrap'), box = $('ovlist')
-  wrap.hidden = list.length === 0
+  const box = $('ovlist')
   const sig = list.map(function(o){ return o.id }).join('|')
   if (prev.ovsig !== sig) {
     prev.ovsig = sig
@@ -1320,6 +1375,10 @@ function renderOverlays(list){
       const t = el('button', '', 'ON')
       t.addEventListener('click', function(){ cmd({ type: 'overlay', value: { id: o.id, visible: !t.classList.contains('on') } }).then(poll) })
       row.appendChild(t)
+      const rm = el('button', 'rm', 'TOGLI')
+      rm.setAttribute('aria-label', 'Togli ' + o.name)
+      arm(rm, 'SICURO?', function(){ cmd({ type: 'overlayRemove', value: o.id }) })
+      row.appendChild(rm)
       box.appendChild(row)
       ovEls[o.id] = { range: r, tog: t }
     })
@@ -1330,6 +1389,35 @@ function renderOverlays(list){
     setRange(x.range, o.opacity)
     setOn(x.tog, !!o.visible)
     setText(x.tog, o.visible ? 'ON' : 'OFF')
+  })
+}
+
+// pictures of the computer's library, by file name; rebuilt only when the list changes
+function renderLogos(names){
+  const sig = names.join('|')
+  if (prev.logos === sig) return
+  prev.logos = sig
+  const box = $('ovlogos')
+  box.textContent = ''
+  names.forEach(function(n){
+    const b = el('button', '', n)
+    b.addEventListener('click', function(){ cmd({ type: 'overlayLibrary', value: n }) })
+    box.appendChild(b)
+  })
+  $('ovlib').hidden = !names.length
+}
+// A sign: two taps, it goes over everything. The field empties only once the
+// app has it, and only if nobody typed meanwhile.
+function wireSign(inp, btn){
+  const ready = function(){ btn.disabled = !inp.value.trim() }
+  inp.addEventListener('input', ready)
+  arm(btn, 'IN ONDA?', function(){
+    const t = inp.value.trim()
+    if (!t) return
+    cmd({ type: 'overlayText', value: { text: t } }).then(function(ok){
+      if (ok === false || inp.value.trim() !== t) return
+      inp.value = ''; ready()
+    })
   })
 }
 
@@ -1408,6 +1496,9 @@ async function pollOnce(){
   applyState(j)
 }
 
+// a logo that stays with BLACK: the wall is not dark, as the console says (black there below 5% of master)
+function blackText(e, x){ return x && x.overBlack && num(e.brightness, 1) >= 0.05 ? 'BLACK + logo' : 'BLACK' }
+
 function applyState(j){
   lastState = j
   setStopped(j.stopped)
@@ -1431,7 +1522,7 @@ function applyState(j){
   if (!dragging.master) setText($('master_v'), Math.round(num(e.brightness, 1) * 100) + '%')
   const wall = $('wall')
   if (e.blackout) wall.dataset.s = 'black'; else if (e.frozen) wall.dataset.s = 'freeze'; else delete wall.dataset.s
-  setText($('wkick'), e.blackout ? 'BLACK' : e.frozen ? 'FREEZE' : '')
+  setText($('wkick'), [e.blackout ? blackText(e, j.ext) : e.frozen ? 'FREEZE' : '', (j.ext && j.ext.flash) || ''].filter(Boolean).join(' · '))
 
   // AutoVJ: desktop is the source of truth; optimistic tap corrected here
   if (j.vj) {
@@ -1444,7 +1535,7 @@ function applyState(j){
   // a partial payload in one section must not stop the rest of the page
   try { renderSeq(j.seq) } catch (_) {}
   try { renderExt(j.ext, e, bpm) } catch (_) {}
-  setText($('wname'), fxLabel(e))   // after renderExt: it names the ISF on the wall
+  setText($('wname'), onWall(e))   // after renderExt: it names the ISF on the wall
 
   // FX: active effect highlight + params
   // an ISF on the wall lights its own button: the stock effect under it is not on air
@@ -1615,6 +1706,13 @@ function wireStatic(){
   })
   holdBtn($('inthit'), function(hold){ return hold ? { type: 'intensityHit', hold: 'int' } : { type: 'intensityHit' } }, 'int')
   $('vjhold').addEventListener('click', function(){ cmd({ type: 'vjHold', value: !this.classList.contains('on') }) })
+  $('vjnext').addEventListener('click', function(){ cmd({ type: 'vjNext' }) })
+  $('vjcolors').addEventListener('click', function(){ cmd({ type: 'keepColors', value: !this.classList.contains('on') }) })
+  document.querySelectorAll('#vjpace button').forEach(function(b){
+    b.addEventListener('click', function(){ cmd({ type: 'vjPace', value: Number(b.dataset.p) }) })
+  })
+  wireExclude($('vjexcl'))
+  wireSign($('ovtext'), $('ovsend'))
   $('magic').addEventListener('click', function(){ buzz(25); cmd({ type: 'magicMap' }) })
   $('trbeat').addEventListener('click', function(){ cmd({ type: 'transitionBeatSync', value: !this.classList.contains('on') }) })
   $('impon').addEventListener('click', function(){ cmd({ type: 'impact', value: { on: !this.classList.contains('on') } }) })

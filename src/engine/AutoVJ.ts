@@ -1,5 +1,5 @@
 import type { EffectId, PostId, TransitionType } from './Engine'
-import type { AudioSource } from './EffectParams'
+import type { AudioSource, EffectParam } from './EffectParams'
 import type { Key } from './audio/KeyDetector'
 
 /**
@@ -54,8 +54,20 @@ export interface SceneParam {
   lfoRate?: number
 }
 
+/** An imported shader as a scene: by its name in the ISF library, or whole when it is not there */
+export interface SceneShader {
+  file?: string
+  frag?: string
+  /** the inputs `frag` declares; a library file brings its own */
+  params?: EffectParam[]
+  /** image input -> media library file, '' when no picture was chosen */
+  images?: Record<string, string>
+}
+
 export interface Scene {
+  /** with `shader`, only the stock effect that was under it */
   effect: EffectId
+  shader?: SceneShader
   phase: Phase
   /** post-FX that fit THIS scene; empty means none */
   posts: PostId[]
@@ -63,6 +75,22 @@ export interface Scene {
   amounts?: Partial<Record<PostId, number>>
   params?: Record<string, SceneParam>
 }
+
+const srcKeys = new WeakMap<Scene, string>()
+/** What the "not twice in a row" memory goes by: an imported shader is not the stock effect under it */
+export function sceneKey(sc: Scene): string {
+  if (!sc.shader) return sc.effect
+  if (sc.shader.file) return 'isf:' + sc.shader.file
+  let key = srcKeys.get(sc)   // hashed once: pick() asks several times on the frame of the cut
+  if (!key) {
+    let h = 0x811c9dc5
+    for (const c of sc.shader.frag ?? '') h = Math.imul(h ^ c.charCodeAt(0), 0x01000193)
+    srcKeys.set(sc, key = 'src:' + (h >>> 0).toString(36))
+  }
+  return key
+}
+/** null: nobody knows what an imported shader looks like, so it is a family of no one */
+const familyOf = (sc: Scene): Family | null => sc.shader ? null : FAMILY[sc.effect]
 
 /** How the engine should move into a scene */
 export interface SceneCut {
@@ -1163,6 +1191,14 @@ export function paletteForKey(palettes: [string, string, string][], key: Key, cu
   return best
 }
 
+/** bars a scene lasts in a phase; `pace` stretches or shortens it, never under two bars */
+export function phraseBars(config: GenreConfig, phase: Phase, pace = 1): number {
+  const bars = phase === 'peak' ? Math.max(2, config.phraseBars / 2)
+    : phase === 'break' || phase === 'build' ? config.phraseBars * 2
+    : config.phraseBars
+  return Math.max(2, bars * pace)
+}
+
 /** One frame of what the analyser heard. `bassRaw` / `energyRaw` are the unclipped levels. */
 export interface AudioFrame {
   beat: boolean
@@ -1205,13 +1241,15 @@ export class AutoVJ {
   private armedAt = 0
 
   // history for the rules
-  private recent: EffectId[] = []
+  private recent: string[] = []   // sceneKey
   // same 3-switch window as `recent` — a single slot let a same-family effect
   // back in after just one switch, while the doc comment on pick() promised
   // "not a family shown in the last three switches" like the effect rule does
-  private recentFamilies: Family[] = []
+  private recentFamilies: (Family | null)[] = []
   // switches per effect since the genre started: pick() draws from the least shown
-  private shown = new Map<EffectId, number>()
+  private shown = new Map<string, number>()
+  // scenes the renderer turned down (shader gone from the library, or not compiling): not picked again
+  private refused = new Set<string>()
   private switchesOnPalette = 0
   private palette = 0
   private prevPalette = -1
@@ -1222,6 +1260,12 @@ export class AutoVJ {
   private userScenes: Partial<Record<Genre, Scene[]>> = {}
   private onlyMine = false
 
+  // the user's preferences: factory effects never to pick, and how long a scene lasts
+  private excluded: ReadonlySet<EffectId> = new Set()
+  private pace = 1
+  // the scene this Auto VJ put on air since it was switched on
+  private current: { scene: Scene; mine: boolean } | null = null
+
   // the "hold" control: picture stays put, but phase detection and the phase
   // lamps keep tracking the real music — the old way to pin a look was the
   // on/off toggle, which also surrendered phase-driven palette/post automation
@@ -1229,7 +1273,8 @@ export class AutoVJ {
   // palette and clears recency); holding changes nothing about that state
   private held = false
 
-  public onSceneChange: ((scene: Scene, cut: SceneCut, phase: Phase) => void) | null = null
+  /** false = the scene cannot go on air: another one is tried, once */
+  public onSceneChange: ((scene: Scene, cut: SceneCut, phase: Phase) => boolean | void) | null = null
   public onPostChange: ((posts: PostId[], amounts?: Partial<Record<PostId, number>>) => void) | null = null
   public onPaletteChange: ((colors: [string, string, string]) => void) | null = null
   /** the phase lamps and the reel (I4) listen here; fires on every change, scene or not */
@@ -1240,6 +1285,7 @@ export class AutoVJ {
   setEnabled(enabled: boolean) {
     if (enabled === this.enabled) return   // on twice (OSC, the phone): the phrase goes on
     this.enabled = enabled
+    this.current = null
     if (!enabled) return
     // the phase and its loudness mean are tracked while off too: wiping them
     // lost the peak a key held for half a second had interrupted, and in a
@@ -1272,6 +1318,16 @@ export class AutoVJ {
     this.userScenes = byGenre
     this.onlyMine = onlyMine
   }
+  /** The shader library was read again: the scenes turned down get another chance */
+  retryRefused() { this.refused.clear() }
+  /** Factory scenes on these effects are not picked any more; the user's own scenes always are */
+  setExcluded(ids: readonly EffectId[]) { this.excluded = new Set(ids) }
+  /** multiplies the length of a scene: 2 = calm, 0.5 = fast */
+  setPace(m: number) { this.pace = m }
+  /** `mine`: it is one of the user's own scenes. null until the first change after switching on */
+  getCurrentScene(): { scene: Scene; mine: boolean } | null { return this.current }
+  /** The next scene now, without waiting for the phrase or the downbeat; nothing when off or held */
+  skip() { this.switchTo(GENRE_CONFIGS[this.genre], this.phase, GENRE_CONFIGS[this.genre].cut) }
   /** what the phase is read from — for the replay tool and the phase lamps */
   getEnvelopes(): { kick: number; loud: number; loudMean: number } {
     return { kick: this.swing, loud: this.loud, loudMean: Math.max(0, this.loudMean) }
@@ -1301,8 +1357,8 @@ export class AutoVJ {
    * state) from inside the audio-frame loop: a throw there used to leave
    * recent/switchesOnPalette half-updated and skip the rest of the frame.
    */
-  private safe(fn: () => void) {
-    try { fn() } catch (e) { console.error('[AutoVJ] callback', e) }
+  private safe<T>(fn: () => T): T | undefined {
+    try { return fn() } catch (e) { console.error('[AutoVJ] callback', e); return undefined }
   }
 
   /** recency memory + palette: what belongs to the genre; the phase belongs to the music */
@@ -1422,7 +1478,7 @@ export class AutoVJ {
     } else if (this.lastBeatAt === 0 || t - this.lastBeatAt > BEAT_TIMEOUT_MS) {
       this.beatsSinceSwitch += dt / 1000 * config.preferredBpm / 60
     }
-    const beatsWanted = this.phraseBeats(config)
+    const beatsWanted = phraseBars(config, this.phase, this.pace) * 4
     if (!this.armed && this.beatsSinceSwitch >= beatsWanted) {
       this.armed = true
       this.armedAt = t
@@ -1452,24 +1508,16 @@ export class AutoVJ {
     this.elapsed = 0
   }
 
-  /** beats a scene lasts in the current phase */
-  private phraseBeats(config: GenreConfig): number {
-    const bars = this.phase === 'peak' ? Math.max(2, config.phraseBars / 2)
-      : this.phase === 'break' || this.phase === 'build' ? config.phraseBars * 2
-      : config.phraseBars
-    return bars * 4
-  }
-
   private switchTo(config: GenreConfig, phase: Phase, cut: SceneCut) {
     if (!this.enabled || this.held) return
-    const scene = this.pick(config, phase)
-    if (!scene) return
+    const scene = this.putOnAir(config, phase, cut)
+    if (!scene) return   // nothing changed on the wall: nothing to remember, posts included
     this.beatsSinceSwitch = 0
     this.armed = false   // this switch is the one that was waiting for a downbeat
-    this.recent = [scene.effect, ...this.recent].slice(0, 3)
-    this.shown.set(scene.effect, (this.shown.get(scene.effect) ?? 0) + 1)
-    this.recentFamilies = [FAMILY[scene.effect], ...this.recentFamilies].slice(0, 3)
-    this.safe(() => this.onSceneChange?.(scene, cut, phase))
+    const key = sceneKey(scene)
+    this.recent = [key, ...this.recent].slice(0, 3)
+    this.shown.set(key, (this.shown.get(key) ?? 0) + 1)
+    this.recentFamilies = [familyOf(scene), ...this.recentFamilies].slice(0, 3)
     this.safe(() => this.onPostChange?.(scene.posts, scene.amounts))
     // the palette block counts groove and peak scenes; a break keeps its colour
     // for two minutes: longer is a set with no kick (Ambient), not a breakdown
@@ -1477,6 +1525,27 @@ export class AutoVJ {
       this.switchesOnPalette += 1
       if (this.switchesOnPalette >= PALETTE_EVERY) this.nextPalette(config)
     }
+  }
+
+  /** Pick and hand over; a scene turned down is set aside and one more is tried. null = the picture stays. */
+  private putOnAir(config: GenreConfig, phase: Phase, cut: SceneCut): Scene | null {
+    const before = this.current
+    const now: string[] = []
+    let scene: Scene | null = null
+    while (now.length < 2) {
+      scene = this.pick(config, phase)
+      if (!scene) break
+      const sc = scene
+      this.current = { scene, mine: !!this.userScenes[this.genre]?.includes(scene) }
+      if (this.safe(() => this.onSceneChange?.(sc, cut, phase)) !== false) break
+      this.current = before
+      scene = null
+      now.push(sceneKey(sc))
+      this.refused.add(sceneKey(sc))
+    }
+    // on a hard cut a shader is turned down only because it was never compiled: it stays good for the next soft one
+    if (cut.seconds === 0) for (const key of now) this.refused.delete(key)
+    return scene
   }
 
   private nextPalette(config: GenreConfig) {
@@ -1500,35 +1569,43 @@ export class AutoVJ {
    * rules the rules relax one at a time; if the phase has no scenes at all,
    * the neighbouring phase stands in. Among what is left, one of the least
    * shown: drawn flat, an effect alone in its family came back every four.
+   * An excluded effect leaves the factory scenes before all of this, unless
+   * the phase would be left with no scene at all.
    */
   private pick(config: GenreConfig, phase: Phase): Scene | null {
     const mine = this.userScenes[this.genre] ?? []
-    const mineInPhase = mine.filter(sc => sc.phase === phase)
-    const builtinInPhase = config.scenes.filter(sc => sc.phase === phase)
+    const mineIn = (ph: Phase) => mine.filter(sc => sc.phase === ph && !this.refused.has(sceneKey(sc)))
+    const builtinIn = (ph: Phase) => {
+      const all = config.scenes.filter(sc => sc.phase === ph && !this.refused.has(sceneKey(sc)))
+      const kept = all.filter(sc => !this.excluded.has(sc.effect))
+      return kept.length || mineIn(ph).length ? kept : all
+    }
+    const mineInPhase = mineIn(phase)
+    const builtinInPhase = builtinIn(phase)
     // "solo le mie" holds for the phases the user has written; the others
     // still need a picture, so the factory covers them. Otherwise, when both
     // sides have scenes for this phase, USER_SCENE_SHARE decides the source
     // first instead of pooling scenes of very different pool sizes together —
     // unless every one of the user's was just on: then the factory plays.
-    const mineFresh = mineInPhase.some(sc => !this.recent.includes(sc.effect))
+    const mineFresh = mineInPhase.some(sc => !this.recent.includes(sceneKey(sc)))
     let pool: Scene[] = this.onlyMine && mineInPhase.length ? mineInPhase
       : mineInPhase.length && builtinInPhase.length ? (mineFresh && Math.random() < USER_SCENE_SHARE ? mineInPhase : builtinInPhase)
       : [...builtinInPhase, ...mineInPhase]
     // a genre with no scenes at all in this phase (from either source) rides
     // the build on its break scenes, or the peak on its groove
     if (!pool.length) {
-      const all = [...config.scenes, ...mine]
-      pool = phase === 'build' ? all.filter(sc => sc.phase === 'break') : all.filter(sc => sc.phase === 'groove')
+      const near = phase === 'build' ? 'break' : 'groove'
+      pool = [...builtinIn(near), ...mineIn(near)]
     }
     if (!pool.length) return null
-    const notRecent = (sc: Scene) => !this.recent.includes(sc.effect)
-    const otherFamily = (sc: Scene) => !this.recentFamilies.includes(FAMILY[sc.effect])
+    const notRecent = (sc: Scene) => !this.recent.includes(sceneKey(sc))
+    const otherFamily = (sc: Scene) => !!sc.shader || !this.recentFamilies.includes(familyOf(sc))
     const candidates =
       pool.filter(sc => notRecent(sc) && otherFamily(sc)).length ? pool.filter(sc => notRecent(sc) && otherFamily(sc))
       : pool.filter(notRecent).length ? pool.filter(notRecent)
-      : pool.filter(sc => sc.effect !== this.recent[0]).length ? pool.filter(sc => sc.effect !== this.recent[0])
+      : pool.filter(sc => sceneKey(sc) !== this.recent[0]).length ? pool.filter(sc => sceneKey(sc) !== this.recent[0])
       : pool
-    const times = (sc: Scene) => this.shown.get(sc.effect) ?? 0
+    const times = (sc: Scene) => this.shown.get(sceneKey(sc)) ?? 0
     const least = Math.min(...candidates.map(times))
     const fresh = candidates.filter(sc => times(sc) === least)
     return fresh[Math.floor(Math.random() * fresh.length)]

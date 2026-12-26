@@ -18,6 +18,8 @@ interface SliderRowProps {
   labelTitle?: string
   /** Double-click on the label goes back to this value — on the label, not the range: the first click of a double on the range moves the live value. */
   reset?: number
+  /** Has no effect right now: the value stays readable, nothing moves it */
+  disabled?: boolean
   /** One extra affordance after the readout — a mapping chip, and no more. */
   children?: ReactNode
 }
@@ -38,11 +40,11 @@ interface SliderRowProps {
  */
 export function SliderRow({
   label, value, min, max, step, onChange, title, percent = false, suffix = '',
-  labelTitle, reset, owner, children,
+  labelTitle, reset, owner, disabled, children,
 }: SliderRowProps) {
   const hint = labelTitle ?? label
   return (
-    <div className="slider-row">
+    <div className="slider-row" style={disabled ? { opacity: 0.5 } : undefined}>
       <span className="label" title={reset !== undefined ? `${hint} · doppio clic: torna a ${reset}` : hint}
         style={reset !== undefined ? { userSelect: 'none', cursor: 'default' } : undefined}
         onDoubleClick={reset !== undefined ? () => onChange(reset) : undefined}>{label}</span>
@@ -50,6 +52,7 @@ export function SliderRow({
         type="range"
         min={min} max={max} step={step}
         value={value}
+        disabled={disabled}
         title={title}
         aria-label={label}
         style={{ '--p': `${max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0}%` } as _C}
@@ -57,6 +60,7 @@ export function SliderRow({
       />
       {percent
         ? <span className="u-value">{Math.round(value * 100)}%</span>
+        : disabled ? <span className="u-value">{Math.round(value * 100) / 100}</span>
         : <NumberInput value={value} min={min} max={max} step={step} onChange={onChange} suffix={suffix} label={label} owner={owner} />}
       {children}
     </div>

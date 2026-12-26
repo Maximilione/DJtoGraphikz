@@ -25,6 +25,7 @@ import { publishOutput, setupRemoteServer } from './remote-server'
 import { setupOscServer } from './osc-server'
 import { setupProDjLink } from './prodjlink'
 import { setupRecording } from './recording'
+import { setupBackup } from './backupStore'
 import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
@@ -124,6 +125,19 @@ function broadcastOutputs(channel: string, ...args: unknown[]) {
   for (const o of outputs.values()) if (!o.win.isDestroyed()) o.win.webContents.send(channel, ...args)
   // OBS / browsers on the LAN: same channels, same args, over SSE (I2)
   publishOutput(channel, ...args)
+}
+
+/**
+ * Test card on the walls, asked by the console. Kept in memory only and dropped
+ * with the console: a wall nobody can bring back to the show must not keep it.
+ * To the windows and not through broadcastOutputs: a stream keeps the show.
+ */
+let testCard = false
+function setTestCard(on: boolean) {
+  if (on === testCard) return
+  testCard = on
+  logLine('output', `immagine di prova ${on ? 'accesa' : 'spenta'}`)
+  for (const o of liveOutputs()) o.win.webContents.send('output:test-card', on ? o.id : null)
 }
 
 /**
@@ -491,6 +505,7 @@ function createControlWindow(): BrowserWindow {
   // what main cached would stay on the walls with nothing able to remove it.
   let navigated = false
   win.webContents.on('did-navigate', () => {
+    setTestCard(false)
     if (navigated) {
       for (const id of overlays.keys()) broadcastOutputs('overlay:remove', id)
       overlays.clear()
@@ -500,6 +515,7 @@ function createControlWindow(): BrowserWindow {
 
   let reloads: number[] = []
   win.webContents.on('render-process-gone', (_e, d) => {
+    setTestCard(false)
     if (quitting || d.reason === 'clean-exit' || win.isDestroyed()) return
     const now = Date.now()
     reloads = [...reloads.filter(t => now - t < 60_000), now]
@@ -648,6 +664,7 @@ function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | 
   win.webContents.on('did-finish-load', () => {
     logDisplayState('output caricata', controlWindow, win)
     replayShow((channel, ...args) => win.webContents.send(channel, ...args), out.cfg)
+    if (testCard) win.webContents.send('output:test-card', out.id)
     sendDisplayHz(win)
   })
 
@@ -763,6 +780,7 @@ function reconcileOutputs(list: OutputCfg[]) {
     const prev = o.cfg
     o.cfg = cfg
     o.win.webContents.send('output:slice', cfg)
+    if (testCard) o.win.webContents.send('output:test-card', id)   // removeOutput may have renumbered it
     // a resize only when the size changed: the renderer sends the whole list
     // on every keystone or trim tick, and each one used to resize every window
     if (!prev || prev.width !== cfg.width || prev.height !== cfg.height) {
@@ -957,7 +975,7 @@ app.whenReady().then(async () => {
 
   // A reel (I4) saved on the Auto VJ's drop must not pop a save dialog over the
   // console mid-set: it goes straight to Downloads. Same for every timestamped
-  // capture (screenshot, GIF); the WebM of a set is written by recording.ts.
+  // capture (screenshot, GIF); the recording of a set is written by recording.ts.
   // The named exports (presets, playlists, custom-shader.frag) keep the dialog.
   session.defaultSession.on('will-download', (_e, item, page) => {
     const name = item.getFilename()
@@ -1037,6 +1055,7 @@ app.whenReady().then(async () => {
 
   setupIpcHandlers(controlWindow, primary.win)
   setupRecording(controlWindow)
+  setupBackup()
   // A browser gets the whole show at the size the projector draws it: OBS crops on
   // its side, and a LED-wall slice would be a surprise in a stream.
   // ponytail: replay only at connect — a resolution change mid-set reaches
@@ -1120,6 +1139,7 @@ app.whenReady().then(async () => {
 
   controlWindow.on('closed', () => {
     controlWindow = null
+    setTestCard(false)
     for (const o of liveOutputs()) o.win.close()
     outputs.clear()
   })
@@ -1133,6 +1153,8 @@ app.whenReady().then(async () => {
     if (Number.isInteger(removed) && (removed as number) > 0 && list.length === wantedCfgs.length - 1) removeOutput((removed as number) + 1)
     reconcileOutputs(sanitizeOutputs(list))
   })
+
+  ipcMain.on('outputs:test-card', (_event, on: unknown) => setTestCard(on === true))
 
   // Forward resolution change to the projector (the toolbar still drives it)
   ipcMain.on('output:set-resolution', (_event, w: number, h: number) => {
@@ -1152,12 +1174,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('output:info', () => {
     const o = primaryOutput()
     const win = o?.win
-    if (!win || win.isDestroyed()) return { open: false, fullscreen: false, display: '' }
+    /** Any wall, not just the projector: the others go on when it is closed */
+    const anyFullscreen = liveOutputs().some(x => x.win.isAlwaysOnTop())
+    if (!win || win.isDestroyed()) return { open: false, fullscreen: false, anyFullscreen, display: '' }
     const d = screen.getDisplayMatching(win.getBounds())
     const idx = screen.getAllDisplays().findIndex(x => x.id === d.id)
     return {
       open: true,
       fullscreen: win.isAlwaysOnTop(),
+      anyFullscreen,
       display: d.label || `Display ${idx + 1}`,
       /** How many walls the show is on right now — the chip says "+N" */
       count: liveOutputs().length,

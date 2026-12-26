@@ -10,15 +10,18 @@
  */
 import { useEffect } from 'react'
 import type { Engine } from '@engine/Engine'
+import { FlashGate } from '@engine/flashLimit'
 import { readJson, writeJson } from './storage'
 import { DMX_STORE_KEY } from './venues'
+import { fillFixtures, rigSize } from './dmxFrame'
 import { PIXEL_MAP_DEFAULTS, movedUniverse, packUniverses, sanitizePixelMap, type PixelMapConfig } from './pixelmap'
 import { pushToast } from './components/Toasts/Toasts'
 import { guardListener } from './safeListener'
 
 // One simple fixture model covers the common club rig: RGB PAR with optional
-// master dimmer channel before the RGB. More exotic rigs can offset with
-// the base channel. ponytail: no fixture library — add if someone asks.
+// master dimmer channel before the RGB and an optional white after it, spaced
+// by `stride` when the PARs use more channels than that. More exotic rigs can
+// offset with the base channel. ponytail: no fixture library — add if someone asks.
 export interface DmxConfig {
   enabled: boolean
   host: string        // '' = broadcast
@@ -27,7 +30,9 @@ export interface DmxConfig {
   universe: number
   fixtures: number    // how many identical fixtures in a row
   baseChannel: number // 1-based DMX address of the first fixture
-  hasDimmer: boolean  // ch layout: [dimmer,] R, G, B
+  hasDimmer: boolean  // ch layout: [dimmer,] R, G, B [, W]
+  stride: number      // channels each fixture takes, 0..64; 0 = as many as it uses
+  white: boolean      // RGBW
   dimmerSource: 'energy' | 'bass' | 'beat' | 'full'
   strobeOnBeat: boolean
   /** I6: the frame on a LED panel, stored with the DMX config so a venue profile carries it */
@@ -36,7 +41,7 @@ export interface DmxConfig {
 
 export const DMX_DEFAULTS: DmxConfig = {
   enabled: false, host: '', iface: '', universe: 0,
-  fixtures: 4, baseChannel: 1, hasDimmer: true,
+  fixtures: 4, baseChannel: 1, hasDimmer: true, stride: 0, white: false,
   dimmerSource: 'energy', strobeOnBeat: false,
   pixelMap: PIXEL_MAP_DEFAULTS,
 }
@@ -46,7 +51,9 @@ export const DMX_CONFIG_EVENT = 'djg:dmx-config'
 
 export function loadDmxConfig(): DmxConfig {
   const raw = readJson<Partial<DmxConfig>>(DMX_STORE_KEY, {})
-  return { ...DMX_DEFAULTS, ...raw, iface: typeof raw.iface === 'string' ? raw.iface : '', pixelMap: sanitizePixelMap(raw.pixelMap) }
+  const stride = Number.isInteger(raw.stride) && raw.stride! >= 0 && raw.stride! <= 64 ? raw.stride! : 0
+  return { ...DMX_DEFAULTS, ...raw, iface: typeof raw.iface === 'string' ? raw.iface : '',
+    stride, white: raw.white === true, pixelMap: sanitizePixelMap(raw.pixelMap) }
 }
 
 /**
@@ -80,9 +87,6 @@ export function notifyDmxConfigChanged(): void {
   window.dispatchEvent(new Event(DMX_CONFIG_EVENT))
 }
 
-/** Channels in one frame of the rig: from address 1 to the last fixture's last channel. */
-const rigSize = (c: DmxConfig) => Math.min(512, Math.max(2, c.baseChannel - 1 + c.fixtures * (c.hasDimmer ? 4 : 3)))
-
 /** Audio-reactive ArtNet DMX: palette colour on RGB PARs, energy on the dimmer. */
 export function useDmxOutput(engine: Engine | null): void {
   useEffect(() => {
@@ -92,6 +96,10 @@ export function useDmxOutput(engine: Engine | null): void {
     // one buffer, resized only when the rig changes: a fresh number[] a frame
     // was a clone per element over IPC and garbage at 30 Hz
     let values = new Uint8Array(0)
+    const rgb = [0, 0, 0]
+    // flash limiter: the same rule as the screens, on the one level the fixtures share
+    const gate = new FlashGate(1), light = new Float32Array(1)
+    let shown = 0, was = 0
 
     // 30Hz sender driven by the engine's audio frame (already ticking at 60)
     const unFrame = engine.onAudioFrame(guardListener('dmx', (beat) => {
@@ -99,11 +107,12 @@ export function useDmxOutput(engine: Engine | null): void {
       if (!c.enabled) return
       const now = performance.now()
       if (now - last < 33 && !beat) return
+      const dt = (now - last) / 1000
       last = now
 
       // only palette colour 1 drives the fixtures
       const n = parseInt(engine.getCurrentColors()[0].slice(1), 16)
-      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255
+      rgb[0] = (n >> 16) & 255; rgb[1] = (n >> 8) & 255; rgb[2] = n & 255
 
       const audio = engine.getAudioLevels()
       const dim = c.dimmerSource === 'full' ? 1
@@ -111,25 +120,19 @@ export function useDmxOutput(engine: Engine | null): void {
         : c.dimmerSource === 'beat' ? audio.beatPulse
         : audio.energy
       const strobe = c.strobeOnBeat && beat ? 1 : 0
-      const level = Math.min(1, Math.max(strobe, dim))
+      let level = Math.min(1, Math.max(strobe, dim))
+      if (engine.isFlashLimit()) {
+        light[0] = level
+        gate.step(light, now)
+        const asked = level
+        level = gate.allow(shown, was, asked, dt)
+        shown = level
+        was = asked
+      }
 
-      const chPerFixture = c.hasDimmer ? 4 : 3
       const size = rigSize(c)
       if (values.length !== size) values = new Uint8Array(size)
-      else values.fill(0)
-      for (let f = 0; f < c.fixtures; f++) {
-        let ch = c.baseChannel - 1 + f * chPerFixture
-        if (ch + chPerFixture > 512) break
-        if (c.hasDimmer) {
-          values[ch++] = Math.round(level * 255)
-          values[ch++] = r; values[ch++] = g; values[ch++] = b
-        } else {
-          // no dimmer channel: bake the level into the colour
-          values[ch++] = Math.round(r * level)
-          values[ch++] = Math.round(g * level)
-          values[ch++] = Math.round(b * level)
-        }
-      }
+      fillFixtures(values, c, rgb, level)
       // send() serializes synchronously: the buffer can be reused next frame
       window.api?.sendDmxFrame?.({ host: c.host, universe: c.universe, iface: c.iface, values })
     }))

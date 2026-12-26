@@ -256,8 +256,8 @@ vec4 gBolt;                              // the energy bolt: x, y, on, which way
 float ease(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 float land(float m) { return -1.3 + 0.1 * h11(m * 3.3 + 0.7); } // heel of stomp m, on screen at impact: the claws (1.08 on) end just short of the team
 // where stomp m's heel is now: it rides the road, and the road scrolls in whole pixels
-// (its place on the road is the road now, less what runs by in the (gSb - m) stomps between: pace times a
-// few stomps, never times the clock, so a moving pace slides the print by a fraction of a stride)
+// (its place on the road is the road now, less what runs by in the (gSb - m) stomps between. That holds
+// because pace moves only on the stomp: `hold: 4` in EffectParams, a slider is felt within four beats)
 float heel(float m) { return sn(land(m) + gSc + (m - gSb) * 0.8 * gPc) - sn(gSc); }
 
 // chunks of road thrown up by the toes

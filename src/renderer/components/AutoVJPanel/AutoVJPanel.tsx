@@ -1,11 +1,14 @@
 import { memo, useEffect, useState } from 'react'
-import { GENRE_CONFIGS, type AutoVJ, type Genre, type Phase } from '@engine/AutoVJ'
-import type { Engine } from '@engine/Engine'
-import { AutoVJControl, PHASE_LABEL, phaseTitle } from '../AutoVJ/AutoVJControl'
+import { GENRE_CONFIGS, phraseBars, type AutoVJ, type Genre, type Phase } from '@engine/AutoVJ'
+import type { EffectId, Engine } from '@engine/Engine'
+import { AutoVJControl, PHASE_LABEL, phaseTitle, type VJStatus } from '../AutoVJ/AutoVJControl'
 import { Panel } from '../Panel/Panel'
 import { effectLabel, postLabel } from '../../catalog'
 import { pushToast } from '../Toasts/Toasts'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT, type UserScene } from '../../userScenes'
+import { sceneLabel } from '../../vjScene'
+import { CLIP_MODES, type ClipMode } from '../../vjClips'
+import { setClips, setExcluded, useVjPrefs } from '../../vjPrefs'
 import { IconClose } from '../Icons/Icons'
 
 // The AutoVJ instance lives in App (shared with Simple mode); this panel is just its Pro-view controls.
@@ -14,20 +17,30 @@ interface AutoVJPanelProps {
   vj: AutoVJ
   vjEnabled: boolean
   vjGenre: Genre
-  vjStatus: { current: string; count: number; phase: Phase }
+  vjStatus: VJStatus
   vjHeld: boolean
   onToggle: (on: boolean) => void
   onGenre: (g: Genre) => void
   onHold: (held: boolean) => void
+  onNext: () => void
+  onExclude: (id: EffectId) => void
 }
 
 
 
-function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onToggle, onGenre, onHold }: AutoVJPanelProps) {
+function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onToggle, onGenre, onHold, onNext, onExclude }: AutoVJPanelProps) {
+  const { excluded, pace, clips } = useVjPrefs()
+  const [hasClips, setHasClips] = useState(false)
   const config = GENRE_CONFIGS[vjGenre]
   const [mine, setMine] = useState<UserScene[]>(loadUserScenes)
   const [onlyMine, setOnlyMineState] = useState<boolean>(getOnlyMine)
   const [savePhase, setSavePhase] = useState<Phase | ''>('')
+
+  useEffect(() => {
+    if (!engine) return
+    setHasClips(engine.getVideoDeck().clips.length > 0)
+    return engine.onState(s => setHasClips(!!s.videoDeck?.clips.length))
+  }, [engine])
 
   // the phone can save a scene or flip the flag while this panel is open
   useEffect(() => {
@@ -43,10 +56,10 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
   // saved a moment ago, before the event re-read it here, was overwritten.
   const addCurrent = () => {
     if (!engine) return
-    // a scene names a stock effect: saved, this one would be the effect under the shader with its params at 0
-    if (engine.isUsingCustomShader()) { pushToast('Uno shader importato non può diventare una scena: salvalo come look', 'save-scene', undefined, 'err'); return }
     const phase = savePhase || vjStatus.phase
-    const next = [...loadUserScenes(), sceneFromLook(engine, vjGenre, phase)]
+    const scene = sceneFromLook(engine, vjGenre, phase)
+    if (typeof scene === 'string') { pushToast(scene, 'save-scene', undefined, 'err'); return }
+    const next = [...loadUserScenes(), scene]
     // disk first: a scene shown as saved with the quota full was gone at restart
     if (saveUserScenes(next)) setMine(next)
   }
@@ -70,7 +83,32 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
           enabled={vjEnabled} genre={vjGenre} status={vjStatus}
           onToggle={onToggle} onGenre={onGenre}
           held={vjHeld} onHold={onHold}
+          onNext={onNext} onExclude={onExclude}
         />
+
+        {hasClips && (
+          <label className="u-col" style={{ gap: 4 }}>
+            <span className="label">Usa le mie clip</span>
+            <select style={{ width: '100%' }} value={clips} onChange={e => setClips(e.target.value as ClipMode)}
+              title="Le clip del deck B a tutto schermo mentre l'Auto VJ guida. Se tocchi il deck B, il crossfader o la fusione, comandi tu fino alla prossima fase">
+              {CLIP_MODES.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
+            </select>
+          </label>
+        )}
+
+        {excluded.length > 0 && (
+          <div className="u-col" style={{ gap: 4 }}>
+            <div className="cat-label">Esclusi dall'Auto VJ</div>
+            <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
+              {excluded.map(id => (
+                <li key={id} className="u-row" style={{ minHeight: 28 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{effectLabel(id)}</span>
+                  <button type="button" className="btn btn-sm" onClick={() => setExcluded(id, false)} aria-label={`Rimetti ${effectLabel(id)} nell'Auto VJ`} title="Rimetti nell'Auto VJ"><IconClose size={14} /></button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* The user's own scenes for this genre */}
         <div className="u-col" style={{ gap: 4 }}>
@@ -82,20 +120,21 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
               {(['break', 'build', 'groove', 'peak'] as Phase[]).map(ph => <option key={ph} value={ph}>{phaseTitle(ph)}</option>)}
             </select>
             <button type="button" className="btn" onClick={addCurrent} disabled={!engine}
-              title="Salva l'effetto corrente con parametri, mapping audio e post-FX come scena di questo genere">
+              title="Salva l'effetto corrente con parametri, mapping audio e post-FX come scena di questo genere. Uno shader importato entra sempre con un taglio netto; sul drop, solo se è già andato in onda da quando l'app è aperta">
               + Look corrente come scena
             </button>
           </div>
           {mineHere.length > 0 && (
             <>
-              <label className="u-row" style={{ cursor: 'pointer', minHeight: 28 }}>
+              <label className="u-row" style={{ cursor: 'pointer', minHeight: 28 }}
+                title="Sul drop uno shader importato entra solo se è già andato in onda da quando l'app è aperta: se al picco hai solo shader nuovi, resta l'immagine di prima fino al cambio seguente">
                 <input type="checkbox" checked={onlyMine} onChange={e => toggleOnlyMine(e.target.checked)} />
                 <span className="label">Usa solo le mie, nelle fasi dove ne ho</span>
               </label>
               <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
                 {mineHere.map(m => (
                   <li key={m.id} className="u-row" style={{ minHeight: 28 }}>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{effectLabel(m.effect)} · {PHASE_LABEL[m.phase]}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)', overflowWrap: 'anywhere' }}>{sceneLabel(m)} · {PHASE_LABEL[m.phase]}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
                     <button type="button" className="btn btn-sm" onClick={() => remove(m.id)} aria-label={`Rimuovi la scena ${m.name}`} title="Rimuovi"><IconClose size={14} /></button>
                   </li>
                 ))}
@@ -118,7 +157,7 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
             ))}
             <div>
               <span style={{ color: 'var(--text-primary)' }}>Frase:</span>{' '}
-              {config.phraseBars} battute nel groove, {Math.max(2, config.phraseBars / 2)} al picco, {config.phraseBars * 2} in pausa
+              {phraseBars(config, 'groove', pace)} battute nel groove, {phraseBars(config, 'peak', pace)} al picco, {phraseBars(config, 'break', pace)} in pausa
             </div>
             <div>
               <span style={{ color: 'var(--text-primary)' }}>Cambio:</span>{' '}

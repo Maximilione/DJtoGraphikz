@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, dialog, net, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, net, shell } from 'electron'
 import { readFileSync, mkdirSync, mkdtempSync, existsSync, readdirSync, unlinkSync, lstatSync, realpathSync } from 'fs'
 import { statfs, readFile, writeFile, copyFile, readdir, rename, stat, rm, open, realpath, constants } from 'fs/promises'
 import { basename, join, relative, isAbsolute } from 'path'
@@ -9,6 +9,9 @@ import { IMAGE_NATIVE, IMAGE_CONVERT, VIDEO_EXT, MODEL_EXT, CONVERT_RE, SEQ_RE, 
 import { sortNatural } from '../shared/imageSequence'
 import { inflateRawSync } from 'zlib'
 import { loadAllPlugins, type PluginFs } from '../shared/plugins'
+import { BACKUP_DIR } from './backupStore'
+import { logLine } from './debug-log'
+import { sweepSequences } from './seqSweep'
 
 const USER_DATA_DIR = join(homedir(), '.djtographikz')
 const ASSETS_DIR = join(USER_DATA_DIR, 'assets')
@@ -17,8 +20,7 @@ const PLUGINS_DIR = join(USER_DATA_DIR, 'plugins')
 /**
  * EXR/TIFF sequences converted to PNG. Not in tmpdir: a deck clip keeps
  * these paths in its saved settings and must still play next week.
- * shortcut: never cleaned, main cannot tell which folders a saved clip uses;
- * needs a "libera spazio" in the renderer when disk use becomes a complaint.
+ * Cleaned at startup: a folder goes when nothing has used it for 90 days (seqSweep.ts).
  */
 const SEQ_DIR = join(USER_DATA_DIR, 'sequences')
 
@@ -361,6 +363,11 @@ export function setupIpcHandlers(
   ipcMain.handle('plugins:list', async () => loadAllPlugins(NODE_PLUGIN_FS, PLUGINS_DIR))
   ipcMain.handle('plugins:open-folder', async () => { await shell.openPath(PLUGINS_DIR) })
 
+  // Help menu: what a support request needs, and the licences shipped as extraResources
+  ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, arch: process.arch }))
+  ipcMain.handle('app:open-licenses', async () =>
+    !await shell.openPath(join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'THIRD_PARTY_LICENSES.txt')))
+
   // Online library (editor.isf.video): light index of the public generators,
   // cached 24h on disk — the full dump is ~40MB, fetched at most once a day.
   // One download at a time (two panels asking together parsed 40MB twice), a
@@ -562,6 +569,17 @@ export function setupIpcHandlers(
       : 'frame convertiti in PNG (sips)'
     return { name, dir, paths: pngs, note }
   }
+
+  // `used`: the frames of the deck clips just restored
+  ipcMain.handle('asset:sweep-sequences', async (_event, used: unknown) => {
+    try {
+      const removed = await sweepSequences(SEQ_DIR, used, BACKUP_DIR)
+      if (removed) logLine('main', `sequenze convertite non usate da 90 giorni: ${removed} cartelle tolte`)
+    } catch (e) {
+      // the message of a file error carries the path: the code is enough
+      logLine('main/warn', `sequenze convertite: pulizia saltata (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`)
+    }
+  })
 
   ipcMain.handle('asset:read-file', (_event, filePath: string) => readAsset(filePath))
 

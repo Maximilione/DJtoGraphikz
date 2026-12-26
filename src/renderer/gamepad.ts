@@ -30,7 +30,7 @@ class GamepadEngine {
   supported = typeof navigator !== 'undefined' && 'getGamepads' in navigator
 
   constructor() {
-    this.bindings = readJson<Record<string, GpBinding>>(STORAGE_KEY, {})
+    this.bindings = Object.fromEntries(Object.entries(readJson<Record<string, GpBinding>>(STORAGE_KEY, {})).filter(([, b]) => b && typeof b === 'object'))
     this.rebuildReverse()
   }
 
@@ -124,13 +124,16 @@ class GamepadEngine {
       let restoreVj: ReturnType<Dispatch>
       if (target.hold === 'preset') {
         const before = engine.createPreset('prima del richiamo')
-        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() }, 'scene')
+        momentary.press(`pad:${key}`, () => { engine.applyPreset(before); restoreVj?.() }, 'look')
       } else if (target.hold === 'toggle') {
         // back to the state found at press time, as in midi.ts
         momentary.press(`pad:${key}`, () => {
           if (typeof cmd.value === 'boolean') dispatch({ type: cmd.type, value: !cmd.value })
           else restoreVj?.()
         }, typeof cmd.value === 'boolean' ? cmd.type : 'scene')
+      } else if (target.hold === 'restore') {
+        const back = target.capture!(engine)
+        momentary.press(`pad:${key}`, () => { const c = back(); if (c) dispatch(c) }, target.changes)
       }
       restoreVj = dispatch(cmd)
     } else {

@@ -59,7 +59,7 @@ const cut = (a, b) => {
 const resume = await build({ entryPoints: [join(REPO, 'src/renderer/sessionResume.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
 const session = await import('data:text/javascript;base64,' + Buffer.from(resume.outputFiles[0].text).toString('base64'))
 const block = (await transform(`function mount(d) {
-  const { eng, idleBeforeRef, vj, seqPlayingRef, lastSoundRef, IdleWatch, loadIdleSettings, onIdleSettings, performance, window, sessionImages, sessionDrive, preDriveRef, lookOf, writeJsonText, setTimeout, clearTimeout, requestIdleCallback } = d
+  const { eng, idleBeforeRef, vj, seqPlayingRef, lastSoundRef, heardInputRef, IdleWatch, loadIdleSettings, onIdleSettings, performance, window, sessionImages, sessionDrive, preDriveRef, lookOf, writeJsonText, setTimeout, clearTimeout, requestIdleCallback, overlayRules } = d
   const SETTINGS_KEY = 'k'
   const sendState = () => {}
   let ipcTimer = 0, lastSent = 0, persistTimer = 0, pending = null
@@ -72,25 +72,25 @@ const mount = new Function(`${block}; return mount`)()
 /** The engine as the idle sees it: a stock effect, a custom shader over it, a queue for the beat */
 function rig(effect = 'tunnel') {
   const s = { effect, shader: '', params: [], inputs: [], images: {}, paths: {}, queued: null, brightness: 1 }
-  let frame, settings, now = 1000, saved = null
+  let frame, settings, now = 1000, saved = null, kind = 'device'
   const emit = () => eng.onStateChange?.({ activeEffect: s.effect, brightness: s.brightness, ...(s.shader ? { customShader: s.shader, customParams: s.params, customImageInputs: s.inputs, customImages: s.images, customImagePaths: s.paths } : {}) })
   const eng = {
     batch: fn => fn(), getCurrentEffect: () => s.effect, getCustomShaderSource: () => s.shader, getPendingEffect: () => s.queued,
     setCustomShader: (src, params = s.params, inputs = s.inputs) => { Object.assign(s, { shader: src, params, inputs, queued: null }); emit(); return true },
     setEffect: id => { s.effect = id; s.shader = ''; s.queued = null; emit() },
     getTransitionType: () => 'cut', getTransitionDuration: () => 0, setTransitionType: emit, setTransitionDuration: emit,
-    onAudioFrame: fn => { frame = fn }, notePhase() {},
+    onAudioFrame: fn => { frame = fn }, notePhase() {}, getOverlays: () => [], audioAnalyzer: { getSourceKind: () => kind },
   }
-  const idleBeforeRef = { current: null }
+  const idleBeforeRef = { current: null }, heardInputRef = { current: false }, vj = { on: false }
   const m = mount({
-    eng, idleBeforeRef, preDriveRef: { current: null }, IdleWatch, ...session, vj: { update() {}, getPhase() {}, isEnabled: () => false },
-    seqPlayingRef: { current: false }, lastSoundRef: {}, performance: { now: () => now }, window: { setTimeout: () => 0 },
+    eng, idleBeforeRef, preDriveRef: { current: null }, IdleWatch, ...session, vj: { update() {}, getPhase() {}, isEnabled: () => vj.on },
+    seqPlayingRef: { current: false }, lastSoundRef: { current: -Infinity }, heardInputRef, performance: { now: () => now }, window: { setTimeout: () => 0 },
     loadIdleSettings: () => ({ enabled: true, seconds: 12, effect: 'caustics' }), onIdleSettings: fn => { settings = fn },
-    writeJsonText: (_k, text) => { saved = JSON.parse(text); return true }, setTimeout() {}, clearTimeout() {}, requestIdleCallback() {},
+    writeJsonText: (_k, text) => { saved = JSON.parse(text); return true }, setTimeout() {}, clearTimeout() {}, requestIdleCallback() {}, overlayRules: { step() {} },
   })
   emit()
   const play = (ms, sound) => { for (const end = now + ms; now < end; now += 1000 / 60) frame(false, 0, 0, 0, 0, sound ? 0.5 : 0, null) }
-  return { s, eng, emit, play, settings: x => settings(x), setPending: m.setPending, disk: () => { m.flush(); return saved } }
+  return { s, eng, emit, play, vj, heard: () => heardInputRef.current, source: k => { kind = k }, settings: x => settings(x), setPending: m.setPending, disk: () => { m.flush(); return saved } }
 }
 
 check('idle: lo shader importato torna con la musica, con parametri e immagini', () => {
@@ -154,6 +154,41 @@ check('idle: una scelta fatta nel silenzio e\' quella che si salva', () => {
   r.play(12500, false)
   r.eng.setEffect('plasma')
   assert.equal(r.disk().activeEffect, 'plasma')
+})
+check('idle: a volume basso la scelta a mano nel silenzio non sospende la pausa per sempre', () => {
+  const quiet = (r, n) => { for (let i = 0; i < n; i++) { r.play(150, true); r.play(250, false) } }   // the gate shuts between two kicks
+  const r = rig()
+  r.play(12500, false); r.eng.setEffect('plasma')
+  quiet(r, 25); r.play(12500, false)
+  assert.equal(r.s.effect, 'caustics')
+  const k = rig()   // under 8 s of it, or knocks: the pick stays
+  k.play(12500, false); k.eng.setEffect('plasma')
+  quiet(k, 15); k.play(12500, false)
+  for (let i = 0; i < 20; i++) { k.play(50, true); k.play(1000, false) }
+  k.play(12500, false)
+  assert.equal(k.s.effect, 'plasma')
+  const g = rig()   // picked in the first gap after the music: the silence that follows does not end the hold
+  g.play(10000, true); g.play(300, false); g.eng.setEffect('plasma'); g.play(15000, false)
+  assert.equal(g.s.effect, 'plasma')
+})
+check('brano demo: un rumore nel microfono non conta come musica, otto secondi di fila si\'', () => {
+  const r = rig()
+  for (let i = 0; i < 20; i++) { r.play(50, true); r.play(1000, false) }   // knocks
+  r.play(6000, true); r.play(1000, false); r.play(6000, true)               // two long sentences
+  assert.equal(r.heard(), false)
+  r.source('file'); r.play(20000, true)                                     // a file, or the demo itself
+  r.source('device'); r.play(7000, true)
+  assert.equal(r.heard(), false)
+  r.play(1500, true)
+  assert.equal(r.heard(), true)
+  const v = rig()
+  v.vj.on = true; v.play(8500, true)   // with the idle not in charge too
+  assert.equal(v.heard(), true)
+  const k = rig()
+  for (let i = 0; i < 18; i++) { k.play(150, true); k.play(250, false) }   // a quiet track: the gate shuts between two kicks at 150 BPM
+  assert.equal(k.heard(), false)
+  for (let i = 0; i < 4; i++) { k.play(150, true); k.play(250, false) }
+  assert.equal(k.heard(), true)
 })
 
 console.log(`\n${checks} controlli passati`)

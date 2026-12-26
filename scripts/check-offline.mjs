@@ -15,10 +15,12 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const EXCLUDED = {
   offline: 'e\' questa',
   output: 'avvia l\'app', sweep: 'avvia l\'app', ui: 'avvia l\'app', dryrun: 'avvia l\'app',
-  enginestate: 'avvia Electron', render: 'avvia Electron',
+  enginestate: 'avvia Electron', render: 'avvia Electron', recmedia: 'avvia Electron',
   glsl: 'vuole glslangValidator, in CI ha un passo suo',
   phases: 'vuole tracce audio',
   layout: 'Chrome',
+  notice: 'Chrome, vuole yarn build',
+  keyboard: 'Chrome, vuole yarn build',
   'palette-use': 'Chrome con GPU', shaders: 'Chrome con GPU', posts: 'Chrome con GPU', deckmix: 'Chrome con GPU',
 }
 

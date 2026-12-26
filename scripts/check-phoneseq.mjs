@@ -110,6 +110,20 @@ check('ripresa: gli overlay tolti dal muro si nominano, anche da soli', () => {
   assert.equal(P({ overlays: 'logo' }), null)
   assert.equal(P({ overlays: [] }), null)
 })
+check('ripresa: record senza overlays letto uguale', () => {
+  assert.deepStrictEqual(P({ vj: VJ }), { vj: VJ, seq: null, blackout: false, overlays: [] })
+})
+const GRAPHIC = { kind: 'image', name: 'logo.png', path: '/lib/logo.png', opacity: 0.5, scale: 0.2, offsetX: 0.1, offsetY: -0.1, visible: false, displace: 0, gifSync: 'bpm', blend: 'add', clean: true, overBlack: false, when: 'drop', keep: true }
+check('ripresa: solo grafiche da rimettere, accanto ai nomi di quelle che non tornano', () => {
+  assert.deepStrictEqual(P({ overlays: [GRAPHIC, 'webcam'] }), { vj: null, seq: null, blackout: false, overlays: [GRAPHIC, 'webcam'] })
+})
+check('ripresa: overlays ostili ripuliti campo per campo, 24 al massimo', () => {
+  const bad = [null, 7, [], {}, { kind: 'image', name: 'a' }, { kind: 'webcam', name: 'a', path: '/a' }, { kind: 'text', name: 'a', text: {} }, { kind: 'image', name: 'x'.repeat(5000), path: '/a' }]
+  assert.equal(P({ overlays: bad }), null)
+  assert.deepStrictEqual(P({ overlays: [...bad, { kind: 'text', name: 'a', text: 'a', color: 'url(x)', path: '/etc/x', dataUrl: 'data:', fade: 0, opacity: -3, scale: 1e9, offsetX: '0', offsetY: 4, visible: 'no', displace: -1, gifSync: 'x', blend: 'diff', clean: 'si', overBlack: 1, when: 'constructor', keep: 1 }] }).overlays, [
+    { kind: 'text', text: 'a', name: 'a', opacity: 0, scale: 2, offsetX: 0, offsetY: 0.5, visible: true, displace: 0, gifSync: 'beat', clean: false, overBlack: false, when: 'sempre' }])
+  assert.equal(P({ overlays: Array(99).fill(GRAPHIC) }).overlays.length, 24)
+})
 check('ripresa: mai Auto VJ e scaletta insieme, vince la scaletta', () => {
   const both = { vj: VJ, seq: { index: 1, name: 'B', step: 0 } }
   assert.equal(P(both).vj, null)
@@ -121,6 +135,13 @@ check('ripresa: record assente, vuoto o storto = avvio normale', () => {
     { seq: { index: 1, name: 'B', step: -1 } }, { seq: { index: '1', name: 'B', step: 0 } }, { seq: { index: 1, name: 'B', step: 0.5 } }])
     assert.equal(P(bad), null, JSON.stringify(bad))
   assert.deepEqual(P({ vj: { genre: 'techno', held: 1, pre: { intensity: 'x', push: 0 } } }).vj, { genre: 'techno', picked: false, held: false, pre: null })
+})
+check('ripresa: colori fissi e ritmo dell\'Auto VJ tornano, rovinati si ignorano', () => {
+  const more = { ...VJ, keepColors: true, pace: 0.5 }
+  assert.deepEqual(P({ vj: more }).vj, more)
+  assert.deepStrictEqual(P({ vj: VJ }).vj, VJ, 'record di prima: letto uguale')
+  for (const bad of [{ keepColors: 'si', pace: 3 }, { keepColors: 1, pace: '2' }, { keepColors: null, pace: [2] }, { pace: NaN }])
+    assert.deepStrictEqual(P({ vj: { ...VJ, ...bad } }).vj, VJ, JSON.stringify(bad))
 })
 check('ripresa: il record si legge una volta sola', () => {
   const store = new Map()

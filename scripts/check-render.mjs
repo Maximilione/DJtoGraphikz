@@ -7,7 +7,7 @@
  * case reads the final frame (after the master pass) of BOTH and checks what
  * the projector would show: an image at all, blackout black, the master fader,
  * the post chain, the grade, the crossfader, a custom shader, the crop, keystone
- * and trim of one output. A parity case then
+ * and trim of one output, the test card over all of it. A parity case then
 
  * the post chain, the grade, the crossfader, a custom shader, a transition. A parity case then
  * moves every field of the state snapshot off its default and wants the two
@@ -28,6 +28,7 @@ const T = mkdtempSync(join(tmpdir(), 'djg-render-'))
 
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+import { mirrorKeystone, rotateKeystone, DEFAULT_KEYSTONE } from ${JSON.stringify(join(REPO, 'src/shared/outputs'))}
 import { loadISF } from ${JSON.stringify(join(REPO, 'src/engine/IsfLoader'))}
 import { loadShadertoy } from ${JSON.stringify(join(REPO, 'src/engine/ShadertoyLoader'))}
 
@@ -45,13 +46,14 @@ const eng: any = new Engine(mk())
 eng.onStateChange = (s: any) => out.applyRemoteState(structuredClone(s))
 
 // steady synthetic music: a kick on every beat at 128 BPM
-const t0 = performance.now(), beatMs = 60000 / 128
+const t0 = performance.now()
+let beatMs = 60000 / 128
 let lastBeat = -1
 const d = eng.audioAnalyzer.update()
 eng.audioAnalyzer.update = () => {
   const t = performance.now() - t0, b = Math.floor(t / beatMs), ph = (t % beatMs) / beatMs, kick = Math.exp(-ph * 6)
   Object.assign(d, { sub: 0.5 * kick, bass: 0.3 + 0.6 * kick, mid: 0.5, high: 0.45, presence: 0.4, energy: 0.55 + 0.3 * kick,
-    bassRaw: 0.5, energyRaw: 0.5, bassHit: kick, midHit: 0.3 * kick, highHit: 0.2, bpm: 128,
+    bassRaw: 0.5, energyRaw: 0.5, bassHit: kick, midHit: 0.3 * kick, highHit: 0.2, bpm: 60000 / beatMs,
     beatDetected: b !== lastBeat, beatPhase: ph, barPhase: ((b % 4) + ph) / 4 })
   lastBeat = b
   return d
@@ -63,6 +65,8 @@ eng.setColors('#ff3010', '#10ff60', '#2040ff')
 eng.setActivePosts([])
 eng.setEffect('plasma', { immediate: true })
 eng.start(); out.start()
+// on a busy machine the engine lowers its render size: frames compared bit by bit would differ by a level for that alone
+for (const e of [eng, out]) Object.defineProperty(e, 'perfScale', { get: () => 1, set() {} })
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 /** Final frame of one engine: mean luminance, spread, brightest channel, mean |r-g|+|g-b| (colour). */
@@ -139,6 +143,7 @@ function parity(step: string) {
   return a
 }
 const fails: string[] = []
+const notes: Record<string, any> = {}
 let n = 0
 const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
 
@@ -354,6 +359,353 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     eng.setKeystone([0, 0, 1, 0, 1, 1, 0, 1]); eng.setPixelMap(null); eng.setImpact({ on: true })
     }
 
+    // 10c. flash limiter: a scene without flashes comes out bit for bit the same with it on and off
+    {
+      const bytes = async (e: any) => new Uint8Array(await (await e.screenshot()).arrayBuffer())
+      eng.setEffect('plasma', { immediate: true }); await sleep(300)
+      eng.setFreeze(true); await sleep(300)
+      ok(eng.isFlashLimit() && eng.flash && out.flash, 'limitatore: non e\\' acceso di fabbrica')
+      ok(!eng.isFlashLimiting(), 'limitatore: scatta su una scena senza lampi')
+      const on = [await bytes(eng), await bytes(out)]
+      eng.setFlashLimit(false); await sleep(200)
+      ok(!eng.flash && !out.flash, 'limitatore spento: i bersagli restano')
+      const off = [await bytes(eng), await bytes(out)]
+      for (const i of [0, 1]) ok(on[i].length === off[i].length && on[i].every((v, k) => v === off[i][k]), (i ? 'output' : 'controllo') + ': il limitatore cambia i pixel di una scena senza lampi')
+      eng.setFreeze(false)
+      eng.applySettings({ flashLimit: false })
+      ok(!eng.isFlashLimit(), 'limitatore: applySettings lo ha toccato')
+      eng.setFlashLimit(true); eng.applySettings({ flashLimit: false })
+      ok(eng.isFlashLimit() && out.isFlashLimit(), 'limitatore: un valore salvato lo spegne all\\'avvio')
+
+      // one call of the master pass with its options leaves the uniforms as they were
+      eng.setGrade({ contrast: 1.3, saturation: 0.7, vignette: 0.4, lift: 0.1, exposure: 1.4 })
+      const mu = eng.masterMaterial.uniforms, names = ['uLift', 'uVignette', 'uExposure', 'uContrast', 'uSaturation']
+      const before = names.map(k => mu[k].value)
+      let seen: number[] = []
+      const pass = eng.renderPass
+      eng.renderPass = function (m: any, t: any) { if (!t) seen = [...names, 'uPresence', 'uBrightness', 'uLimitAmt'].map(k => mu[k].value); pass.call(this, m, t) }
+      eng.renderMaster(eng.rtA.texture, { neutral: true, brightness: 0.3, skipLimit: true })
+      delete eng.renderPass
+      ok(seen.join() === '0,0,1,1,1,0,0.3,0', 'passaggio neutro: ' + seen)
+      ok(names.every((k, i) => mu[k].value === before[i]), 'passaggio neutro: gli uniform non tornano com\\'erano')
+      eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0, exposure: 1.1 })
+
+      // light of every frame that reaches the canvas, for a while
+      const c = new OffscreenCanvas(32, 18).getContext('2d', { willReadFrequently: true })!
+      const watch = async (ms: number, each?: () => void) => {
+        const list: { t: number; v: number }[] = []
+        const stop = eng.onFrameRendered((cv: any) => {
+          c.drawImage(cv, 0, 0, 32, 18)
+          const px = c.getImageData(0, 0, 32, 18).data
+          let s = 0
+          for (let i = 0; i < px.length; i += 4) s += 0.2126 * (px[i] / 255) ** 2.2 + 0.7152 * (px[i + 1] / 255) ** 2.2 + 0.0722 * (px[i + 2] / 255) ** 2.2
+          list.push({ t: performance.now(), v: s / (px.length / 4) })
+          each?.()
+        })
+        await sleep(ms); stop()
+        return list
+      }
+      // the real strobe scenes over 180 BPM: dimmed, and still brighter than a groove scene
+      beatMs = 60000 / 185
+      const peak = (l: { v: number }[]) => Math.max(...l.map(f => f.v))
+      eng.setColors('#ffffff', '#ff2060', '#40c0ff'); eng.setImpact({ on: false })
+      eng.setEffect('rings', { immediate: true }); await sleep(300)
+      const groove = peak(await watch(1500))
+      for (const fx of ['flash', 'strobegrid']) {
+        eng.setEffect(fx, { immediate: true }); await sleep(2500)
+        let held = 0
+        const p = peak(await watch(3000, () => { if (eng.isFlashLimiting()) held++ }))
+        notes[fx] = Math.round(p * 1000) / 1000 + (held ? ' limitato' : ' libero')
+        ok(p > groove, fx + ' a 185 BPM: picco ' + p.toFixed(3) + ' sotto la scena di groove ' + groove.toFixed(3))
+      }
+      notes.groove = Math.round(groove * 1000) / 1000
+      beatMs = 60000 / 128
+      eng.setImpact({ on: true })
+
+      // flashes of ONE frame: every one is counted, no measure is lost, at most three a second go out
+      ok(eng.setCustomShader('void main() { gl_FragColor = vec4(1.0); }', []), 'shader bianco rifiutato')
+      for (const every of [12, 6]) {
+        eng.setFlashLimit(false); eng.setFlashLimit(true); await sleep(300)
+        let k = 0, starts = 0, last = 0
+        const lit: number[] = []
+        const gate = eng.flash.gate
+        const l = await watch(4000, () => {
+          eng.brightness = ++k % every ? 0 : 1
+          if (!(k % every)) lit.push(k)
+          if (gate.starts[3] > last) { last = gate.starts[3]; starts++ }
+        })
+        const fps = l.length / 4
+        const what = 'lampi di un fotogramma ogni ' + every + ' (' + Math.round(fps / every * 10) / 10 + ' Hz)'
+        ok(eng.flash.missed === 0, what + ': misure perse ' + eng.flash.missed)
+        ok(Math.abs(starts - lit.length) <= 2, what + ': contati ' + starts + ' su ' + lit.length)
+        const on = l.filter(f => f.v > 0.12 && f.t > l[0].t + 1500)
+        ok(on.length > 0 && on.every(a => on.filter(b => b.t >= a.t && b.t < a.t + 980).length <= 3), what + ': passati troppi, ' + on.map(f => Math.round(f.t - l[0].t)))
+        notes['ogni' + every] = starts + '/' + lit.length + ' contati, ' + on.length + ' passati in 2,5 s, ' + Math.round(fps) + ' fps'
+      }
+      eng.setBrightness(1)
+
+      // most of the frame flashes at 200 BPM, the right side comes on and stays on: full light within 1,5 s
+      beatMs = 300
+      ok(eng.setCustomShader('uniform float uBeatPhase; uniform float lit; varying vec2 vUv; void main() { gl_FragColor = vec4(vec3(vUv.x < 0.6 ? exp(-uBeatPhase * 4.0) : 0.9 * lit), 1.0); }',
+        [{ key: 'lit', label: 'lit', min: 0, max: 1, default: 0 }]), 'shader a due zone rifiutato')
+      await sleep(2500)
+      const zone = () => { const px = c.getImageData(24, 9, 1, 1).data; return px[0] / 255 }
+      const took: number[] = []
+      for (let k = 0; k < 6; k++) {
+        eng.setParamValue('lit', 0); await sleep(1000 + k * 53)
+        eng.setParamValue('lit', 1)
+        const T = performance.now()
+        let low = 0, top = 0
+        await watch(2200, () => { const v = zone(); top = Math.max(top, v); if (v < 0.8) low = performance.now() - T })
+        ok(eng.isFlashLimiting(), 'zona che resta accesa: il limitatore non sta agendo')
+        ok(top > 0.85 && low < 1500, 'zona che resta accesa: ancora scura dopo ' + Math.round(low) + ' ms')
+        took.push(Math.round(low))
+      }
+      notes.zona = took.join(' ') + ' ms per tornare piena'
+      beatMs = 60000 / 128
+    }
+
+    // 10d. overlays: blend, clean and overBlack. The outputs get them the way main and output-main hand them over
+    {
+      const cache = new Map<string, any>(), feeds: any[] = [out]
+      const put = async (e: any, d: any) => {
+        const o = await e.addOverlay(d.name, d.dataUrl, d.id)
+        e.updateOverlay(o.id, { opacity: d.opacity, scale: d.scale, offsetX: d.offsetX, offsetY: d.offsetY, visible: d.visible, gifSync: d.gifSync,
+          displace: d.displace, blend: d.blend ?? 'mix', clean: d.clean ?? false, overBlack: d.overBlack ?? false, fade: d.fade ?? 1 })
+      }
+      Object.assign((window as any).api, {
+        sendOverlayAdd: (d: any) => { cache.set(d.id, structuredClone(d)); for (const e of feeds) put(e, structuredClone(d)) },
+        sendOverlayUpdate: (id: string, u: any) => { Object.assign(cache.get(id) ?? {}, u); for (const e of feeds) e.updateOverlay(id, structuredClone(u)) },
+        sendOverlayRemove: (id: string) => { cache.delete(id); for (const e of feeds) e.removeOverlay(id) },
+      })
+      const raw = async (e: any) => {
+        const bmp = await createImageBitmap(await e.screenshot())
+        const x = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!
+        x.drawImage(bmp, 0, 0)
+        return x.getImageData(0, 0, bmp.width, bmp.height)
+      }
+      const gap = (a: ImageData, b: ImageData) => a.width === b.width && a.height === b.height ? a.data.reduce((m, v, i) => Math.max(m, Math.abs(v - b.data[i])), 0) : 999
+      const same = (a: ImageData, b: ImageData) => gap(a, b) === 0
+      /** The preview and an output have canvases of different sizes: points on a grid, edges of the picture left out */
+      const apart = (a: ImageData, b: ImageData) => {
+        let m = 0
+        for (let v = 0.01; v < 1; v += 0.02) for (let u = 0.01; u < 1; u += 0.0123) {
+          const d = Math.max(Math.abs(u - 0.5) * 16 / 9, Math.abs(v - 0.5))
+          if (Math.abs(d - 0.125) < 0.02 || Math.abs(d - 0.25) < 0.02) continue
+          const p = at(a, u, v), q = at(b, u, v)
+          for (let i = 0; i < 3; i++) m = Math.max(m, Math.abs(p[i] - q[i]))
+        }
+        return m
+      }
+      const at = (im: ImageData, u: number, v: number) => { const i = (Math.floor(v * im.height) * im.width + Math.floor(u * im.width)) * 4; return [...im.data.slice(i, i + 3)] }
+      // 64x64: a red square, half as wide, on black. At scale 0.5 on 16:9 the file covers x 0.36..0.64, the square 0.43..0.57
+      const c = document.createElement('canvas'); c.width = c.height = 64
+      const g = c.getContext('2d')!; g.fillStyle = '#000'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#f00'; g.fillRect(16, 16, 32, 32)
+      const url = c.toDataURL()
+      /** [least red inside the square, most red outside it], the edge left out */
+      const red = (im: ImageData, dx = 0) => {
+        let inside = 255, outside = 0
+        for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
+          const px = Math.abs((x + 0.5) / im.width - 0.5 - dx) * 16 / 9, py = Math.abs((y + 0.5) / im.height - 0.5), d = Math.max(px, py), v = im.data[(y * im.width + x) * 4]
+          if (d < 0.115) inside = Math.min(inside, v); else if (d > 0.135) outside = Math.max(outside, v)
+        }
+        return [inside, outside]
+      }
+      const each = async (what: string, test: (im: ImageData, w: string) => void) => { for (const [e, w] of [[eng, 'controllo'], [out, 'output']] as const) test(await raw(e), w + ', ' + what) }
+      const set = async (u: object) => { eng.updateOverlay(logo.id, u); await sleep(200) }
+
+      eng.setActivePosts([]); eng.setMotionBlur(0); eng.setCrossfade(0); eng.setPresence(0); eng.setImpact({ on: false })
+      eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0, exposure: 1.1 })
+      ok(eng.setCustomShader('varying vec2 vUv; void main() { gl_FragColor = vec4(0.2 + 0.6 * vUv.x, 0.2 + 0.6 * vUv.y, 0.5, 1.0); }', []), 'overlay: shader fermo rifiutato')
+      await sleep(2500)   // the limiter is still letting go of the flashes above
+      const bare = [await raw(eng), await raw(out)]
+      const logo = await eng.addOverlay('logo.png', url, undefined, { scale: 0.5 })
+      await sleep(300)
+      const old = [await raw(eng), await raw(out)]
+      ok(!logo.clean && !logo.overBlack && !logo.blend && logo.fade === undefined, 'chiamata diretta al motore: l\\'overlay nasce diverso da prima')
+      for (const im of old) { near(at(im, 0.5, 0.5), RED, 'overlay normale, dentro'); near(at(im, 0.39, 0.5), BLACK, 'overlay normale, il fondo nero copre') }
+      ok(apart(old[0], old[1]) <= 3, 'overlay normale: anteprima e uscita diverse di ' + apart(old[0], old[1]))
+      for (const u of [{ blend: 'mix', clean: false, overBlack: false, fade: 1 }, { blend: 'boh', fade: NaN }, { blend: 'mix', overBlack: true, fade: undefined }]) {
+        await set(u)
+        ok(same(await raw(eng), old[0]) && same(await raw(out), old[1]), 'overlay: ' + canon(u) + ' non e\\' come i campi assenti')
+      }
+      await set({ fade: 0.5 }); const faded = await raw(eng)
+      await set({ fade: 1, opacity: 0.5 })
+      ok(same(faded, await raw(eng)) && !same(faded, old[0]), 'overlay: fade 0,5 non e\\' come opacita\\' 0,5')
+      await set({ fade: 0, opacity: 1 })
+      ok(same(await raw(eng), bare[0]), 'overlay: con fade 0 si vede ancora')
+      for (const init of [{ fade: 0 }, { visible: false }]) {
+        const born = await eng.addOverlay('logo.png', url, undefined, { scale: 0.5, ...init }); await sleep(200)
+        ok(same(await raw(eng), bare[0]) && same(await raw(out), bare[1]), 'overlay nato nascosto si vede: ' + canon(init))
+        eng.removeOverlay(born.id)
+      }
+      await set({ fade: 1, overBlack: false })
+
+      // the black of the file is nothing: outside the square the scene is untouched, bit for bit
+      for (const blend of ['screen', 'add']) {
+        await set({ blend })
+        for (const [i, e] of [eng, out].entries()) {
+          const im = await raw(e); let off = 0
+          for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
+            if (Math.max(Math.abs((x + 0.5) / im.width - 0.5) * 16 / 9, Math.abs((y + 0.5) / im.height - 0.5)) < 0.135) continue
+            const k = (y * im.width + x) * 4
+            for (let q = 0; q < 3; q++) off = Math.max(off, Math.abs(im.data[k + q] - bare[i].data[k + q]))
+          }
+          ok(off === 0, (i ? 'output' : 'controllo') + ', ' + blend + ': il fondo nero cambia il visual di ' + off)
+          const px = at(im, 0.5, 0.5), was = at(bare[i], 0.5, 0.5)
+          ok(px[0] >= 254 && Math.abs(px[1] - was[1]) <= 1 && Math.abs(px[2] - was[2]) <= 1, blend + ': il rosso non si somma alla scena ' + px + ' su ' + was)
+        }
+      }
+      await set({ blend: 'mix' })
+
+      // clean: a flat scene without red, everything that bends or smears on. Red outside the square = the logo got in there
+      eng.setCustomShader('void main() { gl_FragColor = vec4(0.0, 0.0, 0.4, 1.0); }', [])
+      eng.setActivePosts(['mirror', 'pixelate', 'feedback']); eng.setMotionBlur(0.8); eng.setCamera({ zoom: 1.3, rotation: 20 })
+      await sleep(600)
+      const dirty = red(await raw(eng))
+      ok(dirty[1] > 60, 'overlay nella scena: gli effetti non lo toccano, la prova non prova niente ' + dirty)
+      await set({ clean: true, displace: 0.4 }); await sleep(2500)   // the old trail has to die first
+      await each('logo pulito con gli effetti', (im, w) => { const [i, o] = red(im); ok(i >= 252 && o <= 2, w + ': dentro ' + i + ', fuori ' + o) })
+      eng.updateOverlay(logo.id, { offsetX: 0.25 }); await sleep(80)
+      await each('logo pulito spostato, senza scia', (im, w) => { const [i, o] = red(im, 0.25); ok(i >= 252 && o <= 2, w + ': dentro ' + i + ', fuori ' + o) })
+      // alive over the frozen frame, and not in it
+      eng.setFreeze(true); await sleep(200); await set({ offsetX: 0 })
+      await each('freeze con logo pulito', (im, w) => { const [i, o] = red(im); ok(i >= 252 && o <= 2, w + ': dentro ' + i + ', fuori ' + o) })
+      logo._isGif = true; logo._gifFrames = [0, 1, 2].map(() => ({ imageData: logo._texture.image, delay: 5 })); logo.gifSync = 'free'; logo._gifFrameIndex = 0
+      const seen = new Set<number>(), stop = eng.onFrameRendered(() => seen.add(logo._gifFrameIndex))
+      await sleep(300); stop(); logo._isGif = false
+      ok(seen.size > 1, 'freeze: la GIF pulita e\\' ferma')
+      await set({ visible: false })
+      await each('freeze, logo nascosto', (im, w) => { const [, o] = red(im); ok(o <= 2 && at(im, 0.5, 0.5)[0] <= 2, w + ': il logo e\\' rimasto nel fotogramma congelato') })
+      eng.setFreeze(false); eng.setActivePosts([]); eng.setMotionBlur(0); eng.setCamera({ zoom: 1, rotation: 0 }); await set({ visible: true, displace: 0 })
+
+      // BLACK
+      eng.setGrade({ lift: 0.3, vignette: 0.5, contrast: 0.7 }); eng.setPresence(1)
+      const zero = (im: ImageData) => im.data.every((v, i) => i % 4 === 3 || v === 0)
+      eng.setBlackout(true); await sleep(250)
+      ok(!eng.hasOverBlack(), 'BLACK: hasOverBlack senza la scelta')
+      await each('BLACK normale', (im, w) => ok(zero(im), w + ': non e\\' tutto zero'))
+      await set({ clean: false, overBlack: true })
+      ok(!eng.hasOverBlack(), 'BLACK: overBlack conta anche senza clean')
+      await each('BLACK, overBlack senza clean', (im, w) => ok(zero(im), w + ': non e\\' tutto zero'))
+      await set({ clean: true })
+      ok(eng.hasOverBlack() && eng.isBlackout() && eng.isFlashLimit(), 'BLACK con logo: stato ' + [eng.hasOverBlack(), eng.isBlackout(), eng.isFlashLimit()])
+      await each('BLACK con logo', (im, w) => {
+        const [i] = red(im); let o = 0
+        for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
+          if (Math.max(Math.abs((x + 0.5) / im.width - 0.5) * 16 / 9, Math.abs((y + 0.5) / im.height - 0.5)) < 0.135) continue
+          const k = (y * im.width + x) * 4; o = Math.max(o, im.data[k], im.data[k + 1], im.data[k + 2])
+        }
+        ok(i >= 252 && o === 0, w + ': logo ' + i + ', fuori ' + o)
+      })
+      // an output opened now: main replays the state and the overlays with the updates merged in
+      const late: any = new Engine(mk(), { remote: true })
+      late.setRenderSize(320, 180)
+      late.applyRemoteState(structuredClone(eng.stateSnapshot()))
+      for (const d of cache.values()) await put(late, structuredClone(d))
+      late.start(); await sleep(300)
+      const [mine, his, theirs] = [await raw(eng), await raw(out), await raw(late)]
+      ok(apart(mine, his) <= 3 && same(his, theirs), 'BLACK con logo: anteprima e uscita diverse di ' + apart(mine, his) + ', uscita aperta dopo di ' + gap(his, theirs))
+      late.dispose()
+      // freeze pressed in the dark draws one full frame: the logo must not blink off in it
+      const dark: number[] = [], lc = new OffscreenCanvas(16, 9).getContext('2d', { willReadFrequently: true })!
+      const off = eng.onFrameRendered((cv: any) => { lc.drawImage(cv, 0, 0, 16, 9); dark.push(lc.getImageData(8, 4, 1, 1).data[0]) })
+      eng.setFreeze(true); await sleep(200); off(); eng.setFreeze(false)
+      ok(dark.length > 3 && Math.min(...dark) > 200, 'freeze premuto con BLACK: il logo lampeggia ' + dark)
+      eng.setBrightness(0.5); await sleep(300)
+      near(at(await raw(out), 0.5, 0.5), [128, 0, 0], 'BLACK con logo, master a meta\\'')
+      eng.setBrightness(0); await sleep(300)
+      await each('BLACK con logo e master a zero', (im, w) => ok(zero(im), w + ': non e\\' tutto zero'))
+      eng.setBrightness(1); await set({ visible: false })
+      ok(!eng.hasOverBlack(), 'BLACK: un logo nascosto conta')
+      await each('BLACK, logo nascosto', (im, w) => ok(zero(im), w + ': non e\\' tutto zero'))
+      eng.setBlackout(false); eng.removeOverlay(logo.id)
+      eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0, exposure: 1.1 }); eng.setPresence(0); eng.setImpact({ on: true })
+      ok(!out.getOverlays().length, 'overlay rimasti sull\\'uscita')
+
+      // 10e. upside down and mirrored, on a picture with no symmetry: what the wall gets once the projector turns it
+      // physically is the picture itself, lettering included
+      const turned = (im: ImageData, half: boolean) => {
+        const r = new ImageData(im.width, im.height)
+        for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
+          const i = (y * im.width + x) * 4, j = ((half ? im.height - 1 - y : y) * im.width + im.width - 1 - x) * 4
+          for (let c = 0; c < 4; c++) r.data[j + c] = im.data[i + c]
+        }
+        return r
+      }
+      ok(eng.setCustomShader('varying vec2 vUv; void main() { gl_FragColor = vec4(0.2 + 0.6 * vUv.x, 0.2 + 0.6 * vUv.y, 0.5, 1.0); }', []), 'specchia: shader fermo rifiutato')
+      out.setRenderSize(320, 180); await wall({}); await sleep(2500)   // the limiter lets go of BLACK
+      eng.setFreeze(true); await sleep(300)
+      const show = await raw(out)
+      const flat = { keystone: DEFAULT_KEYSTONE }, down = rotateKeystone(DEFAULT_KEYSTONE), back = mirrorKeystone(DEFAULT_KEYSTONE)
+      await wall({ keystone: down }); const hung = await raw(out)
+      await wall({ keystone: back }); const behind = await raw(out)
+      await wall({ keystone: mirrorKeystone(down) }); const two = await raw(out)
+      ok(gap(show, hung) > 50 && gap(show, behind) > 50, 'capovolgi e specchia non cambiano niente')
+      ok(gap(turned(hung, true), show) <= 2, 'capovolta e girata di mezzo giro: diversa di ' + gap(turned(hung, true), show))
+      ok(gap(turned(behind, false), show) <= 2, 'specchiata e vista da dietro: diversa di ' + gap(turned(behind, false), show))
+      ok(gap(turned(turned(two, true), false), show) <= 2, 'appesa e dietro al telo: diversa di ' + gap(turned(turned(two, true), false), show))
+
+      // 10f. test card. Rim lit on the four sides, centre box in the output's colour, true circle at 0.4 of the height
+      const mu = out.masterMaterial.uniforms
+      const kept = () => JSON.stringify(['uSrcOff', 'uSrcScale', 'uGamma', 'uOutBright', 'uWarpOn', 'uWarpInv', 'uLift', 'uVignette', 'uExposure', 'uContrast', 'uSaturation'].map(k => mu[k].value))
+      const bright = (p: number[]) => Math.max(...p)
+      const card = (im: ImageData, w: string) => {
+        const { width: W, height: H } = im
+        for (const u of [0.03, 0.4, 0.97]) {
+          const x = Math.floor(u * W), y = Math.floor(u * H)
+          const px = (a: number, b: number) => [...im.data.slice((b * W + a) * 4, (b * W + a) * 4 + 3)]
+          for (const [p, s] of [[px(x, 0), 'sopra'], [px(x, H - 1), 'sotto'], [px(0, y), 'sinistra'], [px(W - 1, y), 'destra']] as const)
+            ok(p[0] < 30 && p[1] > 200 && p[2] > 230, w + ': cornice ' + s + ' ' + p)
+        }
+        // along the row and the column through the centre: the outermost white between box and grid is the circle
+        const near2 = (u: number, v: number) => { let m = 0; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) m = Math.max(m, Math.min(...at(im, u + a / W, v + b / H))); return m }
+        for (const deg of [35, 60, 120, 145, 215, 240, 300, 325]) {
+          const t = deg * Math.PI / 180, r = 0.4
+          ok(near2(0.5 + r * Math.cos(t) * 9 / 16, 0.5 + r * Math.sin(t)) > 200, w + ': cerchio assente a ' + deg + ' gradi')
+        }
+        let ink = 0
+        for (let i = 0; i < W * H; i++) { const x = i % W, y = Math.floor(i / W); if (Math.abs(x / W - 0.5) < 0.2 && Math.abs(y / H - 0.5) < 0.1 && im.data[i * 4] < 30 && im.data[i * 4 + 1] > 200) ink++ }
+        ok(ink > W * H * 0.003, w + ': nessuna scritta al centro, ' + ink)
+      }
+      await wall({ ...flat, src: [0.5, 0, 0.5, 1], gamma: 2, brightness: 0.4 }); await sleep(200)
+      const half = await raw(out), was = kept(), con = await raw(eng)
+      out.setTestCard(1); await sleep(250)
+      card(await raw(out), 'griglia su meta\\' fetta e FREEZE')
+      ok(kept() === was, 'griglia accesa: gli uniform non tornano, ' + kept() + ' contro ' + was)
+      ok(!('testCard' in out.stateSnapshot()), 'griglia: e\\' nello stato')
+      eng.setTestCard(1); await sleep(100)
+      ok(same(await raw(eng), con), 'la console mostra la griglia')
+      out.setTestCard(2); await sleep(150)
+      ok(at(await raw(out), 0.5, 0.002)[0] > 230, 'uscita 2: stesso colore della prima')
+      out.setTestCard(1); out.setRenderSize(400, 100); await sleep(150)
+      ok(out.cardTexture.image.width === 400 && out.cardTexture.image.height === 100, 'griglia non rifatta alla nuova misura')
+      out.setRenderSize(320, 180); await sleep(150)
+      out.setTestCard(null); await sleep(200)
+      const after = await raw(out)
+      ok(same(after, half), 'griglia spenta: pixel diversi di ' + gap(after, half))
+      ok(kept() === was && !out.cardTexture, 'griglia spenta: resta qualcosa')
+      eng.setBrightness(0); out.setTestCard(1); await sleep(300)
+      card(await raw(out), 'griglia col master a zero')
+      out.setTestCard(null); eng.setBrightness(1); eng.setFreeze(false); await wall({})
+
+      // 10g. all three uses of the master pass together: limiter holding, a logo that stays in BLACK, the card on and off
+      beatMs = 300
+      ok(eng.setCustomShader('uniform float uBeatPhase; void main() { gl_FragColor = vec4(vec3(exp(-uBeatPhase * 4.0)), 1.0); }', []), 'lampi: shader rifiutato')
+      const mark = await eng.addOverlay('logo.png', url, undefined, { scale: 0.5 })
+      eng.updateOverlay(mark.id, { clean: true, overBlack: true }); await sleep(2500)
+      ok(out.isFlashLimiting(), 'tutto insieme: il limitatore non sta agendo')
+      out.setTestCard(1); await sleep(250)
+      const lit = await raw(out); card(lit, 'griglia col limitatore attivo'); ok(out.isFlashLimit() && mu.uLimitAmt.value === 0, 'griglia: il limitatore la tocca')
+      eng.setBlackout(true); await sleep(250)
+      ok(same(await raw(out), lit), 'griglia in BLACK diversa')
+      out.setTestCard(null); await sleep(250)
+      { const im = await raw(out); ok(at(im, 0.5, 0.5)[0] >= 200 && bright(at(im, 0.1, 0.1)) === 0, 'BLACK con logo dopo la griglia: ' + at(im, 0.5, 0.5) + ' / ' + at(im, 0.1, 0.1)) }
+      eng.setBlackout(false); await sleep(2000)
+      ok(out.isFlashLimiting(), 'tutto insieme: il limitatore non e\\' ripartito')
+      eng.removeOverlay(mark.id); beatMs = 60000 / 128
+    }
+
     // 11. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
     eng.setEffect('rings', { immediate: true })
@@ -366,6 +718,7 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     eng.setParamValue('speed', 2.2); eng.setIntensity(0.45)
     eng.setCamera({ zoom: 1.4, rotation: 12 }); eng.setImpact({ intensity: 0.8, on: false })
     eng.setLineBoost(0.9); eng.setPresence(0.6); eng.setBrightness(0.65)
+    eng.setFlashLimit(false); eng.setClipShow(true, 1, 0)
     eng.setFreeze(true); eng.setBlackout(true)
     const stock = parity('parita\\' con effetto di serie')
     eng.setCustomShader('uniform sampler2D foto; uniform float quanto; void main() { gl_FragColor = texture2D(foto, vec2(quanto)); }',
@@ -379,7 +732,7 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       ok(canon(start[f]) !== canon(stock[f]) || canon(stock[f]) !== canon(custom[f]), 'parita\\': il campo ' + f + ' non viene mosso dal test')
     }
 
-    ;(window as any).__done = { n, fails, base: { C: base.C && f1(base.C.mean), R: base.R && f1(base.R.mean) } }
+    ;(window as any).__done = { n, fails, notes, base: { C: base.C && f1(base.C.mean), R: base.R && f1(base.R.mean) } }
   } catch (e: any) {
     ;(window as any).__done = { n, fails: [...fails, 'eccezione: ' + (e?.stack || e)] }
   }
@@ -398,7 +751,7 @@ app.whenReady().then(async () => {
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })
   })
-  setTimeout(() => app.quit(), 90000)
+  setTimeout(() => app.quit(), 170000)
   await win.loadFile(path.join(__dirname, 'index.html'))
 })
 `)
@@ -426,6 +779,7 @@ try {
 }
 if (res.fails.length) {
   for (const f of res.fails) console.error('  FAIL', f)
+  console.error('  limitatore:', JSON.stringify(res.notes))
   process.exit(1)
 }
-console.log(`check:render OK — ${res.n} controlli (luminanza media controllo ${res.base.C}, output ${res.base.R})`)
+console.log(`check:render OK — ${res.n} controlli (luminanza media controllo ${res.base.C}, output ${res.base.R})\n  limitatore: ${JSON.stringify(res.notes)}`)

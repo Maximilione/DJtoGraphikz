@@ -6,7 +6,7 @@
  * prefix, nothing else is ever touched" is what keeps the user's own media
  * safe while a sequence runs, and it has to stay testable.
  */
-import type { GifSyncMode, OverlayInit } from '@engine/Engine'
+import type { OverlayInit, OverlayItem } from '@engine/Engine'
 import type { SequenceStep, StepOverlay } from './sequences'
 
 export const SEQ_PREFIX = 'seq:'
@@ -85,11 +85,14 @@ export async function enterStep(
  * on screen, "as it is now" wins over the centred defaults.
  */
 export function paramsFromScreen(
-  onScreen: { name: string; opacity: number; scale: number; offsetX: number; offsetY: number; gifSync: GifSyncMode }[],
+  onScreen: Pick<OverlayItem, 'name' | 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'gifSync' | 'blend' | 'clean' | 'overBlack'>[],
   name: string,
-): Pick<StepOverlay, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'gifSync'> {
+): Pick<StepOverlay, 'opacity' | 'scale' | 'offsetX' | 'offsetY' | 'gifSync' | 'blend' | 'clean' | 'overBlack'> {
   const live = onScreen.find(o => o.name === name)
   if (!live) return { ...OVERLAY_DEFAULTS }
-  const { opacity, scale, offsetX, offsetY, gifSync } = live
-  return { opacity, scale, offsetX, offsetY, gifSync }
+  const { opacity, scale, offsetX, offsetY, gifSync, blend, clean, overBlack } = live
+  return {
+    opacity, scale, offsetX, offsetY, gifSync,
+    ...(blend && blend !== 'mix' && { blend }), ...(clean && { clean }), ...(overBlack && { overBlack }),
+  }
 }

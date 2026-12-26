@@ -13,7 +13,8 @@ import { readStepImage, reportMissingGraphic, type SequencePlayer } from './useS
 import { PluginPanel } from './PluginPanel'
 import { applyPresetChecked } from './pluginApply'
 import { enterStep, clearStepOverlays, paramsFromScreen } from './sequencePlayer'
-import { IMAGE_RE, type LibraryItem } from '../OverlayPanel/OverlayPanel'
+import { IMAGE_RE } from '../OverlayPanel/OverlayPanel'
+import type { LibraryItem } from '../../overlayLibrary'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
 import { effectLabel } from '../../catalog'
@@ -331,6 +332,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
       setTrialStep(-1)
       return
     }
+    onManual?.()   // before the look: letting go puts back the user's Intensity and camera push
     try {
       engine.applyPreset(st.preset, st.transition)
       enterStep(engine, st, readStepImage, () => trialGen.current === gen, reportMissingGraphic)
@@ -339,7 +341,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
       return
     }
     setTrialStep(i)
-  }, [engine, draft.steps, trialStep])
+  }, [engine, draft.steps, trialStep, onManual])
 
   /** Switching unit re-clamps every hold — 60s is fine, 60 beats is not always */
   const setMode = useCallback((mode: SequenceMode) => {

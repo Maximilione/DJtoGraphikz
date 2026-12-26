@@ -91,7 +91,8 @@ assert.equal(timers.length, 0, 'denied: no retry'); assert.ok(a.lastError.starts
 reset(); a = new AudioAnalyzer(); await a.start('x'); gumImpl = async () => { throw err('NotReadableError') }
 streams[0].t.onended(); await timers.shift()(); await tick()
 assert.equal(timers.length, 1, 'retry scheduled'); assert.equal(open(), 0, 'failed attempts leave no context')
-a.stop(); assert.equal(a.getStatus(), 'stopped'); timers.length = 0
+assert.equal(a.choices, 1, 'a retry is not a choice'); assert.equal(a.isUserStopped(), false)
+a.stop(); assert.equal(a.choices, 2); assert.equal(a.getStatus(), 'stopped'); timers.length = 0
 a.scheduleRestart('t'); assert.equal(timers.length, 0, 'user stopped: no restart')
 
 // 7. Stop while the restart lists the cards: nothing is opened
@@ -663,6 +664,24 @@ assert.equal(a.currentDeviceId, 'd'); assert.equal(a.fallbackFrom, CARD.label)
 save({ deviceId: 'd', running: true }); await mount(a, 2)
 assert.equal(a.fallbackFrom, null, 'il Posto usa la scheda di ripiego: e\' quella scelta')
 devices = [MIC, CARD, CARD2]; await devchange(); assert.equal(a.currentDeviceId, 'd', 'la scheda di prima torna: si resta su quella del Posto')
+// 32b. a venue profile loaded while a file plays: its input opens when the file ends or is stopped
+for (const end of [an => an.stop(), an => { an.mediaEl.loop = false; an.mediaEl.currentTime = 10 }]) {
+  await boot({ deviceId: 'm', running: true })
+  const file = (name = 'mio.mp3') => { a.halt(); a.userStopped = false; a.sourceKind = 'file'; a.fileName = name; a.running = true; a.mediaEl = { loop: true, currentTime: 9.99, duration: 10, paused: false, pause() {} } }
+  file(); save({ deviceId: 'c', running: true }); await mount(a, 1); poll(); await tick(5)
+  assert.equal(a.getSourceKind(), 'file', 'finche\' suona, o gira in tondo, non si tocca')
+  end(a); poll(); await tick(5)
+  assert.deepEqual([a.isRunning, a.currentDeviceId], [true, 'c'], 'finito il file: ingresso del Posto')
+  a.stop(); poll(); await tick(5); assert.equal(a.isRunning, false, 'una volta sola: lo Stop dopo ferma davvero')
+  file(); await mount(a, 2); await a.start('m'); poll(); await tick(5); assert.equal(a.currentDeviceId, 'm', 'un altro ingresso scelto a mano vince')
+  file(); save({ deviceId: 'c', running: false }); await mount(a, 3); a.stop(); poll(); await tick(5); assert.equal(a.isRunning, false, 'Posto con l\'audio spento')
+  file('Brano dimostrativo.wav'); save({ deviceId: 'c', running: true }); await mount(a, 4); poll(); a.stop(); poll(); await tick(5); assert.equal(a.isRunning, false, 'il brano demo apre da se\'')
+  // a file dropped over it by mistake: nothing plays and nobody chose another input
+  for (const [n, name] of [[5, 'mio.mp3'], [6, 'Brano dimostrativo.wav']]) {
+    file(name); save({ deviceId: 'c', running: true }); await mount(a, n); poll(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); poll(); await tick(5)
+    assert.deepEqual([a.isRunning, a.currentDeviceId], [true, 'c'], `${name}, poi un file illeggibile: ingresso del Posto`)
+  }
+}
 // 33. the card comes back at launch on another USB port, with a new id: found by its saved name
 await boot(null); await a.start('c'); poll(); assert.equal(saved().label, CARD.label, 'il nome si salva con l\'id')
 const moved = dev('c9', CARD.label), chosen = saved()
@@ -675,4 +694,15 @@ devices = [MIC, CARD2, moved]; await devchange(); assert.equal(a.currentDeviceId
 await boot(chosen, [MIC, moved, dev('c8', CARD.label)]); assert.equal(a.fallbackFrom, CARD.label)
 await boot({ deviceId: 'c', running: true }, [MIC, moved]); assert.equal(a.currentDeviceId, 'c9'); assert.equal(a.fallbackFrom, '')
 a.stop(); unmount()
+// 34. whoever records follows the input: drop, fallback, swap back without a restart, Stop
+reset(); a = new AudioAnalyzer(); devices = [MIC, CARD]; gumImpl = byList
+let heard = []; const offRec = a.onRecordStream(() => heard.push(a.recordStream()?.t.label ?? null))
+assert.equal(a.recordStream(), null)
+await a.start('c'); assert.equal(heard.at(-1), CARD.label)
+devices = [MIC]; streams.at(-1).t.onended(); heard = []; await timers.find(t => t.ms === 1000)(); await tick()
+assert.deepEqual(heard, [null, MIC.label], 'silenzio, poi il ripiego')
+devices = [MIC, CARD]; await devchange(); await tick()
+assert.equal(heard.at(-1), CARD.label, 'scambio a caldo'); assert.equal(a.recordStream(), a.stream)
+a.stop(); assert.equal(heard.at(-1), null); assert.equal(a.recordStream(), null)
+offRec(); const h34 = heard.length; await a.start('c'); assert.equal(heard.length, h34); a.stop()
 console.log('audio recovery ok')

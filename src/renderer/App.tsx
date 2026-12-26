@@ -1,9 +1,10 @@
 import './styles/features.css'
 import { withoutSentFrames } from '@engine/videoDeck'
-import React, { useEffect, useRef, useState, useCallback } from 'react'
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { AudioPanel } from './components/AudioPanel/AudioPanel'
 import { Splitter, resetSize } from './components/Splitter/Splitter'
 import { Toasts, pushToast } from './components/Toasts/Toasts'
+import { RecTime } from './components/RecTime/RecTime'
 import { useVisibleInterval } from './components/useVisibleInterval'
 import { encodeGif, gifTiming, barsSeconds } from './gifEncoder'
 import { EffectPanel } from './components/EffectPanel/EffectPanel'
@@ -17,7 +18,8 @@ import { ShaderEditor } from './components/ShaderEditor/ShaderEditor'
 import { DeckPanel } from './components/DeckPanel/DeckPanel'
 import { SimplePanel } from './components/SimplePanel/SimplePanel'
 import { SimpleDeck, type SimpleTab } from './components/SimplePanel/SimpleDeck'
-import { flowState, type SimpleFlow } from './simpleFlow'
+import { demoOffered, flowState, type SimpleFlow } from './simpleFlow'
+import { useDemoTrack } from './useDemoTrack'
 import { seedFactoryLooks } from './factoryLooks'
 import { LookBank } from './components/LookBank/LookBank'
 import { MidiPanel } from './components/MidiPanel/MidiPanel'
@@ -26,23 +28,32 @@ import { CameraPanel, ImpactPanel } from './components/CameraPanel/CameraPanel'
 import { DmxPanel } from './components/DmxPanel/DmxPanel'
 import { VenuePanel } from './components/VenuePanel/VenuePanel'
 import { OutputsPanel, useOutputs } from './components/OutputsPanel/OutputsPanel'
+import { FlashLimitBadge, flashLimitText } from './components/FlashLimitBadge'
 import { Onboarding, type OnboardingResult } from './components/Onboarding/Onboarding'
 import { RemoteModal } from './components/RemoteModal/RemoteModal'
 import { Soundcheck } from './components/Soundcheck/Soundcheck'
 import { HelpMenu } from './components/Help/HelpMenu'
 import { CheatSheet } from './components/Help/CheatSheet'
+import { FlashNotice } from './components/Help/FlashNotice'
+import { FLASH_NOTICE_KEY, flashNoticeDue } from './components/Help/noticeRule'
 import { QuickGuide } from './components/Help/QuickGuide'
 import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconLogo, IconMonitor, IconMonitorOff, IconChevronDown, IconChevronUp, IconNext, IconPrev, IconWarning } from './components/Icons/Icons'
 import { Engine, BLEND_MODES, type EffectId, type PostId, type EngineState, type TransitionType, type Preset } from '@engine/Engine'
 import { AutoVJ, GENRE_CONFIGS, type Genre, type Phase } from '@engine/AutoVJ'
-import { PHASE_LABEL } from './components/AutoVJ/AutoVJControl'
+import { MINE_NOT_EXCLUDED, PHASE_LABEL, type VJStatus } from './components/AutoVJ/AutoVJControl'
+import { getVjPrefs, onVjPrefs, paceLabel, pickGenre, proposedGenre, setExcluded, setKeepColors, setPace, useVjPrefs } from './vjPrefs'
 import { ALL_EFFECTS, GENRES, POST_CATEGORIES, TRANSITIONS, effectLabel, postLabel } from './catalog'
 import { SOURCE_META } from './components/ParamControls/ParamControls'
 import { allThumbs, onThumbs } from './fxThumbs'
 import { getFavs, setPickContext } from './fxPicks'
 import { allPalettes, cycleFollower, onPalettes } from './palettes'
+import { addFromPhone, phoneLibrary } from './phoneOverlays'
+import { overlayRules } from './overlayRules'
+import { describeWall, startOverlayKeep } from './overlayKeep'
 import { remoteHoldKey, sanitizeCmd, stepPalette, type Known } from './phoneCmd'
-import { isfLibrary, refreshIsfLibrary } from './isfLibrary'
+import { isfLibrary, onIsfLibrary, refreshIsfLibrary } from './isfLibrary'
+import { applyScene, sceneLabel } from './vjScene'
+import { VjClips, type ClipDeck, type ClipMove } from './vjClips'
 import { AUDIO_SOURCES } from '@engine/EffectParams'
 import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOnlyMine, setOnlyMine, USER_SCENES_EVENT } from './userScenes'
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
@@ -52,14 +63,19 @@ import { selectGivesBack, shouldIgnoreHotkey } from './hotkeys'
 import { momentary, intensityHit, intensityRelease, postUndo } from './momentary'
 import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
+import { RecordTap } from '@engine/audio/RecordTap'
+import { NO_MUSIC, useRecording } from './useRecording'
+import { useTestCard } from './useTestCard'
+import { dropMp4, recordExt, recordOptions, withRecordType } from './recording'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
-import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, lookOf, type LookBefore, type PendingImages } from './sessionResume'
+import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, diedBefore, lookOf, type LookBefore, type PendingImages } from './sessionResume'
+import { dailyBackup } from './backup'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
 import { PanelBoundary } from './components/PanelBoundary/PanelBoundary'
-import { growingFile, saveBlob, stampedName } from './download'
+import { saveBlob, stampedName } from './download'
 import { useDmxOutput, notifyDmxConfigChanged } from './useDmxOutput'
 import { magicMap, pickEffect } from './autoMapping'
 import { AUDIO_STORE_KEY, DMX_STORE_KEY, parseRes, type Venue } from './venues'
@@ -91,7 +107,7 @@ const TRANSITION_TYPES: Record<TransitionType, true> = {
 }
 
 // What a remote command may name; anything else is dropped before the engine
-// ponytail: a minute covers a held breakdown; a lost release ends there, not at the end of the set
+// ponytail: a lost release ends here, not at the end of the set; a phone still holding renews it (holdAlive)
 const REMOTE_HOLD_MAX_MS = 60_000
 const remoteHolds = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -108,6 +124,8 @@ const KNOWN: Known = {
 // effect would read it twice under StrictMode. Never under the release gate.
 const selfTest = Object.entries(window.api ?? {}).some(([k, v]) => k.startsWith('selfTest') && !!v)
 let resumeRaw = selfTest ? null : takeResume()
+const crashed = !selfTest && diedBefore()
+const flashNoticeAtStart = flashNoticeDue(readString(FLASH_NOTICE_KEY), selfTest, resumeRaw !== null)
 /** A console that dies again before this did not come back well: that crash resumes nothing */
 const RESUME_AFTER_MS = 60_000
 
@@ -141,12 +159,19 @@ function cmdToastLabel(type: string, v: any): string {
     case 'videoDeck': return 'Video deck'
     case 'cycle': return 'Cicla palette'
     case 'overlay': return 'Overlay'
+    case 'overlayText': return `Scritta «${v.text}»`
+    case 'overlayLibrary': return `Logo ${v}`
+    case 'overlayRemove': return 'Tolto'
     case 'shader': return `Shader ${v}`
     case 'onlyMine': return v ? 'Solo mie scene ON' : 'Solo mie scene OFF'
     case 'saveScene': return 'Scena salvata'
     case 'beatRoll': return v ? `Beat-roll 1/${v}` : 'Beat-roll spento'
     case 'intensityHit': return 'Intensità'
-    case 'vjHold': return v ? 'Tieni scena ON' : 'Tieni scena OFF'
+    case 'vjNext': return 'Prossima scena'
+    case 'vjInclude': return `${effectLabel(v)} torna nell'Auto VJ`
+    case 'keepColors': return v ? 'Colori fissi' : 'Colori dell\'Auto VJ'
+    case 'vjPace': return `Cambi: ${paceLabel(v).toLowerCase()}`
+    case 'vjHold': return v === '__toggle__' ? 'Tieni scena' : v ? 'Tieni scena ON' : 'Tieni scena OFF'
     case 'magicMap': return 'Magic Mapping'
     case 'transitionBeatSync': return v ? 'Transizione a tempo ON' : 'Transizione a tempo OFF'
     case 'colorSpeed': return 'Velocità cambio colore'
@@ -221,6 +246,7 @@ export function App() {
    */
   const [outputs, setOutputs] = useOutputs()
   const primaryOut = outputs[0]
+  const [testCard, setTestCard] = useTestCard(outputs, selfTest)
   /** Which output the Mapping panel is aligning; the preview shows its corners. */
   const [mappingOut, setMappingOut] = useState(0)
   // removing an output leaves the choice past the end of the list
@@ -271,14 +297,20 @@ export function App() {
   // is signal; this reads it at 2 Hz and changes state only when the word changes.
   const lastSoundRef = useRef(-Infinity)
   const [flow, setFlow] = useState<SimpleFlow>('fermo')
+  /** music came in from a real input at least once in this session: no demo track any more */
+  const heardInputRef = useRef(false)
+  const [heardInput, setHeardInput] = useState(false)
   /** the input is running and has been silent for SILENT_INPUT_MS: the banner outside Simple */
   const [silentInput, setSilentInput] = useState(false)
+  const [, setLogoOnBlack] = useState(false)
   const runningSinceRef = useRef(-1)
 
   // U2.1/U2.2 — menu aiuto + overlay scorciatoie/guida
   const [showHelpMenu, setShowHelpMenu] = useState(false)
   const [showCheatSheet, setShowCheatSheet] = useState(false)
   const [showQuickGuide, setShowQuickGuide] = useState(false)
+  /** the flashing-lights notice: at start it has to be accepted, from the help menu it is only read */
+  const [flashNotice, setFlashNotice] = useState<'start' | 'help' | null>(flashNoticeAtStart ? 'start' : null)
 
   // Preview riducibile: compatta la striscia video, i pannelli prendono spazio
   const [previewCompact, setPreviewCompact] = React.useState(() => readString(PREVIEW_COMPACT_KEY) !== '0')
@@ -308,7 +340,25 @@ export function App() {
     // Only AutoVJPanel handed the user scenes over, and it mounts in Pro only:
     // an app started in Simple or Live ran on factory scenes, "Solo le mie" ignored.
     vjRef.current.setUserScenes(userScenesByGenre(loadUserScenes()), getOnlyMine())
+    // off, this only says which genre the panels and the phone show; toggleVJ makes it a choice
+    const last = proposedGenre()
+    if (last) vjRef.current.setGenre(last)
   }
+  // the user's clips under the Auto VJ: the rule decides, the engine shows
+  const [vjClips] = useState(() => new VjClips())
+  const runClip = useCallback((m: ClipMove | null) => {
+    if (m) engineRef.current?.setClipShow(m.on, m.seconds, m.on ? m.clip : undefined)
+  }, [])
+  const vjPrefs = useVjPrefs()
+  useEffect(() => {
+    // a shader missing a moment ago (the library still loading, a file just imported) gets another chance
+    const offLib = onIsfLibrary(() => vjRef.current.retryRefused())
+    // not from the render: an exclusion must be in before the skip() that follows it
+    const apply = () => { const p = getVjPrefs(); vjRef.current.setExcluded(p.excluded); vjRef.current.setPace(p.pace); runClip(vjClips.setMode(p.clips)) }
+    apply()
+    const offPrefs = onVjPrefs(apply)
+    return () => { offLib(); offPrefs() }
+  }, [])
   // Pro: gli FX stanno sotto il Look Bank; sotto 1100px tornano nella sidebar
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1100px)').matches)
   useEffect(() => {
@@ -320,7 +370,11 @@ export function App() {
   const fxCenter = mode === 'pro' && wide
   const [vjEnabled, setVjEnabled] = useState(false)
   const [vjGenre, setVjGenre] = useState<Genre>(() => vjRef.current.getGenre())
-  const [vjStatus, setVjStatus] = useState<{ current: string; count: number; phase: Phase }>({ current: '', count: 0, phase: 'groove' })
+  const [vjStatus, setVjStatus] = useState<VJStatus>({ effect: null, label: '', mine: false, count: 0, phase: 'groove' })
+  // while one of the user's clips covers the scene, every «ora:» says so
+  const [clipOn, setClipOn] = useState(false)
+  const shownStatus = useMemo(() => clipOn ? { ...vjStatus, label: vjStatus.label ? `clip su ${vjStatus.label}` : 'la tua clip' } : vjStatus, [clipOn, vjStatus])
+  const lastGenre = proposedGenre(vjPrefs)
   // hold: picture stays put, phase detection keeps running underneath — the
   // on/off toggle was the only way to pin a look, and it also surrendered
   // phase-driven palette/post automation and reset scheduling memory
@@ -347,7 +401,7 @@ export function App() {
   useEffect(() => { try { window.api?.setOutputs?.(outputs) } catch (_) {} }, [])
 
   // U1.3 — output window status chip
-  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] } | null>(null)
+  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; anyFullscreen?: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] } | null>(null)
   const refreshOutputInfo = useCallback(() => {
     window.api?.getOutputInfo?.().then(info => {
       setOutputInfo(info)
@@ -371,7 +425,7 @@ export function App() {
     // a look's shader pictures come back from the library, through the same library-only reader as step graphics
     eng.readImage = readStepImage
     // the engine drops the freeze by itself when a lost context comes back
-    const offFrozen = eng.onState(s => setFrozen(!!s.frozen))
+    const offFrozen = eng.onState(s => { setFrozen(!!s.frozen); setClipOn(!!s.clipShow?.on) })
     // Persistence debounced: a synchronous localStorage write per emitted state
     // (~16/s while dragging a remote slider) blocks the render thread
     let persistTimer = 0
@@ -436,11 +490,11 @@ export function App() {
       // the last track, the app must come back with the look from before it
       const before = idleBeforeRef.current
       if (before && !latest.customShader && latest.activeEffect === idleFx) latest = { ...latest, ...before }
-      // paramDefs, the audio readings and the running transition are never
+      // paramDefs, the audio readings, the running transition and the Auto VJ's clip are never
       // read back by applySettings: out of the file, and out of the compare —
       // with `energy` in it no two snapshots were ever the same string
-      const { paramDefs, energy, beatPulse, bpm, transition, ...persist } = latest
-      void paramDefs; void energy; void beatPulse; void bpm; void transition
+      const { paramDefs, energy, beatPulse, bpm, transition, clipShow, ...persist } = latest
+      void clipShow; void paramDefs; void energy; void beatPulse; void bpm; void transition
       const snap = JSON.stringify({ ...persist, ...sessionDrive(latest, preDriveRef.current), ...sessionImages(latest, pendingImages) })
       latest = null
       lastWrite = performance.now()
@@ -480,7 +534,11 @@ export function App() {
       if (performance.now() - lastWrite > 5000) { whenIdle(); return }
       persistTimer = window.setTimeout(whenIdle, 400)
     }
-    eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split(/[\\/]/).pop()}`, 'deck-clip-err', undefined, 'err')
+    eng.onDeckClipError = path => {
+      pushToast(`Clip non leggibile: ${path.split(/[\\/]/).pop()}`, 'deck-clip-err', undefined, 'err')
+      runClip(vjClips.failed(path))
+    }
+    eng.onDeckHand = () => vjClips.hand()
     eng.onMediaError = name => pushToast(`Non riesco a caricare ${name}`, undefined, undefined, 'err')
     // the last look must survive a close: flush on the way out
     window.addEventListener('pagehide', flush)
@@ -509,6 +567,11 @@ export function App() {
         }
         if (typeof saved.brightness === 'number') setBrightness(saved.brightness)
         setIntensity(eng.getIntensity())   // the engine restores it; the fader started at 0 and the I key read that
+        if (!selfTest) {
+          dailyBackup()   // only of data that has just proved readable
+          const deck = eng.getVideoDeck()
+          requestIdleCallback(() => { void window.api?.sweepSequences?.(deck.clips.flatMap(c => c.frames ?? [])) }, { timeout: 60_000 })
+        }
       } catch (err) {
         console.error('[Settings] ripristino fallito:', err)
         window.api?.logToFile?.('settings', `[Settings] ripristino fallito: ${err instanceof Error ? err.stack ?? err.message : String(err)}`)
@@ -583,40 +646,28 @@ export function App() {
 
     // Wire AutoVJ → engine
     const vj = vjRef.current
+    const clipDeck = (): ClipDeck => {
+      if (!vj.isEnabled() || vj.isHeld() || eng.getBlendMode() !== 'mix' || eng.getCrossfade() > 0.05) return null
+      const d = eng.getVideoDeck()
+      return { paths: d.clips.map(c => c.path), clip: d.clip }
+    }
     vj.onSceneChange = (scene, cut, phase) => {
       // one state change for the whole scene: effect + a setter per param used
       // to emit ~10 snapshots in the same frame, each one re-rendering panels
-      eng.batch(() => {
-        // the Auto VJ decides how to move into a scene (the drop cuts, a break
-        // fades slow); the user's own transition comes back right after
-        const prevType = eng.getTransitionType()
-        const prevSeconds = eng.getTransitionDuration()
-        eng.setTransitionType(cut.type)
-        eng.setTransitionDuration(cut.seconds)
-        // immediate: the Auto VJ already waited for its downbeat, and with
-        // beat sync the params below would land on the outgoing effect
-        eng.setEffect(scene.effect, { immediate: true })
-        eng.setTransitionType(prevType)
-        eng.setTransitionDuration(prevSeconds)
-        // tuned params + audio mappings make the scene, not just the effect. The ones
-        // it does not name go back to default, or the peak ran at the build's speed.
-        // Not when setEffect refused the id: the effect on air is not this scene's.
-        if (!eng.isUsingCustomShader() && eng.getCurrentEffect() === scene.effect) eng.resetParams()
-        for (const [key, sp] of Object.entries(scene.params ?? {})) {
-          if (typeof sp.value === 'number') eng.setParamValue(key, sp.value)
-          if (sp.source) eng.setParamMapping(key, sp.source, sp.depth ?? 0.5, sp.lfoRate)
-          else eng.setParamMapping(key, 'none', 0.5)
-        }
-      })
-      setVjStatus(prev => ({ current: scene.effect, count: prev.count + 1, phase }))
+      let applied = false
+      eng.batch(() => { applied = applyScene(eng, scene, cut) })
+      if (!applied) return false
+      setVjStatus(prev => ({ effect: scene.shader ? null : scene.effect, label: sceneLabel(scene), mine: !!vj.getCurrentScene()?.mine, count: prev.count + 1, phase }))
+      runClip(vjClips.scene(phase, cut.seconds, clipDeck()))
       // the drop is the hard cut into peak — the reel (I4) may want it
       if (phase === 'peak' && cut.seconds === 0) reelRef.current?.drop()
+      return true
     }
     vj.onPostChange = (posts, amounts) => eng.setActivePosts(posts, amounts)
-    vj.onPhaseChange = (phase) => setVjStatus(prev => ({ ...prev, phase }))
+    vj.onPhaseChange = (phase) => { setVjStatus(prev => ({ ...prev, phase })); runClip(vjClips.phase(phase, clipDeck())) }
     // A1: the phase sets Intensity and the camera push-in; a hand on them wins until the next phase
     vj.onDriveChange = (d) => { eng.setIntensity(d.intensity); setIntensity(d.intensity); eng.setCamera({ push: d.push }) }
-    vj.onPaletteChange = (colors) => eng.setColors(colors[0], colors[1], colors[2])
+    vj.onPaletteChange = (colors) => { if (!getVjPrefs().keepColors) eng.setColors(colors[0], colors[1], colors[2]) }
     // Idle on silence (S5): with the Auto VJ off, N seconds of nothing fade
     // the wall to a calm look and the music brings the old one back. The Auto
     // VJ handles silence itself (it is a break there), so it is left alone.
@@ -629,7 +680,11 @@ export function App() {
     let lastFx: string | null = null        // look seen last frame, or put up by the idle itself
     let idleFx: EffectId | null = null      // effect the idle itself faded to
     let userHold = false
+    // The gate shuts between two kicks of a quiet track: only a longer gap starts the count again.
     let musicSince = -1
+    // The same from a real input only, for the demo track: a word or a door is not music.
+    let inputSince = -1
+    const KICK_GAP_MS = 800
     const fadeTo = (effect: EffectId, seconds: number) => {
       lastFx = idleFx = effect
       const prevType = eng.getTransitionType(), prevSeconds = eng.getTransitionDuration()
@@ -656,28 +711,37 @@ export function App() {
       idle.setSeconds(s.seconds)
       if (!s.enabled) { idle.reset(); idleBeforeRef.current = null }
     })
+    const setFade = (id: string, fade: number) => eng.updateOverlay(id, { fade })
     let listenerErrorAt = -Infinity
     const unsubscribe = eng.onAudioFrame((beat, energy, bass, barPhase, bassRaw, energyRaw, key) => {
       // The engine runs its listeners without isolating them: a throw here
       // (a user scene the Auto VJ cannot apply) used to skip the rest of
       // renderFrame on every frame until the cause went away — frozen preview.
       try {
-        if (energyRaw > 0) lastSoundRef.current = performance.now()
+        const heardAt = performance.now()
+        const input = eng.audioAnalyzer.getSourceKind() === 'device'
+        if (heardAt - lastSoundRef.current > KICK_GAP_MS) musicSince = inputSince = -1
+        if (!input) inputSince = -1
+        if (energyRaw > 0) {
+          lastSoundRef.current = heardAt
+          if (musicSince < 0) musicSince = heardAt
+          if (input && inputSince < 0) inputSince = heardAt
+          if (input && heardAt - inputSince >= MUSIC_MS) heardInputRef.current = true
+        }
         // one emit for the whole cut: drive, palette, scene and posts sent apart reached the projector 33 ms from each other
         eng.batch(() => vj.update({ beat, energy, bass, barPhase, bassRaw, energyRaw, key }))
         eng.notePhase(vj.getPhase())   // the track-change detector reads it after this listener
+        overlayRules.step(heardAt, vj.getPhase(), barPhase, eng.getOverlays(), setFade)
         // the release sweep sets effects itself and measures them: idle must not move the picture under it.
         // The watch is reset while it is not in charge: a silence from minutes ago
         // must not count the moment the Auto VJ is switched off.
         // lastFx is forgotten too: effects changed meanwhile by the Auto VJ/sequence are not a hand pick (N5).
         if (!idleSettings.enabled || vj.isEnabled() || seqPlayingRef.current || window.api?.selfTestSweep) { idle.reset(); idleBeforeRef.current = null; lastFx = null; return }
-        const nowMs = performance.now()
         // a pick waiting for the beat counts from the click, not from when it goes on air
         const cur = eng.getPendingEffect() ?? onAir()
         if (lastFx !== null && cur !== lastFx) { userHold = true; idleBeforeRef.current = null }
         lastFx = cur
-        musicSince = energyRaw > 0 ? (musicSince < 0 ? nowMs : musicSince) : -1
-        if (userHold && musicSince >= 0 && nowMs - musicSince >= MUSIC_MS) userHold = false
+        if (userHold && energyRaw > 0 && heardAt - musicSince >= MUSIC_MS) userHold = false
         if (userHold) { idle.reset(); return }
         const ev = idle.update(energyRaw > 0, performance.now())
         if (ev) window.api?.logToFile?.('idle', `[Idle] ${ev} effect=${eng.getCurrentEffect()}`)
@@ -847,6 +911,7 @@ export function App() {
     const quietMs = performance.now() - lastSoundRef.current
     const next = flowState(a.getStatus() === 'running', quietMs)
     setFlow(prev => (prev === next ? prev : next))
+    setHeardInput(heardInputRef.current)
     // Pro and Live had no word for "running, and nothing comes in": a cable out
     // or the wrong input looked like a working one all night. Simple says it on
     // the preview after 4 s; here a banner, later (a breakdown or the gap between
@@ -857,6 +922,7 @@ export function App() {
     const dead = next === 'silenzio' && Math.min(quietMs, performance.now() - runningSinceRef.current) >= SILENT_INPUT_MS
       && !(a.getSourceKind() === 'file' && !a.isPlaying())
     setSilentInput(prev => (prev === dead ? prev : dead))
+    setLogoOnBlack(engine.hasOverBlack())
   }, engine ? 500 : null)
 
   // The control engine follows the projector's size from wherever it is set
@@ -894,53 +960,7 @@ export function App() {
     if (await saveBlob(blob, stampedName('png'))) pushToast('Screenshot salvato in Download', 'shot')
   }, [engine])
 
-  // WebM recording of the preview canvas, written to disk as it goes
-  const [recording, setRecording] = useState(false)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const toggleRecording = useCallback(() => {
-    if (recorderRef.current) {
-      try { recorderRef.current.stop() } catch { /* already inactive */ }
-      recorderRef.current = null
-      setRecording(false)
-      return
-    }
-    if (!canvasRef.current) return
-    const stream = canvasRef.current.captureStream(60)
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-      ? 'video/webm;codecs=vp9' : 'video/webm'
-    let rec: MediaRecorder
-    try {
-      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 12_000_000 })
-    } catch (e) {
-      stream.getTracks().forEach(t => t.stop())
-      pushToast(`Registrazione non disponibile: ${(e as Error).message}`, 'rec', undefined, 'err')
-      return
-    }
-    try {
-      rec.start(1000) // 1s chunks on disk: a crash loses at most a second
-    } catch (e) {
-      stream.getTracks().forEach(t => t.stop())
-      pushToast(`Registrazione non avviata: ${(e as Error).message}`, 'rec', undefined, 'err')
-      return
-    }
-    const file = growingFile(stampedName('webm'), () => {
-      if (recorderRef.current === rec) {
-        recorderRef.current = null
-        setRecording(false)
-        try { rec.stop() } catch { /* already inactive */ }
-      }
-      pushToast('Registrazione interrotta: controlla spazio e permessi della cartella Download', 'rec', undefined, 'err')
-    })
-    rec.ondataavailable = e => { if (e.data.size > 0) file.write(e.data) }
-    rec.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop())
-      if (await file.close()) pushToast('Registrazione salvata in Download', 'rec')
-    }
-    recorderRef.current = rec
-    setRecording(true)
-  }, [])
-  // a recording still running at unmount is saved, not leaked
-  useEffect(() => () => { try { recorderRef.current?.stop() } catch { /* inactive */ } }, [])
+  const { recording, toggleRecording } = useRecording(canvasRef, engineRef)
 
   // GIF export: N seconds (or N bars at the current BPM) of the preview, looped, no dependencies
   const [gifMenu, setGifMenu] = useState(false)
@@ -1035,14 +1055,16 @@ export function App() {
         ctx.drawImage(src, sx, sy, sw, sh, 0, 0, W, H)
       })
       const stream = canvas.captureStream(REEL_FPS)
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm'
+      const tap = s.audio ? RecordTap.open(engine.audioAnalyzer) : null
+      if (tap) stream.addTrack(tap.track)
+      else if (s.audio) pushToast(NO_MUSIC, 'reel', undefined, 'err')
       const buf = new ReelBuffer<Blob>()
       const recs: (MediaRecorder | null)[] = [null, null]
       let pending: ReelLap<Blob> | null = null
       let warned = false
       const download = (lap: ReelLap<Blob>) => {
         const secs = Math.round((performance.now() - lap.startedAt) / 1000)
-        void saveBlob(new Blob(lap.chunks, { type: 'video/webm' }), reelFileName(new Date()))
+        void saveBlob(new Blob(lap.chunks, { type: lap.chunks[0].type }), reelFileName(new Date(), recordExt(lap.chunks[0].type)))
           .then(ok => ok && pushToast(`Reel salvato · ${secs} s · ${W}×${H}`, 'reel'))
       }
       const tick = () => {
@@ -1054,13 +1076,18 @@ export function App() {
           // In a setInterval a throw here repeated every second and the reel
           // silently stopped saving: one toast, and the slot stays empty.
           try {
-            const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 })
+            const rec = withRecordType(!!tap, type => {
+              const r = new MediaRecorder(stream, recordOptions(type, 8_000_000))
+              r.start(CHUNK_MS)
+              return r
+            })
             const lap = buf.started(slot, now)
             rec.ondataavailable = e => {
               if (e.data.size > 0) lap.chunks.push(e.data)
               if (pending === lap) { pending = null; download(lap) }
             }
-            rec.start(CHUNK_MS)
+            // an MP4 that fails once running: the lap starts again, on WebM
+            rec.onerror = () => { if (dropMp4(rec.mimeType) && buf.laps[slot] === lap) buf.laps[slot] = null }
             recs[slot] = rec
           } catch (e) {
             recs[slot] = null
@@ -1093,12 +1120,13 @@ export function App() {
         clearInterval(timer); clearTimeout(dropTimer); pending = null
         for (const r of recs) if (r && r.state !== 'inactive') r.stop()
         stream.getTracks().forEach(t => t.stop())
+        tap?.close()
         unFrame()
       }
     }
-    // a checkbox must not throw away 30 s of buffer: rebuild only when the picture changes
+    // a checkbox must not throw away 30 s of buffer: rebuild only when the file changes
     const apply = (s: ReelSettings) => {
-      const rebuild = !cur || cur.enabled !== s.enabled || cur.height !== s.height
+      const rebuild = !cur || cur.enabled !== s.enabled || cur.height !== s.height || cur.audio !== s.audio
       cur = s
       if (rebuild) arm(s)
     }
@@ -1124,10 +1152,21 @@ export function App() {
     })
   }, [engine])
 
-  const toggleVJ = useCallback((on: boolean) => {
+  /** every command given to the Auto VJ: the demo track switches it off only if nobody touched it */
+  const vjTouchesRef = useRef(0)
+  /** vjTouchesRef as the demo track left it: while they are equal the Auto VJ is on for the demo, not for a show */
+  const vjByDemoRef = useRef(-1)
+  // `demo`: on for the demo track, with the genre on show — that is not a genre chosen by the user
+  const toggleVJ = useCallback((on: boolean, demo = false) => {
+    vjTouchesRef.current++
+    vjByDemoRef.current = on && demo ? vjTouchesRef.current : -1
     const eng = engineRef.current
+    const last = demo ? null : proposedGenre()
+    if (on && last) changeVJGenre(last)   // like last time, from any surface
     if (eng && on && !vjRef.current.isEnabled()) preDriveRef.current = { intensity: eng.getIntensity(), push: eng.getCamera().push }
+    const was = vjRef.current.isEnabled()
     vjRef.current.setEnabled(on)
+    if (!on) runClip(vjClips.stop(eng?.getTransitionDuration()))   // with the effect picked by hand, not after it
     if (eng && !on && preDriveRef.current) {
       const p = preDriveRef.current
       eng.setIntensity(p.intensity); setIntensity(p.intensity); eng.setCamera({ push: p.push })
@@ -1135,7 +1174,7 @@ export function App() {
     }
     setVjEnabled(on)
     idleBeforeRef.current = null   // a look remembered before the toggle is not the one to restore after it
-    if (on) setVjStatus({ current: '', count: 0, phase: vjRef.current.getPhase() })
+    if (on && !was) setVjStatus({ effect: null, label: '', mine: false, count: 0, phase: vjRef.current.getPhase() })
     // held is meaningless with the Auto VJ off; don't carry it into the next enable
     if (!on) { vjRef.current.setHeld(false); setVjHeld(false) }
     // Keep the phone remote honest — hotkeys/effect cmds disable AutoVJ silently
@@ -1143,9 +1182,23 @@ export function App() {
   }, [])
 
   const toggleVJHold = useCallback((held: boolean) => {
+    vjTouchesRef.current++
     vjRef.current.setHeld(held)
+    if (held) runClip(vjClips.stop())
     setVjHeld(held)
   }, [])
+
+  const nextVJScene = useCallback(() => { vjTouchesRef.current++; engineRef.current?.batch(() => vjRef.current.skip()) }, [])
+
+  // The effect named by the button that was pressed, on air or not any more
+  const excludeFromVJ = useCallback((id: EffectId) => {
+    const cur = vjRef.current.getCurrentScene()
+    const onAir = !!cur && !cur.scene.shader && cur.scene.effect === id
+    if (onAir && cur.mine) { pushToast(MINE_NOT_EXCLUDED, 'vj-exclude'); return }
+    setExcluded(id, true)
+    pushToast(`${effectLabel(id)} non torna più nell'Auto VJ`, `vj-exclude-${id}`, { label: 'Annulla', fn: () => setExcluded(id, false) })
+    if (onAir) nextVJScene()
+  }, [nextVJScene])
 
   // Call it before toggleVJ(false), which spends all of this: what puts the
   // Auto VJ back as it was, for a held key or pad that gets released. Undefined
@@ -1175,12 +1228,14 @@ export function App() {
     return restore
   }, [toggleVJ, captureVJ])
 
-  // The genre is not saved: at every start the Auto VJ is on its default
-  // (hard-tekno) and nobody chose it. The tempo search stays on its neutral
-  // prior (126) until a genre is really picked, here or in the onboarding.
-  const genrePickedRef = useRef(false)
+  // The genre is not saved as a choice: at every start the Auto VJ shows the
+  // last one used (hard-tekno if there is none) and proposes it, see
+  // proposedGenre. The tempo search stays on its neutral prior (126) until a
+  // genre is really picked, here or in the onboarding, or the Auto VJ is
+  // switched on, which accepts the proposal.
   const changeVJGenre = useCallback((g: Genre) => {
-    genrePickedRef.current = true
+    vjTouchesRef.current++
+    pickGenre(g)
     vjRef.current.setGenre(g)
     // the genre is the best tempo hint we have — center the BPM search on it
     engineRef.current?.audioAnalyzer.setTempoPrior(GENRE_CONFIGS[g].preferredBpm)
@@ -1223,8 +1278,8 @@ export function App() {
     setOutputs(list.map(o => missing.includes(o) ? { ...o, displayId: null } : o))
 
     engine.setBrightness(v.brightness); setBrightness(v.brightness)
-    if (v.audio !== null) writeJson(AUDIO_STORE_KEY, v.audio)
-    if (v.dmx !== null) { writeJson(DMX_STORE_KEY, v.dmx); notifyDmxConfigChanged() }
+    if (v.audio != null) { writeJson(AUDIO_STORE_KEY, v.audio); demo.roomLoaded?.() }
+    if (v.dmx != null) { writeJson(DMX_STORE_KEY, v.dmx); notifyDmxConfigChanged() }
     setPanelEpoch(e => e + 1)
     pushToast(`Posto "${v.name}" caricato${missing.length ? ` (${missing.length} schermo/i non collegati)` : ''}`)
   }, [engine, displays, setOutputs])
@@ -1269,6 +1324,7 @@ export function App() {
     // whatever is held right now is forgotten, not undone: its release (or the
     // phone's 60 s timer) would put the dirty picture back after the PANIC
     momentary.clear()
+    setTestCard(false)   // not undone either: the walls go back to the show
     toggleVJ(false)   // first: letting go puts back the pre-Auto-VJ Intensity, the reset below must win
     engine.setActivePosts([])
     engine.setCrossfade(0)
@@ -1304,12 +1360,15 @@ export function App() {
       label: 'Annulla',
       fn: () => panicUndoFn.current(),
     })
-  }, [engine, toggleVJ, toggleVJHold, seqPlayer.stop])
+  }, [engine, toggleVJ, toggleVJHold, seqPlayer.stop, setTestCard])
 
   // One word for the state of the wall, on the preview's frame and tag. The
   // output window closed means the preview is only a preview: saying IN ONDA
   // would be false. Black also with the master at zero, as the banner does.
   const wallState: WallState = !outputInfo?.open ? 'off' : blackout || brightness < 0.05 ? 'black' : frozen ? 'frozen' : 'air'
+
+  // read live: the state only brings the change here when BLACK is already on
+  const logoOnBlack = blackout && brightness >= 0.05 && !!engine?.hasOverBlack()
 
   const changeMode = useCallback((m: UIMode) => {
     setMode(m)
@@ -1336,6 +1395,22 @@ export function App() {
   // this lived in AudioPanel, which Live mode never mounts, so an app
   // restarted in Live sat silent with default settings
   useAudioRestore(engine, panelEpoch)
+
+  const show = { vjOn: vjEnabled, seqPlaying: seqPlayer.playing, projecting: !!outputInfo?.anyFullscreen }
+  const canDemo = demoOffered({ heardInput, ...show })
+  const demo = useDemoTrack(engine, {
+    // already asked for: only a show may stop it now, not what the microphone hears meanwhile
+    allowed: () => demoOffered({ heardInput: false, ...show }),
+    setVJ: on => toggleVJ(on, true),
+    vjTouches: () => vjTouchesRef.current,
+    onPlaying: on => {
+      if (on) return
+      // what was heard was the demo: the input still has to prove itself
+      lastSoundRef.current = -Infinity
+      runningSinceRef.current = -1
+      setFlow('fermo')
+    },
+  })
 
   // Tap tempo from Space, the phone and MIDI: leaving auto detection is said once
   const tapBpm = useCallback((at?: number) => {
@@ -1514,6 +1589,7 @@ export function App() {
     if (!engine) return
     const vj = vjRef.current
     const genre = vj.getGenre()
+    const onAir = vj.getCurrentScene()?.scene
     const isf = isfLibrary().ok
     const src = engine.getCustomShaderSource()
     const ext = {
@@ -1525,10 +1601,17 @@ export function App() {
       favs: getFavs(),
       audio: engine.audioAnalyzer.getStatus(),
       vjHeld: vj.isHeld(),
+      vjFx: onAir && !onAir.shader ? onAir.effect : null,
+      vjMine: !!vj.getCurrentScene()?.mine,
+      keepColors: getVjPrefs().keepColors,
+      vjPace: getVjPrefs().pace,
       roll: engine.getBeatRoll(),
+      flash: flashLimitText(engine),
       sens: Math.round(engine.audioAnalyzer.getSensitivity() * 100) / 100,
       overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).slice(0, 24)
         .map(o => ({ id: o.id, name: o.name.slice(0, 40), visible: o.visible, opacity: Math.round(o.opacity * 100) / 100 })),
+      overBlack: engine.hasOverBlack(),
+      library: phoneLibrary(),
       // the ISF library by file name, and the one on the wall if it is one of them
       shaders: isf.map(f => f.name),
       shader: src ? isf.find(f => f.frag === src)?.name ?? null : null,
@@ -1549,10 +1632,12 @@ export function App() {
     const t = window.setInterval(pushPhoneExt, 1000)
     return () => clearInterval(t)
   }, [engine, pushPhoneExt])
+  // at once, not at the next tick: the phone excludes the effect it was told is on air
+  useEffect(() => { pushPhoneExt() }, [pushPhoneExt, vjStatus.effect, vjStatus.mine, vjPrefs])
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
-  // A look and the Auto VJ switch return what puts the Auto VJ (and the mark on the look's pad) back, for a pad (MIDI, gamepad) that holds them.
+  // A look, the Auto VJ switch and TIENI return what puts the Auto VJ (and the mark on the look's pad) back, for a pad (MIDI, gamepad) that holds them.
   const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }): (() => void) | undefined => {
     if (!engine) return
     // phone, OSC and MIDI can send anything: nothing unvalidated reaches the engine
@@ -1568,17 +1653,26 @@ export function App() {
       const key = remoteHoldKey(v, cmd.session)
       clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); momentary.release(key, cmd.heldMs); return
     }
+    // A phone that dies mid-hold never sends the release, and the strobe
+    // stays on the wall. The phone retries it; past this the app lets go.
+    const armHoldTimeout = (key: string) => {
+      clearTimeout(remoteHolds.get(key))
+      remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(key) }, REMOTE_HOLD_MAX_MS))
+    }
+    // Renews only, never presses again: after a PANIC nothing is held, and the black must not come back
+    if (cmd.type === 'holdAlive') {
+      const key = remoteHoldKey(v, cmd.session)
+      if (momentary.isDown(key)) armHoldTimeout(key)
+      return
+    }
     // Same source LookBank reads. This used to re-read the raw key by hand, so a
     // change to the key or the shape broke the phone and MIDI triggers in silence.
     // An empty slot is nothing to hold and nothing to confirm.
     const look = cmd.type === 'look' ? getLook(v)?.preset : null
     if (cmd.type === 'look' && !look) return
     if (cmd.hold) {
-      // A phone that dies mid-hold never sends the release, and the strobe
-      // stays on the wall. The phone retries it; past this the app lets go.
       const key = remoteHoldKey(cmd.hold, cmd.session)
-      clearTimeout(remoteHolds.get(key))
-      remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(key) }, REMOTE_HOLD_MAX_MS))
+      armHoldTimeout(key)
       if (cmd.type === 'look') {
         const before = engine.createPreset('prima del richiamo')
         const restoreVj = captureVJ()
@@ -1586,7 +1680,7 @@ export function App() {
           setLastLook(lookWas)
           engine.applyPreset(before)
           restoreVj?.()
-        }, 'scene')
+        }, 'look')
       } else if (cmd.type === 'post') {
         const id = v as PostId
         momentary.press(key, postUndo(engine, id), `post:${id}`)
@@ -1694,6 +1788,19 @@ export function App() {
           engine.updateOverlay(v.id, { ...(v.visible !== undefined ? { visible: v.visible } : {}), ...(v.opacity !== undefined ? { opacity: v.opacity } : {}) })
           break
         }
+        // a logo decodes first: the word, and the phone's list, come when it is up
+        case 'overlayText': case 'overlayLibrary':
+          addFromPhone(engine, cmd.type, cmd.type === 'overlayText' ? v.text : v).then(added => {
+            if (!added) return
+            if (cmd.source) pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
+            pushPhoneExt()
+          }, (err: Error) => pushToast(err.message, 'overlay-phone', undefined, 'err'))
+          return
+        case 'overlayRemove':
+          // a playlist's graphics are its own to take down
+          if (v.startsWith('seq:') || !engine.getOverlays().some(o => o.id === v)) return
+          engine.removeOverlay(v)
+          break
         case 'onlyMine': {
           setOnlyMine(!!v)
           vjRef.current.setUserScenes(userScenesByGenre(loadUserScenes()), !!v)
@@ -1701,10 +1808,10 @@ export function App() {
           break
         }
         case 'saveScene': {
-          // as in the Auto VJ panel: a scene cannot carry a shader
-          if (engine.isUsingCustomShader()) { pushToast('Uno shader importato non può diventare una scena: salvalo come look', 'save-scene', undefined, 'err'); return }
           const vj = vjRef.current
-          const list = [...loadUserScenes(), sceneFromLook(engine, vj.getGenre(), vj.getPhase())]
+          const scene = sceneFromLook(engine, vj.getGenre(), vj.getPhase())
+          if (typeof scene === 'string') { pushToast(scene, 'save-scene', undefined, 'err'); return }
+          const list = [...loadUserScenes(), scene]
           if (!saveUserScenes(list)) {
             // not on disk = not a scene; the quota toast speaks once a minute, this one every time
             pushToast('Scena non salvata: spazio esaurito', 'save-scene', undefined, 'err')
@@ -1723,7 +1830,25 @@ export function App() {
         }
         // the , . / keys: the same division again taps it off
         case 'beatRoll': engine.setBeatRoll(engine.getBeatRoll() === v ? 0 : v); setBeatRollUi(engine.getBeatRoll()); break
-        case 'vjHold': if (vjRef.current.isEnabled()) toggleVJHold(!!v); break
+        case 'vjNext':
+          if (!vjRef.current.isEnabled() || vjRef.current.isHeld()) return   // nothing happened, nothing to say
+          nextVJScene(); break
+        case 'vjExclude': excludeFromVJ(v); break
+        case 'vjInclude': setExcluded(v, false); break
+        case 'keepColors': setKeepColors(v); break
+        case 'vjPace': setPace(v); break
+        case 'vjHold': {
+          const was = vjRef.current.isHeld()
+          if (!vjRef.current.isEnabled()) break
+          restoreVj = () => { if (vjRef.current.isEnabled()) toggleVJHold(was) }
+          toggleVJHold(v === '__toggle__' ? !was : !!v)
+          break
+        }
+        // it says itself how it went
+        case 'reelSave':
+          if (reelRef.current) reelRef.current.save()
+          else pushToast('Reel spento: accendilo in Uscite', 'reel')
+          return
         case 'magicMap': magicMap(engine); break
         case 'transitionBeatSync': engine.setTransitionBeatSync(!!v); break
         case 'colorSpeed': engine.setColorTransitionSpeed(v); break
@@ -1735,11 +1860,11 @@ export function App() {
     // U1.4 — toast for external surfaces (phone/OSC). MIDI cmds arrive without
     // source and stay silent: MIDI is the operator's own hands.
     // Keyed on cmd.type so a slider stream collapses into one updating toast.
-    // lookSave has no word here: LookBank saves later, and says itself how it went
-    if (cmd.source && cmd.type !== 'lookSave') pushToast(`${cmdToastLabel(cmd.type, cmd.type === 'beatRoll' ? engine.getBeatRoll() : v)} · ${cmd.source}`, cmd.type)
+    // lookSave has no word here: LookBank saves later, and says itself how it went; so does vjExclude, with its Annulla
+    if (cmd.source && cmd.type !== 'lookSave' && cmd.type !== 'vjExclude') pushToast(`${cmdToastLabel(cmd.type, cmd.type === 'beatRoll' ? engine.getBeatRoll() : v)} · ${cmd.source}`, cmd.type)
     if (!EXT_STABLE.has(cmd.type)) pushPhoneExt()
     return restoreVj
-  }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, captureVJ, changeVJGenre, panic, tapBpm])
+  }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, captureVJ, changeVJGenre, nextVJScene, excludeFromVJ, panic, tapBpm])
 
   // The Auto VJ and a playlist would fight for the wall: the playlist wins,
   // when it starts and if the Auto VJ is turned on under it, from any surface.
@@ -1750,6 +1875,14 @@ export function App() {
     }
   }, [seqPlayer.playing, vjEnabled, toggleVJ])
 
+  // The graphics that come back by themselves, once the settings are in. Before
+  // the effect below, which uses up the record of the crash.
+  useEffect(() => {
+    if (!engine || selfTest) return
+    const wall = parseResume(resumeRaw, KNOWN.genres, [])?.overlays ?? []
+    return startOverlayKeep(engine, crashed ? wall.filter(o => typeof o !== 'string') : null, crashed && resumeRaw === null)
+  }, [engine])
+
   // Back from a crash: main reloaded this window by itself, and whoever was
   // driving the wall picks up from there. Then the record is kept for the next one.
   useEffect(() => {
@@ -1759,13 +1892,15 @@ export function App() {
     if (r) {
       if (r.vj) {
         if (r.vj.picked || r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
+        setKeepColors(!!r.vj.keepColors); setPace(r.vj.pace ?? 1)
         if (r.vj.held) toggleVJHold(true)   // before, as in captureVJ
         toggleVJ(true)
         if (r.vj.pre) preDriveRef.current = r.vj.pre
       }
       if (r.seq) seqNow.current.start(seqNow.current.sequences[r.seq.index], r.seq.step)
-      const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout'].filter(Boolean)
-      const said = [back.length && `Ripresi: ${back.join(', ')}`, r.overlays.length && `Overlay tolti dal muro, da rimettere: ${r.overlays.join(', ')}`].filter(Boolean).join('. ')
+      const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout', r.overlays.some(o => typeof o !== 'string') && 'grafiche'].filter(Boolean)
+      const lost = r.overlays.filter(o => typeof o === 'string')
+      const said = [back.length && `Ripresi: ${back.join(', ')}`, lost.length && `Overlay tolti dal muro, da rimettere: ${lost.join(', ')}`].filter(Boolean).join('. ')
       pushToast(`Console ripartita dopo un errore. ${said}`, 'resume', undefined, 'err')
       window.api?.logToFile?.('resume', `[Resume] ${said}`)
     }
@@ -1782,11 +1917,11 @@ export function App() {
       // saved from the editor while it plays: another object, the same name
       if (index < 0 && s.playing) index = s.sequences.findIndex(q => q.name === s.playingSeq?.name)
       saveResume({
-        vj: vj.isEnabled() ? { genre: vj.getGenre(), picked: genrePickedRef.current, held: vj.isHeld(), pre: preDriveRef.current } : null,
+        vj: vj.isEnabled() && vjByDemoRef.current !== vjTouchesRef.current ? { genre: vj.getGenre(), picked: getVjPrefs().genrePicked, held: vj.isHeld(), pre: preDriveRef.current, keepColors: getVjPrefs().keepColors, pace: getVjPrefs().pace } : null,
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
         // the setlist puts its own back
-        overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).map(o => o.name),
+        overlays: describeWall(engine),
       })
     }, 1000)
     return () => clearInterval(id)
@@ -1814,8 +1949,11 @@ export function App() {
   useEffect(() => {
     if (!engine) return
     const d = (c: { type: string; value?: unknown }) => dispatchRef.current(c)
-    void midi.start(engine, d)
+    void midi.start(engine, d, () => ({ autovj: vjRef.current.isEnabled(), vjhold: vjRef.current.isHeld() }))
     gamepad.start(engine, d)
+    const stop = () => midi.stop()
+    window.addEventListener('pagehide', stop)
+    return () => { window.removeEventListener('pagehide', stop); stop() }
   }, [engine])
 
   // Phone remote / OSC → engine (commands arrive from the main process)
@@ -1942,9 +2080,9 @@ export function App() {
     <button
       className={`btn btn-sm${recording ? ' btn-danger' : mode === 'live' ? '' : ' btn-icon'}`}
       onClick={toggleRecording}
-      title={recording ? 'Ferma e salva la registrazione WebM' : 'Registra la preview in WebM'}
-      aria-label={recording ? 'Ferma e salva la registrazione WebM' : 'Registra la preview in WebM'}>
-      {recording ? <><IconStop /> REC</> : <><IconRecord />{mode === 'live' ? ' Registra' : ''}</>}
+      title={recording ? 'Ferma e salva la registrazione' : 'Registra la preview in Download'}
+      aria-label={recording ? 'Ferma e salva la registrazione' : 'Registra la preview in Download'}>
+      {recording ? <><IconStop /> REC <RecTime /></> : <><IconRecord />{mode === 'live' ? ' Registra' : ''}</>}
     </button>
   )
 
@@ -1956,7 +2094,8 @@ export function App() {
   return (
     <div className={`app-layout mode-${mode}`}>
       {/* modals get a boundary each, like the panels: a throw in one must not take App (and the engine) down */}
-      {showOnboarding && <PanelBoundary name="Configurazione"><Onboarding onDone={finishOnboarding} /></PanelBoundary>}
+      {flashNotice && <PanelBoundary name="Luci lampeggianti"><FlashNotice first={flashNotice === 'start'} onClose={() => setFlashNotice(null)} /></PanelBoundary>}
+      {showOnboarding && !flashNotice && <PanelBoundary name="Configurazione"><Onboarding onDone={finishOnboarding} /></PanelBoundary>}
       {showRemote && <PanelBoundary name="Remote"><RemoteModal onClose={() => setShowRemote(false)} /></PanelBoundary>}
       {showSoundcheck && (
         <PanelBoundary name="Soundcheck">
@@ -1966,9 +2105,13 @@ export function App() {
       {showHelpMenu && (
         <PanelBoundary name="Aiuto">
           <HelpMenu
+            engine={engine}
+            outputs={outputs}
+            showOn={vjEnabled || seqPlayer.playing || recording || !!outputInfo?.anyFullscreen}
             onShortcuts={() => { setShowHelpMenu(false); setShowCheatSheet(true) }}
             onGuide={() => { setShowHelpMenu(false); setShowQuickGuide(true) }}
             onOnboarding={() => { setShowHelpMenu(false); setShowOnboarding(true) }}
+            onFlashNotice={() => { setShowHelpMenu(false); setFlashNotice('help') }}
             onClose={() => setShowHelpMenu(false)}
           />
         </PanelBoundary>
@@ -2089,7 +2232,7 @@ export function App() {
                 <span className={`tb-menu-quick${mode === 'live' ? ' always' : ''}`}>
                   <button className="btn btn-sm" onClick={screenshot} title="Screenshot PNG"><IconCamera /> Foto</button>
                   {!recording && (
-                    <button className="btn btn-sm" onClick={toggleRecording} title="Registra la preview in WebM"><IconRecord /> Registra</button>
+                    <button className="btn btn-sm" onClick={toggleRecording} title="Registra la preview in Download"><IconRecord /> Registra</button>
                   )}
                   <button className="btn btn-sm" onClick={() => { closeTools(); setShowRemote(true) }} title="Remote dal telefono (QR + codice)"><IconPhone /> Telefono</button>
                 </span>
@@ -2126,7 +2269,7 @@ export function App() {
                     <span style={{ color: 'var(--state-on)' }}>●</span> Salva reel
                   </button>
                 )}
-                <button className="btn btn-sm" onClick={() => { closeTools(); setShowSoundcheck(true) }} title="Soundcheck: ingresso, proiettore, fps, DMX, telefono e disco in pochi secondi">
+                <button className="btn btn-sm" onClick={() => { closeTools(); setTestCard(false); setShowSoundcheck(true) }} title="Soundcheck: ingresso, proiettore, fps, DMX, telefono e disco in pochi secondi">
                   Soundcheck
                 </button>
                 {newVersion && (
@@ -2189,7 +2332,7 @@ export function App() {
           </span>
           <button
             className="btn btn-sm btn-icon"
-            onClick={() => setShowHelpMenu(v => !v)}
+            onClick={() => { refreshOutputInfo(); setShowHelpMenu(v => !v) }}
             title="Aiuto — scorciatoie, guida, configurazione (?)"
            aria-label="Aiuto — scorciatoie, guida, configurazione (?)">
             <IconHelp />
@@ -2204,6 +2347,12 @@ export function App() {
       {/* U1.2 — slim static banner: layout shifts once, no overlay on the preview */}
       {audioStatus === 'reconnecting' && (
         <div className="audio-banner"><IconWarning size={14} />Audio perso — riconnessione in corso…</div>
+      )}
+      {demo.playing && (
+        <div className="audio-banner" style={{ justifyContent: 'space-between' }}>
+          Stai ascoltando il brano demo
+          <button className="btn btn-sm" onClick={demo.stop} title="Ferma il brano demo e torna all'ingresso di prima">Ferma</button>
+        </div>
       )}
       {/* a standing condition, so a banner and not a toast; clears by itself when the input is back */}
       {audioFallback && <div className="audio-banner"><IconWarning size={14} />{audioFallback}</div>}
@@ -2229,12 +2378,19 @@ export function App() {
         </div>
       )}
 
+      {testCard && (
+        <div className="audio-banner" style={{ justifyContent: 'space-between' }}>
+          <span className="u-row" style={{ gap: 'var(--s2)' }}><IconWarning size={14} />Immagine di prova in onda</span>
+          <button className="btn btn-sm" onClick={() => setTestCard(false)} title="Riporta lo show su tutte le uscite">Togli</button>
+        </div>
+      )}
+
       {/* The projector must never be black without saying why: a blackout left
           on (or the master pulled down) looked exactly like a broken output. */}
-      {(blackout || brightness < 0.05) && (
+      {(blackout || brightness < 0.05) && !testCard && (   // the card is on the wall also in BLACK
         <div className="black-banner">
           <span>
-            <IconMonitorOff size={16} /> <strong>PROIETTORE NERO</strong> — {blackout ? 'blackout attivo (tasto B)' : 'master a 0%'}
+            <IconMonitorOff size={16} /> <strong>PROIETTORE NERO</strong> — {blackout ? `blackout attivo (tasto B)${logoOnBlack ? ', resta visibile il logo' : ''}` : 'master a 0%'}
           </span>
           <button
             className="btn btn-sm"
@@ -2272,16 +2428,19 @@ export function App() {
               <SimplePanel
                 vjEnabled={vjEnabled}
                 vjGenre={vjGenre}
-                vjStatus={vjStatus}
+                vjStatus={shownStatus}
                 vjHeld={vjHeld}
                 onVJToggle={toggleVJ}
                 onVJGenre={changeVJGenre}
                 onVJHold={toggleVJHold}
+                onVJNext={nextVJScene}
+                onVJExclude={excludeFromVJ}
                 flow={flow}
+                demo={demo.playing}
                 bpm={bpm}
                 audio={
                   <PanelBoundary key={panelEpoch} name="Audio">
-                    <AudioPanel engine={engine} phase={vjEnabled ? vjStatus.phase : null} variant="simple" />
+                    <AudioPanel engine={engine} phase={vjEnabled ? vjStatus.phase : null} variant="simple" onDemo={canDemo ? demo.start : undefined} />
                   </PanelBoundary>
                 }
               />
@@ -2289,7 +2448,7 @@ export function App() {
           ) : (
             <>
               <PanelBoundary key={panelEpoch} name="Audio">
-                <AudioPanel engine={engine} phase={vjEnabled ? vjStatus.phase : null} />
+                <AudioPanel engine={engine} phase={vjEnabled ? vjStatus.phase : null} onDemo={canDemo ? demo.start : undefined} />
               </PanelBoundary>
               {!fxCenter && <PanelBoundary name="Effetti"><EffectPanel engine={engine} onManual={onManual} /></PanelBoundary>}
               <PanelBoundary name="Auto VJ">
@@ -2298,11 +2457,13 @@ export function App() {
                   vj={vjRef.current}
                   vjEnabled={vjEnabled}
                   vjGenre={vjGenre}
-                  vjStatus={vjStatus}
+                  vjStatus={shownStatus}
                   vjHeld={vjHeld}
                   onToggle={toggleVJ}
                   onGenre={changeVJGenre}
                   onHold={toggleVJHold}
+                  onNext={nextVJScene}
+                  onExclude={excludeFromVJ}
                 />
               </PanelBoundary>
             </>
@@ -2338,7 +2499,7 @@ export function App() {
               <span className="preview-note">{flow === 'fermo' ? 'Audio fermo: premi Ascolta la musica' : 'Silenzio: fai partire un brano'}</span>
             )}
             <span className="preview-label">
-              {wallState !== 'air' && <span className={`air-tag ${wallState}`}>{WALL_LABEL[wallState]}</span>}
+              {wallState !== 'air' && <span className={`air-tag ${wallState}`}>{WALL_LABEL[wallState]}{wallState === 'black' && logoOnBlack && ' + logo'}</span>}
               {outputInfo?.open ? outputInfo.display : 'proiettore non collegato'}
             </span>
           </div>
@@ -2393,9 +2554,18 @@ export function App() {
                     >
                       {vjHeld ? 'Riprendi' : 'Tieni'}
                     </button>
+                    <button
+                      className="btn"
+                      disabled={!vjEnabled || vjHeld}
+                      onClick={nextVJScene}
+                      aria-label="Prossima scena"
+                      title="Prossima scena: cambia subito, senza aspettare la fine della frase"
+                    >
+                      Prossima
+                    </button>
                   </div>
                   <div className="u-hint ld-now">
-                    {vjEnabled ? `${PHASE_LABEL[vjStatus.phase]} · ora: ${vjStatus.current ? effectLabel(vjStatus.current as EffectId) : '—'}` : 'Comandi tu'}
+                    {vjEnabled ? `${PHASE_LABEL[vjStatus.phase]} · ora: ${shownStatus.label || '—'}` : lastGenre ? `Riparte da ${GENRE_CONFIGS[lastGenre].label}` : 'Comandi tu'}
                   </div>
                 </div>
                 <div className="ld-row">
@@ -2451,10 +2621,11 @@ export function App() {
             <PanelBoundary name="Impatto"><ImpactPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="Camera"><CameraPanel engine={engine} /></PanelBoundary>
             <div className="rail-label">Impianto</div>
-            <PanelBoundary name="Uscite"><OutputsPanel displays={displays} outputs={outputs} onChange={setOutputs} /></PanelBoundary>
+            <PanelBoundary name="Uscite"><OutputsPanel engine={engine} displays={displays} outputs={outputs} onChange={setOutputs} /></PanelBoundary>
             <PanelBoundary name="Mapping">
               <MappingPanel engine={engine} outputs={outputs} onChange={setOutputs}
-                selected={mappingSel} onSelect={setMappingOut} />
+                selected={mappingSel} onSelect={setMappingOut}
+                testCard={testCard} onTestCard={setTestCard} showRunning={vjEnabled || seqPlayer.playing} />
             </PanelBoundary>
             <PanelBoundary key={panelEpoch} name="DMX"><DmxPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="MIDI"><MidiPanel engine={engine} /></PanelBoundary>
@@ -2469,6 +2640,7 @@ export function App() {
         <FpsLabel engine={engine} />
         <span>|</span>
         <span>{outputRes}</span>
+        <FlashLimitBadge engine={engine} />
         {blackout && <><span>|</span><span style={{ color: 'var(--danger)' }}>BLACKOUT</span></>}
         {frozen && <><span>|</span><span style={{ color: 'var(--state-frozen)' }}>FREEZE</span></>}
         {beatRoll > 0 && <><span>|</span><span style={{ color: 'var(--warning)' }}>ROLL 1/{beatRoll}</span></>}

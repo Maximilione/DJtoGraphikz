@@ -18,3 +18,12 @@ export function flowState(running: boolean, msSinceSound: number): SimpleFlow {
   if (msSinceSound < HEARD_MS) return 'sento'
   return msSinceSound >= SILENCE_MS ? 'silenzio' : 'attesa'
 }
+
+/**
+ * The demo track is for whoever has never played anything: offered until real
+ * music comes in from an input, and never while a show is running — step 1 of
+ * Simple can be opened again in the middle of the night.
+ */
+export function demoOffered(s: { heardInput: boolean; vjOn: boolean; seqPlaying: boolean; projecting: boolean }): boolean {
+  return !s.heardInput && !s.vjOn && !s.seqPlaying && !s.projecting
+}

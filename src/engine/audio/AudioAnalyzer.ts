@@ -99,6 +99,9 @@ export class AudioAnalyzer {
   private keyAnalyser: AnalyserNode | null = null
   private keyData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private stream: MediaStream | null = null
+  /** A file has no stream of its own: made when a recording asks for one */
+  private fileStream: MediaStreamAudioDestinationNode | null = null
+  private recordListeners = new Set<() => void>()
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private waveData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   /** Float samples for the gate: the byte waveform is one step per -42 dBFS, a quiet input is all 128 */
@@ -176,9 +179,15 @@ export class AudioAnalyzer {
    */
   private gen = 0
   get generation() { return this.gen }
+  /** Sources chosen and stops from outside: unlike `generation`, a retry by itself does not count. */
+  private picks = 0
+  get choices() { return this.picks }
   /** Why automatic recovery gave up (permission denied), '' otherwise. */
   private fatal = ''
   get lastError() { return this.fatal }
+  /** The last file chosen could not be read and there was no input to go back to: nothing plays, nobody asked for silence. */
+  private refused = false
+  get fileRefused() { return this.refused }
 
   /** The input last opened by its id, and its name: what a fallback has to find again. */
   private opened: { deviceId: string; label: string } | null = null
@@ -398,6 +407,7 @@ export class AudioAnalyzer {
     old?.getTracks().forEach(t => t.stop())
     this.source = ctx.createMediaStreamSource(stream)
     this.source.connect(this.gainNode)
+    for (const fn of this.recordListeners) fn()
     // the old track may have ended meanwhile: a live stream is in, no restart needed
     clearTimeout(this.restartTimer); this.restartTimer = 0; this.restartAttempts = 0
     this.probeFails = 0
@@ -405,6 +415,23 @@ export class AudioAnalyzer {
     this.resetLevels()   // tempo and phase carry over; the old input's level does not
     console.warn('[AudioAnalyzer] input available again — switched to it, analysis not restarted')
     this.noteInput(stream, ins)
+  }
+
+  /** What is playing, before the input gain, for whoever records it. Null while no input is open. */
+  recordStream(): MediaStream | null {
+    if (!this.running) return null
+    if (this.sourceKind !== 'file') return this.stream
+    if (!this.fileStream && this.context && this.source) {
+      this.fileStream = this.context.createMediaStreamDestination()
+      this.source.connect(this.fileStream)
+    }
+    return this.fileStream?.stream ?? null
+  }
+
+  /** `fn` runs each time recordStream() has something else to give. */
+  onRecordStream(fn: () => void): () => void {
+    this.recordListeners.add(fn)
+    return () => { this.recordListeners.delete(fn) }
   }
 
   getStatus(): 'running' | 'reconnecting' | 'stopped' {
@@ -478,6 +505,7 @@ export class AudioAnalyzer {
   }
 
   async start(deviceId?: string): Promise<void> {
+    this.picks++
     const prev = this.noteGood()
     // From outside (panel, restore, onboarding) this is a choice: nothing lost is wanted back
     this.wanted = null
@@ -673,6 +701,7 @@ export class AudioAnalyzer {
    * with a transport you can rewind.
    */
   async startFile(file: File): Promise<void> {
+    this.picks++
     const prev = this.noteGood()
     this.halt()
     const gen = this.gen
@@ -727,6 +756,7 @@ export class AudioAnalyzer {
       this.teardown()
       // A photo dropped on the panel by mistake must not cost the live input
       if (prev) await this.switchBack(prev)
+      else this.refused = true
       throw err
     }
   }
@@ -786,6 +816,7 @@ export class AudioAnalyzer {
     this.lastUpdateAt = 0
     this.resetLevels()
     this.running = true
+    for (const fn of this.recordListeners) fn()
 
     void this.initBpmLibrary(gen, ctx)
   }
@@ -853,6 +884,7 @@ export class AudioAnalyzer {
   }
 
   stop(): void {
+    this.picks++
     this.lastGood = null
     this.halt()
   }
@@ -861,6 +893,7 @@ export class AudioAnalyzer {
   private halt(): void {
     this.gen++
     this.userStopped = true
+    this.refused = false
     clearTimeout(this.restartTimer)
     this.restartTimer = 0
     clearTimeout(this.probeTimer)
@@ -908,6 +941,8 @@ export class AudioAnalyzer {
     this.source = null
     this.gainNode = null
     this.stream = null
+    this.fileStream = null
+    for (const fn of this.recordListeners) fn()
   }
 
   // ---- File transport ----

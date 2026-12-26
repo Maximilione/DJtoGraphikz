@@ -23,6 +23,8 @@ const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
 import { captureThumb, getThumb } from ${JSON.stringify(join(REPO, 'src/renderer/fxThumbs'))}
+import { makeThumb } from ${JSON.stringify(join(REPO, 'src/renderer/looks'))}
+import { applyScene } from ${JSON.stringify(join(REPO, 'src/renderer/vjScene'))}
 import { MappingPanel } from ${JSON.stringify(join(REPO, 'src/renderer/components/MappingPanel/MappingPanel'))}
 import { createElement } from ${JSON.stringify(join(REPO, 'node_modules/react'))}
 import { createRoot } from ${JSON.stringify(join(REPO, 'node_modules/react-dom/client'))}
@@ -362,6 +364,46 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.rgbDelayLastFrame > 0 && eng.feedbackLastFrame > 0, 'stessa misura: la storia andava tenuta')
     eng.setActivePosts(['rgb-delay']); eng.setMotionBlur(0)
 
+    // --- an imported shader with a trail goes on through a step of the render scale, and starts over with a new output size
+    { const acc = (read: string) => '//!DJG_BUFFER A\\nprecision highp float; varying vec2 vUv; uniform sampler2D tBufferA; uniform vec2 uResolution; uniform float uFrame;\\n'
+        + '#define IMG_PIXEL(i,c) texture2D(i,(c)/uResolution)\\n'
+        + 'void main() { gl_FragColor = vec4((uFrame < 0.5 ? 0.0 : ' + read + '.r) + 0.01 * (1.0 + vUv.x), 0.0, 0.0, 1.0); }'
+      const size = eng.outputWidth
+      const chainOf = () => eng.chains.get(eng.mainMaterial)
+      const mid = () => { const b = chainOf().buffers.get('A').read, px = new Uint16Array(4)
+        eng.renderer.readRenderTargetPixels(b, b.width >> 1, b.height >> 1, 1, 1, px)
+        const h = px[0]; return (1 + (h & 1023) / 1024) * 2 ** ((h >> 10) - 15) }   // half float, positive and normal here
+      ok(eng.setCustomShader(acc('texture2D(tBufferA, vUv)'), []), 'shader con scia rifiutato: ' + eng.getLastShaderError())
+      rescale(1)
+      for (let i = 0; i < 30; i++) eng.renderFrame()
+      const before = mid(), f0 = chainOf().frames, w0 = chainOf().buffers.get('A').read.width
+      const seen = eng.renderer.getRenderTarget()
+      rescale(0.7)
+      const after = mid(), b = chainOf().buffers.get('A')
+      ok(eng.renderer.getRenderTarget() === seen, 'passo di scala: il render target non torna quello di prima')
+      ok(before > 0.4 && Math.abs(after / before - 1) < 0.01, 'passo di scala: la scia passa da ' + before + ' a ' + after)
+      ok(b.read.width < w0 && b.read.width === b.write.width && b.read.texture.type === b.write.texture.type && chainOf().sizes[0].x === b.read.width, 'passo di scala: buffer ' + w0 + ' -> ' + b.read.width + '/' + b.write.width)
+      ok(chainOf().frames === f0 && f0 >= 30, 'passo di scala: uFrame da ' + f0 + ' a ' + chainOf().frames)
+      eng.renderFrame()
+      ok(mid() > after && chainOf().frames === f0 + 1, 'dopo il passo di scala la scia non continua: ' + mid())
+      const step = () => { for (const v of [0.5, 0.9]) { rescale(v); eng.renderFrame() } }
+      step()
+      const tex = eng.renderer.info.memory.textures
+      for (let i = 0; i < 10; i++) step()
+      ok(eng.renderer.info.memory.textures === tex, '20 passi di scala: texture da ' + tex + ' a ' + eng.renderer.info.memory.textures)
+      eng.setRenderSize(eng.outputWidth / 2, eng.outputHeight / 2)
+      ok(chainOf().frames === 0, 'uscita di altra misura: la simulazione non riparte')
+      eng.setRenderSize(size, size * 9 / 16)
+      eng.renderFrame()
+      eng.sliceW = 0.5; eng.setRenderSize(eng.outputWidth, eng.outputHeight)
+      ok(chainOf().frames === 0, 'altro taglio di scena: la simulazione non riparte')
+      eng.sliceW = 1; eng.setRenderSize(eng.outputWidth, eng.outputHeight)
+      // a texel at a fixed address is a memory: averaged with its neighbours it would be another number
+      ok(eng.setCustomShader(acc('IMG_PIXEL(tBufferA, vec2(0.5))'), []), 'shader con IMG_PIXEL rifiutato: ' + eng.getLastShaderError())
+      rescale(1); eng.renderFrame(); rescale(0.7)
+      ok(chainOf().frames === 0, 'IMG_PIXEL: la memoria va riscritta, non ricampionata')
+      rescale(1); eng.setEffect('plasma', { immediate: true }) }
+
     // --- a freeze after a freeze: the target must follow the scale that moved meanwhile
     rescale(0.4); eng.setFreeze(true); await sleep(150)
     rescale(1); eng.setFreeze(false); await sleep(100)
@@ -494,6 +536,76 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.applyPreset(old)
       ok(eng.getVideoDeck().enabled, 'un look vecchio, senza il campo, ha cambiato il deck B') }
 
+    // --- the Auto VJ's clip: pushes the mix to deck B, the user's fader and switch stay as they are
+    { const frame = eng.getWhiteTexture()
+      const wall: any = new Engine(mk(), { remote: true })
+      for (const e of [eng, wall]) e.tickDeckVideo = () => e.deckOnVideo() ? frame : null
+      const step = (e: any, fps: number, s: number) => { for (let i = 0; i < Math.round(fps * s); i++) e.stepClipShow(1 / fps) }
+      const near = (a: number, b: number) => Math.abs(a - b) < 0.01
+      eng.setVideoDeck({ enabled: false, clips: clipsOf(3), clip: 0 }); eng.setBlendMode('mix'); eng.setCrossfade(0.04)
+      wall.applyRemoteState(structuredClone(last)); eng.renderFrame(); wall.renderFrame()
+      const saved = () => JSON.stringify([eng.getCrossfade(), eng.getVideoDeck().enabled, eng.createPreset('x').crossfade, eng.createPreset('x').deckBVideo, last.crossfade, last.videoDeck.enabled])
+      const user = saved(), e0 = emits
+      eng.setClipShow(true, 2, 1)
+      eng.stepClipShow(1)
+      ok(eng.clipK === 0, 'clip non ancora pronta: la dissolvenza parte sul nero')
+      wall.applyRemoteState(structuredClone(last))
+      for (const e of [eng, wall]) e.clipFrame(128)
+      step(eng, 60, 1); step(wall, 30, 1)
+      ok(near(eng.clipK, 0.5) && near(wall.clipK, 0.5) && near(eng.deckMix(), 0.52), 'clip a meta\\' rampa: ' + eng.clipK + ' a 60 fps, ' + wall.clipK + ' a 30')
+      eng.renderFrame()
+      ok(eng.deckMixMaterial.uniforms.uMix.value > 0.5 && eng.getVideoDeck().clip === 1, 'la clip non arriva al mix')
+      ok(emits === e0 + 1, 'stati emessi per una rampa: ' + (emits - e0))
+      ok(saved() === user, 'la clip dell\\'Auto VJ e\\' entrata nei valori dell\\'utente: ' + saved())
+      const late: any = new Engine(mk(), { remote: true })
+      late.applyRemoteState(structuredClone(last))
+      ok(late.clipK === 1, 'uscita aperta a meta\\' clip: parte da ' + late.clipK)
+      step(eng, 60, 2)
+      const bar = eng.prevBarPhase, bars = eng.videoDeck
+      eng.videoDeck = { ...bars, enabled: true, barsPerClip: 1 }; eng.prevBarPhase = 0.99; eng.renderFrame()
+      ok(eng.videoDeck.clip === 1, 'le battute cambiano la clip scelta dall\\'Auto VJ')
+      eng.videoDeck = bars; eng.prevBarPhase = bar
+      eng.setClipShow(false, 0); eng.stepClipShow(0.016); eng.renderFrame()
+      ok(eng.clipK === 0 && !eng.deckOnVideo() && near(eng.deckMixMaterial.uniforms.uMix.value, 0.04), 'taglio: la clip resta sul muro')
+      wall.applyRemoteState(structuredClone(last)); wall.stepClipShow(0.016)
+      ok(wall.clipK === 0, 'taglio: la clip resta sul proiettore')
+      // --- no picture is taken with the clip on it, on the ramps either: the fader still says A
+      const shot = getThumb('tunnel')
+      eng.setClipShow(true, 0, 1); eng.clipFrame(128); eng.stepClipShow(0.016)
+      ok(eng.getCrossfade() < 0.05 && eng.isClipOnAir() && eng.getCurrentEffect() === 'tunnel', 'miniature: la clip di prova non copre l\\'effetto')
+      await captureThumb(eng)
+      ok(getThumb('tunnel') === shot, 'miniatura catturata con la clip dell\\'Auto VJ sopra')
+      ok(await makeThumb(eng) === (shot ?? ''), 'look salvato con la clip dell\\'Auto VJ nella miniatura')
+      eng.setClipShow(false, 60); eng.stepClipShow(0.016)
+      await captureThumb(eng)
+      ok(eng.isClipOnAir() && getThumb('tunnel') === shot, 'miniatura catturata mentre la clip esce')
+      eng.setClipShow(false, 0); eng.stepClipShow(0.016)
+      await captureThumb(eng)
+      ok(getThumb('tunnel') && getThumb('tunnel') !== shot, 'miniatura mai catturata a clip tolta')
+      ok((await makeThumb(eng)).startsWith('data:image/jpeg'), 'look senza miniatura a clip tolta')
+      // whoever puts a hand on the deck, or a look: off at once, nothing left lit
+      let hands = 0
+      eng.onDeckHand = () => { hands++ }
+      const plain = eng.createPreset('x')
+      const { crossfade: _c, ...oldLook } = plain; void _c
+      const doors: [string, () => void][] = [
+        ['crossfader', () => eng.setCrossfade(0)], ['fusione', () => eng.setBlendMode('mix')], ['deck B', () => eng.setVideoDeck({ clip: 0 })],
+        ['look', () => eng.applyPreset(plain)], ['look senza crossfader', () => eng.applyPreset(oldLook)], ['sessione', () => eng.applySettings(structuredClone(last))],
+      ]
+      for (const [name, act] of doors) {
+        eng.setClipShow(true, 0, 1); eng.clipFrame(128); eng.stepClipShow(0.016)
+        ok(eng.clipK === 1 && !eng.getVideoDeck().enabled, name + ': la clip non era accesa')
+        wall.applyRemoteState(structuredClone(last)); wall.clipFrame(128); wall.stepClipShow(0.016)
+        const h = hands; act()
+        wall.applyRemoteState(structuredClone(last))
+        ok(eng.clipK === 0 && eng.getClipShow() === null && !eng.deckOnVideo() && hands > h, name + ' a meta\\' clip: deck B ancora acceso')
+        ok(wall.clipK === 0 && !wall.deckOnVideo(), name + ' a meta\\' clip: proiettore ancora sulla clip')
+      }
+      eng.onDeckHand = null
+      eng.tickDeckVideo = () => null
+      eng.setVideoDeck({ enabled: true, clips: clipsOf(2) }); eng.setCrossfade(1)   // as the cases below expect it
+      late.dispose(); wall.dispose() }
+
     // --- a 16:9 clip on a portrait wall keeps its proportions: the sides are cropped, not squeezed in
     { const c = document.createElement('canvas'); c.width = 320; c.height = 180
       const x = c.getContext('2d')!; x.fillStyle = '#f00'; x.fillRect(0, 0, 320, 180); x.fillStyle = '#00f'; x.fillRect(0, 0, 80, 180)
@@ -582,6 +694,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ext.loseContext()
     await sleep(300)
     ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
+    ok(eng.isFlashLimit() && !eng.flash, 'limitatore dei lampi: passaggi o contatori vivi a contesto perso')
     if (chain) chain.frames = 999
     let histories: number[] = []
     canvas.addEventListener('webglcontextrestored', () => { histories = [eng.rgbDelayLastFrame, eng.feedbackLastFrame, eng.motionBlurLastFrame] }, { once: true })
@@ -595,6 +708,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     leds = 0
     for (let i = 0; i < 30 && leds < 3; i++) await sleep(100)
     ok(leds > 2, 'pixel map ferma dopo il ripristino del contesto')
+    ok(eng.flash?.gate.at.length === 576 && eng.flash.missed === 0 && eng.flash.gate.ref.some((v: number) => v > 0), 'limitatore dei lampi: non misura dopo il ripristino, persi ' + eng.flash?.missed)
 
     // --- pixel map pace: 60 Hz with 0.3 ms of jitter, ten seconds a rate
     { const real = eng.renderer.readRenderTargetPixelsAsync, clock = performance.now, paces: string[] = []
@@ -770,6 +884,9 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     // no file protocol here: a src that "loads" is a stream
     Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...srcOf, set(this: HTMLMediaElement) { this.srcObject = streamOf() } })
     try {
+      const back = await eng.addVideoOverlay('torna', { kind: 'video', path: '/x/a.mp4' }, undefined, { scale: 0.4, visible: false, blend: 'screen', fade: 0 })
+      ok(String([back.opacity, back.scale, back.visible, back.blend, back.fade]) === '1,0.4,false,screen,0', 'video ripreso nato diverso: ' + [back.opacity, back.scale, back.visible, back.blend, back.fade])
+      eng.removeOverlay(back.id)
       for (const source of [{ kind: 'webcam' }, { kind: 'video', path: '/x/a.mp4' }]) {
         const o = await eng.addVideoOverlay('sorgente', source)
         if (source.kind === 'webcam') ok(asked.width?.ideal === 1920 && asked.height?.ideal === 1080 && !('deviceId' in asked), 'webcam aperta senza chiedere il 1080p ' + JSON.stringify(asked))
@@ -892,6 +1009,18 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setParamValue('reactivity', 0.75)
     ok(uni(eng, 'reactivity') === 0.75, 'l\\'ingresso reactivity non arriva allo shader: ' + uni(eng, 'reactivity'))
 
+    // --- an Auto VJ scene with an imported shader: refused on a drop until compiled, left with the fade asked for
+    { const src = HEAD + 'uniform float giro; void main() { gl_FragColor = vec4(giro, 0.2, 0.1, 1.0); }'
+      const mine: any = { effect: 'plasma', phase: 'break', posts: [], shader: { frag: src, params: def1('giro', 0, 2, 0.5) }, params: { giro: { value: 1.5, source: 'none' } } }
+      eng.setEffect('tunnel', { immediate: true })
+      ok(!applyScene(eng, mine, { type: 'crossfade', seconds: 0 }) && !eng.isUsingCustomShader(), 'scena con shader mai compilato entrata sul drop')
+      ok(applyScene(eng, mine, { type: 'crossfade', seconds: 1 }) && eng.getCustomShaderSource() === src && eng.getParamState('giro').value === 1.5, 'scena con shader non applicata')
+      const stock: any = { effect: 'tunnel', phase: 'groove', posts: [] }   // the effect that was under the shader
+      applyScene(eng, stock, { type: 'crossfade', seconds: 1 })
+      ok(!eng.isUsingCustomShader() && eng.transitionProgress === 0 && eng.transitionLive.duration === 1 && eng.transitionOldMaterial?.uniforms.giro, 'dallo shader all\\'effetto senza la dissolvenza chiesta')
+      ok(applyScene(eng, mine, { type: 'crossfade', seconds: 0 }), 'shader gia\\' compilato rifiutato sul drop')
+      ok(!applyScene(eng, { ...mine, shader: { frag: 'void main() { rotto ' } }, { type: 'crossfade', seconds: 1 }) && eng.getCustomShaderSource() === src, 'shader rotto: la scena e\\' passata') }
+
     // --- names three.js declares on its own, defined again by an imported shader, buffer passes included
     const own = HEAD + 'vec3 cameraPosition = vec3(0.0); bool isOrthographic = false; float luminance(vec3 c) { return c.g; } mat3 viewMatrix(vec3 a) { return mat3(a, a, a); } void main() { gl_FragColor = vec4(luminance(vec3(0.0, 1.0, 0.0)) + cameraPosition.x + viewMatrix(vec3(0.0))[0].x); }'
     ok(eng.setCustomShader(own, []), 'shader con luminance() e cameraPosition rifiutato: ' + eng.getLastShaderError())
@@ -951,6 +1080,31 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.customImages.foto === files['/a'], 'l\\'immagine del look rilasciato resta su quello a cui si e\\' tornati')
     eng.applyPreset(withPic('/b')); eng.setCustomImage('foto', files['/c'], '/c'); await flush()
     ok(eng.customImages.foto === files['/c'], 'l\\'immagine del look scavalca quella scelta a mano dopo')
+    // --- an Auto VJ scene saved without a picture: not the one of the shader before, same input name
+    { const wall: any = new Engine(mk(), { remote: true })
+      const sync = async () => { wall.applyRemoteState(structuredClone(eng.stateSnapshot())); await sleep(60) }
+      const shown = (e: any) => [e.customImages.foto ?? '', e.mainMaterial.uniforms.foto.value === e.getWhiteTexture(), e.customTextures.foto !== undefined].join()
+      await sync()
+      ok(shown(wall) === files['/c'] + ',false,true', 'uscita senza l\\'immagine: ' + shown(wall))
+      const other = foto + ' // un altro', scene = (path: string) => { eng.batch(() => applyScene(eng, { effect: 'plasma', phase: 'groove', posts: [], shader: { frag: other, params: [], images: { foto: path } } }, { type: 'crossfade', seconds: 1 })) }
+      scene(''); await sync()
+      ok(eng.getCustomShaderSource() === other && shown(eng) === ',true,false', 'scena senza immagine: resta ' + shown(eng))
+      ok(shown(wall) === ',true,false', 'scena senza immagine, sul proiettore: resta ' + shown(wall))
+      scene('/a'); scene(''); await flush()
+      ok(shown(eng) === ',true,false', 'immagine chiesta dalla scena prima arrivata su quella che non ne ha')
+      // the same for a look: saved with no picture, it comes back with none; one not in the library is kept, no path can bring it back
+      const empty = eng.createPreset('senza')
+      ok(empty.customImagePaths?.foto === '', 'look senza immagine: percorsi ' + JSON.stringify(empty.customImagePaths))
+      eng.applyPreset(withPic('/a')); await flush(); eng.applyPreset(structuredClone(empty)); await flush(); await sync()
+      ok(shown(eng) === ',true,false' && shown(wall) === shown(eng), 'look senza immagine: resta ' + shown(eng))
+      eng.setCustomImage('foto', files['/c'])
+      const loose = eng.createPreset('fuori libreria')
+      ok(!('foto' in (loose.customImagePaths ?? {})), 'immagine fuori libreria presa per nessuna immagine')
+      eng.setEffect('plasma'); eng.applyPreset(loose); await flush()
+      ok(shown(eng).startsWith(files['/c']), 'look rilasciato: persa l\\'immagine scelta a mano')
+      scene('/b'); await flush(); await sync()
+      ok(shown(eng) === files['/b'] + ',false,true' && shown(wall) === shown(eng), 'scena con immagine: ' + shown(eng))
+      wall.dispose() }
     // the browser's load events, handed back in reverse order
     const listen = HTMLImageElement.prototype.addEventListener, late: (() => void)[] = []
     HTMLImageElement.prototype.addEventListener = function (this: any, type: string, fn: any, ...a: any[]) {
@@ -1010,6 +1164,45 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     const t1 = eng.effectTime, b1 = eng.beatClock
     skew += 1000; eng.renderFrame()
     ok(eng.effectTime - t1 > 0.99 && eng.beatClock - b1 > 1.9, 'console ferma 1 s: uTime avanza di ' + (eng.effectTime - t1).toFixed(2) + ' s, il beat di ' + (eng.beatClock - b1).toFixed(2))
+
+    // --- the first draw of an effect: one line in the log when it is slow, none when it is not. Clock by hand: it only moves where the test says
+    { const now = performance.now, api = window.api, lines: string[] = [], validate = eng.validateMaterial, drawFx = eng.drawEffect
+      let t = now(), cost = 0
+      performance.now = () => t
+      window.api = { ...api, logToFile: (tag: string, m: string) => lines.push(tag + ' ' + m) }
+      const said = () => lines.splice(0).join(' | ')
+      const run = (e: any, gaps: number[]) => { for (const g of gaps) { t += g; e.rafDriven = true; e.renderFrame() } }
+      eng.validateMaterial = function (m: any) { t += cost; return validate.call(this, m) }
+      eng.drawEffect = function (m: any, rt: any) { t += cost; cost = 0; return drawFx.call(this, m, rt) }
+      const src = (c: string) => '//!DJG_BUFFER A\\nvoid main() { gl_FragColor = vec4(' + c + '); }'
+      try {
+        eng.setActivePosts([]); eng.setCrossfade(0); run(eng, [16, 16, 16]); lines.length = 0
+        cost = 30   // two passes of 30 ms: over the threshold only together
+        eng.setCustomShader(src('0.1'), []); cost = 0; run(eng, [16, 16, 16])
+        let l = said()
+        ok(l === 'firstdraw [FirstDraw] custom 60 ms, console', 'shader importato pesante: ' + l)
+        cost = 30; eng.setCustomShader(src('0.1'), [])
+        cost = 10; eng.setCustomShader(src('0.2'), []); cost = 0; run(eng, [16, 16, 16])
+        l = said(); ok(!l, 'shader ricaricato o leggero: ' + l)
+        const show = (e: any, id: string, js: number, gaps: number[]) => {
+          e.drawnOnce.delete(id); e.setEffect(id, { immediate: true }); cost = js; run(e, gaps); return said() }
+        eng.setTransitionDuration(0)
+        l = show(eng, 'plasma', 5, [16, 16, 16, 200]); ok(!l, 'effetto leggero: ' + l)
+        l = show(eng, 'waves', 80, [16, 16, 16]); ok(l.startsWith('firstdraw [FirstDraw] waves 80 ms') && !l.includes('|'), 'primo disegno lento: ' + l)
+        l = show(eng, 'rings', 5, [16, 16, 120, 16]); ok(l === 'firstdraw [FirstDraw] rings 5 ms, fotogramma più lungo 120 ms, console', 'GPU in ritardo: ' + l)
+        eng.setEffect('plasma', { immediate: true }); eng.setEffect('rings', { immediate: true }); cost = 80; run(eng, [16, 200, 16])
+        l = said(); ok(!l, 'secondo disegno dello stesso effetto: ' + l)
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+        l = show(eng, 'moire', 80, [16, 200, 16]); ok(!l, 'finestra nascosta: ' + l)
+        delete (document as any).hidden
+        ok(!eng.firstDraws.length && !eng.neverDrawn.size, 'dopo il terzo fotogramma resta da misurare ' + eng.firstDraws.length + ', da disegnare ' + eng.neverDrawn.size)
+        out.drawEffect = eng.drawEffect
+        out.setBlackout(false); l = show(out, 'moire', 80, [16, 16, 16]); ok(l.startsWith('output/firstdraw ') && l.endsWith(', uscita'), 'uscita: ' + l)
+        delete out.drawEffect
+      } finally {
+        delete eng.validateMaterial; delete eng.drawEffect; window.api = api
+        skew = t - realNow(); performance.now = () => realNow() + skew
+      } }
 
     // --- 30 Hz display: what has a memory runs two steps a frame, so trails and simulations keep their 60 Hz speed
     const steps30 = (id: string, isf = false) => {

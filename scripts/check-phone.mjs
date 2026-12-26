@@ -175,6 +175,8 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   const h = S('beatRoll', 8, { hold: 'roll:8' }); assert.equal(h.hold, 'roll:8')
   // no-value commands
   assert.deepEqual(S('magicMap'), { type: 'magicMap' })
+  assert.deepEqual(S('reelSave', 3), { type: 'reelSave' })
+  assert.equal(val('vjHold', '__toggle__'), '__toggle__')
   assert.deepEqual(S('intensityHit', undefined, { hold: 'int' }), { type: 'intensityHit', hold: 'int' })
   // booleans
   for (const t of ['vjHold', 'transitionBeatSync']) {
@@ -234,6 +236,7 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
   const rig = (extra = {}) => {
     const s = { blackout: false, freeze: false, intensity: 0.2, push: 0.4, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
     const timers = [], toasts = []
+    let clock = 0
     const engine = {
       isBlackout: () => s.blackout, setBlackout: x => { s.blackout = x },
       setFreeze: x => { s.freeze = x },
@@ -254,14 +257,15 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       getLook: i => i === 9 || i === 11 ? null : ({ preset: 'richiamato' }), useCallback: f => f,
       EXT_STABLE: new Set(), cmdToastLabel, pushToast: t => { toasts.push(t) },
       isfLibrary: () => ({ ok: [{ name: 'Rotto', frag: 'x' }] }), ...extra,
-      setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
+      setTimeout: (fn, ms) => { fn.at = clock + ms; timers.push(fn); return timers.length - 1 }, clearTimeout: i => { if (i !== undefined) timers[i] = undefined },
       lastLookRef: { get current() { return s.last } }, setLastLook: i => { s.last = i },
     }
     // `with` over a proxy: every other App identifier resolves to a no-op
     const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : k in t ? t[k] : noop })
     const dispatch = new Function('scope', `with (scope) { ${js}\nreturn make() }`)(scope)
     const snap = () => JSON.stringify({ ...s, posts: [...s.posts] })
-    return { s, engine, dispatch, snap, timers, toasts }
+    const advance = ms => { clock += ms; timers.forEach((fn, i) => { if (fn?.at <= clock) { timers[i] = undefined; fn() } }) }
+    return { s, engine, dispatch, snap, timers, toasts, advance }
   }
   const HOLDS = [['blackout', true, 'blackout'], ['freeze', true, 'freeze'], ['intensityHit', undefined, 'int'],
     ['beatRoll', 8, 'roll:8'], ['post', 'bloom', 'post:bloom'], ['look', 1, 'look:1']]
@@ -317,6 +321,27 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
     assert.deepEqual([r.s.vj, r.s.last], [false, 4])
     assert.equal(r.dispatch({ type: 'post', value: 'bloom' }), undefined)
   })
+  check('Tieni scena da un pad: inverte, il ritorno rimette com\'era; ad Auto VJ spento non fa nulla', () => {
+    const r = rig()
+    for (const was of [true, false]) {
+      r.s.held = was
+      const back = r.dispatch({ type: 'vjHold', value: '__toggle__' })
+      assert.equal(r.s.held, !was)
+      back(); assert.equal(r.s.held, was)
+    }
+    const back = r.dispatch({ type: 'vjHold', value: '__toggle__' })
+    r.s.vj = false; r.s.held = false
+    back(); assert.equal(r.s.held, false)
+    assert.equal(r.dispatch({ type: 'vjHold', value: '__toggle__' }), undefined)
+    assert.equal(r.s.held, false)
+    assert.equal(cmdToastLabel('vjHold', '__toggle__'), 'Tieni scena')
+  })
+  check('Salva reel: salva se e\' armato, altrimenti dice dove accenderlo', () => {
+    let saves = 0
+    const on = rig({ reelRef: { current: { save: () => { saves++ } } } }), off = rig({ reelRef: { current: null } })
+    on.dispatch({ type: 'reelSave', source: 'osc' }); off.dispatch({ type: 'reelSave' })
+    assert.deepEqual([saves, on.toasts, off.toasts], [1, [], ['Reel spento: accendilo in Uscite']])
+  })
   check('shader dal telefono o dalla griglia: uno rifiutato lascia acceso l\'Auto VJ, uno buono lo spegne', () => {
     const panel = readFileSync(join(REPO, 'src/renderer/components/EffectPanel/EffectPanel.tsx'), 'utf8')
     const a = panel.indexOf('const selectIsf = useCallback('), b = panel.indexOf('const togglePost', a)
@@ -332,21 +357,254 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       assert.equal(manual, good ? 1 : 0, `griglia, shader ${good ? 'buono' : 'rifiutato'}`)
     }
   })
-  check('scena dal telefono o dal pannello: con uno shader importato in onda si rifiuta e lo si dice', () => {
+  check('scena dal telefono o dal pannello: cio\' che non puo\' diventare scena si rifiuta e lo si dice', () => {
     const panel = readFileSync(join(REPO, 'src/renderer/components/AutoVJPanel/AutoVJPanel.tsx'), 'utf8')
     const a = panel.indexOf('const addCurrent = '), b = panel.indexOf('const remove = ', a)
     assert.ok(a > 0 && b > a, 'addCurrent non trovata in AutoVJPanel.tsx')
     const src = transformSync(panel.slice(a, b), { loader: 'ts' }).code
     for (const custom of [true, false]) {
       const saved = [], said = []
-      const deps = { loadUserScenes: () => [], sceneFromLook: () => ({}), saveUserScenes: l => { saved.push(l); return true }, pushToast: (m, k) => { if (k === 'save-scene') said.push(m) } }
+      const deps = { loadUserScenes: () => [], sceneFromLook: () => custom ? 'perche\' no' : ({}), saveUserScenes: l => { saved.push(l); return true }, pushToast: (m, k) => { if (k === 'save-scene') said.push(m) } }
       const r = rig({ ...deps, vjRef: { current: { getGenre: noop, getPhase: noop, setUserScenes: noop } }, window: { dispatchEvent: noop }, Event: class {} })
-      r.engine.isUsingCustomShader = () => custom
       r.dispatch({ type: 'saveScene' })
       const p = { ...deps, engine: r.engine, savePhase: 'peak', vjStatus: {}, vjGenre: 'techno', setMine: noop }
       new Function(...Object.keys(p), `${src}; addCurrent()`)(...Object.values(p))
-      assert.deepEqual([saved.length, said.length], custom ? [0, 2] : [2, 0], `shader importato: ${custom}`)
+      assert.deepEqual([saved.length, said.length], custom ? [0, 2] : [2, 0], `rifiutata: ${custom}`)
     }
+  })
+  // ---- the Auto VJ preferences from the phone, through App's own excludeFromVJ ----
+  check('preferenze Auto VJ: valori ostili scartati', () => {
+    assert.deepEqual(S('vjNext', { x: 1 }), { type: 'vjNext' })
+    for (const t of ['vjExclude', 'vjInclude']) {
+      assert.equal(val(t, 'plasma'), 'plasma')
+      for (const bad of [undefined, null, '', 'nope', 'constructor', 7, ['plasma'], { id: 'plasma' }]) assert.equal(S(t, bad), null, `${t} ${JSON.stringify(bad)}`)
+    }
+    assert.deepEqual([val('keepColors', true), val('keepColors', 0)], [true, false])
+    for (const bad of [undefined, null, 'true', 2, {}]) assert.equal(S('keepColors', bad), null)
+    for (const p of [0.5, 1, 2]) assert.equal(val('vjPace', p), p)
+    for (const bad of [undefined, null, 0, -1, 3, NaN, Infinity, '1', [1], true]) assert.equal(S('vjPace', bad), null)
+  })
+  {
+    const a = app.indexOf('const nextVJScene = useCallback('), b = app.indexOf('\n  }, [nextVJScene])', a)
+    assert.ok(a > 0 && b > a, 'excludeFromVJ non trovata in App.tsx')
+    const src = transformSync(`${app.slice(a, b)}\n  }, [])`, { loader: 'ts' }).code
+    const vjRig = (cur, vj = {}) => {
+      const x = { excluded: new Set(), skips: 0, said: [] }
+      const deps = {
+        useCallback: f => f, vjTouchesRef: { current: 0 }, engineRef: { current: { batch: f => f() } }, effectLabel, MINE_NOT_EXCLUDED: 'tua',
+        vjRef: { current: { getCurrentScene: () => cur, skip: () => { x.skips++ }, isEnabled: () => true, isHeld: () => false, ...vj } },
+        setExcluded: (id, on) => { on ? x.excluded.add(id) : x.excluded.delete(id) },
+        pushToast: (msg, _k, action) => { x.said.push({ msg, action }) },
+      }
+      const fns = new Function(...Object.keys(deps), `${src}; return { nextVJScene, excludeFromVJ }`)(...Object.values(deps))
+      return { x, r: rig({ ...deps, ...fns }) }
+    }
+    check('vjExclude: esclude l\'effetto indicato; cambia scena solo se e\' ancora quello in onda; Annulla lo rimette', () => {
+      const on = vjRig({ scene: { effect: 'plasma' }, mine: false })
+      on.r.dispatch({ type: 'vjExclude', value: 'plasma', source: 'telefono' })
+      assert.deepEqual([[...on.x.excluded], on.x.skips], [['plasma'], 1])
+      assert.deepEqual(on.x.said.map(t => t.msg), [`${effectLabel('plasma')} non torna più nell'Auto VJ`], 'un avviso solo')
+      on.x.said[0].action.fn()
+      assert.equal(on.x.excluded.size, 0)
+      const gone = vjRig({ scene: { effect: 'tunnel' }, mine: false })
+      gone.r.dispatch({ type: 'vjExclude', value: 'plasma', source: 'telefono' })
+      assert.deepEqual([[...gone.x.excluded], gone.x.skips], [['plasma'], 0])
+      gone.r.dispatch({ type: 'vjInclude', value: 'plasma', source: 'telefono' })
+      assert.equal(gone.x.excluded.size, 0)
+    })
+    check('vjExclude su una tua scena: rifiutata, e lo si dice', () => {
+      const { x, r } = vjRig({ scene: { effect: 'plasma' }, mine: true })
+      r.dispatch({ type: 'vjExclude', value: 'plasma', source: 'telefono' })
+      assert.deepEqual([x.excluded.size, x.skips, x.said.map(t => t.msg)], [0, 0, ['tua']])
+    })
+    check('vjNext: cambia scena; spento o fermo non fa e non dice niente', () => {
+      for (const [vj, n] of [[{}, 1], [{ isEnabled: () => false }, 0], [{ isHeld: () => true }, 0]]) {
+        const { x, r } = vjRig(null, vj)
+        r.dispatch({ type: 'vjNext', source: 'telefono' })
+        assert.deepEqual([x.skips, x.said.length], [n, n])
+      }
+    })
+  }
+  check('pagina: il secondo tocco esclude l\'effetto del primo, poi ANNULLA per 5 s', () => {
+    const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+    const cutFn = name => new RegExp(`^function ${name}\\([\\s\\S]*?\\n}$`, 'm').exec(page)[0]
+    const on = [], cls = new Set(), sent = [], waits = new Map(), local = { vjFx: 'plasma' }
+    let id = 0, now = 1e6
+    const btn = { textContent: 'NON MOSTRARLO PIÙ', classList: { add: c => cls.add(c), remove: c => cls.delete(c), contains: c => cls.has(c) },
+      addEventListener: (_t, fn, capture) => { capture ? on.unshift(fn) : on.push(fn) } }
+    new Function('local', 'cmd', 'Date', 'setTimeout', 'clearTimeout', `${cutFn('arm')}\n${cutFn('wireExclude')}\nreturn wireExclude`)(
+      local, c => { sent.push(c); return { then: f => f(true) } }, { now: () => now }, (fn, ms) => { waits.set(++id, [fn, ms]); return id }, i => waits.delete(i))(btn)
+    const tap = () => { let stop = false; for (const fn of on) { if (!stop) fn.call(btn, { stopImmediatePropagation: () => { stop = true } }) } }
+    tap()
+    assert.deepEqual([btn.textContent, sent.length], ['SICURO?', 0])
+    local.vjFx = 'tunnel'; now += 800   // the scene changed between the two taps
+    tap()
+    assert.deepEqual([sent, btn.textContent], [[{ type: 'vjExclude', value: 'plasma' }], 'ANNULLA'])
+    tap()
+    assert.deepEqual([sent[1], btn.textContent], [{ type: 'vjInclude', value: 'plasma' }, 'NON MOSTRARLO PIÙ'])
+    now += 10_000; tap(); now += 800; tap()
+    assert.equal(sent[2].value, 'tunnel')
+    const [undo] = [...waits.values()].filter(([, ms]) => ms === 5000).slice(-1)
+    undo[0]()
+    assert.equal(btn.textContent, 'NON MOSTRARLO PIÙ')
+  })
+  check('pagina: clip dell\'Auto VJ in onda, la testata e «NON MOSTRARLO PIÙ» dicono l\'effetto sotto', () => {
+    const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+    const cutFn = name => new RegExp(`^function ${name}\\([\\s\\S]*?}\\n?$`, 'm').exec(page)[0]
+    const line = name => page.split('\n').find(l => l.startsWith(`function ${name}(`))
+    const block = name => new RegExp(`^function ${name}\\([\\s\\S]*?\\n}$`, 'm').exec(page)[0]
+    const on = [], sent = [], local = { vjFx: 'plasma', clip: true }, defs = { effects: [{ id: 'plasma', label: 'Plasma' }] }
+    const btn = { textContent: 'NON MOSTRARLO PIÙ', classList: { add() {}, remove() {}, contains: () => false }, addEventListener: (_t, fn, capture) => { capture ? on.unshift(fn) : on.push(fn) } }
+    const { onWall, wireExclude } = new Function('local', 'defs', 'cmd', 'setTimeout', `${block('fxLabel')}\n${line('postLabelFx')}\n${line('onWall')}\n${block('arm')}\n${block('wireExclude')}\nreturn { onWall, wireExclude }`)(
+      local, defs, c => { sent.push(c); return { then() {} } }, () => 0)
+    assert.equal(onWall({ activeEffect: 'plasma', clipShow: { on: true } }), 'clip su Plasma')
+    for (const clipShow of [undefined, null, { on: false }]) assert.equal(onWall({ activeEffect: 'plasma', clipShow }), 'Plasma')
+    wireExclude(btn)
+    for (const fn of on) fn.call(btn, {})
+    assert.deepEqual([btn.textContent, sent], ['TOGLIERE PLASMA? È SOTTO LA CLIP', []])
+    assert.ok(page.includes("setText($('wname'), onWall(e))") && page.includes('local.clip = !!(e.clipShow && e.clipShow.on)'))
+  })
+  // ---- signs and logos from the phone: App's dispatchCmd over the real phoneOverlays and overlayLibrary ----
+  check('scritta dal telefono: ripulita, da 1 a 60 caratteri; l\'HTML resta testo', () => {
+    const t = text => val('overlayText', { text })?.text
+    assert.equal(t('  Ago \n\t e   Max '), 'Ago e Max')
+    assert.equal(t('\u202Eoga\u202C \u0000\u0007sul\u200Fmuro\u2066'), 'oga sulmuro')
+    assert.equal(t('<img src=x onerror=1>'), '<img src=x onerror=1>')
+    assert.equal(t('a'.repeat(60) + '\u0000 \u202E '), 'a'.repeat(60), 'la misura si prende dopo la pulizia')
+    assert.equal(t('👩‍🎤 È qui'), '👩‍🎤 È qui')
+    for (const bad of ['', '   ', '\u0000\u202E', '\u200B', 'a'.repeat(61), 5, null, undefined, ['a'], {}]) assert.equal(S('overlayText', { text: bad }), null, JSON.stringify(bad))
+    for (const bad of ['Ago', null, ['Ago'], 3]) assert.equal(S('overlayText', bad), null)
+    for (const type of ['overlayLibrary', 'overlayRemove']) {
+      assert.equal(val(type, 'x'.repeat(128)), 'x'.repeat(128))
+      for (const bad of ['', 'x'.repeat(129), 5, null, {}, ['a']]) assert.equal(S(type, bad), null, type)
+    }
+  })
+  {
+    const oBundle = join(out, 'phoneOverlays.cjs')
+    execFileSync('npx', ['esbuild', '--bundle', '--format=cjs', '--platform=node', `--outfile=${oBundle}`],
+      { cwd: join(REPO, 'src/renderer'), stdio: 'pipe', input: `export * from './phoneOverlays'; export { libraryPathOf } from './overlayLibrary'` })
+    const req = createRequire(import.meta.url)
+    const tick = () => new Promise(r => setTimeout(r, 5))
+    const wall = async steps => {
+      delete req.cache[req.resolve(oBundle)]
+      const heard = {}, lib = [{ name: 'logo.png', path: '/lib/logo.png' }, { name: 'giro.gif', path: '/lib/giro.gif' }, { name: 'clip.mp4', path: '/lib/clip.mp4' }]
+      const x = { lib, lists: 0, read: [], hold: null, changed: () => heard['djtographikz-library']() }
+      globalThis.window = {
+        addEventListener: (t, fn) => { heard[t] = fn },
+        api: { libraryList: async () => { x.lists++; return lib }, readFile: async f => { x.read.push(f); await x.hold; return new Uint8Array(4) } },
+      }
+      globalThis.FileReader = class { readAsDataURL() { this.result = 'data:'; this.onload() } }
+      try {
+        const mod = req(oBundle)
+        const r = rig({ addFromPhone: mod.addFromPhone, pushPhoneExt: () => { x.ext = (x.ext ?? 0) + 1 } })
+        const list = []; let n = 0
+        const add = (name, init, more) => { const o = { id: `o${++n}`, name, ...more, ...init }; list.push(o); return o }
+        Object.assign(r.engine, {
+          getOverlays: () => list, removeOverlay: id => { list.splice(list.findIndex(o => o.id === id), 1) },
+          addTextOverlay: (text, opts, _id, init) => add(text, init, opts), addOverlay: async (name, _d, _id, init) => { if (name === 'rotto.png') throw new Error('Error invoking'); return add(name, init) },
+        })
+        const send = async (type, value) => { r.dispatch({ type, value, source: 'telefono' }); await tick() }
+        await steps({ x, r, list, send, mod })
+      } finally { delete globalThis.window; delete globalThis.FileReader }
+    }
+    const acheck = async (name, fn) => { try { await fn(); console.log(`  ok   ${name}`) } catch (e) { failed++; console.log(`  FAIL ${name}: ${e.message}`) } }
+    await acheck('scritta e logo dal telefono: nascono sopra gli effetti, il file resta ricordato, un avviso a testa', () => wall(async ({ x, r, list, send, mod }) => {
+      await send('overlayText', { text: 'Ago  <b>' })
+      await send('overlayLibrary', 'logo.png')
+      await send('overlayLibrary', 'giro.gif')
+      assert.deepEqual(list.map(o => [o.name, !!o.clean, o.maxWidth]), [['Ago <b>', true, 0.9], ['logo.png', true, undefined], ['giro.gif', false, undefined]])
+      assert.deepEqual(list.map(o => mod.libraryPathOf(o.id)), [undefined, '/lib/logo.png', '/lib/giro.gif'])
+      assert.deepEqual(r.toasts, ['Scritta «Ago <b>» · telefono', 'Logo logo.png · telefono', 'Logo giro.gif · telefono'])
+      assert.equal(x.ext, 3, 'l\'elenco del telefono si aggiorna quando il logo è su')
+    }))
+    await acheck('logo dal telefono: percorsi, file che non c\'è, video o rotto rifiutati con un messaggio', () => wall(async ({ x, r, list, send }) => {
+      for (const bad of ['../logo.png', '/lib/logo.png', 'altro.png', 'clip.mp4']) await send('overlayLibrary', bad)
+      assert.deepEqual([list.length, x.read.length, r.toasts.length, new Set(r.toasts).size], [0, 0, 4, 1])
+      x.lib.push({ name: 'rotto.png', path: '/lib/rotto.png' })
+      for (let i = 0; i < 2; i++) await send('overlayLibrary', 'rotto.png')
+      assert.deepEqual(r.toasts.slice(4), Array(2).fill('Non riesco a caricare rotto.png'), 'un errore non blocca il nome')
+    }))
+    await acheck('lo stesso logo due volte mentre si carica: ne arriva uno', () => wall(async ({ x, r, list, send }) => {
+      let go; x.hold = new Promise(r => { go = r })
+      await send('overlayLibrary', 'logo.png'); await send('overlayLibrary', 'logo.png')
+      go(); await tick(); await tick()
+      assert.deepEqual([list.length, r.toasts.length], [1, 1])
+      await send('overlayLibrary', 'logo.png')
+      assert.equal(list.length, 2, 'finito il primo se ne può mettere un altro')
+    }))
+    await acheck('al massimo sei dal telefono, contando quelli in arrivo; tolto uno c\'è posto; quelli della console non contano', () => wall(async ({ x, r, list, send }) => {
+      list.push({ id: 'a mano' })
+      for (let i = 0; i < 5; i++) await send('overlayText', { text: 'S' + i })
+      let go; x.hold = new Promise(r => { go = r })
+      await send('overlayLibrary', 'logo.png'); await send('overlayText', { text: 'settima' })
+      assert.equal(list.length, 6)
+      go(); await tick(); await tick()
+      await send('overlayText', { text: 'settima' })
+      assert.equal(list.length, 7)
+      assert.match(r.toasts.at(-1), /al massimo 6/)
+      await send('overlayRemove', list[1].id); await send('overlayText', { text: 'ora sì' })
+      assert.equal(list.at(-1).name, 'ora sì')
+    }))
+    await acheck('TOGLI: solo overlay che ci sono, mai una grafica della scaletta', () => wall(async ({ r, list, send }) => {
+      list.push({ id: 'seq:1' }, { id: 'mio' })
+      await send('overlayRemove', 'seq:1'); await send('overlayRemove', 'boh')
+      assert.deepEqual([list.length, r.toasts], [2, []])
+      await send('overlayRemove', 'mio')
+      assert.deepEqual([list.map(o => o.id), r.toasts], [['seq:1'], ['Tolto · telefono']])
+    }))
+    await acheck('elenco per il telefono: solo immagini e GIF, 40 al massimo, riletto solo quando la libreria cambia', () => wall(async ({ x, mod }) => {
+      assert.deepEqual(mod.phoneLibrary(), [])
+      await tick()
+      for (let i = 0; i < 5; i++) assert.deepEqual(mod.phoneLibrary(), ['logo.png', 'giro.gif'])
+      assert.equal(x.lists, 1)
+      for (let i = 0; i < 60; i++) x.lib.push({ name: `n${i}.png`, path: '/lib/n' })
+      x.changed(); x.changed(); mod.phoneLibrary(); await tick()
+      assert.deepEqual([mod.phoneLibrary().length, x.lists], [40, 2])
+    }))
+  }
+  check('testo sul muro: carta larga 4096 px al massimo, e dal telefono dentro il 90% dello schermo; uno corto non cambia', () => {
+    const eng = readFileSync(join(REPO, 'src/engine/Engine.ts'), 'utf8')
+    const a = eng.indexOf('  addTextOverlay('), b = eng.indexOf('\n  }\n', a)
+    assert.ok(a > 0 && b > a, 'addTextOverlay non trovata in Engine.ts')
+    const Host = new Function('document', 'window', `${transformSync(`class H {${eng.slice(a, b)}\n  }}`, { loader: 'ts' }).code}; return H`)({
+      createElement: () => { const c = { getContext: () => ctx }, ctx = { measureText: t => ({ width: t.length * 70 }), scale() {}, fillText() {}, getImageData: (_x, _y, w, h) => ({ w, h }) }; return c },
+    }, {})
+    const write = (text, opts, res = [1920, 1080], gpu = 16384, init) => {
+      const h = Object.assign(new Host(), { renderer: { capabilities: { maxTextureSize: gpu } }, resolution: { x: res[0], y: res[1] }, overlays: [], remote: true, pictureTexture: p => ({ ...p }) })
+      const o = h.addTextOverlay(text, opts, undefined, init)
+      return { px: [o._texture.w, o._texture.h], aspect: o._aspect, scale: o.scale, wide: o.scale * o._aspect / (res[0] / res[1]), source: o.source }
+    }
+    const short = write('Ago')
+    assert.deepEqual([short.px, short.scale], [[270, 168], 0.3])
+    assert.deepEqual(write('Ago', { maxWidth: 0.9 }), short, 'corto dal telefono: come dalla console')
+    const long = write('x'.repeat(60), { maxWidth: 0.9 })
+    assert.equal(long.px[0], 4096)
+    assert.ok(Math.abs(long.px[0] / long.px[1] / long.aspect - 1) < 0.02)
+    assert.ok(Math.abs(long.wide - 0.9) < 1e-9, 'largo ' + long.wide)
+    assert.ok(Math.abs(write('Buonasera a tutti', { maxWidth: 0.9 }, [1080, 1920]).wide - 0.9) < 1e-9, 'schermo in verticale')
+    assert.equal(write('x'.repeat(60)).scale, 0.3, 'dalla console la scala resta quella')
+    assert.equal(write('x'.repeat(60), undefined, undefined, 2048).px[0], 2048)
+    assert.equal(write('Ago', undefined, undefined, undefined, { scale: 1.2 }).scale, 1.2)
+    assert.ok(!('maxWidth' in long.source), 'alle uscite va la scala, non il limite')
+  })
+  check('pagina: INVIA vuole due tocchi, il campo si svuota solo a comando arrivato; etichetta «BLACK + logo»', () => {
+    const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+    const cut = name => new RegExp(`^function ${name}\\((.*}|[\\s\\S]*?\\n})$`, 'm').exec(page)[0]
+    const on = {}, sent = []
+    let ok = false
+    const node = k => ({ value: '', textContent: 'INVIA', classList: { add() {}, remove() {} }, addEventListener: (t, fn) => { on[k + t] = fn } })
+    const inp = node('campo '), btn = node('')
+    const { wireSign, blackText } = new Function('cmd', 'num', 'setTimeout', `${['arm', 'wireSign', 'blackText'].map(cut).join('\n')}\nreturn { wireSign, blackText }`)(
+      c => { sent.push(c); return { then: f => f(ok) } }, (v, d) => typeof v === 'number' ? v : d, noop)
+    wireSign(inp, btn)
+    inp.value = '  '; on['campo input'](); assert.equal(btn.disabled, true)
+    inp.value = ' Ago '; on['campo input'](); assert.equal(btn.disabled, false)
+    on.click(); assert.deepEqual([sent.length, btn.textContent], [0, 'IN ONDA?'])
+    on.click(); assert.deepEqual([sent, inp.value], [[{ type: 'overlayText', value: { text: 'Ago' } }], ' Ago '])
+    ok = true; on.click(); on.click()
+    assert.deepEqual([sent.length, inp.value, btn.disabled], [2, '', true])
+    assert.equal(blackText({ brightness: 1 }, { overBlack: true }), 'BLACK + logo')
+    for (const [e, x] of [[{ brightness: 0 }, { overBlack: true }], [{ brightness: 1 }, { overBlack: false }], [{}, null]]) assert.equal(blackText(e, x), 'BLACK')
   })
   check('look su uno slot vuoto tenuto: quello che cambia intanto resta', () => {
     const r = rig()
@@ -373,8 +631,70 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       const r = rig(), before = r.snap()
       r.dispatch({ type, value, hold, session: 's1' })
       performance.now = () => now() + 60_000
-      try { r.timers.forEach(fn => fn()) } finally { performance.now = now }
+      try { r.advance(60_000) } finally { performance.now = now }
       assert.equal(r.snap(), before, type)
+    }
+  })
+  // performance.now follows the bench's clock: momentary measures the hold on it
+  const held = (steps) => {
+    const real = performance.now, r = rig({ pushPhoneExt: () => { r.ext = (r.ext ?? 0) + 1 } })
+    let t = 0
+    performance.now = () => t
+    r.wait = s => { t += s * 1000; r.advance(s * 1000) }
+    r.black = () => r.dispatch({ type: 'blackout', value: true, hold: 'blackout', session: 's1', source: 'telefono' })
+    r.alive = (session = 's1') => r.dispatch({ type: 'holdAlive', value: 'blackout', session, source: 'telefono' })
+    try { momentary.clear(); steps(r) } finally { performance.now = real; momentary.clear() }
+  }
+  check('BLACK tenuto oltre un minuto con il telefono vivo: resta nero, e torna al rilascio', () => held(r => {
+    r.black()
+    const said = r.toasts.length, ext = r.ext
+    for (let i = 0; i < 3; i++) { r.wait(20); r.alive() }
+    r.wait(10)
+    assert.equal(r.s.blackout, true)
+    assert.deepEqual([r.toasts.length, r.ext], [said, ext], 'il rinnovo non avvisa e non aggiorna i telefoni')
+    r.dispatch({ type: 'release', value: 'blackout', heldMs: 70_000, session: 's1' })
+    assert.equal(r.s.blackout, false)
+  }))
+  check('BLACK senza rinnovo, o rinnovato da un altro telefono: dopo un minuto torna l\'immagine', () => {
+    for (const session of [null, 's2']) held(r => {
+      r.black()
+      r.wait(40); if (session) r.alive(session)
+      assert.equal(r.s.blackout, true)
+      r.wait(20)
+      assert.equal(r.s.blackout, false)
+    })
+  })
+  check('dopo un PANIC il rinnovo non riporta il nero e non arma niente', () => held(r => {
+    r.black()
+    momentary.clear(); r.engine.setBlackout(false)
+    const before = r.snap(), n = r.timers.length
+    r.alive()
+    assert.deepEqual([r.snap(), r.timers.length], [before, n])
+  }))
+  check('rinnovo con un valore che non e\' un nome: scartato', () => {
+    assert.equal(S('holdAlive', 'blackout').value, 'blackout')
+    for (const v of [undefined, 1, '', {}, 'x'.repeat(65)]) assert.equal(S('holdAlive', v), null)
+  })
+  check('pagina: il dito fermo rinnova ogni 20 s, un tocco no, e rilascio o annullamento fermano', () => {
+    const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+    const a = page.indexOf('const HOLD_ARM_MS'), b = page.indexOf('// Two taps for a destructive button', a)
+    assert.ok(a > 0 && b > a, 'holdBtn non trovata in remote-page.html')
+    for (const end of ['pointerup', 'pointercancel', 'nascosta', 'tocco']) {
+      const on = {}, sent = [], ticks = new Map(), waits = new Map()
+      let id = 0
+      const make = new Function('send', 'cmd', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', `${page.slice(a, b)}; return { holdBtn, activeHolds }`)
+      const { holdBtn, activeHolds } = make(c => { sent.push(c) }, () => Promise.resolve(true),
+        (fn, ms) => { ticks.set(++id, [fn, ms]); return id }, i => ticks.delete(i), fn => { waits.set(++id, fn); return id }, i => waits.delete(i))
+      holdBtn({ addEventListener: (t, fn) => { on[t] = fn } }, () => ({ type: 'blackout' }), 'blackout')
+      on.pointerdown({ preventDefault() {} })
+      assert.equal(ticks.size, 0)
+      if (end === 'tocco') { on.pointerup(); assert.equal(ticks.size, 0); continue }
+      for (const fn of waits.values()) fn()
+      const [[tick, ms]] = ticks.values()
+      tick()
+      assert.deepEqual([ms, sent], [20_000, [{ type: 'holdAlive', value: 'blackout' }]])
+      end === 'nascosta' ? [...activeHolds].forEach(c => c()) : on[end]()
+      assert.equal(ticks.size, 0, end)
     }
   })
 }
@@ -418,6 +738,7 @@ check('stato per il telefono: nessun percorso locale, nessun sorgente shader, ni
   assert.equal(st.brightness, 0.8)
   assert.equal(JSON.stringify(raw), frozen, 'lo snapshot del motore non viene toccato: e\' quello che va alle uscite')
 })
+check('stato per il telefono: porta la clip dell\'Auto VJ', () => assert.deepEqual(phoneState({ activeEffect: 'plasma', clipShow: { on: true } }).clipShow, { on: true }))
 check('stato per il telefono: solo i parametri dell\'effetto in onda e dello shader custom', () => {
   const ep = { plasma: { a: { value: 1 } }, tunnel: { b: { value: 2 } }, __custom__: { c: { value: 3 } } }
   const st = phoneState({ activeEffect: 'plasma', effectParams: ep })

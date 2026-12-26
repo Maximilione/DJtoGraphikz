@@ -237,6 +237,50 @@ assert.ok(host2.items.some(o => o.id === 'overlay_user'))
 assert.deepEqual(paramsFromScreen([{ name: 'logo.png', opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' }], 'logo.png'),
   { opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' })
 assert.deepEqual(paramsFromScreen([], 'logo.png'), { opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }, 'non a schermo: default centrati')
+// blend, clean and overBlack: from the screen to the step, to the stored file and back, to the wall
+{
+  const looks = { blend: 'screen', clean: true, overBlack: true }
+  const at = { name: 'logo.png', opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' }
+  assert.deepEqual(paramsFromScreen([{ ...at, ...looks }], 'logo.png'), { opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free', ...looks })
+  assert.deepEqual(paramsFromScreen([{ ...at, blend: 'mix', clean: false, overBlack: false }], 'logo.png'), paramsFromScreen([at], 'logo.png'), 'valori normali: niente di nuovo nel passo')
+  const store = overlays => migrate(JSON.parse(JSON.stringify({ name: 's', steps: [{ name: 'a', preset: look('a'), hold: 1, overlays }] }))).steps[0].overlays
+  const [img, txt] = store([{ ...stepA.overlays[0], ...looks }, { ...stepA.overlays[2], ...looks, blend: 'add' }])
+  assert.deepEqual([img, txt], [{ ...stepA.overlays[0], ...looks }, { ...stepA.overlays[2], ...looks, blend: 'add' }], 'andata e ritorno')
+  assert.deepEqual(store(stepA.overlays), stepA.overlays, 'una scaletta vecchia si legge identica')
+  assert.deepEqual(store([{ ...stepA.overlays[0], blend: 'boh', clean: 'si', overBlack: 1 }]), [stepA.overlays[0]], 'valori ignoti = predefinito')
+  const got = []
+  await enterStep({ getOverlays: () => [], removeOverlay() {}, addOverlay: async (_n, _d, _id, init) => { got.push(init) }, addTextOverlay: (_t, _o, _id, init) => { got.push(init) } }, { overlays: [img, txt] }, readPath)
+  assert.deepEqual(got.map(({ blend, clean, overBlack }) => ({ blend, clean, overBlack })), [looks, { ...looks, blend: 'add' }], 'arrivano al motore gia\' alla nascita')
+}
+
+// what an overlay put up by hand is born as: texts and PNGs over the effects, the rest in the scene
+{
+  const lib = join(out, 'overlayLibrary.cjs')
+  execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/overlayLibrary.ts'), '--bundle', '--format=cjs', '--platform=node', `--outfile=${lib}`], { cwd: REPO, stdio: 'pipe' })
+  const { addLibraryOverlay, addNewImage, addText, libraryPathOf } = await import('file://' + lib)
+  let n = 0
+  const eng = {
+    addOverlay: async (name, _d, _id, init) => ({ id: 'o' + ++n, name, clean: !!init?.clean }),
+    addTextOverlay: (name, _o, _id, init) => ({ id: 'o' + ++n, name, clean: !!init?.clean }),
+    addVideoOverlay: async (name, _s, _id, init) => ({ id: 'o' + ++n, name, clean: !!init?.clean }),
+  }
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:x'; this.onload() } }
+  globalThis.window = { api: { readFile: async () => new Uint8Array(1), librarySave: async name => ({ name, path: '/lib/2-' + name, created: true }) } }
+  for (const [name, clean] of [['logo.png', true], ['LOGO.PNG', true], ['logo.svg', true], ['foto.webp', false], ['loop.gif', false], ['foto.jpg', false], ['clip.mp4', false]]) {
+    const o = await addLibraryOverlay(eng, { name, path: '/lib/' + name })
+    assert.equal(o.clean, clean, name + ' dalla libreria')
+    assert.equal(libraryPathOf(o.id), '/lib/' + name)
+  }
+  assert.equal(addText(eng, 'DROP', { color: '#fff' }).clean, true, 'testo')
+  assert.equal(libraryPathOf('o' + n), undefined, 'un testo non ha file')
+  const failed = []
+  await addNewImage(eng, 'nuovo.png', 'data:x', e => failed.push(e))
+  assert.equal(libraryPathOf('o' + n), '/lib/2-nuovo.png', 'il percorso e\' quello che dice la libreria')
+  window.api.librarySave = async () => { throw new Error('disco pieno') }
+  await addNewImage(eng, 'altro.png', 'data:x', e => failed.push(e))
+  assert.deepEqual([failed.length, libraryPathOf('o' + n)], [1, undefined], 'non salvato: sul muro si\', in libreria no, e si sa')
+  delete globalThis.window; delete globalThis.FileReader
+}
 console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/escono, overlay utente intatti')
 
 {
@@ -414,8 +458,8 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
 {
   const files = { '/lib/tex.png': Uint8Array.from([137, 80, 78, 71, 9]), '/lib/logo.png': Uint8Array.from([137, 80, 78, 71, 7]) }
   const library = Object.entries(files).map(([path, b]) => ({ path, size: b.length }))
-  const shader = { ...look('isf'), customShader: 'void main(){}', customImageInputs: ['inputImage', 'mask', 'far'],
-    customImagePaths: { inputImage: '/lib/tex.png', mask: '/lib/logo.png', far: '/elsewhere/x.png' } }
+  const shader = { ...look('isf'), customShader: 'void main(){}', customImageInputs: ['inputImage', 'mask', 'far', 'empty'],
+    customImagePaths: { inputImage: '/lib/tex.png', mask: '/lib/logo.png', far: '/elsewhere/x.png', empty: '' } }
   const seqs = [migrate({ name: 'Shader', steps: [
     { name: 's', preset: shader, hold: 4, overlays: [{ kind: 'image', name: 'logo.png', path: '/lib/logo.png', opacity: 1, scale: 1, offsetX: 0, offsetY: 0 }] },
   ] })]
@@ -427,14 +471,14 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   assert.deepEqual(Object.keys(bundle.media).sort(), ['logo.png', 'tex.png'])
   const p = bundle.sequences[0].steps[0].preset
   assert.deepEqual(p.customImageMedia, { inputImage: 'tex.png', mask: 'logo.png' }, 'nel file lo shader nomina le sue immagini')
-  assert.deepEqual(p.customImagePaths, { far: '/elsewhere/x.png' }, 'resta il percorso solo di quella non inclusa')
+  assert.deepEqual(p.customImagePaths, { far: '/elsewhere/x.png', empty: '' }, 'resta il percorso solo di quella non inclusa')
   assert.equal(bundle.sequences[0].steps[0].overlays[0].media, 'logo.png', 'stessa immagine, stessa chiave della grafica')
 
   const back = unpackSequences(bundle)
   assert.deepEqual([...usedMedia(back.sequences)].sort(), ['logo.png', 'tex.png'], 'le immagini dello shader contano come usate')
   const there = localizeSequences(back.sequences, new Map([['tex.png', 'C:\\lib\\tex.png'], ['logo.png', 'C:\\lib\\logo.png']]), new Set())
   const lp = there.sequences[0].steps[0].preset
-  assert.deepEqual(lp.customImagePaths, { inputImage: 'C:\\lib\\tex.png', mask: 'C:\\lib\\logo.png' }, 'lo shader punta alla libreria locale; il percorso straniero cade')
+  assert.deepEqual(lp.customImagePaths, { inputImage: 'C:\\lib\\tex.png', mask: 'C:\\lib\\logo.png', empty: '' }, 'lo shader punta alla libreria locale; il percorso straniero cade')
   assert.equal(lp.customImageMedia, undefined, 'in storage niente chiavi del file')
   assert.deepEqual([there.repointed, there.kept, there.dropped], [3, 0, 1])
   assert.equal(lp.customShader, 'void main(){}', 'il resto del look intatto')
@@ -443,11 +487,11 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   const evil = unpackSequences({ format: BUNDLE_FORMAT, version: 2, media: {}, sequences: [{ name: 'x', steps: [{ name: 'e', hold: 1,
     preset: { ...look('e'), customImagePaths: { a: '/etc/passwd.png', b: 7, c: '' }, customImageMedia: JSON.parse('{"__proto__":"x.png","d":{"o":1}}') } }] }] })
   const ep = evil.sequences[0].steps[0].preset
-  assert.deepEqual(ep.customImagePaths, { a: '/etc/passwd.png' }, 'solo stringhe non vuote')
+  assert.deepEqual(ep.customImagePaths, { a: '/etc/passwd.png', c: '' }, 'solo stringhe; vuota = nessuna immagine')
   assert.deepEqual(Object.keys(ep.customImageMedia), ['__proto__'], '__proto__ resta una chiave qualunque')
   assert.equal(Object.getPrototypeOf(ep.customImageMedia), Object.prototype)
   const tame = localizeSequences(evil.sequences, new Map(), new Set())
-  assert.equal(tame.sequences[0].steps[0].preset.customImagePaths, undefined, 'nessun percorso del file sopravvive da solo')
+  assert.deepEqual(tame.sequences[0].steps[0].preset.customImagePaths, { c: '' }, 'nessun percorso del file sopravvive da solo')
   assert.equal(tame.dropped, 2)
   // a look without shader pictures goes through untouched
   assert.equal(localizeSequences([migrate({ name: 'y', steps: [{ name: 'p', preset: look('p'), hold: 1 }] })], new Map(), new Set()).sequences[0].steps[0].preset.customImagePaths, undefined)
@@ -595,7 +639,7 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
   const gfx = name => [{ kind: name.endsWith('.gif') ? 'gif' : 'image', name, dataUrl: 'data:image/png;base64,AAAA', opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }]
   const seq = (name, steps, extra) => ({ name, mode: 'manual', loop: true, defaultHold: 8, steps: steps.map(n => ({ name: n, preset: look(n), hold: 8, overlays: gfx(n + '.png') })), ...extra })
   let player, root, box
-  const Host = ({ panel }) => { player = ui.useSequencePlayer(engine); return ui.createElement('div', null, panel && ui.createElement(ui.PresetPanel, { engine, player }), ui.createElement(ui.Toasts)) }
+  const Host = ({ panel, onManual }) => { player = ui.useSequencePlayer(engine); return ui.createElement('div', null, panel && ui.createElement(ui.PresetPanel, { engine, player, onManual }), ui.createElement(ui.Toasts)) }
   const mount = async list => {
     root?.unmount(); await tick()
     store.set('djtographikz-playlists', JSON.stringify(list))
@@ -678,6 +722,24 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
     assert.deepEqual(wall(), ['b.png'], 'provato un altro passo: resta solo la sua')
     await click('Prova questo passo'); await act(() => root.render(ui.createElement(Host, { panel: false }))); await tick(50)
     assert.deepEqual(wall(), [], 'pannello chiuso')
+  })
+  await group('la prova di un passo spegne l’Auto VJ prima del look', async () => {
+    const calls = [], { applyPreset, addOverlay } = engine
+    engine.applyPreset = (p, t) => calls.push(`look ${p.name} ${t}`)
+    engine.addOverlay = async function (name, d, id) { calls.push(`grafica ${name}`); return addOverlay.call(this, name, d, id) }
+    try {
+      const s = seq('Uno', ['a', 'b']); s.steps[0].transition = 'radial'
+      await mount([s])
+      await act(() => root.render(ui.createElement(Host, { panel: true, onManual: () => calls.push('manuale') })))
+      await click("Apri nell'editor")
+      await click('Prova questo passo')
+      assert.deepEqual(calls, ['manuale', 'look a radial', 'grafica a.png'])
+      await click('Prova questo passo')
+      assert.equal(calls.length, 3, 'togliere la prova non tocca l’Auto VJ')
+      await click('Prova questo passo', 1)
+      assert.equal(calls[3], 'manuale')
+      await click('Prova questo passo', 1)
+    } finally { Object.assign(engine, { applyPreset, addOverlay }) }
   })
   await group('selettore e prova quando i passi si spostano', async () => {
     await mount([seq('Uno', ['a', 'b', 'c'])]); await click("Apri nell'editor")

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import type { Engine } from '@engine/Engine'
 import { Panel } from '../Panel/Panel'
+import { FlashLimitRow } from './FlashLimitRow'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { pushToast } from '../Toasts/Toasts'
 import { readJson, writeJson } from '../../storage'
@@ -39,6 +41,7 @@ function saveOutputs(list: OutputCfg[], removed?: number): OutputCfg[] | null {
 }
 
 interface OutputsPanelProps {
+  engine: Engine | null
   displays: { id: number; label: string; primary: boolean }[]
   /** so the toolbar and this panel never show two different truths */
   outputs: OutputCfg[]
@@ -68,7 +71,7 @@ const sameCrop = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[
 let removals = 0
 
 /** Multi-output: one window per wall, each with its own crop, screen and trim. */
-export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps) {
+export function OutputsPanel({ engine, displays, outputs, onChange }: OutputsPanelProps) {
   const [open, setOpen] = useState(0)
 
   const set = (i: number, patch: Partial<OutputCfg>) =>
@@ -106,6 +109,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
   return (
     <Panel id="outputs" title="Uscite" defaultCollapsed group="right" active={outputs.length > 1}>
       <div className="u-col" style={{ gap: 8 }}>
+        <FlashLimitRow engine={engine} />
         <div className="u-hint">
           Una finestra per muro. Un muro LED col suo processore è un display come gli altri:
           scegli lo schermo, la risoluzione vera del pannello e che pezzo della scena mostra.
@@ -203,7 +207,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
           )
         })()}
 
-        <div className="slider-row" title="Tiene in memoria gli ultimi 30 s della preview ritagliati 9:16. V, il chip Reel in alto o (se attivo) il drop dell'Auto VJ salvano gli ultimi 15–30 s in WebM, pronti da postare">
+        <div className="slider-row" title="Tiene in memoria gli ultimi 30 s della preview ritagliati 9:16. V, il chip Reel in alto o (se attivo) il drop dell'Auto VJ salvano gli ultimi 15–30 s, pronti da postare">
           <label className="check-row">
             <input type="checkbox" checked={reel.enabled} onChange={e => setReelCfg({ enabled: e.target.checked })} />
             <span className="label">Reel 9:16</span>
@@ -215,6 +219,10 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
           <label className="check-row">
             <input type="checkbox" checked={reel.onDrop} disabled={!reel.enabled} onChange={e => setReelCfg({ onDrop: e.target.checked })} />
             <span className="label">anche sul drop</span>
+          </label>
+          <label className="check-row" title="Registra l'ingresso che l'app sta ascoltando. Se è un microfono registra anche le voci. I social possono bloccare i brani protetti. Vale per il reel e per il pulsante Registra: una registrazione già partita non cambia">
+            <input type="checkbox" checked={reel.audio} onChange={e => setReelCfg({ audio: e.target.checked })} />
+            <span className="label">Con la musica</span>
           </label>
         </div>
       </div>

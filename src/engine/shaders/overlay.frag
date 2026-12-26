@@ -4,6 +4,7 @@ uniform sampler2D tOverlay;  // premultiplied: a filtered edge must not mix in t
 uniform float uOpacity;
 uniform vec2 uOverlayScale;
 uniform vec2 uOverlayOffset;
+uniform int uBlend;        // 0 mix, 1 add, 2 screen: in the last two the black of the media is nothing
 uniform float uDisplace;   // >0: use overlay luminance as a displacement map
 varying vec2 vUv;
 
@@ -37,6 +38,10 @@ void main() {
 
   vec4 base = texture2D(tDiffuse, vUv);
   vec4 overlay = texture2D(tOverlay, overlayUv);
-  if (inside) base.rgb = base.rgb * (1.0 - overlay.a * uOpacity) + overlay.rgb * uOpacity;
+  if (inside) {
+    if (uBlend == 1) base.rgb += overlay.rgb * uOpacity;
+    else if (uBlend == 2) base.rgb = 1.0 - (1.0 - base.rgb) * (1.0 - overlay.rgb * uOpacity);
+    else base.rgb = base.rgb * (1.0 - overlay.a * uOpacity) + overlay.rgb * uOpacity;
+  }
   gl_FragColor = base;
 }
