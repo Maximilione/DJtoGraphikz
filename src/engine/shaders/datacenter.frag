@@ -194,7 +194,8 @@ void main() {
   // no audio level here: a level times a running clock moves the camera by an
   // amount that grows with uptime. uBassTime already is the bass, integrated;
   // 1.3 is the mean of the old (1 + 0.35 bass + 0.25 energy), so the pace stays
-  float z0 = mod(uBassTime * 2.6 + uTime * 0.715, gPeriod * 48.0);
+  // counted in bays (2.8 = the default one), so moving density does not slide them
+  float z0 = gPeriod * mod((uBassTime * 2.6 + uTime * 0.715) / 2.8, 48.0);
   gRoZ = z0;
   gBeaconZ = z0 + 2.6;
 

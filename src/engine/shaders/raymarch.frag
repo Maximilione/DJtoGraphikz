@@ -61,8 +61,9 @@ void main() {
   float t = uTime;
   gRep = 2.2 / max(repscale, 0.3);
 
-  // stay near the axis of the carved tube
-  vec3 ro = vec3(0.18 * sin(t * 0.22), 0.15 * cos(t * 0.17), t * 0.9 + uBassTime * 0.9);
+  // stay near the axis of the carved tube. The advance counts cells (1.1 = the
+  // default one): in world units, moving repscale slid the lattice by the whole uptime
+  vec3 ro = vec3(0.18 * sin(t * 0.22), 0.15 * cos(t * 0.17), gRep * (t * 0.9 + uBassTime * 0.9) / 1.1);
   float fov = camfov * (1.0 - uBassHit * 0.18);
   vec3 rd = normalize(vec3(uv * rot(uBeatClock * 0.25 * TAU * 0.12 + t * 0.05), fov));
 

@@ -149,6 +149,22 @@ const formula = (id, re) => {
 /** distance between two phases of the same period */
 const gap = (a, b, period) => Math.abs((a - b) / period - Math.round((a - b) / period)) * period
 
+check('dopo ore, muovere la grandezza delle celle non sposta la camera', () => {
+  const t = { uTime: 36000, uBassTime: 14400 }
+  const cases = [
+    ['gyroid', /gPh = ([^;]+);/, { z: 25000 }, 'k', [4.52, 4.6], 2 * Math.PI],
+    ['datacenter', /float z0 = ([^;]+);/, t, 'gPeriod', [2.8, 2.7], 0],
+    ['warehouse', /float z0 = ([^;]+);/, t, 'sp', [2, 2.1], 0],
+    ['raymarch', /vec3 ro = .*\), ([^;]+)\);/, { ...t, t: t.uTime }, 'gRep', [1.1, 1.15], 0],
+  ]
+  for (const [id, re, vars, key, vals, period] of cases) {
+    const f = formula(id, re)
+    // where the camera sits inside its cell (the phase itself when the period is fixed)
+    const [a, b] = vals.map(v => period ? f({ ...vars, [key]: v }) / period : f({ ...vars, [key]: v }) / v)
+    assert.ok(gap(a, b, 1) < 1e-6, `${id}: la fase salta di ${gap(a, b, 1).toFixed(3)} celle`)
+  }
+})
+
 check('fine battuta: nessuna rotazione torna indietro', () => {
   const at = b => ({ uBeatClock: b, uBarPhase: G.fract(b / 4), t: 0, speed: 0, dir: 1, h: 0, rotspeedClock: 0 })
   for (const [id, re] of [
