@@ -23,6 +23,7 @@ const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
 import { captureThumb, getThumb } from ${JSON.stringify(join(REPO, 'src/renderer/fxThumbs'))}
+import { makeThumb } from ${JSON.stringify(join(REPO, 'src/renderer/looks'))}
 import { applyScene } from ${JSON.stringify(join(REPO, 'src/renderer/vjScene'))}
 import { MappingPanel } from ${JSON.stringify(join(REPO, 'src/renderer/components/MappingPanel/MappingPanel'))}
 import { createElement } from ${JSON.stringify(join(REPO, 'node_modules/react'))}
@@ -568,6 +569,20 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       ok(eng.clipK === 0 && !eng.deckOnVideo() && near(eng.deckMixMaterial.uniforms.uMix.value, 0.04), 'taglio: la clip resta sul muro')
       wall.applyRemoteState(structuredClone(last)); wall.stepClipShow(0.016)
       ok(wall.clipK === 0, 'taglio: la clip resta sul proiettore')
+      // --- no picture is taken with the clip on it, on the ramps either: the fader still says A
+      const shot = getThumb('tunnel')
+      eng.setClipShow(true, 0, 1); eng.clipFrame(128); eng.stepClipShow(0.016)
+      ok(eng.getCrossfade() < 0.05 && eng.isClipOnAir() && eng.getCurrentEffect() === 'tunnel', 'miniature: la clip di prova non copre l\\'effetto')
+      await captureThumb(eng)
+      ok(getThumb('tunnel') === shot, 'miniatura catturata con la clip dell\\'Auto VJ sopra')
+      ok(await makeThumb(eng) === (shot ?? ''), 'look salvato con la clip dell\\'Auto VJ nella miniatura')
+      eng.setClipShow(false, 60); eng.stepClipShow(0.016)
+      await captureThumb(eng)
+      ok(eng.isClipOnAir() && getThumb('tunnel') === shot, 'miniatura catturata mentre la clip esce')
+      eng.setClipShow(false, 0); eng.stepClipShow(0.016)
+      await captureThumb(eng)
+      ok(getThumb('tunnel') && getThumb('tunnel') !== shot, 'miniatura mai catturata a clip tolta')
+      ok((await makeThumb(eng)).startsWith('data:image/jpeg'), 'look senza miniatura a clip tolta')
       // whoever puts a hand on the deck, or a look: off at once, nothing left lit
       let hands = 0
       eng.onDeckHand = () => { hands++ }

@@ -2725,6 +2725,8 @@ export class Engine {
     this.emitState()
   }
   getClipShow(): ClipShow | null { return this.clipShow }
+  /** The frame just drawn has the Auto VJ's clip on it, ramps included: the user's crossfader does not say so */
+  isClipOnAir(): boolean { return this.clipK > 0 }
   /** A hand on the deck: the Auto VJ's clip goes at once. App sets it to tell the rule. */
   public onDeckHand: (() => void) | null = null
   private dropClipShow() {
