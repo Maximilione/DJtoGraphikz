@@ -47,7 +47,7 @@ import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOn
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
 import { isBuiltInLabel } from '../shared/audioInput'
 import { shouldIgnoreHotkey } from './hotkeys'
-import { momentary } from './momentary'
+import { momentary, intensityHit, intensityRelease } from './momentary'
 import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
@@ -1331,10 +1331,10 @@ export function App() {
         // same rule as everything else. A fader you have to find in the dark
         // is not a fader you will use.
         const prev = intensityRef.current
-        const next = prev > 0 ? 0 : 1
+        const next = intensityHit(prev)
         intensityRef.current = next
         engine.setIntensity(next); setIntensity(next)
-        momentary.press(k, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+        momentary.press(k, () => { const back = intensityRelease(engine.getIntensity(), prev); intensityRef.current = back; engine.setIntensity(back); setIntensity(back) })
       } else if (k === ',' || k === '.' || (!e.shiftKey && (k === '/' || e.code === 'Slash'))) {
         // Beat-roll: the clocks loop over a quarter, an eighth or a sixteenth
         // of a beat. Held it stutters while you hold; tapped it latches, and
@@ -1526,7 +1526,7 @@ export function App() {
         momentary.press(key, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
       } else if (cmd.type === 'intensityHit') {
         const prev = engine.getIntensity()
-        momentary.press(key, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+        momentary.press(key, () => { const back = intensityRelease(engine.getIntensity(), prev); intensityRef.current = back; engine.setIntensity(back); setIntensity(back) })
       } else if (cmd.type === 'beatRoll') {
         const prev = engine.getBeatRoll() as 0 | 4 | 8 | 16
         momentary.press(key, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
@@ -1637,9 +1637,9 @@ export function App() {
           break
         }
         case 'tap': tapBpm(); break
-        // the I key, from the phone: full if it was off, off if it was on
+        // the I key, from the phone: full, or off if it was already full
         case 'intensityHit': {
-          const next = engine.getIntensity() > 0 ? 0 : 1
+          const next = intensityHit(engine.getIntensity())
           intensityRef.current = next; engine.setIntensity(next); setIntensity(next)
           break
         }
