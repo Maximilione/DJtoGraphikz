@@ -507,7 +507,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     // one shader and a param, as in trailLeft
     eng.setCustomShader('uniform float lume; void main() { gl_FragColor = vec4(vec3(lume), 1.0); }', [{ key: 'lume', label: 'Lume', min: 0, max: 1, default: 0.9 }])
     eng.setActivePosts(['feedback', 'bloom']); eng.setPostAmount('feedback', 0.55); eng.setPostAmount('bloom', 0.6)
-    eng.perfCooldown = 1e9; eng.renderFrame()
+    eng.perfCooldown = 1e9; eng.setParamValue('lume', 0.9); eng.renderFrame()   // set by hand: trailLeft left it at 0
     eng.setParamValue('lume', 0); run(3, () => eng.renderFrame())
     const wall = new Uint8Array(4), wgl = eng.renderer.getContext()   // read in the same task: no real frame in between
     eng.renderer.setRenderTarget(null)
