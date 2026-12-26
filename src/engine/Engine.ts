@@ -2392,7 +2392,8 @@ export class Engine {
   /** Live param value: slider base + Intensity macro + audio/LFO modulation */
   private effParamValue(def: EffectParam): number {
     const st = this.paramBucket()[def.key]
-    const base = this.withIntensity(def, st?.value ?? def.default)
+    // clamped here: a look saved before a range was narrowed still carries the old value
+    const base = this.withIntensity(def, st ? Math.max(def.min, Math.min(def.max, st.value)) : def.default)
     // a source that is not a string (a hand-written file) or a depth of 0/NaN: no modulation, no throw
     if (!st || typeof st.source !== 'string' || st.source === 'none' || !st.depth) return base
 

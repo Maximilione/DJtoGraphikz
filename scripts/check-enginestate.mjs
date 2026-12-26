@@ -458,6 +458,11 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(!('source' in {}) && !eng.paramState.plasma?.inventato, 'setParamMapping scrive su una chiave che non e\\' un parametro')
     delete (Object.prototype as any).source; delete (Object.prototype as any).depth
 
+    // --- a look saved when the range was wider: drawn at today's limit
+    eng.applyPreset(look({ effect: 'reaction', effectParams: { reaction: { feed: { value: 0.02, source: 'none', depth: 0.5 } } } }))
+    const feed = eng.getParamDefs().find((p: any) => p.key === 'feed')
+    ok(feed.min > 0.02 && eng.effParamValue(feed) === feed.min, 'look con Nutrimento fuori scala: allo shader arriva ' + eng.effParamValue(feed))
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0
