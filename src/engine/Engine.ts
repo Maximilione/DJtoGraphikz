@@ -4467,7 +4467,7 @@ export class Engine {
   private pixelRT: THREE.WebGLRenderTarget | null = null
   private pixelBuf: Uint8Array | null = null
   private pixelCfg: { cols: number; rows: number; fps: number } | null = null
-  private pixelLastAt = 0
+  private pixelDue = 0
   private pixelBusy = false
   /** rgba, GL row order (bottom first); the renderer packs it into universes */
   public onPixelFrame: ((rgba: Uint8Array, cols: number, rows: number) => void) | null = null
@@ -4475,6 +4475,7 @@ export class Engine {
   /** null turns it off and frees the target */
   setPixelMap(cfg: { cols: number; rows: number; fps: number } | null) {
     if (this.remote) return
+    this.pixelDue = 0
     if (!cfg) {
       this.pixelRT?.dispose(); this.pixelRT = null; this.pixelBuf = null; this.pixelCfg = null
       return
@@ -4496,9 +4497,11 @@ export class Engine {
     if (!cfg || !this.pixelRT || !this.pixelBuf || this.pixelBusy || !this.onPixelFrame) return
     // with the context lost the readback's promise never settles, and pixelBusy would stay on for good
     if (this.isContextLost()) return
+    // a due time that advances by whole steps, 2 ms of tolerance: frame times
+    // jitter, and "30 fps" on a 60 Hz screen came out at 23
     const now = performance.now()
-    if (now - this.pixelLastAt < 1000 / cfg.fps) return
-    this.pixelLastAt = now
+    if (now < this.pixelDue - 2) return
+    this.pixelDue = Math.max(this.pixelDue + 1000 / cfg.fps, now)
     // the master pass again, into the small target: same brightness, same
     // blackout, same grade the projector shows. The texture is still bound.
     this.renderPass(this.masterMaterial, this.pixelRT)
