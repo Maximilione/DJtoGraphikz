@@ -409,7 +409,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
         {/* ====== EFFECTS TAB ====== */}
         {section === 'fx' && (
           <div className="u-col fx-cols">
-            <Splitter name="--w-params" target=".fx-panel .fx-params" axis="x" dir={-1} min={260} max={680}
+            <Splitter name="--w-params" target=".fx-panel .fx-params" axis="x" dir={-1} min={260} max={() => Math.min(680, (document.querySelector('.center-fx')?.clientWidth ?? 1200) * 0.6)}
               label="Larghezza dei parametri" className="splitter-params" />
             <div className={`fx-params u-col${search ? ' searching' : ''}`}>
             {/* Per-effect params + audio mapping */}

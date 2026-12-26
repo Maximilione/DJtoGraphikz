@@ -2256,7 +2256,7 @@ export function App() {
           </div>
           {fxCenter && (
             <Splitter name="--h-stage" target=".center-fx-on .stage-row" axis="y" min={160}
-              max={() => Math.round(window.innerHeight * 0.75)} label="Altezza di preview e Look Bank" />
+              max={() => Math.round(window.innerHeight * 0.6)} label="Altezza di preview e Look Bank" />
           )}
           {mode === 'pro' && <PanelBoundary name="Deck"><DeckPanel engine={engine} /></PanelBoundary>}
           {fxCenter && <div className="center-fx"><PanelBoundary name="Effetti"><EffectPanel engine={engine} onManual={onManual} /></PanelBoundary></div>}
