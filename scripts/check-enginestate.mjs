@@ -470,6 +470,39 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     }
     ok(rollSpan('tunnel', 0.95, 4)[1] > 1.1, 'roll su un altro effetto: il ciclo non doveva cambiare')
 
+    // the same on the wall, which gets the clock over IPC (about every 33 ms, a few ms late) and runs on by itself in between
+    const wallSpan = (fx: string, frac: number, div: number, hz: number) => {
+      eng.setEffect(fx, { immediate: true }); out.applyRemoteState(eng.stateSnapshot())
+      const api = window.api, mail: { at: number; p: any }[] = []
+      window.api = { ...api, sendAudioData: (p: any) => mail.push({ at: performance.now() + 5, p: structuredClone(p) }) }
+      eng.beatClock = 40 + frac - 0.2
+      let lo = Infinity, hi = -Infinity, ms = 0, nextOut = 0
+      const step = () => {   // 60 Hz control; the output draws on its own refresh, up to the control's next frame
+        eng.renderFrame()
+        const now = performance.now()
+        for (ms += 1000 / 60; nextOut < ms; nextOut += 1000 / hz) {
+          performance.now = () => now + nextOut - (ms - 1000 / 60)
+          while (mail.length && mail[0].at <= performance.now()) out.setAudioData(mail.shift()!.p)
+          out.renderFrame()
+          const v = out.mainMaterial.uniforms.uBeatClock.value
+          lo = Math.min(lo, v); hi = Math.max(hi, v)
+        }
+      }
+      const drive = (frames: number) => { for (let i = 0; i < frames; i++) run(1 / 60, step) }
+      try {
+        while (eng.beatClock < 40 + frac - 0.04) drive(1)
+        eng.setBeatRoll(div)
+        drive(6)   // the first roll packet is on its way: from here on, only the loop
+        lo = Infinity; hi = -Infinity; drive(60)
+      } finally { eng.setBeatRoll(0); window.api = api }
+      return [lo - 40, hi - 40]
+    }
+    for (const hz of [60, 50, 30]) for (const frac of [0.5, 0.9, 0.95]) for (const div of [4, 8, 16]) {
+      const [lo, hi] = wallSpan('opticon', frac, div, hz)
+      ok(lo >= 0.3 - 0.01 && hi < 1, 'Phantom sul muro a ' + hz + ' Hz, roll 1/' + div + ' premuto a ' + frac + ': il ciclo va da ' + lo.toFixed(2) + ' a ' + hi.toFixed(2))
+    }
+    ok(wallSpan('tunnel', 0.95, 4, 60)[1] > 1.1, 'roll sul muro, un altro effetto: il ciclo non doveva cambiare')
+
     // --- posts after the feedback stay out of its history: a bright frame must die out, not feed itself through the bloom
     // one shader and a param, as in trailLeft
     eng.setCustomShader('uniform float lume; void main() { gl_FragColor = vec4(vec3(lume), 1.0); }', [{ key: 'lume', label: 'Lume', min: 0, max: 1, default: 0.9 }])

@@ -892,6 +892,7 @@ export class Engine {
   // smoke, swarm) keep running: there is no time to rewind in a buffer.
   private effectSpeed = 1    // its slope at the last frame (setAudioData)
   private rollDivision = 0   // 0 = off; 4, 8, 16 = quarter, eighth, sixteenth of a beat
+  private rollBeatEnd = Infinity   // output window, roll on: the end of the beat the control is looping in
   private rollWallStart = 0
   private rollEffectBase = 0
   private rollBeatBase = 0
@@ -2845,6 +2846,9 @@ export class Engine {
     this.emitState()
   }
   getBeatRoll(): number { return this.rollDivision }
+  private phantomOnAir(): boolean {
+    return (!this.usingCustom && this.currentEffect === 'opticon') || (this.crossfade > 0.001 && this.deckBEffect === 'opticon')
+  }
 
   setMotionBlur(v: number) { this.motionBlur = Math.max(0, Math.min(0.95, v)); this.emitState() }
   getMotionBlur(): number { return this.motionBlur }
@@ -2938,6 +2942,8 @@ export class Engine {
     this.sentBarPhase = this.barPhase
     const local = { beat: this.beatClock, effect: this.effectTime, effectB: this.deckB.effectTime, bass: this.bassTime, high: this.highTime }
     if (typeof data.beatClock === 'number') this.beatClock = data.beatClock
+    // 0.99, not 0.999: hours into a show the uniform's 32 bits would round it up to the next beat
+    this.rollBeatEnd = data.roll && typeof data.beatClock === 'number' ? Math.floor(data.beatClock) + 0.99 : Infinity
     if (data.spectrum && data.spectrum.length === this.spectrumPixels.length) {
       this.spectrumPixels.set(data.spectrum)
       if (this.spectrumTex) this.spectrumTex.needsUpdate = true
@@ -3930,6 +3936,9 @@ export class Engine {
     this.highTime += clockDt * this.smoothHigh
     // Beat clock for tempo-synced LFOs (works in remote mode too — bpm over IPC)
     this.beatClock = stepBeatClock(this.beatClock, clockDt * ((bpm || 128) / 60), gridPhase)
+    // The control's loop on Phantom stops just short of the beat (see rollDivision below);
+    // running on between two packets, the output would cross it and swap light and dark every lap.
+    if (this.phantomOnAir()) this.beatClock = Math.min(this.beatClock, this.rollBeatEnd)
 
     // Deck B video: change clip on the bar, every N bars (control decides, output mirrors)
     if (!this.remote && this.videoDeck.enabled && barWrapped(this.prevBarPhase, this.barPhase)) {
@@ -4009,9 +4018,8 @@ export class Engine {
       // Phantom swaps its light and dark at the start of the beat, one swap a beat for
       // photosensitivity: a loop holding that moment would flash up to 10 times a second.
       // 0.3 is the longest swap (flipW in opticon.frag). The others keep the kick in the loop.
-      const phantom = (!this.usingCustom && this.currentEffect === 'opticon') || (this.crossfade > 0.001 && this.deckBEffect === 'opticon')
       const beat = Math.floor(this.rollBeatBase), frac = this.rollBeatBase - beat
-      const base = phantom ? beat + Math.min(Math.max(frac, 0.3), 1 - 1 / this.rollDivision) : this.rollBeatBase
+      const base = this.phantomOnAir() ? beat + Math.min(Math.max(frac, 0.3), 1 - 1 / this.rollDivision) : this.rollBeatBase
       this.beatClock = base + into * ((bpm || 128) / 60)
     } else {
       this.effectTime += clockDt * speed
