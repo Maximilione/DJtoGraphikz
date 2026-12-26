@@ -303,7 +303,7 @@ async function room(displays, { packaged = false, platform = 'darwin', cursor = 
     whenReady: () => Promise.resolve(), quit() {}, getPath: () => '', isPackaged: packaged,
     dock: { hide() {}, show() { calls.dock++ } },
   })
-  const wins = []
+  const wins = [], handlers = {}
   class BrowserWindow extends EventEmitter {
     constructor(o) {
       super()
@@ -323,7 +323,7 @@ async function room(displays, { packaged = false, platform = 'darwin', cursor = 
     setVisibleOnAllWorkspaces() {}
     loadURL() {} loadFile() {}
   }
-  const ipcMain = Object.assign(new EventEmitter(), { handle() {} })
+  const ipcMain = Object.assign(new EventEmitter(), { handle(name, fn) { handlers[name] = fn } })
   const electron = {
     app, BrowserWindow, ipcMain, screen, dialog: { showMessageBox: () => new Promise(() => {}) },
     Menu: { setApplicationMenu: m => { calls.menu = m }, buildFromTemplate: t => t },
@@ -339,7 +339,7 @@ async function room(displays, { packaged = false, platform = 'darwin', cursor = 
 
   const live = () => wins.slice(1).filter(w => !w.dead)
   const r = {
-    calls, wins, live, advance, console: wins[0],
+    calls, wins, live, advance, console: wins[0], info: () => handlers['output:info'](),
     /** lo schermo sotto ogni uscita viva, nell'ordine in cui sono nate */
     on: () => live().map(w => screen.getDisplayMatching(w.b).id),
     /** la finestra copre esattamente lo schermo, a tutto schermo */
@@ -476,6 +476,14 @@ await checkMain('main: nel pacchetto niente menu con Reload, DevTools e chiusura
   const roles = (await room([L, A], { packaged: true })).calls.menu.flatMap(m => m.submenu.map(i => i.role)).filter(Boolean)
   for (const r of ['quit', 'copy', 'paste', 'cut', 'selectAll']) assert.ok(roles.includes(r), r)
   for (const r of ['reload', 'forceReload', 'toggleDevTools', 'close', 'hide']) assert.ok(!roles.includes(r), r)
+})
+
+await checkMain('main: proiettore chiuso, un\'altra uscita a schermo intero conta ancora', async () => {
+  const r = await room([L, A, B])
+  r.set([2, 3])
+  r.live()[0].close()
+  assert.deepEqual(r.info(), { open: false, fullscreen: false, anyFullscreen: true, display: '' })
+  r.toggle(2); assert.equal(r.info().anyFullscreen, false)
 })
 
 await checkMain('main: un\'uscita tolta mentre aspetta di ripartire non si riapre', async () => {

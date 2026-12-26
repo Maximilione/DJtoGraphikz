@@ -122,7 +122,7 @@ class MidiEngine {
   supported = typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator
 
   constructor() {
-    this.bindings = readJson<Record<string, MidiBinding>>(STORAGE_KEY, {})
+    this.bindings = Object.fromEntries(Object.entries(readJson<Record<string, MidiBinding>>(STORAGE_KEY, {})).filter(([, b]) => b && typeof b === 'object'))
     this.rebuildReverse()
   }
 

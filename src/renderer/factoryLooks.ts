@@ -94,6 +94,8 @@ const FACTORY: Preset[] = [
   },
 ]
 
+export const FACTORY_NAMES: ReadonlySet<string> = new Set(FACTORY.map(p => p.name))
+
 /**
  * Seed the Look Bank with the factory looks (slots 0-8) on first run.
  * No-op if the bank already holds anything. Returns true if seeded.

@@ -63,6 +63,7 @@ import { dropMp4, recordExt, recordOptions, withRecordType } from './recording'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
 import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, lookOf, type LookBefore, type PendingImages } from './sessionResume'
+import { dailyBackup } from './backup'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
@@ -374,7 +375,7 @@ export function App() {
   useEffect(() => { try { window.api?.setOutputs?.(outputs) } catch (_) {} }, [])
 
   // U1.3 — output window status chip
-  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] } | null>(null)
+  const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; anyFullscreen?: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] } | null>(null)
   const refreshOutputInfo = useCallback(() => {
     window.api?.getOutputInfo?.().then(info => {
       setOutputInfo(info)
@@ -536,6 +537,7 @@ export function App() {
         }
         if (typeof saved.brightness === 'number') setBrightness(saved.brightness)
         setIntensity(eng.getIntensity())   // the engine restores it; the fader started at 0 and the I key read that
+        if (!selfTest) dailyBackup()   // only of data that has just proved readable
       } catch (err) {
         console.error('[Settings] ripristino fallito:', err)
         window.api?.logToFile?.('settings', `[Settings] ripristino fallito: ${err instanceof Error ? err.stack ?? err.message : String(err)}`)
@@ -1229,8 +1231,8 @@ export function App() {
     setOutputs(list.map(o => missing.includes(o) ? { ...o, displayId: null } : o))
 
     engine.setBrightness(v.brightness); setBrightness(v.brightness)
-    if (v.audio !== null) writeJson(AUDIO_STORE_KEY, v.audio)
-    if (v.dmx !== null) { writeJson(DMX_STORE_KEY, v.dmx); notifyDmxConfigChanged() }
+    if (v.audio != null) writeJson(AUDIO_STORE_KEY, v.audio)
+    if (v.dmx != null) { writeJson(DMX_STORE_KEY, v.dmx); notifyDmxConfigChanged() }
     setPanelEpoch(e => e + 1)
     pushToast(`Posto "${v.name}" caricato${missing.length ? ` (${missing.length} schermo/i non collegati)` : ''}`)
   }, [engine, displays, setOutputs])
@@ -2002,6 +2004,7 @@ export function App() {
           <HelpMenu
             engine={engine}
             outputs={outputs}
+            showOn={vjEnabled || seqPlayer.playing || recording || !!outputInfo?.anyFullscreen}
             onShortcuts={() => { setShowHelpMenu(false); setShowCheatSheet(true) }}
             onGuide={() => { setShowHelpMenu(false); setShowQuickGuide(true) }}
             onOnboarding={() => { setShowHelpMenu(false); setShowOnboarding(true) }}
@@ -2226,7 +2229,7 @@ export function App() {
           </span>
           <button
             className="btn btn-sm btn-icon"
-            onClick={() => setShowHelpMenu(v => !v)}
+            onClick={() => { refreshOutputInfo(); setShowHelpMenu(v => !v) }}
             title="Aiuto — scorciatoie, guida, configurazione (?)"
            aria-label="Aiuto — scorciatoie, guida, configurazione (?)">
             <IconHelp />

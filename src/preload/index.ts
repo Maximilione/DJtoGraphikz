@@ -52,6 +52,13 @@ const api = {
   getRecFree: (): Promise<number> => ipcRenderer.invoke('rec:free'),
   recClose: (id: number): Promise<void> => ipcRenderer.invoke('rec:close', id),
 
+  /**
+   * A copy of the whole preparation (src/renderer/backup.ts), written by main:
+   * 'manual' in Download, 'before' a restore and 'daily' in ~/.djtographikz/backup.
+   * Returns the path once it is on disk, rejects otherwise.
+   */
+  saveBackup: (kind: 'manual' | 'before' | 'daily', text: string): Promise<string> => ipcRenderer.invoke('backup:save', kind, text),
+
   /** localStorage to disk now, instead of when Chromium gets round to it */
   flushStorage: () => ipcRenderer.send('storage:flush'),
 
@@ -178,7 +185,7 @@ const api = {
   },
 
   // Output window status (U1.3)
-  getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] }> =>
+  getOutputInfo: (): Promise<{ open: boolean; fullscreen: boolean; anyFullscreen?: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] }> =>
     ipcRenderer.invoke('output:info'),
   reopenOutput: () => ipcRenderer.send('output:reopen'),
   onOutputChanged: (callback: () => void) => {

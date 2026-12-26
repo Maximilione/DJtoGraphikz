@@ -25,6 +25,7 @@ import { publishOutput, setupRemoteServer } from './remote-server'
 import { setupOscServer } from './osc-server'
 import { setupProDjLink } from './prodjlink'
 import { setupRecording } from './recording'
+import { setupBackup } from './backupStore'
 import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
@@ -1037,6 +1038,7 @@ app.whenReady().then(async () => {
 
   setupIpcHandlers(controlWindow, primary.win)
   setupRecording(controlWindow)
+  setupBackup()
   // A browser gets the whole show at the size the projector draws it: OBS crops on
   // its side, and a LED-wall slice would be a surprise in a stream.
   // ponytail: replay only at connect — a resolution change mid-set reaches
@@ -1152,12 +1154,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('output:info', () => {
     const o = primaryOutput()
     const win = o?.win
-    if (!win || win.isDestroyed()) return { open: false, fullscreen: false, display: '' }
+    /** Any wall, not just the projector: the others go on when it is closed */
+    const anyFullscreen = liveOutputs().some(x => x.win.isAlwaysOnTop())
+    if (!win || win.isDestroyed()) return { open: false, fullscreen: false, anyFullscreen, display: '' }
     const d = screen.getDisplayMatching(win.getBounds())
     const idx = screen.getAllDisplays().findIndex(x => x.id === d.id)
     return {
       open: true,
       fullscreen: win.isAlwaysOnTop(),
+      anyFullscreen,
       display: d.label || `Display ${idx + 1}`,
       /** How many walls the show is on right now — the chip says "+N" */
       count: liveOutputs().length,

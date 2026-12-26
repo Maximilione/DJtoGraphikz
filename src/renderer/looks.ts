@@ -7,7 +7,7 @@
 import type { Engine, Preset } from '@engine/Engine'
 import { presetShapeOk } from '@engine/EffectParams'
 import { grabFrame } from './fxThumbs'
-import { readJson, readString, writeJson, writeString } from './storage'
+import { readJson, readString, writeJson } from './storage'
 
 export interface SavedLook {
   name: string
@@ -39,15 +39,10 @@ function isLook(x: unknown): x is SavedLook {
 
 function readBank(): (SavedLook | null)[] {
   const raw = readJson<unknown>(STORAGE_KEY, [])
-  if (Array.isArray(raw)) return raw.map(l => (isLook(l) ? l : null))
-  // valid JSON, wrong shape ('null', an object): with `null` the old code
-  // threw in the panel initializer, with an object it read an empty bank and
-  // the next save erased the user's data. Park it like a parse error.
-  if (raw !== null && raw !== undefined) {
-    writeString(`${STORAGE_KEY}.rotto`, JSON.stringify(raw))
-    console.error(`[looks] ${STORAGE_KEY} non e' una lista — spostato in ${STORAGE_KEY}.rotto`)
-  }
-  return []
+  // valid JSON, wrong shape ('null', an object): readJson parks it like a parse error
+  if (!Array.isArray(raw)) return []
+  // the thumb is an <img src>: anything but an inline picture would be a request to somebody's server
+  return raw.map(l => (!isLook(l) ? null : !l.thumb || String(l.thumb).startsWith('data:image/') ? l : { ...l, thumb: '' }))
 }
 
 export function loadLooks(): (SavedLook | null)[] {
