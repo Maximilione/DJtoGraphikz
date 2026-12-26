@@ -5,7 +5,7 @@ import { pushToast } from '../Toasts/Toasts'
 import { readJson, writeJson } from '../../storage'
 import { loadReelSettings, saveReelSettings, type ReelSettings } from '../../reel'
 import {
-  DEFAULT_OUTPUT, OUTPUTS_KEY, PIXEL_BUDGET, migrateKeystone, sanitizeOutputs, totalPixels,
+  DEFAULT_OUTPUT, MIN_SIDE, OUTPUTS_KEY, PIXEL_BUDGET, migrateKeystone, sanitizeOutputs, totalPixels,
   type OutputCfg,
 } from '../../outputs'
 
@@ -135,15 +135,15 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
               </div>
 
               {/* Committed on blur/Enter, not per keystroke: the sanitizer clamps
-                  the width to 320, so typing the "1" of "1920" used to snap to
-                  320 and send every intermediate size to the output window. */}
+                  the width to MIN_SIDE, so typing the "1" of "1920" used to snap to
+                  it and send every intermediate size to the output window. */}
               <div className="slider-row">
                 <span className="label">Risoluzione</span>
-                <input aria-label="Larghezza in pixel" type="number" min={320} max={7680} step={2} key={`w${open}-${o.width}`} defaultValue={o.width}
+                <input aria-label="Larghezza in pixel" type="number" min={MIN_SIDE} max={7680} step={2} key={`w${open}-${o.width}`} defaultValue={o.width}
                   onBlur={e => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n) && n !== o.width) set(open, { width: n }); e.target.value = String(o.width) }}
                   onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} style={{ width: 72 }} />
                 <span className="label">×</span>
-                <input aria-label="Altezza in pixel" type="number" min={240} max={4320} step={2} key={`h${open}-${o.height}`} defaultValue={o.height}
+                <input aria-label="Altezza in pixel" type="number" min={MIN_SIDE} max={4320} step={2} key={`h${open}-${o.height}`} defaultValue={o.height}
                   onBlur={e => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n) && n !== o.height) set(open, { height: n }); e.target.value = String(o.height) }}
                   onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} style={{ width: 72 }} />
               </div>

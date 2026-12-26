@@ -75,8 +75,11 @@ check('il keystone globale di prima diventa quello dell\'uscita 1, una volta sol
 
 check('la risoluzione resta dentro quello che una GPU disegna', () => {
   assert.equal(sanitizeOutput({ width: 32000 }).width, 7680)
-  assert.equal(sanitizeOutput({ width: 4 }).width, 320)
-  assert.equal(sanitizeOutput({ height: 0 }).height, 240)
+  assert.equal(sanitizeOutput({ width: 4 }).width, 64)
+  assert.equal(sanitizeOutput({ height: 0 }).height, 64)
+  // nastro LED e totem restano della loro forma
+  const ribbon = sanitizeOutput({ width: 1920, height: 128 }), totem = sanitizeOutput({ width: 192, height: 1152 })
+  assert.deepEqual([ribbon.width, ribbon.height, totem.width, totem.height], [1920, 128, 192, 1152])
   assert.equal(sanitizeOutput({ width: 'grande' }).width, DEFAULT_OUTPUT.width)
   assert.equal(sanitizeOutput({ width: NaN }).width, DEFAULT_OUTPUT.width)
   assert.equal(sanitizeOutput({ width: 1920.6 }).width, 1921)   // intera, sempre
