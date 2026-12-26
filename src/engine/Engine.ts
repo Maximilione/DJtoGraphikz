@@ -504,6 +504,9 @@ export interface GeometryEffect {
   }
 }
 
+/** With the stack: the log file gets console arguments as text, and an Error is only its message there */
+const errorText = (e: unknown) => e instanceof Error ? e.stack ?? e.message : String(e)
+
 /** Longest stall the clocks run through, seconds; past it they lose the rest */
 const MAX_CLOCK_DT = 2
 
@@ -3665,7 +3668,7 @@ export class Engine {
     try {
       this.renderFrame()
     } catch (e) {
-      console.error('[Engine] frame error:', e)
+      console.error('[Engine] frame error:', errorText(e))
     } finally {
       this.animFrameId = requestAnimationFrame(this.loop)
     }
@@ -3764,7 +3767,7 @@ export class Engine {
       const now = performance.now()
       if (now - this.lastRafAt < 100 || now - this.lastFrameAt < 40) return
       this.rafDriven = false   // timer frames must not be read as GPU overload
-      try { this.renderFrame() } catch (e) { console.error('[Engine] watchdog frame error:', e) }
+      try { this.renderFrame() } catch (e) { console.error('[Engine] watchdog frame error:', errorText(e)) }
     }, 8)
   }
 

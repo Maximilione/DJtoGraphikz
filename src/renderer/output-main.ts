@@ -3,6 +3,19 @@ import { frameStats } from './soundcheck'
 import type { ApiType } from '../preload/index'
 import { decodeEvent } from '../shared/obsWire'
 
+// Same net as main.tsx: what escapes goes to the log file, stack included
+const logGlobal = (tag: string, msg: string) => {
+  try { window.api?.logToFile?.(`output/${tag}`, msg) } catch { /* OBS or a plain browser, no bridge */ }
+}
+window.addEventListener('error', e => {
+  const stack = e.error instanceof Error ? e.error.stack ?? '' : ''
+  logGlobal('error', `${e.message} @ ${e.filename}:${e.lineno}:${e.colno}\n${stack}`)
+})
+window.addEventListener('unhandledrejection', e => {
+  const r: unknown = e.reason
+  logGlobal('unhandledrejection', r instanceof Error ? r.stack ?? r.message : String(r))
+})
+
 // Output window: same Engine as the control window, fed entirely over IPC —
 // or, in OBS / a browser on the LAN (I2), over SSE from the remote server.
 // Either way the show arrives on the same channels with the same arguments,

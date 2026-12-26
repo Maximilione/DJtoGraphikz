@@ -482,6 +482,12 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
     window.requestAnimationFrame = cb => { raf = cb; return 1 }
+    // a frame that throws leaves its stack in the log, not the message alone
+    const logged: any[] = [], realError = console.error
+    console.error = (...a: any[]) => { logged.push(a) }
+    eng.renderFrame = () => { throw new TypeError('prova') }
+    try { eng.loop() } finally { console.error = realError }
+    ok(typeof logged[0]?.[1] === 'string' && /prova[\\s\\S]*\\n\\s+at /.test(logged[0][1]), 'errore nel fotogramma senza stack: ' + logged[0])
     eng.renderFrame = () => { eng.lastFrameAt = performance.now(); if (eng.rafDriven) byRaf++; else byTimer++ }
     await sleep(100)
     const tick = (ts: number) => { const cb = raf!; raf = null; cb(ts) }
