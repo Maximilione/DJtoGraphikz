@@ -25,6 +25,8 @@ function fakeApi() {
   const known = {
     getAppInfo: async () => ({ version: '9.9.9-prova', platform: 'darwin', arch: 'arm64' }),
     saveDiagnostics: async () => { calls.push('zip'); return '/Users/mario/Downloads/x.zip' },
+    getOutputInfo: async () => ({ open: true, fullscreen: false, anyFullscreen: !!window.wallFull, display: 'Prova' }),
+    saveBackup: async (kind, text) => { if (window.noDisk) throw new Error('no'); (window.parent.copies ??= []).push([kind, text]); return `/copie/${kind}.json` },
     openLicenses: async () => { calls.push('licenze'); return true },
     listPlugins: async () => [], listIsf: async () => [], libraryList: async () => [], listDisplays: async () => [], getDisplays: async () => [],
   }
@@ -88,7 +90,7 @@ async function drive() {
 
   const help = async () => { await click(d.querySelector('button[aria-label^="Aiuto"]')); return d.querySelector('.help-menu') }
   let menu = await help()
-  ok('menu: due gruppi con titolo', [...menu.querySelectorAll('[role=group]')].map(g => d.getElementById(g.getAttribute('aria-labelledby')).textContent).join() === 'Impara,Assistenza')
+  ok('menu: tre gruppi con titolo', [...menu.querySelectorAll('[role=group]')].map(g => d.getElementById(g.getAttribute('aria-labelledby')).textContent).join() === 'Impara,Copia di sicurezza,Assistenza')
   ok('menu: versione visibile', await until(() => menu.textContent.includes('DJtoGraphikz 9.9.9-prova')))
   await click(btn('Rifai configurazione')); ok('la configurazione compare dopo Continua', onb())
   await press('Escape')
@@ -106,12 +108,50 @@ async function drive() {
   ok('assistenza: appunti negati, messaggio di prima', d.body.textContent.includes('Pacchetto diagnostico salvato in Download'))
   await help(); await click(btn('Licenze')); ok('licenze', w.calls.includes('licenze'))
 
+  // the copy of everything, and its restore up to the reload
+  const copies = () => window.copies ?? [], LOOKS = 'djtographikz-looks'
+  const pick = async text => {
+    const files = new w.DataTransfer()
+    files.items.add(new w.File([text], 'copia.json', { type: 'application/json' }))
+    const input = menu.querySelector('input[type=file]')
+    input.files = files.files
+    input.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(300)
+  }
+  const ask = () => d.querySelector('[role=alertdialog]')
+  menu = await help(); w.noDisk = true; await click(btn('Salva copia di tutto')); await sleep(200)
+  ok('copia: errore detto, niente successo', menu.querySelector('[role=alert]')?.textContent.includes('Copia non riuscita') && !menu.textContent.includes('Copia salvata'))
+  w.noDisk = false; await click(btn('Salva copia di tutto')); await sleep(200)
+  ok('copia: successo solo a scrittura fatta', menu.querySelector('[role=status]')?.textContent.startsWith('Copia salvata in Download. Non include') && copies().at(-1)[0] === 'manual')
+  await pick('ciao'); ok('ripristino: file estraneo rifiutato', !ask() && /non è una copia/.test(menu.textContent))
+  const mine = JSON.parse(copies().at(-1)[1])
+  const other = JSON.stringify({ ...mine, data: { ...mine.data, [LOOKS]: JSON.stringify([{ name: 'Dalla copia', preset: { name: 'a', effect: 'plasma', post: [], colors: ['#111111', '#222222', '#333333'] }, thumb: '' }]), 'djtographikz-beatflash': '1' } })
+  await pick(other)
+  ok('ripristino: la conferma dice cosa contiene', /1 look, 0 scalette, 0 posti, 0 scene/.test(ask()?.textContent) && /Sostituisce tutta la preparazione/.test(ask().textContent))
+  ok('ripristino: il fuoco è su Annulla', d.activeElement?.textContent === 'Annulla')
+  await press('Escape'); ok('ripristino: Esc chiude solo la conferma', !ask() && d.querySelector('.help-menu'))
+  const was = localStorage.getItem(LOOKS)
+  await pick(other); w.noDisk = true; await click(ask().querySelector('.btn-danger')); await sleep(200)
+  ok('ripristino: senza la copia di prima non cambia niente', /non ho cambiato niente/.test(ask()?.textContent) && localStorage.getItem(LOOKS) === was)
+  w.noDisk = false
+  const page = d
+  await click(ask().querySelector('.btn-danger'))
+  await until(() => (d = f.contentDocument, w = f.contentWindow, d !== page && d?.querySelector('.btn-black'))); await sleep(600)
+  ok('ripristino: la console riparte con la copia', copies().some(([k]) => k === 'before') && JSON.parse(localStorage.getItem(LOOKS))[0].name === 'Dalla copia' && localStorage.getItem('djtographikz-beatflash') === '1')
+  ok('ripristino: l\'avviso resta accettato, niente ripresa da crash', !notice() && !/Console ripartita/.test(d.body.textContent))
+  ok('copia automatica dopo l\'avvio', await until(() => copies().at(-1)[0] === 'daily'))
+  w.wallFull = true; menu = await help(); await sleep(200)
+  ok('ripristino: spento con lo show a schermo intero', btn('Ripristina una copia').disabled && menu.textContent.includes('Ferma lo show prima di ripristinare'))
+
   await open(); ok('accettato: non torna', !notice())
   localStorage.setItem(KEY, '0')
   await open(900, 600); ok('testo vecchio: torna, e sta a 900x600', notice() && fits(notice(), 600))
   await open(853, 461); ok('sta a 853x461 e il menu pure', fits(notice(), 461))
   await click(notice().querySelector('input')); await click(btn('Continua'))
-  ok('menu a 853x461', fits(await help(), 461))
+  menu = await help(); ok('menu a 853x461', fits(menu, 461))
+  await click(btn('Salva copia di tutto')); await sleep(200); ok('menu a 853x461 con il messaggio', fits(menu, 461))
+  await pick(other); ok('conferma a 853x461', fits(ask(), 461))
+  const corner = ask().getBoundingClientRect()
+  ok('la conferma sta sopra il menu', ask().contains(d.elementFromPoint(corner.right - 8, corner.top + corner.height / 2)))
   localStorage.removeItem(KEY)
   sessionStorage.setItem('djtographikz-resume', JSON.stringify({ blackout: true, overlays: [] }))
   await open(); ok('ripresa da un crash: non compare, il nero torna', !notice() && pressed('.btn-black'))

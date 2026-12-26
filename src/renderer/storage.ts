@@ -85,6 +85,14 @@ function flushSoon() {
   flushTimer = setTimeout(() => globalThis.window?.api?.flushStorage?.(), FLUSH_AFTER_MS)
 }
 
+/**
+ * After a restored copy (backup.ts) and until the reload: what this page still
+ * holds is the old preparation, and its timers and `pagehide` flushes would put
+ * it back. Writes answer true, so nobody reports a full store.
+ */
+let suspended = false
+export function suspendWrites(): void { suspended = true }
+
 /** false = nothing was written. Callers must not show what they did not save. */
 export function writeJson(key: string, value: unknown): boolean {
   if (!writeJsonText(key, JSON.stringify(value))) return false
@@ -94,6 +102,7 @@ export function writeJson(key: string, value: unknown): boolean {
 
 /** writeJson for a caller that already has the string (the session snapshot compares it first). No flush to disk: see flushSoon. */
 export function writeJsonText(key: string, json: string): boolean {
+  if (suspended) return true
   try {
     localStorage.setItem(key, json)
     return true
@@ -127,6 +136,7 @@ export function readString(key: string): string | null {
 }
 
 export function writeString(key: string, value: string): boolean {
+  if (suspended) return true
   try {
     localStorage.setItem(key, value)
     return true

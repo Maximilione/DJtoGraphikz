@@ -102,6 +102,14 @@ export function takeResume(): string | null {
   } catch { return null }
 }
 
+let closed = false
+/** For the reload that follows a restored copy: it is not a crash, and the 1 s tick must not write the record again before it */
+export function clearResume(): void {
+  closed = true
+  takeResume()
+}
+
 export function saveResume(r: Resume): void {
+  if (closed) return
   try { sessionStorage.setItem(RESUME_KEY, JSON.stringify(r)) } catch { /* storage blocked: no resume */ }
 }

@@ -4,11 +4,14 @@ import type { Engine } from '@engine/Engine'
 import type { OutputCfg } from '../../outputs'
 import { lastSoundcheck } from '../../soundcheck'
 import { useModal } from '../../useModal'
+import { BackupItems } from './BackupItems'
 import { supportText } from './support'
 
 interface HelpMenuProps {
   engine: Engine | null
   outputs: OutputCfg[]
+  /** Auto VJ, setlist, recording or a wall in full screen: no restore now */
+  showOn: boolean
   onShortcuts: () => void
   onGuide: () => void
   onOnboarding: () => void
@@ -32,7 +35,7 @@ async function copyFacts(engine: Engine | null, outputs: OutputCfg[]): Promise<b
 }
 
 /** Small help dropdown anchored top-right, below the top bar. Click-outside closes. */
-export function HelpMenu({ engine, outputs, onShortcuts, onGuide, onOnboarding, onFlashNotice, onClose }: HelpMenuProps) {
+export function HelpMenu({ engine, outputs, showOn, onShortcuts, onGuide, onOnboarding, onFlashNotice, onClose }: HelpMenuProps) {
   const menu = useModal<HTMLDivElement>(onClose)
   const [version, setVersion] = useState('')
   useEffect(() => { window.api?.getAppInfo?.().then(i => setVersion(i.version)).catch(() => {}) }, [])
@@ -63,6 +66,7 @@ export function HelpMenu({ engine, outputs, onShortcuts, onGuide, onOnboarding, 
             Luci lampeggianti
           </button>
         </div>
+        <BackupItems showOn={showOn} />
         <div className="help-group" role="group" aria-labelledby="help-support">
           <div className="help-title" id="help-support">Assistenza</div>
           <button
