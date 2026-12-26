@@ -28,7 +28,15 @@ interface Press {
   at: number
   revert: () => void
   group?: string
+  /** press order */
+  n: number
+  /** ways back of presses already let go, to run after this one's: latest press first */
+  after: Press[]
 }
+
+/** A look and an effect are the same thing on the wall; only a look's way back also restores the posts. */
+const thing = (p: Press): string | undefined => p.group === 'look' ? 'scene' : p.group
+const isPost = (p: Press): boolean => !!p.group?.startsWith('post:')
 
 /**
  * One instance for the whole app. Two handlers own hotkeys — this file's
@@ -38,6 +46,7 @@ interface Press {
  */
 export class Momentary {
   private held = new Map<string, Press>()
+  private count = 0
 
   /** Is this key down already? Keyboard auto-repeat must not re-press. */
   isDown(key: string): boolean { return this.held.has(key) }
@@ -48,7 +57,7 @@ export class Momentary {
   /**
    * Record a press. `revert` is called on release only if the key was held —
    * so callers apply their change first, then hand over the way back.
-   * `group` names what the press changes (`scene`, `post:<id>`, `roll`, `blackout`...):
+   * `group` names what the press changes (`look`, `scene`, `post:<id>`, `roll`, `blackout`...):
    * presses that overlap on the same thing are undone together, see release().
    */
   press(key: string, revert: () => void, group?: string): void {
@@ -57,7 +66,7 @@ export class Momentary {
     // was captured on a state the press itself had already changed, and
     // undoing to that would leave the strobe or the look on.
     const old = this.held.get(key)
-    this.held.set(key, { ...(old ?? { revert, group }), at: performance.now() })
+    this.held.set(key, { ...(old ?? { revert, group, n: this.count++, after: [] }), at: performance.now() })
   }
 
   /**
@@ -67,8 +76,6 @@ export class Momentary {
   release(key: string, heldMs?: number): boolean {
     const p = this.held.get(key)
     if (!p) return false
-    const after = [...this.held.values()]
-    const next = p.group ? after.slice(after.indexOf(p) + 1).find(q => q.group === p.group) : undefined
     this.held.delete(key)
     // The phone measures the hold itself: press and release are two HTTP
     // posts and club wifi jitter is of the order of HOLD_MS.
@@ -77,15 +84,23 @@ export class Momentary {
     // and its way back leads to what THIS press had put on. Hand ours over, to
     // run after it. Added and not swapped: an effect's way back does not
     // restore the posts and colours a look changed on top of it.
-    if (next) {
-      const own = next.revert
-      next.revert = () => { try { own() } finally { p.revert() } }
-      return false
+    // A look pressed over a held post puts back a picture that has the post as
+    // held: the post goes back now, and once more after the look.
+    const later = p.group ? [...this.held.values()].filter(q => q.n > p.n) : []
+    const covered = later.some(q => thing(q) === thing(p))
+    const undo = [p, ...p.after]
+    const next = later.find(q => thing(q) === thing(p) || isPost(p) && [q, ...q.after].some(x => x.group === 'look' && x.n > p.n))
+    if (next) next.after = [...next.after, ...undo].sort((a, b) => b.n - a.n)
+    if (covered) return false
+    let ok = true
+    for (const u of undo) {
+      // the revert runs inside a MIDI/gamepad/IPC handler: a throw there must
+      // not take the caller's loop down with it
+      try { u.revert() } catch (e) { console.error('[momentary] revert', e); ok = false }
+      // a post held over this look was on a picture that is gone: its way back too
+      if (u.group === 'look') for (const [k, q] of [...this.held]) if (isPost(q) && q.n > u.n) this.held.delete(k)
     }
-    // the revert runs inside a MIDI/gamepad/IPC handler: a throw there must
-    // not take the caller's loop down with it
-    try { p.revert() } catch (e) { console.error('[momentary] revert', e); return false }
-    return true
+    return ok
   }
 
   /** Release every key under a namespace, undoing the held ones — for a controller that just went away. */
@@ -99,7 +114,7 @@ export class Momentary {
    * undone. Blackout, freeze, Intensity and beat-roll still go back.
    */
   forgetLooks(): void {
-    for (const [k, p] of [...this.held]) if (p.group === 'scene' || p.group?.startsWith('post:')) this.held.delete(k)
+    for (const [k, p] of [...this.held]) if (thing(p) === 'scene' || isPost(p)) this.held.delete(k)
   }
 
   /**

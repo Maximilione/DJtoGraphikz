@@ -291,6 +291,37 @@ check('un post spento, tenuto e mollato, si spegne e lascia gli altri com\'erano
   assert.deepEqual(r.s.chain, [{ id: 'mirror', amount: 0.35 }])
 })
 
+check('post e look tenuti uno sopra l\'altro: in qualunque ordine si torna all\'inizio, senza dita niente resta', () => {
+  const orders = ks => ks.length < 2 ? [ks] : ks.flatMap((k, i) => orders([...ks.slice(0, i), ...ks.slice(i + 1)]).map(o => [k, ...o]))
+  const LOOKS = { x: [], y: [{ id: 'bloom', amount: 0.7 }] }
+  let n = 0
+  for (const start of [[], [{ id: 'bloom', amount: 0.5 }, { id: 'mirror', amount: 0.35 }]])
+    for (const keys of ['qx', 'qy', 'qwx', 'qxy', 'q3x', 'qx3', 'xyq', 'qw3xy'])
+      for (const press of orders([...keys])) for (const release of orders([...keys])) {
+        const r = rig()
+        r.s.chain = structuredClone(start)
+        for (const k of press) {
+          if (!LOOKS[k]) { r.down(k); continue }
+          const before = r.engine.createPreset()   // as LookBank
+          r.engine.applyPreset({ ...before, effect: k, chain: structuredClone(LOOKS[k]) })
+          r.m.press(k, () => r.engine.applyPreset(before), 'look')
+        }
+        for (const k of release) r.up(k)
+        assert.deepEqual([r.s.effect, r.s.chain], ['plasma', start], `da ${start.length} post, giu' ${press}, su ${release}`)
+        assert.equal(r.m.anyDown(), false)
+        n++
+      }
+  assert.ok(n > 1000)
+})
+check('post tenuto sotto un effetto: si spegne subito, e uno acceso dopo resta', () => {
+  const r = rig()
+  r.down('q'); r.down('3'); r.up('q')
+  assert.deepEqual(r.s.chain, [])
+  r.engine.togglePost('bloom')   // by hand, from the panel
+  r.up('3')
+  assert.deepEqual(r.s.chain, [{ id: 'bloom', amount: 1 }])
+})
+
 {
   const vjOut = await build({ entryPoints: [join(REPO, 'src/engine/AutoVJ.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
   const { AutoVJ } = await import('data:text/javascript;base64,' + Buffer.from(vjOut.outputFiles[0].text).toString('base64'))

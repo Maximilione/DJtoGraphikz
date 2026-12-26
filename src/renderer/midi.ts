@@ -302,7 +302,7 @@ class MidiEngine {
         const engine = this.engine
         momentary.press(`midi:${bkey}`, () => {
           try { engine.applyPreset(before); restoreVj?.() } catch (err) { this.warnOnce(err) }
-        }, 'scene')
+        }, 'look')
       } else if (target.hold === 'toggle') {
         const dispatch = this.dispatch
         // the value sent is the opposite of what was there; the Auto VJ sends

@@ -664,17 +664,19 @@ async function fire(k){
 // the duration measured here (heldMs), immune to wifi jitter. holding keeps
 // the poll from rebuilding the node under the finger.
 const HOLD_ARM_MS = 120
+const HOLD_ALIVE_MS = 20000 // under REMOTE_HOLD_MAX_MS (App.tsx), with room for a lost one
 const HOLD_MS = 250        // momentary.ts: a release under this leaves the press latched
 let holding = 0
 const activeHolds = new Set()
 // onFail: the press did not get through (an optimistic look on the button goes back)
 function holdBtn(node, makePress, relValue, onFire, onFail){
-  let timer = 0, down = 0, armed = false, pressed = null
-  const done = function(){ if (down) { down = 0; holding--; activeHolds.delete(cancel) } clearTimeout(timer); timer = 0 }
+  let timer = 0, alive = 0, down = 0, armed = false, pressed = null
+  const done = function(){ if (down) { down = 0; holding--; activeHolds.delete(cancel) } clearTimeout(timer); timer = 0; clearInterval(alive) }
   // POSTs race on slow wifi: a release landing first finds nothing to undo
   // A lost release left the strobe or the look on the wall. A release is
   // idempotent (a second one finds nothing held), so unlike blackout it can
-  // be retried; the app also lets go by itself after REMOTE_HOLD_MAX_MS.
+  // be retried; the app also lets go by itself after REMOTE_HOLD_MAX_MS
+  // without a holdAlive, so a dead phone does not keep the wall black.
   const release = function(ms){
     const p = pressed; pressed = null
     const c = { type: 'release', value: relValue, heldMs: ms }
@@ -688,6 +690,7 @@ function holdBtn(node, makePress, relValue, onFire, onFail){
     armed = false
     timer = setTimeout(function(){
       timer = 0; armed = true
+      alive = setInterval(function(){ send({ type: 'holdAlive', value: relValue }) }, HOLD_ALIVE_MS)
       if (onFire) onFire()
       pressed = cmd(makePress(true))
       pressed.then(function(ok){ if (ok === false && onFail) onFail() })
