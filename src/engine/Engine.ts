@@ -2624,11 +2624,13 @@ export class Engine {
   /** Sequence clip on deck B: the player lives while the clip is current. */
   private tickDeckSeq(clip: VideoClip & { frames: string[] }): THREE.Texture | null {
     if (this.deckVideo && this.deckVideoPath) { this.deckVideo.pause(); this.deckVideo.removeAttribute('src'); this.deckVideoPath = '' }
-    if (!this.deckSeq || this.deckSeqKey !== clip.path) {
+    // the frames too: a folder imported again has the same path and new converted files
+    const key = `${clip.path}|${clip.frames[0]}|${clip.frames.length}`
+    if (!this.deckSeq || this.deckSeqKey !== key) {
       this.deckSeq?.dispose()
       const p = new SequencePlayer(clip.frames)
       this.deckSeq = p
-      this.deckSeqKey = clip.path
+      this.deckSeqKey = key
       // was console-only: the wall went blank with no word in the UI
       p.ready().catch(err => this.reportDeckClipError(clip.path, err))
     }

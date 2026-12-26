@@ -346,6 +346,13 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.videoDeck = { ...eng.videoDeck, enabled: false, clips: [] }
       eng.deckVideo = null; eng.deckVideoPath = ''; eng.deckNotHap.clear() }
 
+    // --- a sequence folder imported again: same path, new files, new player
+    { const seqClip = (dir: string) => ({ path: '/seq', name: 's', bpm: 128, fps: 30, frames: [dir + '/1.png', dir + '/2.png'] })
+      eng.tickDeckSeq(seqClip('/a')); const first = eng.deckSeq
+      eng.tickDeckSeq(seqClip('/a')); ok(eng.deckSeq === first, 'sequenza: lettore ricreato a ogni fotogramma')
+      eng.tickDeckSeq(seqClip('/b')); ok(eng.deckSeq !== first, 'cartella reimportata: resta il lettore vecchio')
+      eng.tickDeckVideo(128) }
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)
