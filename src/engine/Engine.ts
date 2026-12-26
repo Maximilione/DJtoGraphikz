@@ -2634,6 +2634,7 @@ export class Engine {
       this.deckSeqKey = key
       // was console-only: the wall went blank with no word in the UI
       p.ready().catch(err => this.reportDeckClipError(clip.path, err))
+      p.onError = err => this.reportDeckClipError(clip.path, err)
     }
     const p = this.deckSeq
     if (!p.hasFrame) return null
@@ -3252,6 +3253,8 @@ export class Engine {
     this.overlays.push(overlay)
 
     if (!this.remote) {
+      // left visible, unlike watchVideoOverlay: hidden, it would never ask for its frames again
+      seq.onError = () => window.dispatchEvent(new CustomEvent('djg:overlay-lost', { detail: { name: overlay.name, kind: 'sequence' } }))
       try {
         window.api?.sendOverlayAdd({
           id, name, dataUrl: '', opacity: overlay.opacity, scale: overlay.scale,

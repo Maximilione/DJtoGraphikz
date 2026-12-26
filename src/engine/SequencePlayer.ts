@@ -2,6 +2,10 @@ import * as THREE from 'three'
 import { keepWindow, cacheCap, SEQ_MAX_CACHED } from '../shared/imageSequence'
 
 const CONCURRENT_LOADS = 4
+/** A disk unplugged and back: the frames missed meanwhile are asked for again. */
+const RETRY_MS = 3000
+/** Same count as HapPlayer's. */
+const MAX_FRAME_FAILURES = 30
 
 /**
  * Plays a list of image files on a canvas texture. Frames are fetched over
@@ -23,7 +27,10 @@ export class SequencePlayer {
   private want = -1
   private shown = -1
   private dead = false
-  private bad = new Set<number>()   // unreadable frames: skipped, never retried
+  private bad = new Map<number, number>()   // unreadable frame → when: skipped, asked again after RETRY_MS
+  private failures = 0
+  /** Set by the owner: called once per outage, after MAX_FRAME_FAILURES unreadable frames in a row. */
+  onError: ((err: unknown) => void) | null = null
 
   constructor(readonly paths: string[]) {}
 
@@ -86,10 +93,12 @@ export class SequencePlayer {
     if (this.dead) return   // a frame landing after dispose() restarted the loads, forever
     for (const i of this.keep) {
       if (this.pending.size >= CONCURRENT_LOADS) return
-      if (this.cache.has(i) || this.pending.has(i) || this.bad.has(i)) continue
+      if (this.cache.has(i) || this.pending.has(i) || performance.now() - (this.bad.get(i) ?? -Infinity) < RETRY_MS) continue
       this.pending.add(i)
       this.decode(i).then(bmp => {
         this.pending.delete(i)
+        this.bad.delete(i)
+        this.failures = 0
         // decoding slower than the fps: every frame lands late, and dropping
         // them all froze the picture. A late frame still beats the one on screen.
         if (!this.dead && this.isProgress(i)) this.draw(i, bmp)
@@ -98,9 +107,11 @@ export class SequencePlayer {
         this.pump()
       }).catch(err => {
         this.pending.delete(i)
-        // a missing frame is skipped once; the picture holds on the previous one
-        console.error('[Sequence]', err)
-        this.bad.add(i)
+        if (this.dead) return
+        // a missing frame is skipped; the picture holds on the previous one
+        if (++this.failures === 1) console.error('[Sequence]', err)
+        this.bad.set(i, performance.now())
+        if (this.failures === MAX_FRAME_FAILURES) this.onError?.(err)
         this.pump()
       })
     }
