@@ -891,8 +891,8 @@ export class AudioAnalyzer {
     const el = this.mediaEl
     if (!el || !Number.isFinite(seconds)) return
     el.currentTime = Math.max(0, Math.min(el.duration || 0, seconds))
-    this.tracker.reset()
     this.resetBpm()
+    this.tracker.reset()   // what was playing here is not what plays there: not even the tempo is kept
   }
 
   // ---- Public configuration ----
@@ -1021,7 +1021,13 @@ export class AudioAnalyzer {
   getBpmConfidence(): number { return this.libraryConfidence }
   isStable(): boolean { return this.libraryStable }
 
+  /**
+   * Start the estimate over (the panel's "Rileva di nuovo"). The number on show and the
+   * grid are the tracker's: it forgets its window too, and goes on with the last
+   * tempo until the new one is sure instead of falling on the manual one.
+   */
   resetBpm(): void {
+    this.tracker.reset(this.tracker.externalIsGuess ? this.tracker.bpm() : 0)
     this.libraryBpm = 0
     this.libraryConfidence = 0
     this.libraryStable = false

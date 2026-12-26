@@ -508,6 +508,11 @@ streams.at(-1).t.onended(); gumImpl = async () => { throw err('NotReadableError'
 await timers.shift()(); await tick(); gumImpl = byList; assert.equal(a.isRunning, false)
 await timers.shift()(); await tick(); assert.equal(a.isRunning, true); near150('dopo un tentativo fallito e una seconda caduta')
 await a.start('c'); assert.equal(a.update().bpm, 128, 'start() dell\'operatore riparte da capo')
+// "Rileva di nuovo": the tracker forgets too (the number and the grid are its own), with no hole in the
+// tempo; a jump in a file is other music, and not even the tempo is kept
+await locked(); near150('prima di Rileva di nuovo'); a.tracker.gridPos = 900; a.resetBpm(); near150('dopo Rileva di nuovo')
+assert.ok(a.tracker.acfConfidence === 0 && a.tracker.gridPos < 10, 'la finestra della stima riparte')
+a.mediaEl = { currentTime: 0, duration: 100, pause() {} }; a.seek(5); assert.equal(a.update().bpm, 128, 'dopo un salto nel file il tempo riparte da capo'); a.stop()
 // in Manual the number is the operator's, not an estimate to carry over
 await locked(); a.setBpmMode('manual'); a.setManualBpm(100); a.update()
 streams.at(-1).t.onended(); await timers.shift()(); await tick()
