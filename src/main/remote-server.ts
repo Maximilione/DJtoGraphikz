@@ -288,7 +288,7 @@ export const getLastEngineState = () => engineState()
 // Honest limit: it is a second render — the GPU of whoever opens the page pays
 // for it. For capturing on this machine, OBS window-capture stays free.
 // On disk in clear (0600), unlike the phones' hashes: the Remote window has to
-// show it. It only reads pictures, and a new one at every start left the OBS
+// show it. It only reads the show (no file path, see outputArgs), and a new one at every start left the OBS
 // source on a 401 after each restart. Never in the log.
 let outputToken = randomBytes(24).toString('hex')
 let outputTokenFile = ''
@@ -325,6 +325,30 @@ const FEED_SLICE = 64 * 1024
 // Audio and state are "latest wins": a client this far behind gets the next
 // frame instead of a backlog of stale ones it would then show late
 const FEED_LAG_SKIP = 64 * 1024
+
+/**
+ * What a browser output may read of a message: the show without the paths of
+ * this computer, which it cannot open anyway and which would cross the venue
+ * wifi in clear. Always a copy: the Electron windows get the original. The
+ * emptied fields keep their shape, the engine reads them.
+ */
+function outputArgs(channel: string, args: unknown[]): unknown[] {
+  const msg = args[0]
+  if (!msg || typeof msg !== 'object') return args
+  if (channel === 'overlay:add') {
+    const source = (msg as { source?: { path?: string; paths?: string[] } }).source
+    if (!source?.path && !source?.paths) return args
+    return [{ ...msg, source: { ...source, ...(source.path && { path: '' }), ...(source.paths && { paths: [] }) } }]
+  }
+  if (channel !== 'engine:state-update') return args
+  const { customImagePaths, ...st } = msg as Record<string, unknown>
+  void customImagePaths
+  if (st.imgbeatImages) st.imgbeatImages = []
+  if (st.meshModel) st.meshModel = { ...st.meshModel, path: '' }
+  const deck = st.videoDeck as { clips?: Record<string, unknown>[] } | null | undefined
+  if (Array.isArray(deck?.clips)) st.videoDeck = { ...deck, clips: deck.clips.map(({ frames, ...clip }) => { void frames; return { ...clip, path: clip.name } }) }
+  return [st]
+}
 
 function feedPush(c: FeedClient, frame: Buffer) {
   c.live.push(frame)
@@ -381,7 +405,7 @@ function feedWrite(res: ServerResponse, frame: Buffer, droppable = false, state 
 /** Same signature as `broadcastOutputs` in index.ts: the browsers are outputs too. */
 export function publishOutput(channel: string, ...args: unknown[]) {
   if (feedClients.size === 0) return
-  const frame = Buffer.from(encodeEvent(channel, args))
+  const frame = Buffer.from(encodeEvent(channel, outputArgs(channel, args)))
   // A state carrying the ISF images is never skipped: App sends them only when
   // they change, so the next frame would not bring them back
   const state = channel === 'engine:state-update'
@@ -614,7 +638,7 @@ export function setupRemoteServer(
         replay: [], live: [], waiting: 0, sending: 0, drained: 0, pendingState: null,
         head: Buffer.from(': djtographikz output feed\n\n'), mark: { drained: 0, at: Date.now() },
       }
-      replayOutput((channel, ...args) => { c.replay.push(() => Buffer.from(encodeEvent(channel, args))) })
+      replayOutput((channel, ...args) => { c.replay.push(() => Buffer.from(encodeEvent(channel, outputArgs(channel, args)))) })
       res.on('close', () => feedClients.delete(res))
       res.on('error', () => feedClients.delete(res))
       feedClients.set(res, c)

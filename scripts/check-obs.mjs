@@ -275,5 +275,39 @@ await check('feed: chi smette davvero di leggere viene chiuso', async () => {
   assert.ok(closed)
 })
 
+await check('feed: nessun percorso di questo computer, ne\' dal replay ne\' dal vivo; immagini e look restano', async () => {
+  const P = '/Users/nome/Clienti/'
+  const state = {
+    activeEffect: '__custom__', customShader: 'void main(){}', customImages: { tex: 'data:image/png;base64,AA' }, customImagePaths: { tex: P + 'a.png' },
+    meshModel: { name: 'm.glb', path: P + 'm.glb' }, imgbeatImages: [{ name: 'b.png', path: P + 'b.png' }],
+    videoDeck: { enabled: true, clip: 0, clips: [{ name: 'c.mp4', path: P + 'c.mp4', bpm: 128 }, { name: 'seq', path: P + 'seq', bpm: 128, fps: 30, frames: [P + 'seq/1.png'] }] },
+  }
+  const overlays = [
+    { id: 'i', name: 'i.png', dataUrl: 'data:image/png;base64,BB' },
+    { id: 'v', name: 'v.mp4', dataUrl: '', source: { kind: 'video', path: P + 'v.mp4' } },
+    { id: 's', name: 's', dataUrl: '', source: { kind: 'sequence', paths: [P + 's/1.png'], fps: 30, beats: 4 } },
+    { id: 't', name: 't', dataUrl: '', source: { kind: 'text', text: 'CIAO' } },
+  ]
+  const before = JSON.stringify([state, overlays])
+  replay = [['engine:state-update', state], ...overlays.map(o => ['overlay:add', o])]
+  const c = listen()
+  await until(() => c.frames.length >= 5, 3000)
+  srv.publish('engine:state-update', state)
+  for (const o of overlays) srv.publish('overlay:add', o)
+  await until(() => c.of('overlay:add').length >= 8, 3000)
+  c.stop()
+  assert.equal(c.of('overlay:add').length, 8)
+  assert.ok(!JSON.stringify(c.frames).includes('/Users/'), 'un percorso e\' uscito')
+  assert.equal(JSON.stringify([state, overlays]), before, 'gli originali vanno alle finestre: non si toccano')
+  for (const { args: [st] } of c.of('engine:state-update')) {
+    assert.deepEqual(st.customImages, state.customImages)
+    assert.deepEqual(st.meshModel, { name: 'm.glb', path: '' })
+    assert.deepEqual(st.videoDeck.clips.map(x => x.name), ['c.mp4', 'seq'])
+  }
+  const [i, v, s, t] = c.of('overlay:add').map(f => f.args[0])
+  assert.deepEqual([i, t], [overlays[0], overlays[3]])
+  assert.equal(v.source.path, ''); assert.deepEqual(s.source.paths, [])
+})
+
 console.log(`check-obs: ${checks} controlli ok`)
 process.exit(0)   // the servers above are still listening
