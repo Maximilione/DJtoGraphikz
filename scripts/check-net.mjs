@@ -165,6 +165,15 @@ await check('OSC: osc.json con una lista non valida parte spento, non aperto a t
   assert.equal((await oscServer({ enabled: true })).get().enabled, true, 'senza lista: come prima')
 })
 
+await check('OSC: piu\' /djg/post insieme accendono tutti i post, un id inventato non passa', async () => {
+  const o = await oscServer()
+  const ids = ['bloom', 'mirror', 'filmgrain', 'scanlines']
+  for (const id of ids) o.msg('/djg/post', id)
+  o.msg('/djg/post', 'inventato')
+  await sleep(80)
+  assert.deepEqual(o.got.map(c => c.value), ids)
+})
+
 // ---- ArtNet / sACN ----
 const { hostIp, nextSeq, ifaceOut, RESOLVE_TTL_MS, RESOLVE_RETRY_MS } = await load('src/main/artnet.ts')
 

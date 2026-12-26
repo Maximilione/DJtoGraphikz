@@ -102,6 +102,12 @@ function effectIdByIndex(n: number): string | null {
   return typeof id === 'string' ? id : null
 }
 
+// A finite set of ids: they are throttle keys too, see onMessage
+function isPostId(id: string): boolean {
+  const defs = getRemoteDefs() as { posts?: { id?: unknown }[] } | null
+  return !!defs?.posts?.some(p => p.id === id)
+}
+
 function paramDefByKey(key: string): { min: number; max: number } | null {
   const st = getLastEngineState() as { paramDefs?: { key?: unknown; min?: unknown; max?: unknown }[] } | null
   const d = st?.paramDefs?.find(p => p.key === key)
@@ -156,7 +162,7 @@ export function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | n
     case '/djg/palette/prev': return on ? { type: 'paletteStep', value: -1 } : null
     case '/djg/cycle': return f === null ? null : { type: 'cycle', value: { enabled: on } }
     case '/djg/effect': return s === null ? null : { type: 'effect', value: s }
-    case '/djg/post': return s === null ? null : { type: 'post', value: s }
+    case '/djg/post': return s === null || !isPostId(s) ? null : { type: 'post', value: s }
   }
 
   let m = addr.match(/^\/djg\/effect\/([1-9]\d*)$/)
@@ -297,7 +303,9 @@ export function setupOscServer(controlWindow: BrowserWindow): void {
         const parsed = parseMessage(b)
         if (!parsed) continue // malformed → drop silently
         const cmd = toCmd(parsed.addr, parsed.args)
-        if (cmd) send(parsed.addr, cmd)
+        // a post is a toggle and its id is in the argument: keyed on the address
+        // alone, the ones in the middle of a cue were overwritten and lost
+        if (cmd) send(cmd.type === 'post' ? `${parsed.addr}/${cmd.value}` : parsed.addr, cmd)
       } catch { /* malformed → drop silently */ }
     }
   }
