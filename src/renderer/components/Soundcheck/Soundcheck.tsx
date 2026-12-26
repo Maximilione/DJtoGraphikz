@@ -3,7 +3,7 @@ import type { Engine } from '@engine/Engine'
 import { useModal } from '../../useModal'
 import { loadDmxConfig } from '../../useDmxOutput'
 import {
-  INPUT_WINDOW_S, judgeDisk, judgeDmx, judgeFps, judgeInput, judgeLights, judgeOutput, judgeRemote, worst, type Row,
+  INPUT_WINDOW_S, judgeDisk, judgeDmx, judgeFps, judgeInput, judgeLights, judgeOutput, judgeRemote, lastSoundcheck, worst, type Row,
 } from '../../soundcheck'
 import { IconCheck, IconClose, IconWarning } from '../Icons/Icons'
 
@@ -89,6 +89,7 @@ export function Soundcheck({ engine, outputRes, onClose }: SoundcheckProps) {
   const dialog = useModal<HTMLDivElement>(onClose)
 
   const done = ORDER.every(id => rows[id])
+  useEffect(() => { if (done) lastSoundcheck.rows = ORDER.map(id => rows[id]) }, [done, rows])
   const overall = done ? worst(ORDER.map(id => rows[id])) : null
   // a glyph besides the colour: red and green alone did not read from a step away, nor for everyone
   const SC_GLYPH: Record<string, [React.ReactNode, string]> = { ok: [<IconCheck size={14} />, 'ok'], warn: [<IconWarning size={14} />, 'attenzione'], err: [<IconClose size={14} />, 'errore'], pending: ['…', 'in corso'] }

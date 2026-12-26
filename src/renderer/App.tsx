@@ -33,6 +33,8 @@ import { RemoteModal } from './components/RemoteModal/RemoteModal'
 import { Soundcheck } from './components/Soundcheck/Soundcheck'
 import { HelpMenu } from './components/Help/HelpMenu'
 import { CheatSheet } from './components/Help/CheatSheet'
+import { FlashNotice } from './components/Help/FlashNotice'
+import { FLASH_NOTICE_KEY, flashNoticeDue } from './components/Help/noticeRule'
 import { QuickGuide } from './components/Help/QuickGuide'
 import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconLogo, IconMonitor, IconMonitorOff, IconChevronDown, IconChevronUp, IconNext, IconPrev, IconWarning } from './components/Icons/Icons'
 import { Engine, BLEND_MODES, type EffectId, type PostId, type EngineState, type TransitionType, type Preset } from '@engine/Engine'
@@ -113,6 +115,7 @@ const KNOWN: Known = {
 // effect would read it twice under StrictMode. Never under the release gate.
 const selfTest = Object.entries(window.api ?? {}).some(([k, v]) => k.startsWith('selfTest') && !!v)
 let resumeRaw = selfTest ? null : takeResume()
+const flashNoticeAtStart = flashNoticeDue(readString(FLASH_NOTICE_KEY), selfTest, resumeRaw !== null)
 /** A console that dies again before this did not come back well: that crash resumes nothing */
 const RESUME_AFTER_MS = 60_000
 
@@ -284,6 +287,8 @@ export function App() {
   const [showHelpMenu, setShowHelpMenu] = useState(false)
   const [showCheatSheet, setShowCheatSheet] = useState(false)
   const [showQuickGuide, setShowQuickGuide] = useState(false)
+  /** the flashing-lights notice: at start it has to be accepted, from the help menu it is only read */
+  const [flashNotice, setFlashNotice] = useState<'start' | 'help' | null>(flashNoticeAtStart ? 'start' : null)
 
   // Preview riducibile: compatta la striscia video, i pannelli prendono spazio
   const [previewCompact, setPreviewCompact] = React.useState(() => readString(PREVIEW_COMPACT_KEY) !== '0')
@@ -1933,7 +1938,8 @@ export function App() {
   return (
     <div className={`app-layout mode-${mode}`}>
       {/* modals get a boundary each, like the panels: a throw in one must not take App (and the engine) down */}
-      {showOnboarding && <PanelBoundary name="Configurazione"><Onboarding onDone={finishOnboarding} /></PanelBoundary>}
+      {flashNotice && <PanelBoundary name="Luci lampeggianti"><FlashNotice first={flashNotice === 'start'} onClose={() => setFlashNotice(null)} /></PanelBoundary>}
+      {showOnboarding && !flashNotice && <PanelBoundary name="Configurazione"><Onboarding onDone={finishOnboarding} /></PanelBoundary>}
       {showRemote && <PanelBoundary name="Remote"><RemoteModal onClose={() => setShowRemote(false)} /></PanelBoundary>}
       {showSoundcheck && (
         <PanelBoundary name="Soundcheck">
@@ -1943,9 +1949,12 @@ export function App() {
       {showHelpMenu && (
         <PanelBoundary name="Aiuto">
           <HelpMenu
+            engine={engine}
+            outputs={outputs}
             onShortcuts={() => { setShowHelpMenu(false); setShowCheatSheet(true) }}
             onGuide={() => { setShowHelpMenu(false); setShowQuickGuide(true) }}
             onOnboarding={() => { setShowHelpMenu(false); setShowOnboarding(true) }}
+            onFlashNotice={() => { setShowHelpMenu(false); setFlashNotice('help') }}
             onClose={() => setShowHelpMenu(false)}
           />
         </PanelBoundary>

@@ -14,6 +14,9 @@ export interface Row {
   detail: string
 }
 
+/** The last finished soundcheck of this session, for the support text */
+export const lastSoundcheck: { rows: Row[] } = { rows: [] }
+
 /** Seconds of audio the soundcheck listens for, and how many must carry signal */
 export const INPUT_WINDOW_S = 6
 export const INPUT_MIN_S = 3
@@ -69,7 +72,7 @@ export function judgeInput(signalS: number, running = true): Row {
       ? `segnale per ${s.toFixed(1)} s su ${INPUT_WINDOW_S}`
       // an input that is off is not a cable problem
       : !running ? 'audio fermo: avvialo prima del controllo (Semplice o Pro)'
-      : 'nessun segnale: controlla sorgente e Gain ingresso nel pannello Ingresso audio',
+      : 'nessun segnale: controlla sorgente e Gain ingresso nel pannello Ingresso audio. Vedi Aiuto, Guida rapida, Collegare la musica',
   }
 }
 

@@ -629,7 +629,11 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .tb-menu > .btn { justify-content: flex-start; }
 /* Aiuto: stesso menu di Strumenti (prima stili inline con token vecchi e hover in JS) */
 .help-scrim { position: fixed; inset: 0; z-index: 900; }
-.help-menu { top: 52px; right: var(--s5); position: fixed; }
+.help-menu { top: 52px; right: var(--s5); position: fixed; max-height: calc(100vh - 60px); overflow-y: auto; }
+.help-group { display: flex; flex-direction: column; gap: var(--s2); }
+.help-group + .help-group { border-top: 1px solid var(--line); padding-top: var(--s2); }
+.help-title, .help-version { padding: var(--s2) var(--s4); font-size: var(--fs-xs); color: var(--text-secondary); }
+.help-title { font-weight: 600; }
 .help-menu .btn { justify-content: flex-start; white-space: nowrap; }
 .help-key { margin-left: auto; font: 600 var(--fs-2xs) var(--font-mono); color: var(--text-secondary); }
 .tb-menu label { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font-size: var(--fs-sm); color: var(--text-secondary); min-height: var(--h-ctl); }

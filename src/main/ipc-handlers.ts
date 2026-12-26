@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, dialog, net, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, net, shell } from 'electron'
 import { readFileSync, mkdirSync, mkdtempSync, existsSync, readdirSync, unlinkSync, lstatSync, realpathSync } from 'fs'
 import { statfs, readFile, writeFile, copyFile, readdir, rename, stat, rm, open, realpath, constants } from 'fs/promises'
 import { basename, join, relative, isAbsolute } from 'path'
@@ -360,6 +360,11 @@ export function setupIpcHandlers(
   // Plugin dichiarativi: solo dati, validati qui (src/shared/plugins.ts); un plugin rotto non butta giu' gli altri
   ipcMain.handle('plugins:list', async () => loadAllPlugins(NODE_PLUGIN_FS, PLUGINS_DIR))
   ipcMain.handle('plugins:open-folder', async () => { await shell.openPath(PLUGINS_DIR) })
+
+  // Help menu: what a support request needs, and the licences shipped as extraResources
+  ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, arch: process.arch }))
+  ipcMain.handle('app:open-licenses', async () =>
+    !await shell.openPath(join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'THIRD_PARTY_LICENSES.txt')))
 
   // Online library (editor.isf.video): light index of the public generators,
   // cached 24h on disk — the full dump is ~40MB, fetched at most once a day.
