@@ -223,6 +223,8 @@ export function App() {
   const primaryOut = outputs[0]
   /** Which output the Mapping panel is aligning; the preview shows its corners. */
   const [mappingOut, setMappingOut] = useState(0)
+  // removing an output leaves the choice past the end of the list
+  const mappingSel = Math.min(mappingOut, outputs.length - 1)
   const outputRes = `${primaryOut.width}x${primaryOut.height}`
   /** The preview shows the whole scene, also when the projector takes a part of it. */
   const sceneSize = compositionSize(primaryOut)
@@ -260,6 +262,9 @@ export function App() {
     if (!readString(ONBOARDED_KEY)) { seedFactoryLooks(); writeString(ONBOARDED_KEY, '1') }
     return false
   })
+  /** the Look Bank slot recalled last, by click, key, pad, phone or OSC (-1: none) */
+  const [lastLook, setLastLook] = useState(-1)
+  const lastLookRef = useRef(lastLook); lastLookRef.current = lastLook
   /** which tab is open under the preview in Simple */
   const [simpleTab, setSimpleTab] = useState<SimpleTab>('look')
   // Simple's "ti sento": the frame listener below stamps a ref whenever there
@@ -1540,13 +1545,14 @@ export function App() {
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
-  // A look and the Auto VJ switch return what puts the Auto VJ back, for a pad (MIDI, gamepad) that holds them.
+  // A look and the Auto VJ switch return what puts the Auto VJ (and the mark on the look's pad) back, for a pad (MIDI, gamepad) that holds them.
   const dispatchCmd = useCallback((raw: { type: string; value?: unknown; source?: string; hold?: string; session?: string }): (() => void) | undefined => {
     if (!engine) return
     // phone, OSC and MIDI can send anything: nothing unvalidated reaches the engine
     const cmd = sanitizeCmd(raw, KNOWN)
     if (!cmd) return
     const v = cmd.value as any
+    const lookWas = lastLookRef.current
 
     // The phone sends a press and a release, so a look or a post-FX held with
     // a thumb behaves like a held key. `hold` names the press; `release`
@@ -1565,6 +1571,7 @@ export function App() {
         const before = engine.createPreset('prima del richiamo')
         const restoreVj = captureVJ()
         momentary.press(key, () => {
+          setLastLook(lookWas)
           engine.applyPreset(before)
           restoreVj?.()
         }, 'scene')
@@ -1639,6 +1646,9 @@ export function App() {
           restoreVj = captureVJ()
           toggleVJ(false)
           engine.applyPreset(slot.preset)
+          setLastLook(v)
+          const backVj = restoreVj
+          restoreVj = () => { backVj?.(); setLastLook(lookWas) }
           break
         }
         case 'seqStart': case 'seqNext': case 'seqPrev': case 'seqStop': seqCommand(cmd.type, v); break
@@ -2129,6 +2139,7 @@ export function App() {
                       title="Sposta la finestra di output su un display"
                     >
                       <option value="" disabled>Output su…</option>
+                      {primaryOut.displayId !== null && !displays.some(d => d.id === primaryOut.displayId) && <option value={primaryOut.displayId}>Schermo non collegato</option>}
                       {displays.map(d => (
                         <option key={d.id} value={d.id}>{d.label}{d.primary ? ' (primario)' : ''}</option>
                       ))}
@@ -2334,7 +2345,7 @@ export function App() {
           {engine && (
             // mounted in every mode, hidden under the other Simple tabs: it keeps the Shift+1-0 listener
             <div className="live-lookbank" hidden={mode === 'simple' && simpleTab !== 'look'}>
-              <PanelBoundary name="Look Bank"><LookBank engine={engine} onManual={onManual} bare={mode !== 'pro'} compactEmpty={mode === 'simple'} /></PanelBoundary>
+              <PanelBoundary name="Look Bank"><LookBank engine={engine} onManual={onManual} last={lastLook} setLast={setLastLook} bare={mode !== 'pro'} compactEmpty={mode === 'simple'} /></PanelBoundary>
             </div>
           )}
           </div>
@@ -2435,7 +2446,7 @@ export function App() {
             <PanelBoundary name="Uscite"><OutputsPanel displays={displays} outputs={outputs} onChange={setOutputs} /></PanelBoundary>
             <PanelBoundary name="Mapping">
               <MappingPanel engine={engine} outputs={outputs} onChange={setOutputs}
-                selected={mappingOut} onSelect={setMappingOut} />
+                selected={mappingSel} onSelect={setMappingOut} />
             </PanelBoundary>
             <PanelBoundary key={panelEpoch} name="DMX"><DmxPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="MIDI"><MidiPanel engine={engine} /></PanelBoundary>

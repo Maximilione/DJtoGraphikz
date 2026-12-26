@@ -2,13 +2,14 @@ import React, { useEffect, useRef } from 'react'
 import type { Engine } from '@engine/Engine'
 import { pushToast } from '../Toasts/Toasts'
 import { Panel } from '../Panel/Panel'
+import type { ChangeOutputs } from '../OutputsPanel/OutputsPanel'
 import { DEFAULT_KEYSTONE, keystoneActive, type OutputCfg } from '../../outputs'
 
 interface MappingPanelProps {
   engine: Engine | null
   /** the corners live with the outputs: one quad per wall */
   outputs: OutputCfg[]
-  onChange: (list: OutputCfg[]) => void
+  onChange: ChangeOutputs
   /** which output is being aligned: previewed in the control window while the panel is open */
   selected: number
   onSelect: (i: number) => void
@@ -46,8 +47,9 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
   const sel = Math.min(selected, outputs.length - 1)
   const corners = outputs[sel]?.keystone ?? DEFAULT_KEYSTONE
 
+  // on the list as it is now: the undo toast calls this seconds after its render
   const apply = (next: number[]) =>
-    onChange(outputs.map((o, i) => (i === sel ? { ...o, keystone: next } : o)))
+    onChange(list => list.map((o, i) => (i === sel ? { ...o, keystone: next } : o)))
 
   // Arrows nudge the focused corner: a pixel of this 255px box is ~11px on
   // a 1920 output, too coarse for a crooked projector. ±0.001 ≈ 2px, Shift ×10.
@@ -166,7 +168,7 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
           onClick={() => {
             const prev = [...corners]
             apply([...DEFAULT_KEYSTONE])
-            pushToast('Mapping azzerato', 'mapping-reset', { label: 'Annulla', fn: () => apply(prev) })
+            pushToast('Mapping azzerato', `mapping-reset-${sel}`, { label: 'Annulla', fn: () => apply(prev) })
           }}
         >
           Azzera mapping

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { audioErrorHelp, listAudioInputs, pickInput } from '../../audioDevices'
 import { GENRE_CONFIGS, type Genre } from '@engine/AutoVJ'
 import { seedFactoryLooks } from '../../factoryLooks'
+import { LOOKS_SEEDED_EVENT } from '../../looks'
 import { useModal } from '../../useModal'
 import { IconCheck, IconPlay } from '../Icons/Icons'
 
@@ -32,7 +33,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
    * seedFactoryLooks() is a no-op when the bank already holds anything.
    */
   const finish = useCallback((result: OnboardingResult | null) => {
-    seedFactoryLooks()
+    if (seedFactoryLooks()) window.dispatchEvent(new Event(LOOKS_SEEDED_EVENT))
     onDone(result)
   }, [onDone])
 

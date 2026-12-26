@@ -242,6 +242,7 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       getLook: i => i === 9 ? null : ({ preset: 'richiamato' }), useCallback: f => f,
       EXT_STABLE: new Set(), cmdToastLabel: () => '', ...extra,
       setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
+      lastLookRef: { get current() { return s.last } }, setLastLook: i => { s.last = i },
     }
     // `with` over a proxy: every other App identifier resolves to a no-op
     const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : k in t ? t[k] : noop })
@@ -274,14 +275,16 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
     r.dispatch({ type: 'release', value: 'int', heldMs: 900 })
     assert.equal(r.s.intensity, 0.9)
   })
-  check('look da un pad: dispatchCmd restituisce il ritorno dell\'Auto VJ, solo se era acceso', () => {
+  check('look da un pad: dispatchCmd restituisce il ritorno di cornice e Auto VJ, che riparte solo se era acceso', () => {
     const r = rig()
+    r.s.last = 4
     const back = r.dispatch({ type: 'look', value: 1 })
-    assert.deepEqual([r.s.vj, r.s.held, typeof back], [false, false, 'function'])
+    assert.deepEqual([r.s.vj, r.s.held, r.s.last], [false, false, 1])
     back()
-    assert.deepEqual([r.s.vj, r.s.held], [true, true])
+    assert.deepEqual([r.s.vj, r.s.held, r.s.last], [true, true, 4])
     r.s.vj = false
-    assert.equal(r.dispatch({ type: 'look', value: 1 }), undefined)
+    r.dispatch({ type: 'look', value: 1 })()
+    assert.deepEqual([r.s.vj, r.s.last], [false, 4])
     assert.equal(r.dispatch({ type: 'post', value: 'bloom' }), undefined)
   })
   check('shader dal telefono o dalla griglia: uno rifiutato lascia acceso l\'Auto VJ, uno buono lo spegne', () => {

@@ -42,7 +42,7 @@ interface OutputsPanelProps {
   displays: { id: number; label: string; primary: boolean }[]
   /** so the toolbar and this panel never show two different truths */
   outputs: OutputCfg[]
-  onChange: (list: OutputCfg[], removed?: number) => void
+  onChange: ChangeOutputs
 }
 
 const PRESETS: [string, number, number][] = [
@@ -64,6 +64,9 @@ const CROPS: [string, [number, number, number, number]][] = [
 
 const sameCrop = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 0.005)
 
+// makes every undo toast its own: the same key within 1.5 s would replace the first
+let removals = 0
+
 /** Multi-output: one window per wall, each with its own crop, screen and trim. */
 export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps) {
   const [open, setOpen] = useState(0)
@@ -80,8 +83,18 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
   const remove = (i: number) => {
     // Output 1 is the projector every other feature means — it cannot go.
     if (i === 0) return
+    const removed = outputs[i]
     onChange(outputs.filter((_, k) => k !== i), i)
     setOpen(0)
+    pushToast(`Uscita ${i + 1} rimossa`, `out-del-${++removals}`, {
+      label: 'Annulla',
+      // same place as before: the position is the number of the output
+      fn: () => onChange(list => {
+        if (list.length < 8) return [...list.slice(0, i), removed, ...list.slice(i)]
+        pushToast('Ci sono già 8 uscite: non ripristinata', 'out-back', undefined, 'err')
+        return list
+      }),
+    })
   }
 
   const heavy = totalPixels(outputs) > PIXEL_BUDGET
@@ -128,6 +141,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
                     set(open, { displayId: isNaN(id) ? null : id })
                   }}>
                   <option value="">Automatico</option>
+                  {o.displayId !== null && !displays.some(d => d.id === o.displayId) && <option value={o.displayId}>Schermo non collegato</option>}
                   {displays.map(d => (
                     <option key={d.id} value={d.id}>{d.label}{d.primary ? ' (primario)' : ''}</option>
                   ))}
@@ -208,6 +222,9 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
   )
 }
 
+/** A new list, or how to make it from the current one: for what runs later than its render, like an undo toast. `removed`: position of the output just taken off. */
+export type ChangeOutputs = (next: OutputCfg[] | ((cur: OutputCfg[]) => OutputCfg[]), removed?: number) => void
+
 /**
  * Reads the saved list once, and keeps main in step with every change.
  *
@@ -217,13 +234,13 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
  * one event per pixel: each used to be a setItem plus an IPC round trip that
  * resized the output windows. The last value always lands.
  */
-export function useOutputs(): [OutputCfg[], (list: OutputCfg[], removed?: number) => void] {
+export function useOutputs(): [OutputCfg[], ChangeOutputs] {
   const [outputs, setOutputs] = useState<OutputCfg[]>(loadOutputs)
   const latest = useRef<OutputCfg[] | null>(null)
   const removedAt = useRef<number | undefined>(undefined)
   const timer = useRef(0)
   const lastSave = useRef(0)
-  const countRef = useRef(outputs.length)
+  const current = useRef(outputs)
 
   const flush = () => {
     timer.current = 0
@@ -245,14 +262,14 @@ export function useOutputs(): [OutputCfg[], (list: OutputCfg[], removed?: number
 
   // stable identity: it reaches the Outputs panel and the mapping tools as a
   // prop, and a new function per App render re-rendered them all
-  const change = useCallback((list: OutputCfg[], removed?: number) => {
+  const change = useCallback<ChangeOutputs>((next, removed) => {
     // main closes that very window: it must know the list the position refers
     // to, and hear of the removal before any later change
     if (removed !== undefined) { clearTimeout(timer.current); flush(); removedAt.current = removed }
-    const clean = sanitizeOutputs(list)
+    const clean = sanitizeOutputs(typeof next === 'function' ? next(current.current) : next)
     setOutputs(clean)
-    if (clean.length > 1 && clean.length !== countRef.current) pushToast(`${clean.length} uscite attive`, 'outputs-count')
-    countRef.current = clean.length
+    if (clean.length > 1 && clean.length !== current.current.length) pushToast(`${clean.length} uscite attive`, 'outputs-count')
+    current.current = clean
     latest.current = clean
     const wait = removed !== undefined ? 0 : 33 - (performance.now() - lastSave.current)
     if (wait <= 0) { clearTimeout(timer.current); flush() }
