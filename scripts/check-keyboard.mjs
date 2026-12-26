@@ -79,10 +79,13 @@ const until = async (what, expression) => {
 }
 
 const CODES = { Tab: 9, Enter: 13, ' ': 32, Escape: 27, ArrowUp: 38, ArrowDown: 40 }
-const key = async (k, shift = false) => {
+/** repeats: how many times the key fires again before it is let go, as when it is held down */
+const key = async (k, shift = false, repeats = 0) => {
   const o = { key: k, code: k === ' ' ? 'Space' : k, windowsVirtualKeyCode: CODES[k], modifiers: shift ? 8 : 0 }
   const text = { Enter: '\r', ' ': ' ' }[k]
   await cdp('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...o, text })
+  if (repeats) await sleep(300)
+  for (let i = 0; i < repeats; i++) { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...o, text, autoRepeat: true }); await sleep(35) }
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...o })
   await sleep(30)
 }
@@ -218,6 +221,44 @@ try {
   await reach('editor, di nuovo', 'textarea.code-edit', /./, true)
   await key('Tab', true); await stop()
   ok('editor: Shift+Tab torna indietro', await at(`el.matches('button') && !!(document.querySelector('.code-edit').compareDocumentPosition(el) & 2)`))
+
+  // Enter held a little too long on the Look Bank, with all sixteen pads taken
+  const bank = () => js(`JSON.parse(localStorage.getItem('djtographikz-looks')).map(l => l?.name ?? '')`)
+  const reload = async (n, edit) => {
+    await js(`{ const l = JSON.parse(localStorage.getItem('djtographikz-looks')); (${edit})(l); localStorage.setItem('djtographikz-looks', JSON.stringify(l)); window.__old = 1 }`)
+    await cdp('Page.navigate', { url: `${url}?${n}` })
+    await until('console', `!window.__old && !!document.querySelector('.look-hit')`)
+    await sleep(800)
+  }
+  await reload(3, `l => { const one = l.find(Boolean); for (let i = 0; i < 16; i++) l[i] = { ...one, name: 'L' + (i + 1) } }`)
+  await reach('Look Bank pieno, Elimina', '.look-del')
+  await key('Enter', false, 5); await sleep(200)
+  ok('Invio tenuto su Elimina: il look va via e niente prende il suo posto', (await bank())[0] === '' && (await bank()).filter(Boolean).length === 15)
+  ok('Invio tenuto su Elimina: il fuoco è sul pad vuoto', await at(`el.matches('button.look-slot.empty')`))
+  // the toast lives five seconds, less than the Tabs to get there
+  await js(`document.querySelector('.toast button').focus()`)
+  await key('Enter'); await sleep(200)
+  ok('Annulla: il look torna e il fuoco è su di lui', (await bank())[0] === 'L1' && await at(`el.matches('.look-hit') && el.title.startsWith('L1 ')`))
+
+  const vjOn = `[...document.querySelectorAll('.row-item')].find(b => /Auto VJ/.test(b.textContent)).ariaPressed === 'true'`
+  await reload(4, 'l => { l[0] = null }')
+  await js(`${vjOn} || [...document.querySelectorAll('.row-item')].find(b => /Auto VJ/.test(b.textContent)).click()`)
+  await until('Auto VJ acceso', vjOn)
+  await reach('Auto VJ acceso, pad vuoto', 'button.look-slot.empty')
+  await key('Enter', false, 9); await sleep(300)
+  ok('Invio tenuto sul pad vuoto: salva e il fuoco è sul look', !!(await bank())[0] && await at(`el.matches('.look-hit')`))
+  ok('Invio tenuto sul pad vuoto: l\'Auto VJ resta acceso', await js(vjOn))
+  await key('Enter'); await sleep(100)
+  ok('un Invio nuovo richiama il look e spegne l\'Auto VJ', !await js(vjOn))
+
+  // Simple draws one empty pad only: the one left by a later look is hidden
+  await reload(5, 'l => { l[0] = null }')
+  await js(`document.querySelector('.mode-switch button').click()`)
+  await until('Simple', `!!document.querySelector('.mode-simple .simple-tabs')`)
+  await js(`[...document.querySelectorAll('.simple-tabs button')].find(b => /Look/.test(b.textContent)).click()`)
+  await reach('Simple, Elimina di un look più avanti', '.look-slot:nth-of-type(n+4) .look-del')
+  await key('Enter'); await sleep(200)
+  ok('Simple: il fuoco va sul pad vuoto che si vede', (await bank()).filter(Boolean).length === 14 && await at(`el.matches('button.look-slot.empty') && el.offsetParent !== null`))
 } catch (e) { log.push([e.message, false]) }
 clearTimeout(timeout)
 for (const h of nameless) log.push([`senza nome accessibile: ${h}`, false])
