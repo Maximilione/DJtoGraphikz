@@ -117,12 +117,10 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [selectedDevice, setSelectedDevice] = useState<string>(saved.deviceId ?? '')
-  // What is saved: the input the operator chose. The menu may show a fallback
+  // The input the operator chose, the one useAudioRestore saves. The menu may show a fallback
   // (dropped card, saved id not plugged in); saving that moved the next launch onto it.
   const [preferred, setPreferred] = useState<string>(saved.deviceId ?? '')
   const [audioActive, setAudioActive] = useState(false)
-  /** mirrors the analyser's "stopped by the operator": what `running` is saved from */
-  const [userStopped, setUserStopped] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [bpmMode, setBpmMode] = useState<BpmMode>(saved.bpmMode ?? 'auto')
 
@@ -204,40 +202,16 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
     engine.audioAnalyzer.setManualBpm(manualBpm)
   }
 
-  // Last session's settings and input are restored by App (useAudioRestore),
+  // Last session's settings and input are restored and saved by App (useAudioRestore),
   // in every layout: this panel only shows what the analyser is doing.
   /** the input the analyser was last seen running on; the dropdown follows a real start, not a poll */
   const runningDeviceRef = useRef<string | undefined>(undefined)
-
-  // Persist settings, settled 250 ms: "writes are rare" was not true of the
-  // sensitivity and gain sliders, which emit one synchronous setItem per pixel
-  // of a drag
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      try {
-        writeJson(AUDIO_STORE_KEY, ({
-          deviceId: preferred,
-          bpmMode,
-          manualBpm,
-          sensitivity,
-          inputGain,
-          // "not stopped by the operator", not "running right now": a card that
-          // dropped (reconnecting, or given up on) saved false here, and the next
-          // launch came up with the audio off. `audioActive` only times the write.
-          running: engine ? !engine.audioAnalyzer.isUserStopped() : audioActive,
-        }))
-      } catch { /* private mode / quota — non-fatal */ }
-    }, 250)
-    return () => clearTimeout(t)
-  }, [engine, preferred, bpmMode, manualBpm, sensitivity, inputGain, audioActive, userStopped])
 
   // Audio and BPM mode can change from outside this panel (onboarding, Space
   // hotkey) — keep local state in sync
   useVisibleInterval(() => {
       if (!engine) return
       const running = engine.audioAnalyzer.isRunning
-      // a Stop from outside this panel (the phone, a hotkey) during a recovery changes nothing else the persist effect watches
-      setUserStopped(engine.audioAnalyzer.isUserStopped())
       if (running !== audioActive) {
         setAudioActive(running)
         if (running) startDraw()
@@ -594,6 +568,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
               const id = e.target.value
               const was = { selected: selectedDevice, preferred }
               setSelectedDevice(id); setPreferred(id)
+              // audio off: nothing starts, so useAudioRestore would never see this choice
+              if (!audioActive) writeJson(AUDIO_STORE_KEY, { ...loadAudioSettings(), deviceId: id })
               // with the audio on, the menu said B while the analysis stayed on A
               if (audioActive) engine?.audioAnalyzer.start(id).catch(err => {
                 setError(audioErrorHelp(err, 'Errore audio'))
