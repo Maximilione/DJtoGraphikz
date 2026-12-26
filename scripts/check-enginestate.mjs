@@ -242,7 +242,30 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       for (let s = 30; s <= 100; s++) { eng.perfScale = s / 100; eng.setRenderSize(w, h); widths.add(eng.simSize(1, 360, 0)[0]); widths.add(-eng.simSize(1, 320, 0)[0]) }
       ok(widths.size === 2, w + 'x' + h + ': la griglia delle simulazioni cambia con la scala, larghezze ' + [...widths])
     }
-    eng.perfScale = 1; eng.setRenderSize(ow, oh)
+    eng.perfScale = 1
+    // --- the ceiling is on the pixels: a wide wall keeps its size, a tall one does not cost three times as much
+    out.perfScale = 1; out.perfCooldown = 1e9
+    for (const [e, w, h, want] of [[out, 5760, 1080, '5760x1080'], [out, 3840, 2160, '3840x2160'], [out, 7680, 4320, '3840x2160'],
+      [eng, 1920, 1080, '1920x1080'], [eng, 3840, 2160, '1920x1080'], [eng, 2160, 3840, '1080x1920']] as const) {
+      e.setRenderSize(w, h)
+      const got = e.rtA.width + 'x' + e.rtA.height
+      ok(got === want, (e === out ? 'uscita ' : 'anteprima ') + w + 'x' + h + ': buffer ' + got + ', attesi ' + want)
+    }
+    // --- a LED ribbon must not ask for a grid wider than the GPU can make
+    eng.setRenderSize(7680, 64)
+    ok(eng.simSize(1, 360, 0)[0] <= eng.renderer.capabilities.maxTextureSize, 'nastro 7680x64: griglia larga ' + eng.simSize(1, 360, 0)[0])
+    // --- a cropped output draws the whole scene, and a trim tick with the same crop empties nothing
+    out.setRenderSize(1920, 1080)
+    out.setSlice({ src: [0.5, 0, 0.5, 1] })
+    ok(out.rtA.width === 3840 && out.rtA.height === 1080, 'mezza uscita 1080p: scena ' + out.rtA.width + 'x' + out.rtA.height)
+    ok(out.simSize(1, 360, 0)[0] === 1280, 'mezza uscita: griglia larga ' + out.simSize(1, 360, 0)[0])
+    let sized = 0; const size0 = out.setRenderSize
+    out.setRenderSize = function (w: number, h: number) { sized++; return size0.call(this, w, h) }
+    out.setSlice({ src: [0, 0, 0.5, 1], gamma: 1.2 })
+    ok(sized === 0, 'stesso taglio di scena: i buffer vengono rifatti lo stesso')
+    delete out.setRenderSize
+    out.setSlice({ src: [0, 0, 1, 1], gamma: 1 })
+    eng.setRenderSize(ow, oh)
     eng.perfCooldown = 0
 
     // --- fader hard on B: deck A is not drawn, unless its simulation has a memory to keep alive

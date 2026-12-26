@@ -20,7 +20,7 @@ const out = await build({
 })
 const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
-  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
+  totalPixels, compositionSize, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
   lostVerdict, LOST_KILL_MAX, adoptsPlugged,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
@@ -119,6 +119,10 @@ check('il conto dei pixel e\' quello che decide se la GPU regge', () => {
   assert.ok(totalPixels([hd, hd]) < PIXEL_BUDGET, 'due 1080p devono passare')
   assert.ok(totalPixels([hd, { ...hd, width: 3840, height: 2160 }]) > PIXEL_BUDGET,
     '1080p + 4K deve far scattare l\'avviso')
+  // un'uscita ritagliata disegna la scena intera: due meta' sono due scene 3840x1080
+  assert.deepEqual(compositionSize({ ...hd, src: [0.5, 0, 0.5, 1] }), { width: 3840, height: 1080 })
+  assert.deepEqual(compositionSize({ ...hd, src: [1 / 3, 0, 1 / 3, 1] }), { width: 5760, height: 1080 })
+  assert.equal(totalPixels([{ ...hd, src: [0, 0, 0.5, 1] }]), 3840 * 1080)
 })
 
 // Laptop (interno, all'origine) + due proiettori: la disposizione di una sala

@@ -44,11 +44,17 @@ export function keystoneActive(k: number[]): boolean {
   return k.some((v, i) => Math.abs(v - DEFAULT_KEYSTONE[i]) > 0.0005)
 }
 
+/** Size of the whole scene for a wall that shows `src` of it at width × height. */
+export function compositionSize(o: OutputCfg): { width: number; height: number } {
+  return { width: Math.round(o.width / o.src[2]), height: Math.round(o.height / o.src[3]) }
+}
+
 /** Rough pixel budget: every output is a full second render on the same GPU. */
 export const PIXEL_BUDGET = 1920 * 1080 * 2.2
 
+/** An output draws the whole scene, also when it shows a part of it. */
 export function totalPixels(list: OutputCfg[]): number {
-  return list.reduce((n, o) => n + o.width * o.height, 0)
+  return list.reduce((n, o) => { const c = compositionSize(o); return n + c.width * c.height }, 0)
 }
 
 const num = (v: unknown, lo: number, hi: number, fallback: number) =>

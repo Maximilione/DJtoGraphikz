@@ -909,6 +909,10 @@ export class Engine {
   // Output resolution drives shader math even when the preview renders smaller
   private outputWidth = 1920
   private outputHeight = 1080
+  // Share of the composition this window shows (setSlice). The composition is
+  // drawn at its own size, output / share, or the crop comes out stretched.
+  private sliceW = 1
+  private sliceH = 1
 
   private colors: THREE.Color[] = [
     new THREE.Color(DEFAULT_COLORS[0]),
@@ -1301,12 +1305,15 @@ export class Engine {
     this.outputWidth = w
     this.outputHeight = h
 
-    // Preview renders at most 1080p worth of pixels — same look, less GPU.
+    // Preview renders at most 1080p worth of pixels, an output 4K — same look,
+    // less GPU. Pixels, not width: a wide wall fits where a tall one does not.
     // perfScale kicks in when the GPU can't hold the frame rate.
-    const cap = this.remote ? 3840 : 1920
-    const scale = Math.min(1, cap / w) * this.perfScale
-    const bw = Math.max(2, Math.round(w * scale))
-    const bh = Math.max(2, Math.round(h * scale))
+    const cw = w / this.sliceW, ch = h / this.sliceH
+    const cap = this.remote ? 3840 * 2160 : 1920 * 1080
+    const side = this.renderer.capabilities.maxTextureSize
+    const scale = Math.min(1, Math.sqrt(cap / (cw * ch)), side / cw, side / ch) * this.perfScale
+    const bw = Math.max(2, Math.round(cw * scale))
+    const bh = Math.max(2, Math.round(ch * scale))
     this.resolution.set(bw, bh)
     // resized targets come back empty: the posts that read past frames must
     // refill from the current one (rgb-delay showed plain red). The feedback
@@ -1531,10 +1538,12 @@ export class Engine {
     if (rows > 0 && cols > 0) return [Math.max(2, cols), Math.max(2, rows)]
     if (rows > 0 && cols < 0) return [Math.max(2, this.resolution.x), Math.max(2, rows)]
     if (rows > 0) {
-      // the output's aspect, not resolution's: that one is rounded at every render
+      // the composition's aspect, not resolution's: that one is rounded at every render
       // scale, and one texel of difference restarts the simulation
-      const aspect = this.outputWidth / Math.max(1, this.outputHeight)
-      return [Math.max(2, Math.round(rows * aspect)), Math.max(2, Math.round(rows))]
+      const aspect = this.outputWidth / this.sliceW / Math.max(1, this.outputHeight / this.sliceH)
+      // a LED ribbon is 100:1 and more: past the GPU's limit the texture is not created
+      const width = Math.min(this.renderer.capabilities.maxTextureSize, Math.round(rows * aspect))
+      return [Math.max(2, width), Math.max(2, Math.round(rows))]
     }
     return [Math.max(2, Math.round(this.resolution.x * scale)),
             Math.max(2, Math.round(this.resolution.y * scale))]
@@ -2052,6 +2061,12 @@ export class Engine {
       if (w > 0.001 && h > 0.001) {
         u.uSrcOff.value.set(x, y)
         u.uSrcScale.value.set(w, h)
+        // only when the share changes: main sends the slice on every keystone or
+        // trim tick, and a resize empties the targets
+        if (w !== this.sliceW || h !== this.sliceH) {
+          this.sliceW = w; this.sliceH = h
+          this.setRenderSize(this.outputWidth, this.outputHeight)
+        }
       }
     }
     if (typeof s.gamma === 'number') u.uGamma.value = Math.max(0.2, Math.min(4, s.gamma))
