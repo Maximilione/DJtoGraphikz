@@ -175,6 +175,11 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       const a = (plain as any)[w], b = (inv as any)[w]
       ok(a && b && Math.abs(b.mean - (255 - a.mean)) < 40, w + ': invert non ribalta (prima ' + f1(a?.mean) + ', dopo ' + f1(b?.mean) + ')')
     }
+    // half wet it solarizes: a linear mix with the negative is flat grey there
+    eng.setPostAmount('invert', 0.5); await sleep(300)
+    const halfInv = await both()
+    for (const w of ['C', 'R']) ok((halfInv as any)[w]?.std > 4, w + ': invert a meta\\' e\\' un grigio piatto (std ' + f1((halfInv as any)[w]?.std) + ')')
+    eng.setPostAmount('invert', 1)
     eng.setActivePosts([]); await sleep(300)
 
     // 5. grade: saturation 0 leaves greys only
