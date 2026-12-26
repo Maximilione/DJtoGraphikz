@@ -61,6 +61,13 @@ export function MidiPanel({ engine }: MidiPanelProps) {
             : midi.deviceNames.join(' · ')}
           {midi.lastMessage && <span className="midi-last"> · {midi.lastMessage}</span>}
         </div>
+        <label className="check-row">
+          <input type="checkbox" checked={midi.ledsOn} aria-describedby="midi-led-hint" onChange={e => midi.setLeds(e.target.checked)} />
+          <span className="label">Accendi i LED del controller</span>
+        </label>
+        <div className="u-hint" id="midi-led-hint">
+          Per i pad collegati a BLACKOUT, FREEZE, Auto VJ, Tieni scena, Beat-roll e Look. Se il controller si comporta in modo strano, spegnilo.
+        </div>
         {learning && (
           <div className="midi-learning">
             Muovi un controllo per «{MIDI_TARGETS.find(t => t.id === learning)?.label}»…{' '}

@@ -1931,8 +1931,11 @@ export function App() {
   useEffect(() => {
     if (!engine) return
     const d = (c: { type: string; value?: unknown }) => dispatchRef.current(c)
-    void midi.start(engine, d)
+    void midi.start(engine, d, () => ({ autovj: vjRef.current.isEnabled(), vjhold: vjRef.current.isHeld() }))
     gamepad.start(engine, d)
+    const stop = () => midi.stop()
+    window.addEventListener('pagehide', stop)
+    return () => { window.removeEventListener('pagehide', stop); stop() }
   }, [engine])
 
   // Phone remote / OSC → engine (commands arrive from the main process)
