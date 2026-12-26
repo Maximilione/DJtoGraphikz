@@ -173,6 +173,15 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(!eng.isUsingCustomShader() && !last.customShader && eng.transitionProgress >= 0, 'ritorno all\\'effetto sotto lo shader: taglio secco, progress ' + eng.transitionProgress)
     eng.setTransitionBeatSync(false); eng.setTransitionDuration(0); eng.setEffect('rings'); eng.setEffect('tunnel')
 
+    // --- the outgoing effect keeps its own Reazione
+    eng.setParamValue('reactivity', 0)
+    await sleep(100)
+    eng.setTransitionDuration(3); eng.setEffect('plasma'); eng.setParamValue('reactivity', 2)
+    await sleep(200)
+    ok(eng.transitionOldMaterial?.uniforms.uBass.value === 0 && eng.mainMaterial.uniforms.uBass.value > 0.5, 'Reazione dell\\'uscente: uBass ' + eng.transitionOldMaterial?.uniforms.uBass.value + ', entrante ' + eng.mainMaterial.uniforms.uBass.value)
+    eng.setParamValue('reactivity', 1)
+    eng.setTransitionDuration(0); eng.setEffect('tunnel'); eng.setParamValue('reactivity', 1)
+
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)
     eng.setEffect('rings')

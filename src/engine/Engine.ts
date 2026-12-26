@@ -947,6 +947,7 @@ export class Engine {
    */
   private transitionLive: { type: TransitionType; duration: number } = { type: 'crossfade', duration: 0 }
   private transitionOldMaterial: THREE.ShaderMaterial | null = null
+  private transitionOldScale = 1   // the outgoing effect's own reactivity (see audioScale)
   private rtTransition: THREE.WebGLRenderTarget
   private transitionMaterial: THREE.ShaderMaterial
   private transitionBeatSync = false
@@ -1883,6 +1884,7 @@ export class Engine {
       this.disposeEffectMaterial(this.transitionOldMaterial)
       this.transitionOldMaterial = this.mainMaterial
       this.transitionFrom = this.currentEffect
+      this.transitionOldScale = this.audioScale   // still the last frame's, so the outgoing effect's
     }
     this.mainMaterial = next
     this.quad.material = this.mainMaterial
@@ -4010,8 +4012,11 @@ export class Engine {
       // Effect transition blending
       if (this.advanceTransition(dt)) {
         // Render old effect → rtTransition
+        const scale = this.audioScale
+        this.audioScale = this.transitionOldScale
         this.applyEffectUniforms(this.transitionOldMaterial!, time)
         this.renderEffect(this.transitionOldMaterial!, this.rtTransition)
+        this.audioScale = scale
 
         // Blend old + new → the free target
         const tu = this.transitionMaterial.uniforms
