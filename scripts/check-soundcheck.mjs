@@ -85,6 +85,16 @@ check('dmx: inviato = verde, fallito = rosso se acceso, giallo se spento', () =>
   assert.match(sc.judgeDmx(true, '', { ok: false, error: 'ENETUNREACH' }).detail, /ENETUNREACH/)
 })
 
+check('pixel map: la sua destinazione, mai \"DMX spento\" se e\' accesa', () => {
+  const off = sc.judgeDmx(false, '', { ok: true }), on = sc.judgeDmx(true, '', { ok: true })
+  assert.equal(sc.judgeLights(off, null, null, false), off)
+  const only = sc.judgeLights(off, { host: '10.0.0.9', protocol: 'artnet' }, { ok: true }, false)
+  assert.equal(only.status, 'ok'); assert.match(only.detail, /10\.0\.0\.9/); assert.doesNotMatch(only.detail, /spento/)
+  const down = sc.judgeLights(on, { host: '', protocol: 'sacn' }, { ok: false, error: 'interfaccia en7 non collegata' }, true)
+  assert.equal(down.status, 'err'); assert.match(down.detail, /PAR.*en7/); assert.doesNotMatch(down.detail, /sACN/)
+  assert.match(sc.judgeLights(on, { host: '', protocol: 'sacn' }, { ok: true }, true).detail, /solo come rete/)
+})
+
 check('telefono e disco', () => {
   assert.equal(sc.judgeRemote({ url: 'http://10.0.0.2:8080', code: '1234' }).status, 'ok')
   assert.equal(sc.judgeRemote({ url: 'http://127.0.0.1:8080', code: '1234' }).status, 'warn')   // no network: the QR leads nowhere

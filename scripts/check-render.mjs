@@ -326,6 +326,29 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     ok(out.transitionProgress === -1 && out.getCurrentEffect() === 'plasma', 'output: transizione mai finita, progress ' + out.transitionProgress)
     eng.setTransitionType('crossfade'); eng.setTransitionDuration(0)
 
+    {
+    // 9b. pixel map: each LED is the mean of its patch (a line off its centre counts), and the
+    // projector's keystone stays off the panel
+    eng.setCrossfade(0); eng.setImpact({ on: false })   // the kick bends the frame: the line must stay where it is
+    const led = (cols: number, rows: number) => new Promise<number[]>(res => {
+      eng.setPixelMap(null); eng.setPixelMap({ cols, rows, fps: 30 })
+      let k = 0
+      eng.onPixelFrame = (p: Uint8Array) => { if (++k > 2) { eng.onPixelFrame = null; res([...p].filter((_v, i) => i % 4 === 0)) } }
+    })
+    ok(eng.setCustomShader('uniform vec2 uResolution; void main() { float y = gl_FragCoord.y / uResolution.y; gl_FragColor = vec4(vec3(y > 0.1 && y < 0.2 ? 1.0 : 0.0), 1.0); }', []), 'shader a riga rifiutato')
+    await sleep(300)
+    const strip = await led(150, 1)
+    ok(strip.every(v => Math.abs(v - 25.5) < 3), 'striscia 150x1: una riga alta il 10% deve dare 25, letto ' + strip[0] + '..' + Math.max(...strip))
+    const wall = await led(8, 10)
+    ok(wall.every((v, i) => Math.abs(v - (i >> 3 === 1 ? 255 : 0)) < 12), 'pannello 8x10: riga fuori posto ' + wall)
+    ok(eng.setCustomShader('void main() { gl_FragColor = vec4(1.0); }', []), 'shader bianco rifiutato')
+    eng.setKeystone([0.2, 0.1, 0.8, 0.1, 1, 1, 0, 1]); await sleep(300)
+    const straight = await led(32, 8)
+    ok(Math.min(...straight) > 250, 'il keystone del proiettore arriva al pannello LED: minimo ' + Math.min(...straight))
+    ok((await sides(eng)) < 200, 'il keystone non e\\' piu\\' sul canvas dopo il campione')
+    eng.setKeystone([0, 0, 1, 0, 1, 1, 0, 1]); eng.setPixelMap(null); eng.setImpact({ on: true })
+    }
+
     // 11. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
     eng.setEffect('rings', { immediate: true })

@@ -23,6 +23,9 @@ const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
 import { captureThumb, getThumb } from ${JSON.stringify(join(REPO, 'src/renderer/fxThumbs'))}
+import { MappingPanel } from ${JSON.stringify(join(REPO, 'src/renderer/components/MappingPanel/MappingPanel'))}
+import { createElement } from ${JSON.stringify(join(REPO, 'node_modules/react'))}
+import { createRoot } from ${JSON.stringify(join(REPO, 'node_modules/react-dom/client'))}
 
 const mk = () => {
   const canvas = document.createElement('canvas')
@@ -510,6 +513,10 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setFreeze(true)
     await sleep(200)
     const gl = eng.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context')
+    let leds = 0
+    eng.setPixelMap({ cols: 8, rows: 2, fps: 60 }); eng.onPixelFrame = () => { leds++ }
+    for (let i = 0; i < 30 && leds < 3; i++) await sleep(100)   // a loaded machine takes longer than one window
+    ok(leds > 2, 'pixel map: nessun frame')
     ext.loseContext()
     await sleep(300)
     ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
@@ -523,6 +530,37 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.isFrozen() === false && last.frozen === false, 'freeze tenuto dopo il ripristino')
     ok(!chain || chain.frames < 999, 'simulazione non ripartita dopo il ripristino')
     ok(await frames() > 3, 'frame fermi dopo il ripristino')
+    leds = 0
+    for (let i = 0; i < 30 && leds < 3; i++) await sleep(100)
+    ok(leds > 2, 'pixel map ferma dopo il ripristino del contesto')
+
+    // --- pixel map pace: 60 Hz with 0.3 ms of jitter, ten seconds a rate
+    { const real = eng.renderer.readRenderTargetPixelsAsync, clock = performance.now, paces: string[] = []
+      let sampled = 0, t = 1e6
+      await sleep(50); eng.pixelBusy = false
+      eng.renderer.readRenderTargetPixelsAsync = () => { sampled++; return new Promise(() => {}) }
+      performance.now = () => t
+      for (const fps of [25, 30, 50, 60]) {
+        eng.setPixelMap({ cols: 8, rows: 2, fps }); sampled = 0
+        for (let i = 0; i < 600; i++) { t = 1e6 * fps + i * 1000 / 60 + ((i * 7919) % 13 / 6 - 1) * 0.3; eng.pixelBusy = false; eng.samplePixelMap() }
+        paces.push((sampled / 10).toFixed(1))
+        ok(Math.abs(sampled / 10 - fps) < 1, 'pixel map a ' + fps + ' fps: ' + sampled / 10)
+      }
+      performance.now = clock; eng.renderer.readRenderTargetPixelsAsync = real; eng.pixelBusy = false
+      eng.onPixelFrame = null; eng.setPixelMap(null) }
+
+    // --- keystone on the control canvas (what reel, recording and screenshot copy): only while Mapping is open
+    { const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
+      const outputs: any = [{ keystone: [0.1, 0.1, 0.9, 0.1, 1, 1, 0, 1] }]
+      root.render(createElement(MappingPanel, { engine: eng, outputs, onChange() {}, selected: 0, onSelect() {} }))
+      await sleep(100)
+      const head = host.querySelector('.panel-header') as HTMLElement
+      ok(!eng.isKeystoneActive(), 'keystone sul canvas con Mapping chiuso')
+      head.click(); await sleep(100)
+      ok(eng.isKeystoneActive(), 'Mapping aperto: anteprima senza keystone')
+      head.click(); await sleep(100)
+      ok(!eng.isKeystoneActive(), 'keystone rimasto dopo aver chiuso Mapping')
+      root.unmount(); host.remove() }
 
     // --- the GPU process itself dies: pictures drawn once must come back too. WEBGL_lose_context
     // leaves the 2D canvases alone, this does not

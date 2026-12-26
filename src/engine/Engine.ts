@@ -229,6 +229,20 @@ varying vec2 vUv;
 void main() { gl_FragColor = texture2D(tDiffuse, (vUv - 0.5) * uScale + 0.5); }
 `
 
+/** Pixel map: the mean of the source along one axis, over the span one LED covers. */
+const PIXEL_AVG_FRAG = `
+precision highp float;
+uniform sampler2D tDiffuse;
+uniform vec2 uSpan;
+uniform int uTaps;
+varying vec2 vUv;
+void main() {
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < uTaps; i++) s += texture2D(tDiffuse, vUv + uSpan * ((float(i) + 0.5) / float(uTaps) - 0.5)).rgb;
+  gl_FragColor = vec4(s / float(uTaps), 1.0);
+}
+`
+
 /**
  * The master camera: zoom, rotation, pan, mirrored tiling and a push-in on the
  * kick, applied to the whole scene before anything else samples it.
@@ -871,6 +885,7 @@ export class Engine {
 
   // Master stage (always on)
   private masterMaterial!: THREE.ShaderMaterial
+  private pixelAvgMaterial!: THREE.ShaderMaterial
   private brightness = 1
   private blackout = false
   private frozen = false
@@ -1161,6 +1176,12 @@ export class Engine {
       uniforms: { tDiffuse: { value: null }, uScale: { value: new THREE.Vector2(1, 1) } }
     })
 
+    this.pixelAvgMaterial = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: PIXEL_AVG_FRAG,
+      uniforms: { tDiffuse: { value: null }, uSpan: { value: new THREE.Vector2() }, uTaps: { value: 1 } }
+    })
+
     // Post scene. renderPass() swaps postQuad.material on every pass, so it
     // starts on the shared passthrough: a throwaway material here would be
     // replaced on the first frame and never be reachable to dispose again.
@@ -1291,6 +1312,7 @@ export class Engine {
       // hold black. The output window freezes again by itself (see followFreeze).
       for (const chain of this.chains.values()) chain.frames = 0
       this.dropPostHistory()
+      this.pixelBusy = false   // a readback that never settled must not hold the LED panel
       for (const o of this.overlays) o._seq?.restore()
       this.deckSeq?.restore()
       if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.freezeNotBefore = performance.now() + 2000; this.emitState() }
@@ -4817,27 +4839,35 @@ export class Engine {
 
   // ---- Pixel map (I6): the master frame at the LED panel's resolution ----
   private pixelRT: THREE.WebGLRenderTarget | null = null
+  /** the graded frame at half size, then averaged along x: the two steps down to pixelRT */
+  private pixelMid: THREE.WebGLRenderTarget | null = null
+  private pixelRow: THREE.WebGLRenderTarget | null = null
   private pixelBuf: Uint8Array | null = null
   private pixelCfg: { cols: number; rows: number; fps: number } | null = null
-  private pixelLastAt = 0
+  private pixelDue = 0
   private pixelBusy = false
   /** rgba, GL row order (bottom first); the renderer packs it into universes */
   public onPixelFrame: ((rgba: Uint8Array, cols: number, rows: number) => void) | null = null
 
-  /** null turns it off and frees the target */
+  /** null turns it off and frees the targets */
   setPixelMap(cfg: { cols: number; rows: number; fps: number } | null) {
     if (this.remote) return
+    this.pixelDue = 0
     if (!cfg) {
-      this.pixelRT?.dispose(); this.pixelRT = null; this.pixelBuf = null; this.pixelCfg = null
+      for (const rt of [this.pixelRT, this.pixelMid, this.pixelRow]) rt?.dispose()
+      this.pixelRT = this.pixelMid = this.pixelRow = null; this.pixelBuf = null; this.pixelCfg = null
       return
     }
     if (!this.pixelRT || this.pixelRT.width !== cfg.cols || this.pixelRT.height !== cfg.rows) {
       this.pixelRT?.dispose()
-      // linear filtering: each LED is the average of its patch of the frame, not one texel
-      this.pixelRT = new THREE.WebGLRenderTarget(cfg.cols, cfg.rows, {
+      const opts: THREE.RenderTargetOptions = {
         minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
         format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false,
-      })
+      }
+      this.pixelRT = new THREE.WebGLRenderTarget(cfg.cols, cfg.rows, opts)
+      // sized at every sample: they follow the frame's resolution
+      this.pixelMid ??= new THREE.WebGLRenderTarget(1, 1, opts)
+      this.pixelRow ??= new THREE.WebGLRenderTarget(1, 1, opts)
       this.pixelBuf = new Uint8Array(cfg.cols * cfg.rows * 4)
     }
     this.pixelCfg = cfg
@@ -4845,13 +4875,34 @@ export class Engine {
 
   private samplePixelMap() {
     const cfg = this.pixelCfg
-    if (!cfg || !this.pixelRT || !this.pixelBuf || this.pixelBusy || !this.onPixelFrame) return
+    const mid = this.pixelMid, row = this.pixelRow
+    if (!cfg || !this.pixelRT || !mid || !row || !this.pixelBuf || this.pixelBusy || !this.onPixelFrame) return
+    // with the context lost the readback's promise never settles, and pixelBusy would stay on for good
+    if (this.isContextLost()) return
+    // a due time that advances by whole steps, 2 ms of tolerance: frame times
+    // jitter, and "30 fps" on a 60 Hz screen came out at 23
     const now = performance.now()
-    if (now - this.pixelLastAt < 1000 / cfg.fps) return
-    this.pixelLastAt = now
-    // the master pass again, into the small target: same brightness, same
+    if (now < this.pixelDue - 2) return
+    this.pixelDue = Math.max(this.pixelDue + 1000 / cfg.fps, now)
+    // the master pass again, into a half-size target: same brightness, same
     // blackout, same grade the projector shows. The texture is still bound.
-    this.renderPass(this.masterMaterial, this.pixelRT)
+    // Not the keystone: that corrects the projector, and the panel is straight.
+    mid.setSize(Math.max(cfg.cols, Math.ceil(this.resolution.x / 2)), Math.max(cfg.rows, Math.ceil(this.resolution.y / 2)))
+    row.setSize(cfg.cols, mid.height)
+    const warp = this.masterMaterial.uniforms.uWarpOn, warpOn = warp.value
+    warp.value = false
+    this.renderPass(this.masterMaterial, mid)
+    warp.value = warpOn
+    // each LED is the average of its patch of the frame, one axis at a time
+    const au = this.pixelAvgMaterial.uniforms
+    au.tDiffuse.value = mid.texture
+    au.uSpan.value.set(1 / cfg.cols, 0)
+    au.uTaps.value = Math.ceil(mid.width / cfg.cols)
+    this.renderPass(this.pixelAvgMaterial, row)
+    au.tDiffuse.value = row.texture
+    au.uSpan.value.set(0, 1 / cfg.rows)
+    au.uTaps.value = Math.ceil(mid.height / cfg.rows)
+    this.renderPass(this.pixelAvgMaterial, this.pixelRT)
     this.renderer.setRenderTarget(null)
     this.pixelBusy = true
     // async readback: no GPU stall on the render thread (three 0.170)
@@ -4947,7 +4998,8 @@ export class Engine {
     this.teardownDeckHap()
     this.hapBlitMaterial?.dispose()
     this.masterMaterial.dispose()
-    this.pixelRT?.dispose()
+    for (const rt of [this.pixelRT, this.pixelMid, this.pixelRow]) rt?.dispose()
+    this.pixelAvgMaterial.dispose()
     this.motionBlurMaterial.dispose()
     this.bloomPrefilterMaterial.dispose()
     this.blurMaterial.dispose()

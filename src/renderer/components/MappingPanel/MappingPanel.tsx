@@ -9,7 +9,7 @@ interface MappingPanelProps {
   /** the corners live with the outputs: one quad per wall */
   outputs: OutputCfg[]
   onChange: (list: OutputCfg[]) => void
-  /** which output is being aligned — App previews that one in the control window */
+  /** which output is being aligned: previewed in the control window while the panel is open */
   selected: number
   onSelect: (i: number) => void
 }
@@ -17,6 +17,20 @@ interface MappingPanelProps {
 const LABELS = ['TL', 'TR', 'BR', 'BL']
 const W = 240
 const H = 135
+
+/**
+ * The quad being aligned, on the control window's canvas so a dragged corner is
+ * seen here too. Rendered in the panel's body, so only while it is open: the
+ * reel, the recording and the screenshot copy that canvas, and the projector's
+ * correction does not belong in them.
+ */
+function KeystonePreview({ engine, corners }: { engine: Engine; corners: number[] }) {
+  useEffect(() => {
+    engine.setKeystone(corners)
+    return () => engine.setKeystone(DEFAULT_KEYSTONE)
+  }, [engine, corners])
+  return null
+}
 
 /**
  * Projection mapping (keystone / quad-warp): drag the 4 corners so the image
@@ -104,6 +118,7 @@ export function MappingPanel({ engine, outputs, onChange, selected, onSelect }: 
 
   return (
     <Panel id="mapping" title="Mapping" defaultCollapsed group="right" active={anyActive}>
+      <KeystonePreview engine={engine} corners={corners} />
       <div className="u-col" style={{ gap: 8 }}>
         <div className="u-hint">
           Trascina gli angoli per adattare l'immagine a un proiettore storto (keystone/quad-warp).

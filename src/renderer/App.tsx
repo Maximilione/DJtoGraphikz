@@ -335,12 +335,6 @@ export function App() {
   // Main comes up with one output on defaults; the saved list is the truth.
   useEffect(() => { try { window.api?.setOutputs?.(outputs) } catch (_) {} }, [])
 
-  // The keystone is per output and travels with the OutputCfg; the control
-  // window previews the one being aligned so a dragged corner is seen here too.
-  useEffect(() => {
-    engine?.setKeystone((outputs[mappingOut] ?? primaryOut).keystone)
-  }, [engine, outputs, mappingOut, primaryOut])
-
   // U1.3 — output window status chip
   const [outputInfo, setOutputInfo] = useState<{ open: boolean; fullscreen: boolean; display: string; count?: number; waiting?: number[]; hung?: number[] } | null>(null)
   const refreshOutputInfo = useCallback(() => {

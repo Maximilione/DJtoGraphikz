@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import type { Engine } from '@engine/Engine'
-import { readJson } from '../../storage'
 import { useModal } from '../../useModal'
-import { DMX_STORE_KEY } from '../../venues'
+import { loadDmxConfig } from '../../useDmxOutput'
 import {
-  INPUT_WINDOW_S, judgeDisk, judgeDmx, judgeFps, judgeInput, judgeOutput, judgeRemote, worst, type Row,
+  INPUT_WINDOW_S, judgeDisk, judgeDmx, judgeFps, judgeInput, judgeLights, judgeOutput, judgeRemote, worst, type Row,
 } from '../../soundcheck'
 import { IconCheck, IconClose, IconWarning } from '../Icons/Icons'
 
@@ -53,9 +52,14 @@ function runSoundcheck(engine: Engine, outputRes: string, onRow: (row: Row) => v
     put(judgeOutput(!!info?.open, probe))
   })
 
-  // 4: a packet down the ArtNet socket, to the configured node or broadcast
-  const dmx = readJson<{ enabled?: boolean; host?: string }>(DMX_STORE_KEY, {}) ?? {}
-  quiet(window.api.probeDmx(dmx.host ?? '')).then(res => put(judgeDmx(!!dmx.enabled, dmx.host ?? '', res)))
+  // 4: a packet down the ArtNet socket, the way the frames of the PARs and of
+  // the pixel map leave: to the configured node, or out of the chosen interface
+  const dmx = loadDmxConfig()
+  const pm = dmx.pixelMap.enabled ? dmx.pixelMap : null
+  Promise.all([
+    quiet(window.api.probeDmx(dmx.host, dmx.iface)),
+    pm ? quiet(window.api.probeDmx(pm.host, dmx.iface)) : null,
+  ]).then(([par, map]) => put(judgeLights(judgeDmx(dmx.enabled, dmx.host, par), pm, map, dmx.enabled)))
   // 5 + 6
   quiet(window.api.getRemoteInfo()).then(info => put(judgeRemote(info)))
   quiet(window.api.getDiskFree()).then(free => put(judgeDisk(free)))
