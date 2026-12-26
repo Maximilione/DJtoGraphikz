@@ -7,7 +7,7 @@
  *   node scripts/check-net.mjs
  */
 import { build } from 'esbuild'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -65,6 +65,15 @@ await check('OSC: un parametro ISF bool o long risponde al nome scritto nello sh
   assert.equal(val('zzz', 1), undefined)
 })
 
+await check('OSC: un pulsante senza argomenti vale una pressione, il rilascio [0] no', () => {
+  for (const a of ['panic', 'tap', 'cam/reset', 'seq/next', 'seq/prev', 'seq/stop', 'bpm/half', 'bpm/double', 'palette/next', 'palette/prev', 'seq/start/2', 'look/3']) {
+    assert.ok(toCmd('/djg/' + a, []), a)
+    assert.deepEqual(toCmd('/djg/' + a, []), toCmd('/djg/' + a, [1]), a)
+    assert.equal(toCmd('/djg/' + a, [0]), null, a)
+  }
+  for (const a of ['blackout', 'freeze', 'autovj', 'cycle']) assert.equal(toCmd('/djg/' + a, []), null, a + ' vuole lo stato')
+})
+
 await check('OSC: gli indirizzi validi sono un insieme finito (200000 indirizzi diversi, zero comandi)', () => {
   let cmds = 0
   for (let i = 17; i < 200_017; i++) if (toCmd('/djg/look/' + i, [1]) || toCmd('/djg/seq/start/' + (i + 48), [1])) cmds++
@@ -106,12 +115,101 @@ await check('OSC: la mappa del throttle non cresce con indirizzi che non tornano
   assert.ok(send.size() <= 600, `${send.size()} voci`)
 })
 
+await check('ora di sistema riportata indietro di un\'ora: OSC e DNS non si fermano', async () => {
+  const real = Date.now
+  const got = []
+  let lookups = 0
+  const look = (_h, _o, cb) => { lookups++; cb(null, '10.0.0.5') }
+  try {
+    const send = createThrottle(c => got.push(c))
+    send('/djg/blackout', 1); hostIp('nodo-ora.invalid', undefined, look)
+    Date.now = () => real() - 3_600_000
+    await sleep(50); send('/djg/blackout', 2)
+    assert.deepEqual(got, [1, 2])
+    const mono = performance.now
+    performance.now = () => mono.call(performance) + RESOLVE_TTL_MS + 1
+    try { hostIp('nodo-ora.invalid', undefined, look) } finally { performance.now = mono }
+    assert.equal(lookups, 2)
+  } finally { Date.now = real }
+})
+
 await check('OSC: tetto ai datagrammi al secondo, prima del parsing', () => {
   const gate = rateGate(OSC_MAX_PACKETS_PER_S)
   let passed = 0
   for (let i = 0; i < 50_000; i++) if (gate(1000 + (i % 900))) passed++
   assert.equal(passed, OSC_MAX_PACKETS_PER_S)
   assert.ok(gate(2000), 'il secondo dopo si riparte')
+})
+
+// The server itself, with fake sockets, home folder and catalogs: a datagram goes in, commands come out
+async function oscServer(saved) {
+  const home = mkdtempSync(join(out, 'home-'))
+  const file = join(home, '.djtographikz', 'osc.json')
+  mkdirSync(dirname(file))
+  if (saved) writeFileSync(file, JSON.stringify(saved))
+  const handle = {}, got = [], socks = []
+  globalThis.__osc = {
+    electron: { app: { on() {} }, ipcMain: { handle: (ch, f) => { handle[ch] = f } } },
+    os: { homedir: () => home },
+    dgram: { createSocket: () => {
+      const s = { on: (ev, f) => { if (ev === 'message') s.msg = f }, once() {}, removeAllListeners() {}, close() {}, bind: (_p, _h, cb) => cb() }
+      socks.push(s); return s
+    } },
+    './remote-server': { getRemoteDefs: () => ({ posts: ['bloom', 'mirror', 'filmgrain', 'scanlines'].map(id => ({ id })) }), getLastEngineState: () => null },
+  }
+  const outfile = join(home, 'osc.cjs')
+  await build({
+    entryPoints: [join(REPO, 'src/main/osc-server.ts')], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent',
+    plugins: [{ name: 'fakes', setup(b) {
+      b.onResolve({ filter: /^(electron|os|dgram|\.\/remote-server)$/ }, a => ({ path: a.path, namespace: 'fake' }))
+      b.onLoad({ filter: /.*/, namespace: 'fake' }, a => ({ contents: `module.exports = globalThis.__osc[${JSON.stringify(a.path)}]` }))
+    } }],
+  })
+  const log = console.log
+  console.log = () => {}
+  try {
+    require(outfile).setupOscServer({ isDestroyed: () => false, webContents: { isDestroyed: () => false, send: (_ch, c) => got.push(c) } })
+    if (!saved?.enabled) await handle['osc:set']({}, { enabled: true })
+  } finally { console.log = log }
+  const pad = s => Buffer.from(s + '\0'.repeat(4 - s.length % 4))
+  return {
+    got, socks, set: next => handle['osc:set']({}, next), get: () => handle['osc:get'](), disk: () => JSON.parse(readFileSync(file, 'utf8')),
+    msg: (addr, arg, from = '10.0.0.9') => socks.at(-1).msg(arg === undefined ? pad(addr) : Buffer.concat([pad(addr), pad(',s'), pad(arg)]), { address: from }),
+  }
+}
+
+await check('OSC: una lista di indirizzi scritta male si rifiuta e il filtro resta com\'era', async () => {
+  const o = await oscServer()
+  assert.equal((await o.set({ allow: '192.168.1.20' })).allow, '192.168.1.20')
+  for (const bad of ['192.168.1.0/24', '192.168.1.20, 192.168.1.0/24', 'tablet', '192.168.1.300']) {
+    await assert.rejects(o.set({ allow: bad }), /non è un indirizzo IPv4/, bad)
+    assert.equal(o.get().allow, '192.168.1.20'); assert.equal(o.disk().allow, '192.168.1.20')
+  }
+  o.msg('/djg/tap'); assert.equal(o.got.length, 0, 'un altro mittente resta fuori')
+  for (const good of ['192.168.1.20; 192.168.1.21', '192.168.1.20 192.168.1.21', ' 192.168.1.20 ,192.168.1.21, '])
+    assert.equal((await o.set({ allow: good })).allow, '192.168.1.20, 192.168.1.21', good)
+  o.msg('/djg/tap', undefined, '192.168.1.21'); assert.equal(o.got.length, 1)
+  assert.equal((await o.set({ allow: '  ' })).allow, '', 'solo il campo vuoto apre a tutti')
+  await sleep(40); o.msg('/djg/tap'); assert.equal(o.got.length, 2)
+})
+
+await check('OSC: osc.json con una lista non valida parte spento, non aperto a tutti', async () => {
+  for (const allow of ['192.168.1.0/24', ['192.168.1.20'], 5]) {
+    const o = await oscServer({ enabled: true, allow })
+    assert.equal(o.get().enabled, false, JSON.stringify(allow)); assert.equal(o.socks.length, 0)
+  }
+  const o = await oscServer({ enabled: true, allow: '192.168.1.20, 192.168.1.21' })
+  assert.deepEqual([o.get().enabled, o.get().allow, o.socks.length], [true, '192.168.1.20, 192.168.1.21', 1])
+  assert.equal((await oscServer({ enabled: true })).get().enabled, true, 'senza lista: come prima')
+})
+
+await check('OSC: piu\' /djg/post insieme accendono tutti i post, un id inventato non passa', async () => {
+  const o = await oscServer()
+  const ids = ['bloom', 'mirror', 'filmgrain', 'scanlines']
+  for (const id of ids) o.msg('/djg/post', id)
+  o.msg('/djg/post', 'inventato')
+  await sleep(80)
+  assert.deepEqual(o.got.map(c => c.value), ids)
 })
 
 // ---- ArtNet / sACN ----

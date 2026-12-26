@@ -1005,11 +1005,14 @@ export class AudioAnalyzer {
     return true
   }
 
-  tap(): number {
-    const now = performance.now()
+  /** `now`: when it was hit, on the clock of whoever taps (a phone sends its own) */
+  tap(now = performance.now()): number {
+    const last = this.tapTimes[this.tapTimes.length - 1]
     // Over a second between hits is under 60 BPM, which is refused below: a pause,
     // so a new count. Averaged in, it left the tempo way off (108 on a 150).
-    if (now - this.tapTimes[this.tapTimes.length - 1] > 1100) this.tapTimes = []
+    // Backwards by as much is another clock: a new count too.
+    if (Math.abs(now - last) > 1100) this.tapTimes = []
+    else if (now <= last) return 0   // overtaken on the wifi by the hit after it
     this.tapTimes.push(now)
     while (this.tapTimes.length > 1 && now - this.tapTimes[0] > 4000) {
       this.tapTimes.shift()

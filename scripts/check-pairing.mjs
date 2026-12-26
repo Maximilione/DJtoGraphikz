@@ -182,6 +182,9 @@ check('il token vale solo dall\'indirizzo che ha abbinato', () => {
   assert.ok(!s.has('', '192.168.1.20'))
   assert.ok(!s.has(t.slice(0, -1), '192.168.1.20'))
   assert.ok(!s.has(t, ''))
+  assert.equal(s.why(t, '192.168.1.66'), 'address', 'il telefono che ha cambiato rete deve sapere perche\'')
+  assert.equal(s.why(t, '192.168.1.20'), undefined)
+  assert.equal(s.why('sconosciuto', '192.168.1.66'), undefined)
 })
 
 check('oltre il massimo esce il telefono piu\' vecchio; clear li toglie tutti', () => {

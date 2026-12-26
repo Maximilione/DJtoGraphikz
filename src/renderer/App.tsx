@@ -36,7 +36,7 @@ import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, 
 import { Engine, BLEND_MODES, type EffectId, type PostId, type EngineState, type TransitionType, type Preset } from '@engine/Engine'
 import { AutoVJ, GENRE_CONFIGS, type Genre, type Phase } from '@engine/AutoVJ'
 import { PHASE_LABEL } from './components/AutoVJ/AutoVJControl'
-import { ALL_EFFECTS, POST_CATEGORIES, TRANSITIONS, effectLabel } from './catalog'
+import { ALL_EFFECTS, GENRES, POST_CATEGORIES, TRANSITIONS, effectLabel, postLabel } from './catalog'
 import { SOURCE_META } from './components/ParamControls/ParamControls'
 import { allThumbs, onThumbs } from './fxThumbs'
 import { getFavs, setPickContext } from './fxPicks'
@@ -114,17 +114,17 @@ const RESUME_AFTER_MS = 60_000
 // Short Italian verb for external-command toasts (U1.4)
 function cmdToastLabel(type: string, v: any): string {
   switch (type) {
-    case 'effect': return `Effetto ${v}`
-    case 'post': return `Post ${v}`
+    case 'effect': return `Effetto ${effectLabel(v)}`
+    case 'post': return `Post ${postLabel(v)}`
     case 'postClear': return 'Post FX rimossi'
     case 'palette': return 'Palette'
     case 'crossfade': return `Crossfade ${Math.round(v * 100)}%`
-    case 'deckB': return `Deck B ${v}`
+    case 'deckB': return `Deck B ${effectLabel(v)}`
     case 'brightness': return `Master ${Math.round(v * 100)}%`
     case 'blackout': return v ? 'Blackout ON' : 'Blackout OFF'
     case 'freeze': return v ? 'Freeze ON' : 'Freeze OFF'
     case 'autovj': return v === '__toggle__' ? 'AutoVJ' : v ? 'AutoVJ ON' : 'AutoVJ OFF'
-    case 'genre': return `Genere ${v}`
+    case 'genre': return `Genere ${GENRES.find(g => g.id === v)?.label ?? v}`
     case 'motionBlur': return `Motion blur ${Math.round(v * 100)}%`
     case 'look': return `Look ${Number(v) + 1}`
     case 'seqStart': return `Scaletta ${Number(v) + 1}`
@@ -144,7 +144,7 @@ function cmdToastLabel(type: string, v: any): string {
     case 'shader': return `Shader ${v}`
     case 'onlyMine': return v ? 'Solo mie scene ON' : 'Solo mie scene OFF'
     case 'saveScene': return 'Scena salvata'
-    case 'beatRoll': return `Beat-roll 1/${v}`
+    case 'beatRoll': return v ? `Beat-roll 1/${v}` : 'Beat-roll spento'
     case 'intensityHit': return 'Intensità'
     case 'vjHold': return v ? 'Tieni scena ON' : 'Tieni scena OFF'
     case 'magicMap': return 'Magic Mapping'
@@ -702,7 +702,7 @@ export function App() {
         effects: ALL_EFFECTS.map(fx => ({ id: fx.id, label: fx.label, category: fx.category })),
         posts: REMOTE_POSTS,
         palettes: allPalettes(),
-        genres: (Object.keys(GENRE_CONFIGS) as Genre[]).map(id => ({ id, label: GENRE_CONFIGS[id].label })),
+        genres: GENRES.map(g => ({ id: g.id, label: g.label })),
         blendModes: BLEND_MODES,
         // the phone shows these: labels travel with the ids, never re-typed there
         blendLabels: { 'split-v': 'split V', 'split-h': 'split O', radial: 'radiale', luma: 'luma', audio: 'audio', difference: 'diff' },
@@ -1338,12 +1338,12 @@ export function App() {
   useAudioRestore(engine, panelEpoch)
 
   // Tap tempo from Space, the phone and MIDI: leaving auto detection is said once
-  const tapBpm = useCallback(() => {
+  const tapBpm = useCallback((at?: number) => {
     const a = engine?.audioAnalyzer
     if (!a) return
     if (a.getBpmMode() === 'auto') pushToast('Tap: rilevamento automatico disattivato', 'bpm-manual')
     a.setBpmMode('tap')
-    a.tap()
+    a.tap(at)
   }, [engine])
 
   // Live performance hotkeys:
@@ -1519,7 +1519,7 @@ export function App() {
     const ext = {
       bpmMode: engine.audioAnalyzer.getBpmMode(),
       manualBpm: Math.round(engine.audioAnalyzer.getManualBpm()),
-      phase: vj.getPhase(),
+      phase: PHASE_LABEL[vj.getPhase()],
       onlyMine: getOnlyMine(),
       scenes: loadUserScenes().filter(sc => sc.genre === genre).length,
       favs: getFavs(),
@@ -1568,13 +1568,18 @@ export function App() {
       const key = remoteHoldKey(v, cmd.session)
       clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); momentary.release(key, cmd.heldMs); return
     }
+    // Same source LookBank reads. This used to re-read the raw key by hand, so a
+    // change to the key or the shape broke the phone and MIDI triggers in silence.
+    // An empty slot is nothing to hold and nothing to confirm.
+    const look = cmd.type === 'look' ? getLook(v)?.preset : null
+    if (cmd.type === 'look' && !look) return
     if (cmd.hold) {
       // A phone that dies mid-hold never sends the release, and the strobe
       // stays on the wall. The phone retries it; past this the app lets go.
       const key = remoteHoldKey(cmd.hold, cmd.session)
       clearTimeout(remoteHolds.get(key))
       remoteHolds.set(key, setTimeout(() => { remoteHolds.delete(key); momentary.release(key) }, REMOTE_HOLD_MAX_MS))
-      if (cmd.type === 'look' && getLook(v)?.preset) {
+      if (cmd.type === 'look') {
         const before = engine.createPreset('prima del richiamo')
         const restoreVj = captureVJ()
         momentary.press(key, () => {
@@ -1609,9 +1614,12 @@ export function App() {
         case 'shader': {
           // only a shader of the loaded library, as the effect panel offers them
           const fx = isfLibrary().ok.find(f => f.name === v)
-          if (!fx) break
-          if (engine.setCustomShader(fx.frag, fx.params, fx.imageInputs, true)) toggleVJ(false)
-          else pushToast(`Shader "${fx.name}": ${engine.getLastShaderError() || 'errore'}`, 'isf-phone', undefined, 'err')
+          if (!fx) return
+          if (!engine.setCustomShader(fx.frag, fx.params, fx.imageInputs, true)) {
+            pushToast(`Shader "${fx.name}": ${engine.getLastShaderError() || 'errore'}`, 'isf-phone', undefined, 'err')
+            return
+          }
+          toggleVJ(false)
           break
         }
         case 'post': engine.togglePost(v); break
@@ -1645,14 +1653,9 @@ export function App() {
         case 'transitionType': engine.setTransitionType(v); break
         case 'transitionDuration': engine.setTransitionDuration(v); break
         case 'look': {
-          // Same source LookBank reads. This used to re-read the raw key by
-          // hand, so a change to the key or the shape broke the phone and MIDI
-          // triggers in silence.
-          const slot = getLook(v)
-          if (!slot?.preset) break
           restoreVj = captureVJ()
           toggleVJ(false)
-          engine.applyPreset(slot.preset)
+          engine.applyPreset(look!)
           setLastLook(v)
           const backVj = restoreVj
           restoreVj = () => { backVj?.(); setLastLook(lookWas) }
@@ -1711,7 +1714,7 @@ export function App() {
           window.dispatchEvent(new Event(USER_SCENES_EVENT))
           break
         }
-        case 'tap': tapBpm(); break
+        case 'tap': tapBpm(v); break
         // the I key, from the phone: full, or off if it was already full
         case 'intensityHit': {
           const next = intensityHit(engine.getIntensity())
@@ -1733,7 +1736,7 @@ export function App() {
     // source and stay silent: MIDI is the operator's own hands.
     // Keyed on cmd.type so a slider stream collapses into one updating toast.
     // lookSave has no word here: LookBank saves later, and says itself how it went
-    if (cmd.source && cmd.type !== 'lookSave') pushToast(`${cmdToastLabel(cmd.type, v)} · ${cmd.source}`, cmd.type)
+    if (cmd.source && cmd.type !== 'lookSave') pushToast(`${cmdToastLabel(cmd.type, cmd.type === 'beatRoll' ? engine.getBeatRoll() : v)} · ${cmd.source}`, cmd.type)
     if (!EXT_STABLE.has(cmd.type)) pushPhoneExt()
     return restoreVj
   }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, captureVJ, changeVJGenre, panic, tapBpm])

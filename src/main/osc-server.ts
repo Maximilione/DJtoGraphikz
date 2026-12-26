@@ -102,6 +102,12 @@ function effectIdByIndex(n: number): string | null {
   return typeof id === 'string' ? id : null
 }
 
+// A finite set of ids: they are throttle keys too, see onMessage
+function isPostId(id: string): boolean {
+  const defs = getRemoteDefs() as { posts?: { id?: unknown }[] } | null
+  return !!defs?.posts?.some(p => p.id === id)
+}
+
 function paramDefByKey(key: string): { key: string; min: number; max: number } | null {
   const st = getLastEngineState() as { paramDefs?: { key?: unknown; min?: unknown; max?: unknown }[] } | null
   // ISF bool and long inputs live under `NAME_f` (IsfLoader): the controller may know them by NAME
@@ -124,6 +130,10 @@ export function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | n
   const f = typeof args[0] === 'number' ? args[0] : null
   const s = typeof args[0] === 'string' ? args[0] : null
   const on = f !== null && f > 0.5 // TouchOSC buttons send 1/0 floats
+  // Momentary: a TouchOSC button sends 1 on press and 0 on release, and two
+  // taps per press made the tap tempo nonsense. A bare message (no args, a
+  // Companion button or a cue) counts as one press.
+  const press = args.length === 0 || on
 
   switch (addr) {
     case '/djg/brightness': return f === null ? null : { type: 'brightness', value: f }
@@ -138,40 +148,37 @@ export function toCmd(addr: string, args: OscArg[]): Record<string, unknown> | n
     case '/djg/cam/pany': return f === null ? null : { type: 'camera', value: { panY: f } }
     case '/djg/cam/tile': return f === null ? null : { type: 'camera', value: { tile: f } }
     case '/djg/cam/push': return f === null ? null : { type: 'camera', value: { push: f } }
-    // momentary like the rest: a TouchOSC button sends 1 on press and 0 on
-    // release, and two taps per press made the tap tempo nonsense. A bare
-    // message (no args) still counts as one press.
-    case '/djg/cam/reset': return args.length === 0 || on ? { type: 'cameraReset' } : null
+    case '/djg/cam/reset': return press ? { type: 'cameraReset' } : null
     case '/djg/blackout': return f === null ? null : { type: 'blackout', value: on }
     case '/djg/freeze': return f === null ? null : { type: 'freeze', value: on }
     case '/djg/autovj': return f === null ? null : { type: 'autovj', value: on }
-    case '/djg/seq/next': return on ? { type: 'seqNext' } : null
-    case '/djg/seq/prev': return on ? { type: 'seqPrev' } : null
-    case '/djg/seq/stop': return on ? { type: 'seqStop' } : null
-    case '/djg/tap': return args.length === 0 || on ? { type: 'tap' } : null
-    case '/djg/panic': return on ? { type: 'panic' } : null
-    case '/djg/bpm/half': return on ? { type: 'bpmScale', value: 0.5 } : null
-    case '/djg/bpm/double': return on ? { type: 'bpmScale', value: 2 } : null
+    case '/djg/seq/next': return press ? { type: 'seqNext' } : null
+    case '/djg/seq/prev': return press ? { type: 'seqPrev' } : null
+    case '/djg/seq/stop': return press ? { type: 'seqStop' } : null
+    case '/djg/tap': return press ? { type: 'tap' } : null
+    case '/djg/panic': return press ? { type: 'panic' } : null
+    case '/djg/bpm/half': return press ? { type: 'bpmScale', value: 0.5 } : null
+    case '/djg/bpm/double': return press ? { type: 'bpmScale', value: 2 } : null
     case '/djg/bpm/set': return f === null ? null : { type: 'bpmSet', value: f }
-    case '/djg/palette/next': return on ? { type: 'paletteStep', value: 1 } : null
-    case '/djg/palette/prev': return on ? { type: 'paletteStep', value: -1 } : null
+    case '/djg/palette/next': return press ? { type: 'paletteStep', value: 1 } : null
+    case '/djg/palette/prev': return press ? { type: 'paletteStep', value: -1 } : null
     case '/djg/cycle': return f === null ? null : { type: 'cycle', value: { enabled: on } }
     case '/djg/effect': return s === null ? null : { type: 'effect', value: s }
-    case '/djg/post': return s === null ? null : { type: 'post', value: s }
+    case '/djg/post': return s === null || !isPostId(s) ? null : { type: 'post', value: s }
   }
 
   let m = addr.match(/^\/djg\/effect\/([1-9]\d*)$/)
   if (m) {
-    if (!on) return null // momentary: act on press, ignore release
+    if (!press) return null // momentary: act on press, ignore release
     const id = effectIdByIndex(parseInt(m[1], 10))
     return id === null ? null : { type: 'effect', value: id }
   }
 
   m = addr.match(/^\/djg\/seq\/start\/([1-9]\d*)$/)
-  if (m) return on && +m[1] <= MAX_SEQ ? { type: 'seqStart', value: parseInt(m[1], 10) - 1 } : null
+  if (m) return press && +m[1] <= MAX_SEQ ? { type: 'seqStart', value: parseInt(m[1], 10) - 1 } : null
 
   m = addr.match(/^\/djg\/look\/([1-9]\d*)$/)
-  if (m) return on && +m[1] <= MAX_LOOK ? { type: 'look', value: parseInt(m[1], 10) - 1 } : null
+  if (m) return press && +m[1] <= MAX_LOOK ? { type: 'look', value: parseInt(m[1], 10) - 1 } : null
 
   m = addr.match(/^\/djg\/grade\/(exposure|contrast|saturation|lift|vignette)$/)
   if (m) return f === null ? null : { type: 'grade', value: { key: m[1], value: GRADE_SCALE[m[1]](f) } }
@@ -195,22 +202,30 @@ const SETTINGS_FILE = join(SETTINGS_DIR, 'osc.json')
 /** What 'osc:get' / 'osc:set' return. `port` is 0 while not listening. */
 export type OscInfo = { enabled: boolean; allow: string; port: number }
 
-/** Comma-separated IPv4 addresses; anything else is dropped. '' = any sender. */
-const cleanAllow = (v: unknown): string =>
-  typeof v === 'string' ? v.split(',').map(a => a.trim()).filter(isIPv4).slice(0, 32).join(', ') : ''
+/**
+ * IPv4 addresses separated by commas, semicolons or spaces. '' = any sender,
+ * so a list with even one entry that is not an address throws: dropping it
+ * used to turn a typo into an open door.
+ */
+function cleanAllow(v: string): string {
+  const list = v.split(/[\s,;]+/).filter(Boolean)
+  const bad = list.find(a => !isIPv4(a))
+  if (bad !== undefined) throw new Error(`"${bad}" non è un indirizzo IPv4`)
+  return list.slice(0, 32).join(', ')
+}
 
 function loadSetting(): { enabled: boolean; allow: string } {
   try {
     const j = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8'))
-    return { enabled: j?.enabled === true, allow: cleanAllow(j?.allow) }
-  } catch { return { enabled: false, allow: '' } }   // no file yet, or unreadable: off
+    return { allow: cleanAllow(j?.allow ?? ''), enabled: j?.enabled === true }
+  } catch { return { enabled: false, allow: '' } }   // no file yet, unreadable, or a list edited by hand into something else: off
 }
 
 // ---- throttle ----
 
 /** True for the first `max` calls of each second, false for the rest */
 export function rateGate(max: number): (now: number) => boolean {
-  let winStart = 0
+  let winStart = -Infinity
   let n = 0
   return now => {
     if (now - winStart >= 1000) { winStart = now; n = 0 }
@@ -223,12 +238,13 @@ export function rateGate(max: number): (now: number) => boolean {
  * flush keeps the final fader value (the release position must never be
  * dropped). Over that, OSC_MAX_EMITS_PER_S for all addresses together: a
  * command past the budget is held like a throttled one, not lost.
- * Pure but for the clock: scripts/check-net.mjs drives it.
+ * Pure but for the clock: scripts/check-net.mjs drives it. Monotonic, not
+ * Date.now(): the system time set back an hour held every command for that hour.
  */
 export function createThrottle(emit: (cmd: unknown) => void) {
   const lastSent = new Map<string, number>()
   const trailing = new Map<string, { cmd: unknown }>()
-  let winStart = 0
+  let winStart = -Infinity
   let winCount = 0
   /** Takes a slot of this second's budget and returns 0, or the ms until the next second */
   const slot = (now: number): number => {
@@ -237,7 +253,7 @@ export function createThrottle(emit: (cmd: unknown) => void) {
     return winStart + 1000 - now
   }
   const flush = (addr: string, entry: { cmd: unknown }) => {
-    const now = Date.now()
+    const now = performance.now()
     const wait = slot(now)
     if (wait > 0) { setTimeout(flush, wait, addr, entry); return }
     trailing.delete(addr)
@@ -247,8 +263,8 @@ export function createThrottle(emit: (cmd: unknown) => void) {
   const send = (addr: string, cmd: unknown) => {
     const pending = trailing.get(addr)
     if (pending) { pending.cmd = cmd; return } // flush already scheduled — latest wins
-    const now = Date.now()
-    let wait = THROTTLE_MS - (now - (lastSent.get(addr) ?? 0))
+    const now = performance.now()
+    let wait = THROTTLE_MS - (now - (lastSent.get(addr) ?? -Infinity))
     if (wait <= 0) wait = slot(now)
     if (wait <= 0) {
       // an entry older than the throttle says nothing any more: keep the map small
@@ -282,7 +298,7 @@ export function setupOscServer(controlWindow: BrowserWindow): void {
   const gate = rateGate(OSC_MAX_PACKETS_PER_S)
   const onMessage = (msg: Buffer, rinfo: { address: string }) => {
     if (allowed.size > 0 && !allowed.has(rinfo.address)) return
-    if (!gate(Date.now())) return
+    if (!gate(performance.now())) return
     const packets: Buffer[] = []
     unpackPackets(msg, packets)
     for (const b of packets) {
@@ -290,7 +306,9 @@ export function setupOscServer(controlWindow: BrowserWindow): void {
         const parsed = parseMessage(b)
         if (!parsed) continue // malformed → drop silently
         const cmd = toCmd(parsed.addr, parsed.args)
-        if (cmd) send(parsed.addr, cmd)
+        // a post is a toggle and its id is in the argument: keyed on the address
+        // alone, the ones in the middle of a cue were overwritten and lost
+        if (cmd) send(cmd.type === 'post' ? `${parsed.addr}/${cmd.value}` : parsed.addr, cmd)
       } catch { /* malformed → drop silently */ }
     }
   }

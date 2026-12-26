@@ -63,6 +63,10 @@ check('id sconosciuti (effetto, post, deck B, genere, blend, transizione) scarta
   assert.equal(S('postMove', { id: 'nope', delta: 1 }), null)
   assert.equal(val('effect', 'plasma'), 'plasma')
 })
+check('tap: passa sempre, l\'orario del telefono solo se numero finito', () => {
+  assert.deepEqual(S('tap', 1234.5), { type: 'tap', value: 1234.5 })
+  for (const v of [undefined, NaN, Infinity, '12', null, {}]) assert.deepEqual(S('tap', v), { type: 'tap' })
+})
 check('post: amount clampato, delta ridotto a +-1', () => {
   assert.deepEqual(val('postAmount', { id: 'bloom', value: 9 }), { id: 'bloom', value: 1 })
   assert.equal(val('postMove', { id: 'bloom', delta: -40 }).delta, -1)
@@ -218,11 +222,18 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
     '--bundle', '--format=cjs', '--platform=node', `--outfile=${mBundle}`], { cwd: REPO, stdio: 'pipe' })
   const { momentary, intensityHit, intensityRelease, postUndo } = createRequire(import.meta.url)(mBundle)
   const noop = () => {}
+  const cBundle = join(out, 'catalog.cjs')
+  execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/catalog.ts'),
+    '--bundle', '--format=cjs', '--platform=node', `--outfile=${cBundle}`], { cwd: REPO, stdio: 'pipe' })
+  const { effectLabel, postLabel, GENRES } = createRequire(import.meta.url)(cBundle)
+  const label = /^function cmdToastLabel\([\s\S]*?\n}$/m.exec(app)[0]
+  const cmdToastLabel = new Function('effectLabel', 'postLabel', 'GENRES',
+    (await transform(label, { loader: 'ts' })).code + '\nreturn cmdToastLabel')(effectLabel, postLabel, GENRES)
 
   /** App's dispatchCmd over a fake engine; anything it does not need is a no-op */
   const rig = (extra = {}) => {
     const s = { blackout: false, freeze: false, intensity: 0.2, push: 0.4, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
-    const timers = []
+    const timers = [], toasts = []
     const engine = {
       isBlackout: () => s.blackout, setBlackout: x => { s.blackout = x },
       setFreeze: x => { s.freeze = x },
@@ -231,6 +242,7 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       getBeatRoll: () => s.roll, setBeatRoll: x => { s.roll = x },
       isPostActive: id => s.posts.has(id), togglePost: id => { s.posts.has(id) ? s.posts.delete(id) : s.posts.add(id) },
       getPostChain: () => [...s.posts].map(id => ({ id, amount: 1 })), batch: f => f(),
+      setCustomShader: () => false, getLastShaderError: () => 'riga 3',
       createPreset: () => s.look, applyPreset: p => { s.look = p },
     }
     const known = {
@@ -239,8 +251,9 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
       // as the real one: off gives back the user's Intensity and push, on without TIENI takes the phase's
       toggleVJ: on => { s.vj = on; if (!on) { s.held = false; s.intensity = 0.1; s.push = 0 } else if (!s.held) { s.intensity = 0.35; s.push = 0.9 } }, toggleVJHold: h => { s.held = h },
-      getLook: i => i === 9 ? null : ({ preset: 'richiamato' }), useCallback: f => f,
-      EXT_STABLE: new Set(), cmdToastLabel: () => '', ...extra,
+      getLook: i => i === 9 || i === 11 ? null : ({ preset: 'richiamato' }), useCallback: f => f,
+      EXT_STABLE: new Set(), cmdToastLabel, pushToast: t => { toasts.push(t) },
+      isfLibrary: () => ({ ok: [{ name: 'Rotto', frag: 'x' }] }), ...extra,
       setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
       lastLookRef: { get current() { return s.last } }, setLastLook: i => { s.last = i },
     }
@@ -248,7 +261,7 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
     const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : k in t ? t[k] : noop })
     const dispatch = new Function('scope', `with (scope) { ${js}\nreturn make() }`)(scope)
     const snap = () => JSON.stringify({ ...s, posts: [...s.posts] })
-    return { s, engine, dispatch, snap, timers }
+    return { s, engine, dispatch, snap, timers, toasts }
   }
   const HOLDS = [['blackout', true, 'blackout'], ['freeze', true, 'freeze'], ['intensityHit', undefined, 'int'],
     ['beatRoll', 8, 'roll:8'], ['post', 'bloom', 'post:bloom'], ['look', 1, 'look:1']]
@@ -267,6 +280,23 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       assert.notEqual(r.snap(), before)
     })
   }
+  check('avvisi dal telefono e da OSC: solo per cio\' che e\' successo, con i nomi che si leggono nell\'app', () => {
+    const say = (type, value, hold) => { const r = rig(); r.dispatch({ type, value, hold, source: 'osc' }); return r.toasts }
+    assert.deepEqual(say('look', 11), [], 'slot vuoto: nessuna conferma')
+    const e = rig(), before = e.snap()
+    e.dispatch({ type: 'look', value: 11, hold: 'look:11', source: 'osc' })
+    assert.deepEqual([e.snap(), e.toasts, e.timers.length], [before, [], 0], 'slot vuoto tenuto: niente da rilasciare')
+    assert.deepEqual(say('look', 1), ['Look 2 · osc'])
+    assert.deepEqual(say('shader', 'Rotto'), ['Shader "Rotto": riga 3'], 'solo l\'errore')
+    assert.deepEqual(say('shader', 'Assente'), [])
+    const r = rig()
+    for (let i = 0; i < 2; i++) r.dispatch({ type: 'beatRoll', value: 4, source: 'telefono' })
+    assert.deepEqual(r.toasts, ['Beat-roll 1/4 · telefono', 'Beat-roll spento · telefono'])
+    assert.equal(cmdToastLabel('effect', 'neonpoly'), `Effetto ${effectLabel('neonpoly')}`)
+    assert.notEqual(effectLabel('neonpoly'), 'neonpoly')
+    assert.equal(cmdToastLabel('genre', 'drum-n-bass'), 'Genere Drum & Bass')
+    assert.equal(cmdToastLabel('post', 'bloom'), `Post ${postLabel('bloom')}`)
+  })
   check('MAX nella salita alza al pieno; mollato dopo il drop resta l\'Intensita\' del picco', () => {
     const r = rig()
     r.dispatch({ type: 'intensityHit', hold: 'int' })

@@ -493,6 +493,13 @@ assert.equal(a.scaleBpm(0.5), true); assert.equal(a.getManualBpm(), 71.5); asser
 a.setBpmMode('tap'); a.setManualBpm(110); assert.equal(a.scaleBpm(0.5), false); assert.equal(a.getManualBpm(), 110); assert.equal(a.getBpmMode(), 'tap', 'fuori scala: resta tutto com\'era')
 a.setManualBpm(160); assert.equal(a.scaleBpm(2), false); assert.equal(a.getManualBpm(), 160)
 a.setManualBpm(119.8); assert.equal(a.scaleBpm(0.5), true, 'la metà di un 120 rilevato a 119,8 è 60'); assert.equal(a.getManualBpm(), 60)
+// from the phone, with the finger's own time: the last packet 80 ms late no longer makes 128 a 121,
+// a hit overtaken by the next is dropped, and another clock (Space, a second phone) starts a new count
+reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
+const at = [0, 1, 2, 3].map(i => 9e6 + i * 468.75)
+for (const t of at) { clock += t === at[3] ? 548 : 468; a.tap(t) }
+assert.ok(Math.abs(a.getManualBpm() - 128) < 1e-6); assert.equal(a.tap(at[2]), 0); assert.ok(Math.abs(a.getManualBpm() - 128) < 1e-6)
+assert.equal(a.tap(), 0); clock += 400; assert.equal(a.tap(), 150)
 
 // 25. the card drops with Auto locked on 150.4: the tempo survives the automatic restart (it used
 // to fall on the manual 128 for the 5.5 s the estimate takes), and only that one

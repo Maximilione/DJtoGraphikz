@@ -212,6 +212,48 @@ await check('schermata del codice: senza token il poll non chiede nulla (un 401 
   p.token = 'x'; await p.poll(); assert.equal(asked, 1)
 })
 
+await check('richiesta con limite: scatta anche se il corpo si ferma a meta\', e non tocca un corpo gia\' letto', async () => {
+  const srv = http.createServer((req, res) => { res.write('{"effects":['); if (req.url === '/ok') res.end(']}') })
+  await new Promise(r => srv.listen(0, '127.0.0.1', r))
+  const url = `http://127.0.0.1:${srv.address().port}`
+  const p = page(['tfetch'], { fetch, AbortController })
+  const r = await p.tfetch(url + '/ok', {}, 200)
+  assert.deepEqual(await r.json(), { effects: [] })
+  const hung = p.tfetch(url + '/', {}, 200).then(r => r.json()).then(() => 'letto', () => 'interrotto')
+  assert.equal(await Promise.race([hung, sleep(1500).then(() => 'appeso')]), 'interrotto')
+  srv.closeAllConnections(); srv.close()
+})
+
+await check('catalogo nuovo a muro fermo: la pagina si ridipinge dall\'ultimo stato; se lo scarico fallisce no', async () => {
+  const painted = [], state = { defsRev: 2 }
+  let ok = false
+  const p = page(['refreshDefs'], {
+    defsFetching: false, holding: 0, defs: {}, defsRev: 1, lastState: state, auth: () => ({}), buildStatic() {}, paintThumbs() {},
+    prev: { fx: 'a', chain: 'bloom', psig: 'x', shaders: 's' },
+    applyState: j => painted.push([j, p.defsRev, p.defsFetching, Object.keys(p.prev)]),
+    tfetch: async () => { if (!ok) throw new Error('rete'); return { status: 200, json: async () => ({ posts: [1] }) } },
+  })
+  await p.refreshDefs(2); assert.equal(painted.length, 0); assert.equal(p.defsRev, 1)
+  ok = true; await p.refreshDefs(2)
+  assert.equal(painted.length, 1); assert.equal(painted[0][0], state)
+  assert.deepEqual(JSON.parse(JSON.stringify(painted[0].slice(1))), [2, false, ['shaders']], 'revisione gia\' presa: nessun giro a vuoto')
+})
+
+await check('AUTO VJ: se il comando non arriva torna com\'era, e il secondo tocco ripete ON', async () => {
+  const js = /\$\('autovj'\)\.addEventListener\('click', function\(\)\{[\s\S]*?\n  \}\)/.exec(PAGE)[0]
+  let click, lit = false, ok = false
+  const btn = { classList: { toggle: (_c, v) => { lit = v } }, addEventListener: (_t, f) => { click = f.bind(btn) } }
+  const sent = []
+  const ctx = vm.createContext({ $: () => btn, local: { autovj: false }, lastState: null, setOn: (_n, v) => { lit = v }, cmd: async c => { sent.push(c.value); return ok } })
+  vm.runInContext(js, ctx)
+  click(); assert.equal(lit, true); await sleep(5); assert.equal(lit, false)
+  ctx.lastState = { vj: { enabled: false } }; click(); await sleep(5); assert.equal(lit, false)
+  assert.deepEqual(sent, [true, true])
+  // landed, only the answer was lost: the app already said ON
+  click(); ctx.lastState = { vj: { enabled: true } }; await sleep(5); assert.equal(lit, true)
+  ctx.local.autovj = false; ok = true; ctx.lastState = null; click(); await sleep(5); assert.equal(lit, true)
+})
+
 await check('slider: il valore del rilascio non sorpassa quello ancora in volo', async () => {
   let inFlight = 0, most = 0, ok = true
   const got = []
