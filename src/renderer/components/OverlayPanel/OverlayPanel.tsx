@@ -191,7 +191,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
       } else if (MODEL_RE.test(item.name)) {
         // a 3D model is not an overlay: it becomes the `mesh` effect's model
         onManual?.()
-        engine.setMeshModelFile({ name: item.name, path: item.path })
+        await engine.setMeshModelFile({ name: item.name, path: item.path })
         engine.setEffect('mesh')
         pushToast(`Effetto Mesh: ${item.name}`, 'mesh-model')
       } else {

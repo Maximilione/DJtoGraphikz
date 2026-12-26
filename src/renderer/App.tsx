@@ -461,6 +461,7 @@ export function App() {
       persistTimer = window.setTimeout(whenIdle, 400)
     }
     eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split('/').pop()}`, 'deck-clip-err', undefined, 'err')
+    eng.onMediaError = name => pushToast(`Non riesco a caricare ${name}`, undefined, undefined, 'err')
     // the last look must survive a close: flush on the way out
     window.addEventListener('pagehide', flush)
     eng.start()

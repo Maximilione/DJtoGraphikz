@@ -806,6 +806,7 @@ export class Engine {
   private videoDeck: VideoDeck = { ...VIDEO_DECK_DEFAULT }
   private meshModel: { name: string; path: string } | null = null
   private meshLoading = ''
+  private meshShown: { name: string; path: string } | null = null   // the last model that loaded
   private imgbeatImages: { name: string; path: string }[] = []
   private imgbeatLoading = ''
   // one uniform pair shared by every imgbeat material: swapping .value reaches them all
@@ -2492,22 +2493,35 @@ export class Engine {
   getMeshModel() { return this.meshModel }
 
   /** Control window: choose the model (a library path) and tell the output */
-  setMeshModelFile(m: { name: string; path: string } | null) {
-    this.loadMeshModel(m)
+  setMeshModelFile(m: { name: string; path: string } | null): Promise<void> {
+    const loaded = this.loadMeshModel(m)
     this.emitState()
+    return loaded
   }
 
-  /** Both windows: read + parse the file; a bad file leaves the current model alone */
-  private loadMeshModel(m: { name: string; path: string } | null) {
+  /** Both windows: read + parse the file; a bad file leaves the current model alone and rejects */
+  private async loadMeshModel(m: { name: string; path: string } | null): Promise<void> {
     const path = m?.path ?? ''
     this.meshModel = m
     if (path === this.meshLoading) return
     this.meshLoading = path
-    if (!m) { setMeshModel(null); return }
-    window.api.readFile(m.path)
-      .then(buf => parseModel(buf instanceof ArrayBuffer ? buf : new Uint8Array(buf as any).buffer, m.name))
-      .then(model => { if (this.meshLoading === path) setMeshModel(model) })
-      .catch(err => console.error('[Engine] modello 3D illeggibile:', m.name, err))
+    if (!m) { this.meshShown = null; setMeshModel(null); return }
+    if (!window.api) return   // OBS / browser page: no file access, the default solid stays
+    try {
+      const buf = await window.api.readFile(m.path)
+      const model = await parseModel(buf instanceof ArrayBuffer ? buf : new Uint8Array(buf as any).buffer, m.name)
+      if (this.meshLoading === path) { this.meshShown = m; setMeshModel(model) }
+    } catch (err) {
+      console.error('[Engine] modello 3D illeggibile:', m.name, err)
+      // back to the model still on screen, so the same file can be tried again. Not
+      // on an output: every snapshot naming the bad file would read it once more
+      if (!this.remote && this.meshLoading === path) {
+        this.meshModel = this.meshShown
+        this.meshLoading = this.meshShown?.path ?? ''
+        this.emitState()
+      }
+      throw err
+    }
   }
 
   // ---- pictures of the `imgbeat` effect ----
@@ -2558,6 +2572,13 @@ export class Engine {
       }
     })).then(all => {
       if (this.imgbeatLoading !== key) return
+      const bad = list.filter((_, i) => !all[i])
+      if (bad.length && !this.remote) {
+        this.imgbeatImages = list.filter((_, i) => all[i])
+        this.imgbeatLoading = this.imgbeatImages.map(i => i.path).join('|')
+        this.emitState()
+        this.onMediaError?.(bad.map(i => i.name).join(', '))
+      }
       // unreadable pictures are skipped: the readable ones fill consecutive cells
       const imgs = all.filter((i): i is HTMLImageElement => !!i)
       const old = u.tImgs.value as THREE.Texture | null
@@ -2860,7 +2881,10 @@ export class Engine {
     if (state.blendMode && BLEND_MODES.includes(state.blendMode)) this.blendMode = state.blendMode
     if (typeof state.maskSoft === 'number') this.maskSoft = state.maskSoft
     if (state.videoDeck) this.videoDeck = clampClip({ ...VIDEO_DECK_DEFAULT, ...state.videoDeck, clip: 0, clipStartBeat: 0, bars: 0 })
-    if (state.meshModel !== undefined) this.loadMeshModel(state.meshModel)
+    if (state.meshModel !== undefined) {
+      const name = state.meshModel?.name ?? ''
+      this.loadMeshModel(state.meshModel).catch(() => this.onMediaError?.(name))
+    }
     if (state.imgbeatImages) this.loadImgbeat(state.imgbeatImages)
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.motionBlur === 'number') this.motionBlur = state.motionBlur
@@ -2967,7 +2991,7 @@ export class Engine {
     if (state.blendMode && BLEND_MODES.includes(state.blendMode)) this.blendMode = state.blendMode
     if (typeof state.maskSoft === 'number') this.maskSoft = state.maskSoft
     if (state.videoDeck) this.syncDeckVideo(state.videoDeck)
-    if (state.meshModel !== undefined) this.loadMeshModel(state.meshModel)
+    if (state.meshModel !== undefined) this.loadMeshModel(state.meshModel).catch(() => { /* logged there */ })
     if (state.imgbeatImages) this.loadImgbeat(state.imgbeatImages)
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.blackout === 'boolean') this.blackout = state.blackout
@@ -3591,6 +3615,8 @@ export class Engine {
    * One report per path until the clip list changes.
    */
   public onDeckClipError: ((path: string) => void) | null = null
+  /** A mesh model of the saved session, or a picture of `imgbeat`, that cannot be read. App sets this. */
+  public onMediaError: ((name: string) => void) | null = null
   private deckClipErrors = new Set<string>()
   private reportDeckClipError(path: string, err: unknown) {
     console.error('[Engine] clip del deck illeggibile:', path, err)

@@ -294,6 +294,38 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.removeOverlay(o.id)
     }
 
+    // --- mesh model and imgbeat pictures: a page with no file access still gets the whole state,
+    // an unreadable file is said and does not stay in the state as if it were on air
+    { const w = window as any, api = w.api, a = { name: 'a.obj', path: '/a.obj' }, b = { name: 'b.obj', path: '/b.obj' }
+      const pic = new OffscreenCanvas(4, 4); pic.getContext('2d')!.fillRect(0, 0, 4, 4)
+      const png = await (await pic.convertToBlob()).arrayBuffer()
+      let reads = 0
+      const files: any = { '/a.obj': new TextEncoder().encode('v 0 0 0\\nv 1 0 0\\nv 0 1 0\\nf 1 2 3\\n').buffer, '/b.obj': new ArrayBuffer(0), '/i.png': png }
+      delete w.api
+      out.applyRemoteState({ ...eng.stateSnapshot(), meshModel: a, blackout: true })
+      ok(out.blackout === true, 'pagina OBS: col modello 3D il blackout non arriva')
+      out.applyRemoteState({ ...eng.stateSnapshot(), meshModel: null, blackout: false })
+      w.api = { readFile: async (p: string) => { reads++; if (!files[p]) throw new Error('assente'); return files[p] } }
+      const said: string[] = []
+      eng.onMediaError = (name: string) => said.push(name)
+      await eng.setMeshModelFile(a)
+      for (const again of ['', ' (di nuovo)']) {
+        const threw = await eng.setMeshModelFile(b).then(() => false, () => true)
+        ok(threw && eng.getMeshModel() === a && last.meshModel === a, 'modello illeggibile dato per caricato' + again)
+      }
+      ok(reads === 3, 'modello illeggibile: il secondo tentativo non rilegge il file, letture ' + reads)
+      reads = 0
+      for (let i = 0; i < 3; i++) { out.applyRemoteState({ ...last, meshModel: b }); await sleep(20) }
+      ok(reads === 1, 'uscita: modello illeggibile riletto a ogni stato, letture ' + reads)
+      eng.applySettings({ meshModel: b }); await sleep(50)
+      ok(String(said) === 'b.obj' && eng.getMeshModel() === a, 'modello salvato illeggibile senza avviso: ' + said)
+      said.length = 0
+      eng.setImgbeatImages([{ name: 'x.heic', path: '/x.heic' }, { name: 'i.png', path: '/i.png' }]); await sleep(200)
+      ok(String(said) === 'x.heic' && eng.getImgbeatImages().map((i: any) => i.name).join() === 'i.png' && last.imgbeatImages.length === 1 && eng.imgbeatU.uImgCount.value === 1,
+        'imgbeat: immagine illeggibile in elenco ' + said + ' / ' + eng.getImgbeatImages().map((i: any) => i.name))
+      eng.setImgbeatImages([]); await eng.setMeshModelFile(null)
+      eng.onMediaError = null; w.api = api }
+
     // --- webcam unplugged / video file gone while on air: hidden and announced once, by the console only
     const streamOf = () => { const c = document.createElement('canvas'); c.width = c.height = 16; c.getContext('2d')!.fillRect(0, 0, 16, 16); return c.captureStream(30) }
     if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', { value: {} })
