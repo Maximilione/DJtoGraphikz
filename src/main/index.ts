@@ -858,8 +858,12 @@ app.whenReady().then(async () => {
   // console mid-set: it goes straight to Downloads. Same for every timestamped
   // capture (screenshot, GIF); the WebM of a set is written by recording.ts.
   // The named exports (presets, playlists, custom-shader.frag) keep the dialog.
-  session.defaultSession.on('will-download', (_e, item) => {
+  session.defaultSession.on('will-download', (_e, item, page) => {
     const name = item.getFilename()
+    item.once('done', (_ev, state) => {
+      if (state === 'interrupted') logLine('main/error', `salvataggio di ${name} non riuscito`)
+      if (page && !page.isDestroyed()) page.send('download:done', item.getURL(), state)
+    })
     if (/^djtographikz-(reel-)?\d{4}-\d{2}-\d{2}T/.test(name)) item.setSavePath(join(app.getPath('downloads'), name))
   })
 

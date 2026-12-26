@@ -68,7 +68,7 @@ const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.
 const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
 const { isNewer } = await load('src/main/update-check.ts')
 const { setupRecording } = await load('src/main/recording.ts')
-const { growingFile, stampedName } = await load('src/renderer/download.ts')
+const { growingFile, saveBlob, stampedName } = await load('src/renderer/download.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
 const { parseGIF } = await import('gifuct-js')
@@ -509,6 +509,31 @@ await check('registrazione: su disco mentre si registra, in ordine; pagina chius
     assert.equal(errors, 4)
     assert.equal(readFileSync(a, 'utf8'), 'uno due tre', 'un file esistente non si sovrascrive')
   })
+})
+
+await check('download: riuscito solo quando il main dice che il file è su disco, ognuno per il suo URL', async () => {
+  const waiting = new Set(), revoked = []
+  globalThis.window = { api: { onDownloadDone: cb => { waiting.add(cb); return () => waiting.delete(cb) } }, setTimeout: () => 0 }
+  globalThis.document = { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } }
+  const { createObjectURL, revokeObjectURL } = URL
+  let n = 0
+  URL.createObjectURL = () => `blob:${++n}`
+  URL.revokeObjectURL = u => revoked.push(u)
+  const done = (url, state) => { for (const cb of [...waiting]) cb(url, state) }
+  try {
+    const out = {}
+    // two exports with the same name, both dialogs open
+    for (const k of ['a', 'b', 'c']) saveBlob(new Blob(['x']), 'custom-shader.frag').then(ok => { out[k] = ok })
+    const tick = () => new Promise(r => setTimeout(r, 0))
+    await tick()
+    assert.deepEqual(out, {}, 'nessun esito prima del main')
+    done('blob:2', 'cancelled'); await tick()
+    assert.deepEqual(out, { b: false })
+    done('blob:1', 'completed'); done('blob:3', 'interrupted'); await tick()
+    assert.deepEqual(out, { b: false, a: true, c: false })
+    assert.deepEqual(revoked, ['blob:2', 'blob:1', 'blob:3'])
+    assert.equal(waiting.size, 0)
+  } finally { Object.assign(URL, { createObjectURL, revokeObjectURL }) }
 })
 
 await check('loader ISF/Shadertoy: input malformato → { error }, mai un\'eccezione', () => {

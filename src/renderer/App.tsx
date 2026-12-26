@@ -854,8 +854,7 @@ export function App() {
     try { blob = await engine.screenshot() }
     catch (e) { pushToast(`Screenshot non riuscito: ${(e as Error).message}`, 'shot', undefined, 'err'); return }
     if (!blob) return
-    saveBlob(blob, stampedName('png'))
-    pushToast('Screenshot salvato in Download', 'shot')
+    if (await saveBlob(blob, stampedName('png'))) pushToast('Screenshot salvato in Download', 'shot')
   }, [engine])
 
   // WebM recording of the preview canvas, written to disk as it goes
@@ -960,8 +959,7 @@ export function App() {
         width: w, height: h, delayCs, dither: true,
         onProgress: (d, t) => progress(50 + d / t * 50),
       })
-      saveBlob(new Blob([bytes as BlobPart], { type: 'image/gif' }), stampedName('gif'))
-      pushToast(`GIF salvata · ${seconds.toFixed(1)} s${useBars ? ` (${bars} ${bars === 1 ? 'battuta' : 'battute'} a ${Math.round(bpmNow)} BPM)` : ''} · ${w}×${h} · ${(bytes.length / 1048576).toFixed(1)} MB`, 'gif')
+      void saveBlob(new Blob([bytes as BlobPart], { type: 'image/gif' }), stampedName('gif')).then(ok => ok && pushToast(`GIF salvata · ${seconds.toFixed(1)} s${useBars ? ` (${bars} ${bars === 1 ? 'battuta' : 'battute'} a ${Math.round(bpmNow)} BPM)` : ''} · ${w}×${h} · ${(bytes.length / 1048576).toFixed(1)} MB`, 'gif'))
     } catch (e) {
       pushToast(`GIF non riuscita: ${(e as Error).message}`, 'gif', undefined, 'err')
     } finally {
@@ -1006,8 +1004,9 @@ export function App() {
       let pending: ReelLap<Blob> | null = null
       let warned = false
       const download = (lap: ReelLap<Blob>) => {
-        saveBlob(new Blob(lap.chunks, { type: 'video/webm' }), reelFileName(new Date()))
-        pushToast(`Reel salvato · ${Math.round((performance.now() - lap.startedAt) / 1000)} s · ${W}×${H}`, 'reel')
+        const secs = Math.round((performance.now() - lap.startedAt) / 1000)
+        void saveBlob(new Blob(lap.chunks, { type: 'video/webm' }), reelFileName(new Date()))
+          .then(ok => ok && pushToast(`Reel salvato · ${secs} s · ${W}×${H}`, 'reel'))
       }
       const tick = () => {
         const now = performance.now()

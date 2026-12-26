@@ -1,4 +1,5 @@
 import { localStamp } from './reel'
+import { pushToast } from './components/Toasts/Toasts'
 
 /**
  * The one way to hand the user a file.
@@ -7,17 +8,29 @@ import { localStamp } from './reel'
  * preset panel and the shader editor. All of them revoked the URL right after
  * click(): Chromium starts the download asynchronously, so on a big blob (the
  * WebM of a set) the URL could be gone before the download began. The revoke
- * waits long enough for any download to start.
+ * waits for main to say how the download ended.
+ *
+ * Resolves true only once the file is on disk: that is when a caller may say
+ * "salvato". A failed write is reported here; a cancelled dialog is not news.
  */
-export function saveBlob(blob: Blob, name: string): void {
+export function saveBlob(blob: Blob, name: string): Promise<boolean> {
   const url = URL.createObjectURL(blob)
+  const saved = new Promise<boolean>(resolve => {
+    const off = window.api.onDownloadDone((doneUrl, state) => {
+      if (doneUrl !== url) return
+      off()
+      URL.revokeObjectURL(url)
+      if (state === 'interrupted') pushToast(`Salvataggio non riuscito: ${name}. Controlla spazio e permessi della cartella`, url, undefined, 'err')
+      resolve(state === 'completed')
+    })
+  })
   const a = document.createElement('a')
   a.href = url
   a.download = name
   document.body.appendChild(a)
   a.click()
   a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  return saved
 }
 
 /** `djtographikz-<timestamp>.<ext>` — file names that sort by time in a folder */
