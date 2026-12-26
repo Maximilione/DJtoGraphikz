@@ -297,6 +297,19 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       eng.applyPreset(old)
       ok(eng.getVideoDeck().enabled, 'un look vecchio, senza il campo, ha cambiato il deck B') }
 
+    // --- a 16:9 clip on a portrait wall keeps its proportions: the sides are cropped, not squeezed in
+    { const c = document.createElement('canvas'); c.width = 320; c.height = 180
+      const x = c.getContext('2d')!; x.fillStyle = '#f00'; x.fillRect(0, 0, 320, 180); x.fillStyle = '#00f'; x.fillRect(0, 0, 80, 180)
+      const o = await eng.addOverlay('clip', c.toDataURL())
+      const left = () => { const px = new Uint8Array(4); eng.renderer.readRenderTargetPixels(eng.rtDeckB, 4, 20, 1, 1, px); return String([...px.slice(0, 3)]) }
+      const [w, h] = [eng.outputWidth, eng.outputHeight]
+      eng.setRenderSize(1080, 1920); eng.blitDeckClip(o._texture)
+      const tall = left()
+      eng.setRenderSize(w, h); eng.blitDeckClip(o._texture)
+      const s = eng.passthroughMaterial.uniforms.uScale.value
+      ok(tall === '255,0,0' && left() === '0,0,255' && s.x === 1 && s.y === 1, 'clip 16:9 in verticale: a sinistra ' + tall + ', in 16:9 ' + left() + ', scala lasciata a ' + s.x + ',' + s.y)
+      eng.removeOverlay(o.id) }
+
     // --- WebGL context lost and restored
     eng.setEffect('reaction')   // a multi-pass simulation, if this build has one
     await sleep(300)

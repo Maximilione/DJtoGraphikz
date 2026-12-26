@@ -339,6 +339,7 @@ try {
     if (c.alpha) upload(1, GLF.alpha, c.alpha, tw, th); else { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t) }   // as the Engine: tAlpha = the colour texture
     gl.uniform1i(gl.getUniformLocation(prog, 'tDiffuse'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'tAlpha'), 1); gl.uniform1i(gl.getUniformLocation(prog, 'uMode'), c.mode)
     gl.uniform2f(gl.getUniformLocation(prog, 'uCrop'), c.w / tw, c.h / th)
+    gl.uniform2f(gl.getUniformLocation(prog, 'uScale'), 1, 1)
     gl.clearColor(0, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     const px = new Uint8Array(4), read = (x, y) => { gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px] }

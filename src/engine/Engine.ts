@@ -14,7 +14,7 @@ import { splitCustomPasses } from './customPasses'
 import { SequencePlayer } from './SequencePlayer'
 import { imageMime } from '../shared/mediaFormats'
 import { frameAtTime, frameAtBeat, frameAtDeck, SEQ_DEFAULT_FPS } from '../shared/imageSequence'
-import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip } from './videoDeck'
+import { type VideoDeck, type VideoClip, VIDEO_DECK_DEFAULT, barWrapped, onBar, clipTime, followClip, clampClip, coverScale } from './videoDeck'
 import { stepBeatClock } from './beatClock'
 import { HapPlayer } from './hapContainer'
 import type { HapFormat } from './hap'
@@ -224,8 +224,9 @@ const HAP_BLIT_MODE: Record<HapFormat, number> = { dxt1: 0, dxt5: 0, bc7: 0, bc6
 const PASSTHROUGH_FRAG = `
 precision highp float;
 uniform sampler2D tDiffuse;
+uniform vec2 uScale;   // 1,1 except for a deck B clip (cover fit)
 varying vec2 vUv;
-void main() { gl_FragColor = texture2D(tDiffuse, vUv); }
+void main() { gl_FragColor = texture2D(tDiffuse, (vUv - 0.5) * uScale + 0.5); }
 `
 
 /**
@@ -1099,7 +1100,7 @@ export class Engine {
     this.passthroughMaterial = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: PASSTHROUGH_FRAG,
-      uniforms: { tDiffuse: { value: null } }
+      uniforms: { tDiffuse: { value: null }, uScale: { value: new THREE.Vector2(1, 1) } }
     })
 
     // Post scene. renderPass() swaps postQuad.material on every pass, so it
@@ -2709,7 +2710,7 @@ export class Engine {
     const m = this.hapBlitMaterial ??= new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: hapBlitFrag,
-      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 }, uCrop: { value: new THREE.Vector2(1, 1) } },
+      uniforms: { tDiffuse: { value: null }, tAlpha: { value: null }, uMode: { value: 0 }, uCrop: { value: new THREE.Vector2(1, 1) }, uScale: { value: new THREE.Vector2(1, 1) } },
     })
     m.uniforms.uCrop.value.set(hap.width / w, hap.height / h)
     m.uniforms.tDiffuse.value = this.deckHapTex
@@ -4035,15 +4036,11 @@ export class Engine {
 
     // Deck B + crossfader. In video mode the clip is blitted into the same
     // target, so blends and masks see no difference between effect and video.
-    // ponytail: the blit stretches to the deck's aspect; a 9:16 clip on a 16:9
-    // output gets squashed — add a cover-fit UV in passthrough if it matters.
     // Out of video mode it also runs while a clip is still loaded, fader on A
     // included: tickDeckVideo is what stops it, or it decodes unseen for hours.
     const deckVideoTex = (this.crossfade > 0.001 || videoMode || this.deckVideoPath || this.deckSeq || this.deckHap) ? this.tickDeckVideo(bpm) : null
     if (!bOnly && this.crossfade > 0.001 && (this.deckBMaterial || videoMode)) {
-      // HAP goes through hapblit.frag: YCoCg/alpha-only frames aren't RGB as stored
-      if (deckVideoTex && deckVideoTex === this.deckHapTex && this.hapBlitMaterial) this.renderPass(this.hapBlitMaterial, this.rtDeckB)
-      else if (deckVideoTex) this.blit(deckVideoTex, this.rtDeckB)
+      if (deckVideoTex) this.blitDeckClip(deckVideoTex)
       else if (!videoMode) {
         this.applyEffectUniforms(this.deckBMaterial!, time)
         this.renderEffect(this.deckBMaterial!, this.rtDeckB)
@@ -4384,6 +4381,24 @@ export class Engine {
     this.renderer.setRenderTarget(target)
     // no clear: the opaque fullscreen quad overwrites every pixel
     this.renderer.render(this.postScene, this.camera)
+  }
+
+  /** Clip → rtDeckB, filling the output without deforming it: what does not fit is cropped, centred. */
+  private blitDeckClip(texture: THREE.Texture) {
+    // HAP goes through hapblit.frag: YCoCg/alpha-only frames aren't RGB as stored
+    const hap = texture === this.deckHapTex ? this.deckHap : null
+    const src = hap ?? texture.image as { videoWidth?: number; videoHeight?: number; width: number; height: number }
+    const [w, h] = 'videoWidth' in src ? [src.videoWidth!, src.videoHeight!] : [src.width, src.height]
+    const scale = coverScale(w, h, this.resolution.x, this.resolution.y)
+    if (hap && this.hapBlitMaterial) {
+      this.hapBlitMaterial.uniforms.uScale.value.set(...scale)
+      this.renderPass(this.hapBlitMaterial, this.rtDeckB)
+      return
+    }
+    const u = this.passthroughMaterial.uniforms.uScale.value
+    u.set(...scale)
+    this.blit(texture, this.rtDeckB)
+    u.set(1, 1)   // every other blit shares this material
   }
 
   private blit(texture: THREE.Texture, target: THREE.WebGLRenderTarget | null) {

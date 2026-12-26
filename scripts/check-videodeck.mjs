@@ -121,6 +121,12 @@ try {
     assert.strictEqual(seeks, 0, `${bpm} BPM ${manual ? 'manual' : 'auto'}: the clip jumped ${seeks} times`)
   }
 
+  // cover fit: the longer side is cropped, the other whole; no size yet = no scaling
+  assert.deepStrictEqual(vd.coverScale(1920, 1080, 1280, 720), [1, 1])
+  assert.deepStrictEqual(vd.coverScale(1600, 900, 3200, 900), [1, 0.5])
+  assert.deepStrictEqual(vd.coverScale(1600, 800, 800, 800), [0.5, 1])
+  assert.deepStrictEqual(vd.coverScale(0, 0, 1920, 1080), [1, 1])
+
   // clampClip after removals
   assert.strictEqual(clampClip({ ...VIDEO_DECK_DEFAULT, clips: clips.slice(0, 2), clip: 5 }).clip, 1)
   assert.strictEqual(clampClip({ ...VIDEO_DECK_DEFAULT, clips: [], clip: 2 }).clip, 0)

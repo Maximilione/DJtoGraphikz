@@ -110,6 +110,13 @@ export function followClip(v: { currentTime: number; playbackRate: number; durat
   if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate
 }
 
+/** UV scale around the centre for a w x h clip covering an outW x outH output: proportions kept, the excess cropped. */
+export function coverScale(w: number, h: number, outW: number, outH: number): [number, number] {
+  const a = (w / h) / (outW / outH)
+  if (!(a > 0 && a < Infinity)) return [1, 1]
+  return a > 1 ? [1 / a, 1] : [1, a]
+}
+
 /** Keep `clip` meaningful after the list changes (removals, clears). */
 export function clampClip(deck: VideoDeck): VideoDeck {
   const clip = deck.clips.length === 0 ? 0 : Math.min(deck.clip, deck.clips.length - 1)
