@@ -237,7 +237,7 @@ export const EFFECT_PALETTE_USE: Partial<Record<EffectId, 1 | 2>> = {
   spaceghost: 2, cage: 2, reactor: 2, inkflow: 2, plasmaglobe: 2,
   ascii: 2, fluid: 2, reaction: 2, galaxy: 2, orbits: 2, lasers: 2, strobegrid: 2,
   ps2towers: 2, caustics: 2, mesh: 2, pulsar: 2,
-  rollingmill: 2, ladle: 2, weldbots: 2, ferrofluid: 2, moth: 2,
+  rollingmill: 2, ladle: 2, weldbots: 2, ferrofluid: 2, moth: 2, anchorchain: 2,
 }
 
 export const COLOR_PRESETS: { label: string; colors: [string, string, string] }[] = [
