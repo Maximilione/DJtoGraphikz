@@ -18,7 +18,8 @@ import { ShaderEditor } from './components/ShaderEditor/ShaderEditor'
 import { DeckPanel } from './components/DeckPanel/DeckPanel'
 import { SimplePanel } from './components/SimplePanel/SimplePanel'
 import { SimpleDeck, type SimpleTab } from './components/SimplePanel/SimpleDeck'
-import { flowState, type SimpleFlow } from './simpleFlow'
+import { demoOffered, flowState, type SimpleFlow } from './simpleFlow'
+import { useDemoTrack } from './useDemoTrack'
 import { seedFactoryLooks } from './factoryLooks'
 import { LookBank } from './components/LookBank/LookBank'
 import { MidiPanel } from './components/MidiPanel/MidiPanel'
@@ -293,6 +294,9 @@ export function App() {
   // is signal; this reads it at 2 Hz and changes state only when the word changes.
   const lastSoundRef = useRef(-Infinity)
   const [flow, setFlow] = useState<SimpleFlow>('fermo')
+  /** music came in from a real input at least once in this session: no demo track any more */
+  const heardInputRef = useRef(false)
+  const [heardInput, setHeardInput] = useState(false)
   /** the input is running and has been silent for SILENT_INPUT_MS: the banner outside Simple */
   const [silentInput, setSilentInput] = useState(false)
   const [, setLogoOnBlack] = useState(false)
@@ -670,6 +674,10 @@ export function App() {
     let idleFx: EffectId | null = null      // effect the idle itself faded to
     let userHold = false
     let musicSince = -1
+    // The same from a real input only, for the demo track: a word or a door is not music.
+    // The gate shuts between two kicks of a quiet track: only a longer gap starts the count again.
+    let inputSince = -1
+    const KICK_GAP_MS = 800
     const fadeTo = (effect: EffectId, seconds: number) => {
       lastFx = idleFx = effect
       const prevType = eng.getTransitionType(), prevSeconds = eng.getTransitionDuration()
@@ -702,7 +710,14 @@ export function App() {
       // (a user scene the Auto VJ cannot apply) used to skip the rest of
       // renderFrame on every frame until the cause went away — frozen preview.
       try {
-        if (energyRaw > 0) lastSoundRef.current = performance.now()
+        const heardAt = performance.now()
+        const input = eng.audioAnalyzer.getSourceKind() === 'device'
+        if (!input || heardAt - lastSoundRef.current > KICK_GAP_MS) inputSince = -1
+        if (energyRaw > 0) {
+          lastSoundRef.current = heardAt
+          if (input && inputSince < 0) inputSince = heardAt
+          if (input && heardAt - inputSince >= MUSIC_MS) heardInputRef.current = true
+        }
         // one emit for the whole cut: drive, palette, scene and posts sent apart reached the projector 33 ms from each other
         eng.batch(() => vj.update({ beat, energy, bass, barPhase, bassRaw, energyRaw, key }))
         eng.notePhase(vj.getPhase())   // the track-change detector reads it after this listener
@@ -887,6 +902,7 @@ export function App() {
     const quietMs = performance.now() - lastSoundRef.current
     const next = flowState(a.getStatus() === 'running', quietMs)
     setFlow(prev => (prev === next ? prev : next))
+    setHeardInput(heardInputRef.current)
     // Pro and Live had no word for "running, and nothing comes in": a cable out
     // or the wrong input looked like a working one all night. Simple says it on
     // the preview after 4 s; here a banner, later (a breakdown or the gap between
@@ -1127,9 +1143,16 @@ export function App() {
     })
   }, [engine])
 
-  const toggleVJ = useCallback((on: boolean) => {
+  /** every command given to the Auto VJ: the demo track switches it off only if nobody touched it */
+  const vjTouchesRef = useRef(0)
+  /** vjTouchesRef as the demo track left it: while they are equal the Auto VJ is on for the demo, not for a show */
+  const vjByDemoRef = useRef(-1)
+  // `demo`: on for the demo track, with the genre on show — that is not a genre chosen by the user
+  const toggleVJ = useCallback((on: boolean, demo = false) => {
+    vjTouchesRef.current++
+    vjByDemoRef.current = on && demo ? vjTouchesRef.current : -1
     const eng = engineRef.current
-    const last = proposedGenre()
+    const last = demo ? null : proposedGenre()
     if (on && last) changeVJGenre(last)   // like last time, from any surface
     if (eng && on && !vjRef.current.isEnabled()) preDriveRef.current = { intensity: eng.getIntensity(), push: eng.getCamera().push }
     const was = vjRef.current.isEnabled()
@@ -1150,12 +1173,13 @@ export function App() {
   }, [])
 
   const toggleVJHold = useCallback((held: boolean) => {
+    vjTouchesRef.current++
     vjRef.current.setHeld(held)
     if (held) runClip(vjClips.stop())
     setVjHeld(held)
   }, [])
 
-  const nextVJScene = useCallback(() => { engineRef.current?.batch(() => vjRef.current.skip()) }, [])
+  const nextVJScene = useCallback(() => { vjTouchesRef.current++; engineRef.current?.batch(() => vjRef.current.skip()) }, [])
 
   // The effect named by the button that was pressed, on air or not any more
   const excludeFromVJ = useCallback((id: EffectId) => {
@@ -1201,6 +1225,7 @@ export function App() {
   // genre is really picked, here or in the onboarding, or the Auto VJ is
   // switched on, which accepts the proposal.
   const changeVJGenre = useCallback((g: Genre) => {
+    vjTouchesRef.current++
     pickGenre(g)
     vjRef.current.setGenre(g)
     // the genre is the best tempo hint we have — center the BPM search on it
@@ -1244,7 +1269,7 @@ export function App() {
     setOutputs(list.map(o => missing.includes(o) ? { ...o, displayId: null } : o))
 
     engine.setBrightness(v.brightness); setBrightness(v.brightness)
-    if (v.audio != null) writeJson(AUDIO_STORE_KEY, v.audio)
+    if (v.audio != null) { writeJson(AUDIO_STORE_KEY, v.audio); demo.roomLoaded?.() }
     if (v.dmx != null) { writeJson(DMX_STORE_KEY, v.dmx); notifyDmxConfigChanged() }
     setPanelEpoch(e => e + 1)
     pushToast(`Posto "${v.name}" caricato${missing.length ? ` (${missing.length} schermo/i non collegati)` : ''}`)
@@ -1361,6 +1386,23 @@ export function App() {
   // this lived in AudioPanel, which Live mode never mounts, so an app
   // restarted in Live sat silent with default settings
   useAudioRestore(engine, panelEpoch)
+
+  // The console knows about full screen on output 1 only: with more than one wall set up, assume a show
+  const show = { vjOn: vjEnabled, seqPlaying: seqPlayer.playing, projecting: !!outputInfo?.fullscreen || outputs.length > 1 }
+  const canDemo = demoOffered({ heardInput, ...show })
+  const demo = useDemoTrack(engine, {
+    // already asked for: only a show may stop it now, not what the microphone hears meanwhile
+    allowed: () => demoOffered({ heardInput: false, ...show }),
+    setVJ: on => toggleVJ(on, true),
+    vjTouches: () => vjTouchesRef.current,
+    onPlaying: on => {
+      if (on) return
+      // what was heard was the demo: the input still has to prove itself
+      lastSoundRef.current = -Infinity
+      runningSinceRef.current = -1
+      setFlow('fermo')
+    },
+  })
 
   // Tap tempo from Space, the phone and MIDI: leaving auto detection is said once
   const tapBpm = useCallback((at?: number) => {
@@ -1847,7 +1889,7 @@ export function App() {
       // saved from the editor while it plays: another object, the same name
       if (index < 0 && s.playing) index = s.sequences.findIndex(q => q.name === s.playingSeq?.name)
       saveResume({
-        vj: vj.isEnabled() ? { genre: vj.getGenre(), picked: getVjPrefs().genrePicked, held: vj.isHeld(), pre: preDriveRef.current, keepColors: getVjPrefs().keepColors, pace: getVjPrefs().pace } : null,
+        vj: vj.isEnabled() && vjByDemoRef.current !== vjTouchesRef.current ? { genre: vj.getGenre(), picked: getVjPrefs().genrePicked, held: vj.isHeld(), pre: preDriveRef.current, keepColors: getVjPrefs().keepColors, pace: getVjPrefs().pace } : null,
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
         // the setlist puts its own back
@@ -2275,6 +2317,12 @@ export function App() {
       {audioStatus === 'reconnecting' && (
         <div className="audio-banner"><IconWarning size={14} />Audio perso — riconnessione in corso…</div>
       )}
+      {demo.playing && (
+        <div className="audio-banner" style={{ justifyContent: 'space-between' }}>
+          Stai ascoltando il brano demo
+          <button className="btn btn-sm" onClick={demo.stop} title="Ferma il brano demo e torna all'ingresso di prima">Ferma</button>
+        </div>
+      )}
       {/* a standing condition, so a banner and not a toast; clears by itself when the input is back */}
       {audioFallback && <div className="audio-banner"><IconWarning size={14} />{audioFallback}</div>}
       {/* Simple says it on the preview itself */}
@@ -2357,10 +2405,11 @@ export function App() {
                 onVJNext={nextVJScene}
                 onVJExclude={excludeFromVJ}
                 flow={flow}
+                demo={demo.playing}
                 bpm={bpm}
                 audio={
                   <PanelBoundary key={panelEpoch} name="Audio">
-                    <AudioPanel engine={engine} phase={vjEnabled ? vjStatus.phase : null} variant="simple" />
+                    <AudioPanel engine={engine} phase={vjEnabled ? vjStatus.phase : null} variant="simple" onDemo={canDemo ? demo.start : undefined} />
                   </PanelBoundary>
                 }
               />
@@ -2368,7 +2417,7 @@ export function App() {
           ) : (
             <>
               <PanelBoundary key={panelEpoch} name="Audio">
-                <AudioPanel engine={engine} phase={vjEnabled ? vjStatus.phase : null} />
+                <AudioPanel engine={engine} phase={vjEnabled ? vjStatus.phase : null} onDemo={canDemo ? demo.start : undefined} />
               </PanelBoundary>
               {!fxCenter && <PanelBoundary name="Effetti"><EffectPanel engine={engine} onManual={onManual} /></PanelBoundary>}
               <PanelBoundary name="Auto VJ">

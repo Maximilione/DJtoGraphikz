@@ -368,7 +368,7 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
     const vjRig = (cur, vj = {}) => {
       const x = { excluded: new Set(), skips: 0, said: [] }
       const deps = {
-        useCallback: f => f, engineRef: { current: { batch: f => f() } }, effectLabel, MINE_NOT_EXCLUDED: 'tua',
+        useCallback: f => f, vjTouchesRef: { current: 0 }, engineRef: { current: { batch: f => f() } }, effectLabel, MINE_NOT_EXCLUDED: 'tua',
         vjRef: { current: { getCurrentScene: () => cur, skip: () => { x.skips++ }, isEnabled: () => true, isHeld: () => false, ...vj } },
         setExcluded: (id, on) => { on ? x.excluded.add(id) : x.excluded.delete(id) },
         pushToast: (msg, _k, action) => { x.said.push({ msg, action }) },
