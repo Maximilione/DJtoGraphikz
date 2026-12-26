@@ -415,9 +415,10 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     const trailLeft = (post: boolean, frames: number) => {   // luma of a white field, some frames after it went black
       eng.setActivePosts(post ? ['feedback'] : []); eng.setMotionBlur(post ? 0 : 0.9)
       if (post) eng.setPostAmount('feedback', 0.5)
-      const flat = (v: string) => eng.setCustomShader('void main() { gl_FragColor = vec4(vec3(' + v + '), 1.0); }', [])
-      flat('1.0'); for (let i = 0; i < 3; i++) eng.renderFrame()
-      flat('0.0'); for (let i = 0; i < frames; i++) eng.renderFrame()
+      // one shader and a param: loading a second one can resize the targets and wipe the history by itself
+      eng.setCustomShader('uniform float lume; void main() { gl_FragColor = vec4(vec3(lume), 1.0); }', [{ key: 'lume', label: 'Lume', min: 0, max: 1, default: 1 }])
+      eng.perfCooldown = 1e9; eng.setParamValue('lume', 1); for (let i = 0; i < 3; i++) eng.renderFrame()
+      eng.setParamValue('lume', 0); for (let i = 0; i < frames; i++) eng.renderFrame()
       const px = new Uint8Array(4), rt = post ? eng.rtPrev : eng.rtAccum
       eng.renderer.readRenderTargetPixels(rt, rt.width >> 1, rt.height >> 1, 1, 1, px)
       return px[0]
@@ -470,12 +471,15 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(rollSpan('tunnel', 0.95, 4)[1] > 1.1, 'roll su un altro effetto: il ciclo non doveva cambiare')
 
     // --- posts after the feedback stay out of its history: a bright frame must die out, not feed itself through the bloom
-    const flat = (v: string) => eng.setCustomShader('void main() { gl_FragColor = vec4(vec3(' + v + '), 1.0); }', [])
+    // one shader and a param, as in trailLeft
+    eng.setCustomShader('uniform float lume; void main() { gl_FragColor = vec4(vec3(lume), 1.0); }', [{ key: 'lume', label: 'Lume', min: 0, max: 1, default: 0.9 }])
     eng.setActivePosts(['feedback', 'bloom']); eng.setPostAmount('feedback', 0.55); eng.setPostAmount('bloom', 0.6)
-    flat('0.9'); eng.renderFrame()
-    flat('0.0'); run(3, () => eng.renderFrame())
-    const wall = await grab()
-    ok(Math.max(...wall) <= 4, 'feedback e poi bloom: un fotogramma chiaro resta sul muro dopo 3 s di nero, ' + wall)
+    eng.perfCooldown = 1e9; eng.renderFrame()
+    eng.setParamValue('lume', 0); run(3, () => eng.renderFrame())
+    const wall = new Uint8Array(4), wgl = eng.renderer.getContext()   // read in the same task: no real frame in between
+    eng.renderer.setRenderTarget(null)
+    wgl.readPixels(wgl.drawingBufferWidth >> 1, wgl.drawingBufferHeight >> 1, 1, 1, wgl.RGBA, wgl.UNSIGNED_BYTE, wall)
+    ok(wall[0] <= 4, 'feedback e poi bloom: un fotogramma chiaro resta sul muro dopo 3 s di nero, ' + wall)
     eng.setActivePosts([]); eng.setEffect('tunnel', { immediate: true })
 
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
