@@ -49,6 +49,7 @@ import { getFavs, setPickContext } from './fxPicks'
 import { allPalettes, cycleFollower, onPalettes } from './palettes'
 import { addFromPhone, phoneLibrary } from './phoneOverlays'
 import { overlayRules } from './overlayRules'
+import { describeWall, startOverlayKeep } from './overlayKeep'
 import { remoteHoldKey, sanitizeCmd, stepPalette, type Known } from './phoneCmd'
 import { isfLibrary, onIsfLibrary, refreshIsfLibrary } from './isfLibrary'
 import { applyScene, sceneLabel } from './vjScene'
@@ -68,7 +69,7 @@ import { useTestCard } from './useTestCard'
 import { dropMp4, recordExt, recordOptions, withRecordType } from './recording'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
-import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, lookOf, type LookBefore, type PendingImages } from './sessionResume'
+import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, diedBefore, lookOf, type LookBefore, type PendingImages } from './sessionResume'
 import { dailyBackup } from './backup'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
@@ -123,6 +124,7 @@ const KNOWN: Known = {
 // effect would read it twice under StrictMode. Never under the release gate.
 const selfTest = Object.entries(window.api ?? {}).some(([k, v]) => k.startsWith('selfTest') && !!v)
 let resumeRaw = selfTest ? null : takeResume()
+const crashed = !selfTest && diedBefore()
 const flashNoticeAtStart = flashNoticeDue(readString(FLASH_NOTICE_KEY), selfTest, resumeRaw !== null)
 /** A console that dies again before this did not come back well: that crash resumes nothing */
 const RESUME_AFTER_MS = 60_000
@@ -1858,6 +1860,14 @@ export function App() {
     }
   }, [seqPlayer.playing, vjEnabled, toggleVJ])
 
+  // The graphics that come back by themselves, once the settings are in. Before
+  // the effect below, which uses up the record of the crash.
+  useEffect(() => {
+    if (!engine || selfTest) return
+    const wall = parseResume(resumeRaw, KNOWN.genres, [])?.overlays ?? []
+    return startOverlayKeep(engine, crashed ? wall.filter(o => typeof o !== 'string') : null, crashed && resumeRaw === null)
+  }, [engine])
+
   // Back from a crash: main reloaded this window by itself, and whoever was
   // driving the wall picks up from there. Then the record is kept for the next one.
   useEffect(() => {
@@ -1873,8 +1883,9 @@ export function App() {
         if (r.vj.pre) preDriveRef.current = r.vj.pre
       }
       if (r.seq) seqNow.current.start(seqNow.current.sequences[r.seq.index], r.seq.step)
-      const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout'].filter(Boolean)
-      const said = [back.length && `Ripresi: ${back.join(', ')}`, r.overlays.length && `Overlay tolti dal muro, da rimettere: ${r.overlays.join(', ')}`].filter(Boolean).join('. ')
+      const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout', r.overlays.some(o => typeof o !== 'string') && 'grafiche'].filter(Boolean)
+      const lost = r.overlays.filter(o => typeof o === 'string')
+      const said = [back.length && `Ripresi: ${back.join(', ')}`, lost.length && `Overlay tolti dal muro, da rimettere: ${lost.join(', ')}`].filter(Boolean).join('. ')
       pushToast(`Console ripartita dopo un errore. ${said}`, 'resume', undefined, 'err')
       window.api?.logToFile?.('resume', `[Resume] ${said}`)
     }
@@ -1895,7 +1906,7 @@ export function App() {
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
         // the setlist puts its own back
-        overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).map(o => o.name),
+        overlays: describeWall(engine),
       })
     }, 1000)
     return () => clearInterval(id)
