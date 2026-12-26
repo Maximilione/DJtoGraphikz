@@ -30,10 +30,10 @@ export const recordOptions = (type: string, videoBitsPerSecond: number): MediaRe
   ...(isMp4(type) && { videoKeyFrameIntervalDuration: 1000 }),
 })
 
-/** An MP4 that gave up on its own (its encoder starts after start()): true when the next one will be WebM. */
+/** An MP4 that gave up on its own (its encoder starts after start()): true when a new try will be WebM. */
 export function dropMp4(type: string): boolean {
-  if (!isMp4(type) || mp4Off) return false
-  console.warn('[rec] MP4 not working here, WebM from now on')
+  if (!isMp4(type)) return false
+  if (!mp4Off) console.warn('[rec] MP4 not working here, WebM from now on')
   return mp4Off = true
 }
 

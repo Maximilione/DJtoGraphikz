@@ -143,7 +143,7 @@ check('MP4 che fallisce: una prova in WebM, e WebM per il resto della sessione',
     assert.equal(withRecordType(true, go), VP9_AV)
     assert.equal(withRecordType(false, go), VP9_V)
     assert.equal(asked.length, 4, 'MP4 non si richiede piu\'')
-    assert.equal(dropMp4(MP4_AV), false); assert.equal(dropMp4(VP9_AV), false)
+    assert.equal(dropMp4(MP4_AV), true, 'anche il secondo registratore del reel riparte'); assert.equal(dropMp4(VP9_AV), false)
   } finally { console.warn = warn }
 })
 
