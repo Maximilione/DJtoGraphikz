@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Engine, Preset } from '@engine/Engine'
-import { presetShapeOk, type AudioSource } from '@engine/EffectParams'
+import { presetShapeOk } from '@engine/EffectParams'
 import { loadISF } from '@engine/IsfLoader'
 import { getPlugins, isPluginEnabled, onPlugins, refreshPlugins, setPluginEnabled } from '../../plugins'
 import { migrateAll, type Sequence } from './sequences'
+import { applyPluginMapping, applyPresetChecked } from './pluginApply'
 import { pushToast } from '../Toasts/Toasts'
 import type { LoadedPlugin } from '../../../shared/plugins'
 import { IconPlay } from '../Icons/Icons'
@@ -35,13 +36,8 @@ export function PluginPanel({ engine, sequences, persist, onManual }: Props) {
       }
       onManual?.()   // solo ora: uno shader rifiutato non spegne l'Auto VJ
       // mapping consigliati dal plugin per questo effetto
-      for (const m of p.mappings.filter(m => m.effect === fx.id)) {
-        for (const [key, v] of Object.entries(m.params)) {
-          if (!res.params.some(d => d.key === key)) continue
-          if (typeof v.value === 'number') engine.setParamValue(key, v.value)
-          engine.setParamMapping(key, v.source as AudioSource, v.depth, v.lfoRate)
-        }
-      }
+      const missing = p.mappings.filter(m => m.effect === fx.id).flatMap(m => applyPluginMapping(engine, m.params))
+      if (missing.length) pushToast(`${fx.name}: mapping ignorati, parametri inesistenti: ${missing.join(', ')}`, `plug-${fx.id}`, undefined, 'err')
     } catch (e: any) {
       pushToast(`${fx.name}: ${e?.message || e}`, `plug-${fx.id}`, undefined, 'err')
     }
@@ -50,8 +46,8 @@ export function PluginPanel({ engine, sequences, persist, onManual }: Props) {
   const apply = (preset: Record<string, unknown>) => {
     // a plugin is somebody else's file: the same shape check as an imported preset
     if (!presetShapeOk(preset)) return void pushToast('Preset non applicabile: formato non valido', 'plug-preset', undefined, 'err')
-    onManual?.()
-    try { engine?.applyPreset(preset as unknown as Preset) } catch (e: any) { pushToast(`Preset non applicabile: ${e?.message || e}`, 'plug-preset', undefined, 'err') }
+    const error = engine && applyPresetChecked(engine, preset as unknown as Preset, onManual)
+    if (error) pushToast(`Preset non applicabile: ${error}`, 'plug-preset', undefined, 'err')
   }
 
   const addSequence = (raw: Record<string, unknown>) => {

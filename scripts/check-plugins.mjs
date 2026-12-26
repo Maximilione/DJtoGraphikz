@@ -13,6 +13,8 @@ const { loadAllPlugins, sanitizePluginPath, LIMITS } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 const loaderOut = await build({ entryPoints: [join(REPO, 'src/engine/IsfLoader.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral' })
 const { loadISF } = await import('data:text/javascript;base64,' + Buffer.from(loaderOut.outputFiles[0].text).toString('base64'))
+const applyOut = await build({ entryPoints: [join(REPO, 'src/renderer/components/PresetPanel/pluginApply.ts')], bundle: true, format: 'esm', write: false, platform: 'neutral', alias: { '@engine': join(REPO, 'src/engine') } })
+const { applyPresetChecked, applyPluginMapping } = await import('data:text/javascript;base64,' + Buffer.from(applyOut.outputFiles[0].text).toString('base64'))
 
 const fs = {
   readdir: d => readdirSync(d),
@@ -113,6 +115,24 @@ try {
     const [p] = load(x)
     assert.deepEqual(p.errors, ['plugin:demo/v: preset non valido'])
     assert.deepEqual(p.presets.map(x => x.preset), [preset])
+  })
+  check('preset non eseguibile: motivo detto, Auto VJ lasciato in pace se l\'effetto non esiste', () => {
+    let manual = 0, applied = 0
+    const engine = { applyPreset: () => { applied++ }, getCustomShaderSource: () => 'buono', getLastShaderError: () => 'ERROR: 0:1' }
+    const run = p => applyPresetChecked(engine, p, () => manual++)
+    for (const effect of ['tunel', 'constructor']) assert.ok(run({ effect }).includes(effect))
+    assert.deepEqual([manual, applied], [0, 0])
+    assert.equal(run({ effect: 'tunnel' }), null)
+    assert.equal(run({ effect: 'boh', customShader: 'buono' }), null)
+    assert.equal(run({ effect: 'tunnel', customShader: 'rotto' }), 'ERROR: 0:1')
+    assert.deepEqual([manual, applied], [3, 3])
+  })
+  check('mapping: ingresso "long" col suo nome, parametri comuni, refusi riportati', () => {
+    const r = loadISF('/*{"INPUTS":[{"NAME":"mode","TYPE":"long","VALUES":[0,1,2]}]}*/\nvoid main(){ gl_FragColor = vec4(float(mode)); }', 'x')
+    const set = []
+    const engine = { getParamDefs: () => [{ key: 'speed' }, ...r.params], setParamValue: (k, v) => set.push([k, v]), setParamMapping: (k, s) => set.push([k, s]) }
+    assert.deepEqual(applyPluginMapping(engine, { mode: { source: 'beat', depth: 1, value: 2 }, speed: { source: 'bass', depth: 1 }, mdoe: { source: 'beat', depth: 1 } }), ['mdoe'])
+    assert.deepEqual(set, [['mode_f', 2], ['mode_f', 'beat'], ['speed', 'bass']])
   })
   check('file troppo grande rifiutato', () => {
     const x = make({ 'big.fs': 'x'.repeat(LIMITS.shader + 1) }, base({ effects: [{ id: 'a', name: 'A', file: 'big.fs' }] }))

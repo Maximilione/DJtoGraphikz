@@ -11,6 +11,7 @@ import {
 } from './sequences'
 import { readStepImage, reportMissingGraphic, type SequencePlayer } from './useSequencePlayer'
 import { PluginPanel } from './PluginPanel'
+import { applyPresetChecked } from './pluginApply'
 import { enterStep, clearStepOverlays, paramsFromScreen } from './sequencePlayer'
 import { IMAGE_RE, type LibraryItem } from '../OverlayPanel/OverlayPanel'
 import { pushToast } from '../Toasts/Toasts'
@@ -137,9 +138,8 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   // refused by the engine: that is a toast, not a dead panel
   const applyPreset = useCallback((preset: Preset) => {
     if (!engine) return
-    onManual?.()   // before: letting go puts back the user's Intensity and camera push
-    try { engine.applyPreset(preset) }
-    catch (e) { pushToast(`Preset non applicabile: ${(e as Error).message}`, 'preset-apply', undefined, 'err') }
+    const error = applyPresetChecked(engine, preset, onManual)
+    if (error) pushToast(`Preset non applicabile: ${error}`, 'preset-apply', undefined, 'err')
   }, [engine, onManual])
 
   // Delete preset
