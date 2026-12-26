@@ -62,7 +62,8 @@ vec4 emit(vec2 cell, float seed, vec2 gridSize) {
   vec3 e = c * (idle + lit * 0.28 + drive * 1.25 + chase);
   // hats: sparse fast sparkles on their own clock
   if (uHighHit > 0.0) { // uniform branch: no hash in frames without a hat
-    float h2 = hash(cell * 1.7 + floor(uHighTime * 6.0) * 7.3);
+    // wrapped like seed: past ~2.6e7 sin() returns 0 and the sparkles died
+    float h2 = hash(cell * 1.7 + mod(floor(uHighTime * 6.0), 997.0) * 7.3);
     e += uColor3 * step(0.985 - chaos * 0.05, h2) * uHighHit * 1.6;
   }
   return vec4(e, drive);

@@ -304,6 +304,21 @@ await check('budget: a renderer tag trips at 32 KB a minute, says so once, the o
   assert.ok(!text().includes('an info line'))
 })
 
+await check('with two outputs a line says which one: the second ends with uscita=N, the first is unchanged', async () => {
+  const on = {}, SECOND = { id: 3 }
+  log.logWindow({ webContents: { ...SECOND, on: (ev, fn) => { on[ev] = fn }, once: () => {} } }, 'output', 2)
+  fromRenderer('output/health', 'frames=31 first', OUTPUT)
+  fromRenderer('output/health', 'frames=32 second', SECOND)
+  on['console-message']({}, 3, 'WebGL context LOST', 7, 'file:///a/b.js')
+  on['render-process-gone']({}, { reason: 'crashed', exitCode: 5 })
+  await flushed()
+  const l = lines()
+  assert.ok(l.some(x => x.endsWith('[output/health] frames=31 first')))
+  assert.ok(l.some(x => x.endsWith('[output/health] frames=32 second uscita=2')))
+  assert.ok(l.some(x => x.endsWith('[output/error] WebGL context LOST (b.js:7) uscita=2')))
+  assert.ok(l.some(x => x.endsWith('[output/fatal] render process gone: crashed (exit 5) uscita=2')))
+})
+
 const header = () => readFileSync(join(LOGS, session()[0]), 'utf8').split('\n')[0]
 
 await check('a flooded night: past the cap the first file and the end are kept, [show] and a main warning still land', async () => {

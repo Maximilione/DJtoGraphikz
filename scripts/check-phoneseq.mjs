@@ -10,7 +10,7 @@
  *   node scripts/check-phoneseq.mjs
  */
 import { execFileSync } from 'child_process'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
@@ -26,7 +26,7 @@ const { validSeqIndex, manualStep } = createRequire(import.meta.url)(bundle)
 const resumeBundle = join(out, 'resume.cjs')
 execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/sessionResume.ts'),
   '--bundle', '--format=cjs', '--platform=node', `--outfile=${resumeBundle}`], { cwd: REPO, stdio: 'pipe' })
-const { sessionImages, missingImages, parseResume, takeResume, saveResume } = createRequire(import.meta.url)(resumeBundle)
+const { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume } = createRequire(import.meta.url)(resumeBundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -91,13 +91,24 @@ check('snapshot vecchio con le foto in base64: niente da rileggere', () => {
     assert.equal(missingImages(bad), null, JSON.stringify(bad))
 })
 
+check('chiusura con l\'Auto VJ acceso: nello snapshot Intensita\' e push dell\'utente', () => {
+  const s = { intensity: 0.75, camera: { zoom: 1.2, push: 0.35 } }
+  assert.deepEqual({ ...s, ...sessionDrive(s, { intensity: 0, push: 0.1 }) }, { intensity: 0, camera: { zoom: 1.2, push: 0.1 } })
+  assert.deepEqual({ ...s, ...sessionDrive(s, null) }, s, 'Auto VJ spento: niente cambia')
+})
+
 // ---- the console reloaded after a crash ----
 const G = new Set(['techno', 'hard-tekno']), SEQS = [{ name: 'A', steps: [1] }, { name: 'B', steps: [1, 2, 3] }]
 const P = (o, seqs = SEQS) => parseResume(typeof o === 'string' || o === null ? o : JSON.stringify(o), G, seqs)
-const VJ = { genre: 'techno', held: true, pre: { intensity: 0.1, push: 0 } }
+const VJ = { genre: 'techno', picked: true, held: true, pre: { intensity: 0.1, push: 0 } }
 check('ripresa: Auto VJ, scaletta e blackout come erano', () => {
-  assert.deepEqual(P({ vj: VJ, seq: null, blackout: true }), { vj: VJ, seq: null, blackout: true })
-  assert.deepEqual(P({ vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false }), { vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false })
+  assert.deepEqual(P({ vj: VJ, seq: null, blackout: true }), { vj: VJ, seq: null, blackout: true, overlays: [] })
+  assert.deepEqual(P({ vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false }), { vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false, overlays: [] })
+})
+check('ripresa: gli overlay tolti dal muro si nominano, anche da soli', () => {
+  assert.deepEqual(P({ overlays: ['logo.png', 7, null] }), { vj: null, seq: null, blackout: false, overlays: ['logo.png'] })
+  assert.equal(P({ overlays: 'logo' }), null)
+  assert.equal(P({ overlays: [] }), null)
 })
 check('ripresa: mai Auto VJ e scaletta insieme, vince la scaletta', () => {
   const both = { vj: VJ, seq: { index: 1, name: 'B', step: 0 } }
@@ -109,18 +120,23 @@ check('ripresa: record assente, vuoto o storto = avvio normale', () => {
     { seq: { index: 9, name: 'B', step: 0 } }, { seq: { index: 1, name: 'A', step: 0 } }, { seq: { index: 1, name: 'B', step: 3 } },
     { seq: { index: 1, name: 'B', step: -1 } }, { seq: { index: '1', name: 'B', step: 0 } }, { seq: { index: 1, name: 'B', step: 0.5 } }])
     assert.equal(P(bad), null, JSON.stringify(bad))
-  assert.deepEqual(P({ vj: { genre: 'techno', held: 1, pre: { intensity: 'x', push: 0 } } }).vj, { genre: 'techno', held: false, pre: null })
+  assert.deepEqual(P({ vj: { genre: 'techno', held: 1, pre: { intensity: 'x', push: 0 } } }).vj, { genre: 'techno', picked: false, held: false, pre: null })
 })
 check('ripresa: il record si legge una volta sola', () => {
   const store = new Map()
   globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) }
   assert.equal(takeResume(), null)
-  saveResume({ vj: VJ, seq: null, blackout: false })
+  saveResume({ vj: VJ, seq: null, blackout: false, overlays: [] })
   assert.deepEqual(P(takeResume()).vj, VJ)
   assert.equal(takeResume(), null)
   globalThis.sessionStorage = { getItem() { throw new Error('SecurityError') }, setItem() { throw new Error('SecurityError') } }
   assert.equal(takeResume(), null); saveResume({ vj: null, seq: null, blackout: true })
   delete globalThis.sessionStorage
+})
+check('ripartenza: lo stato dell\'Auto VJ va al telefono anche senza ripresa', () => {
+  const app = readFileSync(join(REPO, 'src/renderer/App.tsx'), 'utf8')
+  const effect = app.slice(app.indexOf('const r = parseResume('), app.indexOf('const upSince ='))
+  assert.match(effect, /\n    }\n(    \/\/.*\n)*    try \{ window\.api\?\.sendRemoteVj\(/)
 })
 
 rmSync(out, { recursive: true, force: true })

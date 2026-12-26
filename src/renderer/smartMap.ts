@@ -28,9 +28,9 @@ const NAME_RULES: Rule[] = [
 export const SKIP_KEYS = ['speed', 'reactivity'] as const
 const SKIP = new Set<string>(SKIP_KEYS)
 
-/** The shader body, declarations stripped — split once per shader, not once per param */
+/** The shader body, declarations and IsfLoader's `mode = int(mode_f…` lines stripped — split once per shader, not once per param */
 function bodyLines(src: string): string[] {
-  return src.split('\n').filter(l => !/^\s*uniform\b|^\s*#define\b|^\s*varying\b/.test(l))
+  return src.split('\n').filter(l => !/^\s*uniform\b|^\s*#define\b|^\s*varying\b|^\s*(\w+) = (?:int\()?\1_f\b/.test(l))
 }
 
 const CLOCK = '\\b(?:uTime|uBeatClock|uBassTime|TIME|iTime|time)\\b'
@@ -129,8 +129,7 @@ export function smartMap(engine: Engine): SmartMapResult {
     for (const p of picks) {
       const st = engine.getParamState(p.key)
       const range = p.max - p.min
-      const isBool = p.min === 0 && p.max === 1
-      if (!isBool && st.value > p.min + 0.65 * range) {
+      if (st.value > p.min + 0.65 * range) {
         engine.setParamValue(p.key, p.min + 0.35 * range)
       }
       engine.setParamMapping(p.key, p.pick.source, p.pick.depth, p.pick.lfoRate)

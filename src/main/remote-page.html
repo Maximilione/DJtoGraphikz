@@ -219,7 +219,8 @@
   .grid3 button { padding:12px 4px; min-height:60px; font-size:13px; }
   .grid3 button.thumb { min-height:56px; color:#fff; text-shadow:0 1px 3px #000; }
   .grid3 button.on { box-shadow:inset 0 0 0 2px var(--acc); border-color:var(--acc); color:#fff; }
-  #shaders button { overflow-wrap:anywhere; }
+  /* file names without a space (clips, shaders, palettes from a picture) widened the page */
+  #shaders button, #vdclips button, .palbtn .plabel, #seqlist button { overflow-wrap:anywhere; }
   #pwrap { margin-top:0; }
   #fxcats { display:flex; gap:6px; overflow-x:auto; padding:6px; scrollbar-width:none; }
   #fxcats::-webkit-scrollbar { display:none; }
@@ -231,11 +232,12 @@
   .prow input { flex:1; }
   .pval { width:48px; flex:none; text-align:right; font-size:12px;
     font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums; }
-  .maprow { display:flex; align-items:center; gap:var(--s3); margin:-6px 0 var(--s2) 0;
+  /* the depth slider full width under the menus, as .chainrow: next to an LFO rate it had 9px on a landscape iPad */
+  .maprow { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s3); margin:-6px 0 var(--s2) 0;
     padding-left:90px; }
   .maprow select { flex:none; width:96px; min-height:44px; padding:6px 8px; font-size:12px;
     border-radius:8px; }
-  .maprow input { flex:1; height:44px; }
+  .maprow input { order:3; flex:1 0 100%; height:44px; }
   .maprow select.lforate { width:64px; }
 
   /* ---- MIX ---- */
@@ -306,6 +308,12 @@
     main { padding:var(--s3) calc(112px + env(safe-area-inset-right)) var(--s4) calc(84px + env(safe-area-inset-left)); }
     .pin { bottom:0; margin-left:0; margin-right:0; }
     .lookgrid[data-d] { grid-template-columns:repeat(4,1fr); }
+    /* a running playlist on one line: the pin covered all of LIVE but 51px */
+    #seqnow { display:flex; align-items:center; gap:var(--s2); }
+    #seqname { display:none; }
+    .seqstep { flex:1; min-width:0; margin:0; font-size:14px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .seqnav { flex:none; }
+    .seqnav button { min-height:44px; padding:0 10px; font-size:13px; white-space:nowrap; }
   }
   @media (max-height: 640px) and (orientation: portrait) {
     #strip button { min-height:56px; }
@@ -457,7 +465,7 @@
         <div class="sect">Deck B video</div>
         <div class="seg" id="vdmode"><button data-e="0">EFFETTO</button><button data-e="1">VIDEO</button></div>
         <div class="grid3 gap" id="vdclips"></div>
-        <div class="prow gap"><span class="plbl">Barre/clip</span><select id="vdbars"></select></div>
+        <div class="prow gap"><span class="plbl">Battute/clip</span><select id="vdbars"></select></div>
       </div>
       <div id="ovwrap" hidden>
         <div class="sect">Overlay</div>
@@ -550,6 +558,7 @@
 let token = localStorage.getItem('djg-token') || ''
 let defs = null            // catalogs from /defs
 let looksRev = -1, defsRev = -1
+let lastState = null       // the last state received: a rebuilt page is painted from it
 let thumbsRev = -1, thumbs = {}, srvThumbsRev = -1
 const prev = {}            // dirty-check cache for structural updates
 const dragging = {}        // range keys currently touched — poll must not move them
@@ -559,7 +568,7 @@ const fxBtns = {}, blendBtns = {}
 let favBtns = {}
 let paramEls = {}, chainEls = {}
 const GRADE_KEYS = ['exposure', 'contrast', 'saturation', 'lift', 'vignette']
-const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]   // phoneCmd.ts LFO_RATES
+const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]   // phoneCmd.ts LFO_RATES
 const local = { autovj: false }
 
 function $(id){ return document.getElementById(id) }
@@ -583,12 +592,14 @@ function el(tag, cls, txt){
   return n
 }
 
-// fetch with a deadline: a hung connection on club wifi must not look connected
+// fetch with a deadline: a hung connection on club wifi must not look connected.
+// The timer is never cleared: fetch resolves at the headers, and a body that
+// stops half way must end too (an abort after the body is read does nothing).
 function tfetch(url, opt, ms){
   const ac = new AbortController()
-  const t = setTimeout(function(){ ac.abort() }, ms)
+  setTimeout(function(){ ac.abort() }, ms)
   opt.signal = ac.signal
-  return fetch(url, opt).finally(function(){ clearTimeout(t) })
+  return fetch(url, opt)
 }
 
 // No automatic retry: blackout and freeze are states, and a retry after a
@@ -810,8 +821,8 @@ function enter(){
 
 async function boot(){
   try {
-    // 8 s: /defs carries the look thumbnails. A hung wifi used to leave an empty page for ever.
-    const r = await tfetch('/defs', { headers: auth() }, 8000)
+    // 20 s, body included: /defs carries the look thumbnails. A hung wifi used to leave an empty page for ever.
+    const r = await tfetch('/defs', { headers: auth() }, 20000)
     if (r.status === 401) return logout(r)
     defs = await r.json()
   } catch (_) { conn(false); setTimeout(boot, 1200); return }
@@ -972,7 +983,7 @@ async function refreshLooks(rev){
   if (looksFetching) return
   looksFetching = true
   try {
-    const r = await tfetch('/looks', { headers: auth() }, 4000)
+    const r = await tfetch('/looks', { headers: auth() }, 20000)
     if (r.status === 401) return logout(r)
     const d = await r.json()
     if (holding) return   // rebuilding the grid would orphan the node under the finger; the poll retries
@@ -989,18 +1000,20 @@ async function refreshDefs(rev){
   if (defsFetching) return
   defsFetching = true
   try {
-    const r = await tfetch('/defs', { headers: auth() }, 8000)
+    const r = await tfetch('/defs', { headers: auth() }, 20000)
     if (r.status === 401) return logout(r)
     const d = await r.json()
     if (holding) return
     defs = d
     buildStatic()
-    // the highlights live on the buttons just replaced: the next state paints them again
-    delete prev.fx; delete prev.blend; delete prev.pal; delete prev.favs
+    // the highlights live on the buttons just replaced, the post list and the param menus take their names from the catalogs
+    delete prev.fx; delete prev.blend; delete prev.pal; delete prev.favs; delete prev.chain; delete prev.psig
     paintThumbs()
     defsRev = rev
-  } catch (_) {}
+  } catch (_) { return }
   finally { defsFetching = false }
+  // painted now: with a still wall the app sends no other state
+  if (lastState) applyState(lastState)
 }
 
 // ---- effect thumbnails behind the effect buttons (like the desktop grid) ----
@@ -1101,7 +1114,7 @@ function rebuildParams(e){
     ;(defs.paramSources || []).forEach(function(s){ sel.appendChild(new Option(labels[s] || s, s)) })
     const dep = document.createElement('input')
     dep.type = 'range'; dep.min = -1; dep.max = 1; dep.step = 0.05
-    dep.setAttribute('aria-label', 'Profondita di ' + d.label)
+    dep.setAttribute('aria-label', 'Profondità di ' + d.label)
     dep.hidden = true   // shown only with a source, as on the desktop
     // an LFO turns once every N beats: the desktop's choices, shown with an lfo-* source only
     const rate = document.createElement('select')
@@ -1360,7 +1373,7 @@ function live(){
   })
   es.addEventListener('audio', function(ev){
     esAt = Date.now()
-    try { const a = JSON.parse(ev.data); setStopped(a.stopped); renderAudio(a) } catch (_) {}
+    try { const a = JSON.parse(ev.data); if (lastState) { lastState.audio = a; lastState.stopped = a.stopped } setStopped(a.stopped); renderAudio(a) } catch (_) {}
   })
   es.onerror = function(){
     dropLive()
@@ -1396,6 +1409,7 @@ async function pollOnce(){
 }
 
 function applyState(j){
+  lastState = j
   setStopped(j.stopped)
   if (typeof j.defsRev === 'number' && j.defsRev !== defsRev && !holding) refreshDefs(j.defsRev)
   try { renderAudio(j.audio) } catch (_) {}
@@ -1563,6 +1577,7 @@ function wireStatic(){
   sessionStorage.removeItem('djg-bye')
   if (bye) $('err').textContent = bye === 'replaced'
     ? 'Scollegato: si è collegato un altro telefono (al massimo 4). Leggi il nuovo codice nell’app.'
+    : bye === 'address' ? 'Il telefono ha cambiato rete: inserisci il codice nuovo che vedi nell’app.'
     : 'Scollegato dal computer: hanno generato un codice nuovo.'
   // the screen must not sleep mid-set: a playing muted video keeps it on
   // (see NOSLEEP_MP4); play() needs a gesture, so the first touch starts it
@@ -1603,8 +1618,9 @@ function wireStatic(){
   $('magic').addEventListener('click', function(){ buzz(25); cmd({ type: 'magicMap' }) })
   $('trbeat').addEventListener('click', function(){ cmd({ type: 'transitionBeatSync', value: !this.classList.contains('on') }) })
   $('impon').addEventListener('click', function(){ cmd({ type: 'impact', value: { on: !this.classList.contains('on') } }) })
-  $('tap').addEventListener('click', function(){ cmd({ type: 'tap' }) })
-  // two taps: the phone has no Annulla, and PANIC now sits in the thumb arc
+  // the finger's own time: the app measured the arrival of the packets, wifi jitter included
+  $('tap').addEventListener('click', function(ev){ cmd({ type: 'tap', value: ev.timeStamp }) })
+  // two taps: PANIC sits in the thumb arc
   // PANIC turns into ANNULLA for 5 s, like the desktop toast: whoever pressed
   // it is away from the computer. The capture listener runs before arm()'s.
   const pb = $('panic')
@@ -1660,11 +1676,18 @@ function wireStatic(){
   ;[1, 2, 4, 8, 16].forEach(function(n){ vb.appendChild(new Option(String(n), String(n))) })
   vb.addEventListener('change', function(){ cmd({ type: 'videoDeck', value: { barsPerClip: parseInt(vb.value, 10) } }) })
 
-  // autovj: optimistic toggle, next poll confirms from state.vj
+  // autovj: optimistic toggle, the next state confirms from state.vj. A send
+  // that failed goes back to what the app last said (it may have landed with
+  // the answer lost): a retap then repeats the intent instead of cancelling it
   $('autovj').addEventListener('click', function(){
     local.autovj = !local.autovj
     this.classList.toggle('on', local.autovj)
-    cmd({ type: 'autovj', value: local.autovj })
+    const want = local.autovj
+    cmd({ type: 'autovj', value: want }).then(function(ok){
+      if (ok !== false) return
+      local.autovj = lastState && lastState.vj ? !!lastState.vj.enabled : !want
+      setOn($('autovj'), local.autovj)
+    })
   })
 
   arm($('unpair'), 'TOCCA ANCORA PER SCOLLEGARE', logout)

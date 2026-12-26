@@ -1,7 +1,20 @@
 import { Engine } from '@engine/Engine'
-import { frameStats } from './soundcheck'
+import { frameStats, rafHz } from './soundcheck'
 import type { ApiType } from '../preload/index'
 import { decodeEvent } from '../shared/obsWire'
+
+// Same net as main.tsx: what escapes goes to the log file, stack included
+const logGlobal = (tag: string, msg: string) => {
+  try { window.api?.logToFile?.(`output/${tag}`, msg) } catch { /* OBS or a plain browser, no bridge */ }
+}
+window.addEventListener('error', e => {
+  const stack = e.error instanceof Error ? e.error.stack ?? '' : ''
+  logGlobal('error', `${e.message} @ ${e.filename}:${e.lineno}:${e.colno}\n${stack}`)
+})
+window.addEventListener('unhandledrejection', e => {
+  const r: unknown = e.reason
+  logGlobal('unhandledrejection', r instanceof Error ? r.stack ?? r.message : String(r))
+})
 
 // Output window: same Engine as the control window, fed entirely over IPC —
 // or, in OBS / a browser on the LAN (I2), over SSE from the remote server.
@@ -42,8 +55,22 @@ function sseFeed(): Feed {
 const api: Feed = window.api ?? sseFeed()
 
 const canvas = document.getElementById('output-canvas') as HTMLCanvasElement
+// Without a GPU context (driver just gone) the constructor throws and nothing
+// below runs: until it is through, the ping must read the context as lost, or
+// main takes this black window for a healthy one.
+;(window as any)['djgContextLost'] = () => true
 const engine = new Engine(canvas, { remote: true })
-engine.start()
+if (window.api) engine.start()   // main sends the display's refresh rate
+else {
+  // OBS / browser: nobody tells the refresh rate, and an OBS source at 30 fps
+  // read as a GPU at half speed. Timed on an empty page, before the engine
+  // loads it. A hidden source gets no rAF: after a second it starts at 60.
+  const ticks: number[] = []
+  const go = () => { clearTimeout(limit); cancelAnimationFrame(raf); engine.setDisplayHz(rafHz(ticks), true); engine.start() }
+  const limit = setTimeout(go, 1000)
+  const tick = (ts: number) => { ticks.push(ts); raf = requestAnimationFrame(tick); if (ticks.length > 30) go() }
+  let raf = requestAnimationFrame(tick)
+}
 // Main's liveness ping reads this. Quoted: the packaged renderer is obfuscated
 ;(window as any)['djgContextLost'] = () => engine.isContextLost()
 
@@ -75,7 +102,7 @@ window.api?.onOutputProbe?.(async (id: number) => {
       bmp.close()
     } catch (err) { console.error('[Soundcheck] frame illeggibile:', err) }
   }
-  window.api?.sendOutputProbe?.(id, { ...stats, fps, canvas: `${canvas.width}x${canvas.height}` })
+  window.api?.sendOutputProbe?.(id, { ...stats, fps, hz: engine.displayHz, canvas: `${canvas.width}x${canvas.height}`, effect: engine.getCurrentEffect(), posts: engine.getActivePosts() })
 })
 
 // Tell main we are actually painting, so it can enter fullscreen safely
@@ -134,7 +161,8 @@ function feedReconnected() {
 
 // The order of the adds is the z-order of the console, and an image or a GIF
 // lands only once decoded: whatever is added meanwhile waits for it. Videos and
-// webcams wait too but are not waited for, a camera can take seconds to open.
+// webcams wait too but are not waited for, a camera can take seconds to open:
+// they land on top and are moved to their place in `live`.
 let decoding: Promise<unknown> = Promise.resolve()
 
 api.onOverlayAdd((data: any) => {
@@ -162,6 +190,10 @@ api.onOverlayAdd((data: any) => {
       engine.removeOverlay(overlay.id)
       if (!live.has(data.id)) return
       data = live.get(data.id)
+    }
+    if (hasId) {
+      const order = [...live.keys()]
+      engine.getOverlays().sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
     }
     engine.updateOverlay(overlay.id, {
       opacity: data.opacity, scale: data.scale,
@@ -201,5 +233,5 @@ api.onOutputResolution((w: number, h: number) => {
   // the letterbox depends on the output aspect — recompute it
   window.dispatchEvent(new Event('resize'))
 })
-// Electron only: browser/OBS outputs keep the 60Hz default
+// Electron only: browser/OBS outputs time it themselves before starting (see above)
 window.api?.onOutputDisplayHz?.((hz: number) => engine.setDisplayHz(hz))

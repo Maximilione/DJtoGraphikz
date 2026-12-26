@@ -27,16 +27,26 @@ def session_text(log) -> str:
     return "".join(p.read_text(errors="replace") for p in parts)
 
 
+def newest_log(after: float):
+    # by the start time in the name, not by mtime alone: an app the user left
+    # open keeps writing its own, older session in the same folder
+    since = time.strftime("%Y%m%d-%H%M%S", time.localtime(after))
+    logs = [p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.name[:15] >= since]
+    return max(logs, key=lambda p: p.stat().st_mtime, default=None)
+
+
 WHITE_MEAN, BLACK_MEAN, FLAT_STD = 0.92, 0.015, 0.006
 SETTLE_MS = 1200000
 SLOW_FPS = 30   # a warning only: the GPU changes from machine to machine
-ROW = re.compile(r"\[Sweep\] kind=(\w+) id=(\S+) mean=([\d.]+) std=([\d.]+) bright=([\d.]+) fps=(\d+)(?:.*? now=([^/\s]+))?")
+ROW = re.compile(r"\[Sweep\] kind=(\w+) id=(\S+) mean=([\d.]+) std=([\d.]+) bright=([\d.]+) fps=(\d+)(?:.*? want=(\S+) now=(\S+))?")
 
 
-def verdict(kind: str, ident: str, mean: float, std: float, fps: int, now: str) -> str:
+def verdict(mean: float, std: float, fps: int, want: str, now: str) -> str:
     """Why this measure fails, or an empty string"""
-    if kind == "effect" and now and now != ident:
-        return "ALTRO"    # setEffect was ignored or queued: these are another effect's pixels
+    # want = effect/post+post the sweep asked for, now = what the OUTPUT window has
+    chain = lambda s: (s.split("/")[0], set(s.split("/")[-1].split("+")))
+    if chain(now) != chain(want):
+        return "ALTRO"    # ignored, queued or never arrived: these are another scene's pixels
     if fps == 0:
         return "FERMO"
     # black = dark AND no structure; a thin-line effect at rest is dark
@@ -68,8 +78,8 @@ def main() -> int:
     print("avvio app, sweep di effetti, post e catene Auto VJ (~5 min)…")
     proc = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True, timeout=SETTLE_MS / 1000 + 90)
     # the newest log only: two runs back to back must not be read as one
-    logs = sorted((p for p in LOG_DIR.glob("[0-9]*-[0-9]*.log") if p.stat().st_mtime >= started), key=lambda p: p.stat().st_mtime)
-    text = (session_text(logs[-1]) if logs else "") + proc.stdout
+    log = newest_log(started)
+    text = (session_text(log) if log else "") + proc.stdout
     rows = ROW.findall(text)
     noprobe = re.findall(r"\[Sweep\] kind=(\w+) id=(\S+) NOPROBE", text)
     done = "[Sweep] done" in text
@@ -87,11 +97,11 @@ def main() -> int:
     bad = []
     dark = []
     slow = []
-    for kind, ident, mean, std, bright, fps, now in rows:
+    for kind, ident, mean, std, bright, fps, want, now in rows:
         mean, std, bright, fps = float(mean), float(std), float(bright), int(fps)
-        flag = verdict(kind, ident, mean, std, fps, now)
+        flag = verdict(mean, std, fps, want, now)
         if flag:
-            bad.append((flag, kind, ident, mean, std, f"  in onda: {now}" if flag == "ALTRO" else ""))
+            bad.append((flag, kind, ident, mean, std, f"  in onda: {now}, chiesto: {want}" if flag == "ALTRO" else ""))
         elif mean < BLACK_MEAN:
             dark.append((kind, ident, mean, std))
         if 0 < fps < SLOW_FPS:

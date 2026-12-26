@@ -19,10 +19,11 @@ const api = {
     ipcRenderer.invoke('isf:browse', force),
   importIsfOnline: (id: string, title: string): Promise<{ name: string; source: string }> =>
     ipcRenderer.invoke('isf:import-online', id, title),
-  importIsfFile: (): Promise<{ name: string; source: string }[]> => ipcRenderer.invoke('isf:import-file'),
+  /** `skipped`: "name (reason)" of each picked file that was left out */
+  importIsfFile: (): Promise<{ items: { name: string; source: string }[]; skipped: string[] }> => ipcRenderer.invoke('isf:import-file'),
 
   // Asset operations
-  importAssets: () => ipcRenderer.invoke('asset:import'),
+  importAssets: (): Promise<{ items: { name: string; ext: string; data: string }[]; skipped: string[] }> => ipcRenderer.invoke('asset:import'),
   pickSequence: (): Promise<{ name: string; dir: string; paths: string[]; note?: string } | null> => ipcRenderer.invoke('asset:pick-sequence'),
   pickVideos: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-video'),
   pickModels: (): Promise<{ name: string; path: string }[]> => ipcRenderer.invoke('asset:pick-model'),
@@ -36,6 +37,18 @@ const api = {
     return () => { ipcRenderer.removeListener('update:available', handler) }
   },
   openReleasesPage: () => ipcRenderer.send('update:open'),
+
+  // How a download of this page ended; its blob URL tells one from another
+  onDownloadDone: (callback: (url: string, state: 'completed' | 'cancelled' | 'interrupted') => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, url: string, state: 'completed' | 'cancelled' | 'interrupted') => callback(url, state)
+    ipcRenderer.on('download:done', handler)
+    return () => { ipcRenderer.removeListener('download:done', handler) }
+  },
+
+  // WebM recording, written to Download as it grows
+  recOpen: (name: string): Promise<number> => ipcRenderer.invoke('rec:open', name),
+  recChunk: (id: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('rec:chunk', id, data),
+  recClose: (id: number): Promise<void> => ipcRenderer.invoke('rec:close', id),
 
   /** localStorage to disk now, instead of when Chromium gets round to it */
   flushStorage: () => ipcRenderer.send('storage:flush'),
@@ -88,12 +101,12 @@ const api = {
   sendDmxFrame: (frame: { host: string; universe: number; iface?: string; values: number[] | Uint8Array }) =>
     ipcRenderer.send('dmx:frame', frame),
   // Pixel map: the frame sampled at the LED panel's resolution, one message per
-  // frame, many universes — Uint8Array views on one buffer, cloned once
+  // frame, many universes — each a Uint8Array with a buffer of its own (see packUniverses)
   sendPixelMap: (msg: { host: string; protocol: 'artnet' | 'sacn'; iface?: string; frames: { universe: number; values: number[] | Uint8Array }[] }) =>
     ipcRenderer.send('pixelmap:frame', msg),
 
   // Soundcheck (P3): on-demand probes, one invoke each
-  probeOutput: (): Promise<{ mean: number; std: number; bright: number; fps: number; canvas: string } | null> =>
+  probeOutput: (): Promise<{ mean: number; std: number; bright: number; fps: number; hz: number; canvas: string; effect?: string; posts?: string[] } | null> =>
     ipcRenderer.invoke('output:probe'),
   /** Output window only: main asks for a frame's statistics */
   onOutputProbe: (callback: (id: number) => void) => {
@@ -104,7 +117,7 @@ const api = {
   sendOutputProbe: (id: number, data: unknown) => ipcRenderer.send('output:probe-result', id, data),
   /** Network interfaces with an IPv4 address, for the DMX panel's "Interfaccia" menu */
   getDmxIfaces: (): Promise<{ name: string; address: string }[]> => ipcRenderer.invoke('dmx:ifaces'),
-  probeDmx: (host: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('dmx:probe', host),
+  probeDmx: (host: string, iface?: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('dmx:probe', host, iface),
   getDiskFree: (): Promise<number> => ipcRenderer.invoke('disk:free'),
 
   // Web remote
@@ -180,7 +193,8 @@ const api = {
   toggleOutputFullscreen: (id?: number) => ipcRenderer.send('output:toggle-fullscreen', id),
 
   // Multi-output: the renderer owns the list, main makes the windows match it
-  setOutputs: (list: unknown[]) => ipcRenderer.send('outputs:set', list),
+  // (`removed`: position of the output just taken off the list)
+  setOutputs: (list: unknown[], removed?: number) => ipcRenderer.send('outputs:set', list, removed),
   /** Output window only: which rectangle of the show this wall presents */
   onOutputSlice: (callback: (cfg: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, cfg: unknown) => callback(cfg)

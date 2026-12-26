@@ -56,6 +56,16 @@
   z-index: 1000;
   pointer-events: none;
 }
+/* Live: in that corner it covered PANIC, and "Annulla" took the second click of
+   a double one. Over the preview, which has no controls, below .banner-stack */
+.mode-live .toast-stack {
+  right: auto;
+  left: 12px;
+  top: 100px;
+  bottom: auto;
+  align-items: flex-start;
+  max-width: calc(var(--live-mon) - 24px);
+}
 .toast {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -314,12 +324,17 @@
 
 /* Top bar: i gruppi vanno a capo; il gruppo di destra si allinea a destra
    e raccoglie le sue voci su piu' righe invece di uscire dalla finestra. */
-/* Una riga sola: invece di andare a capo i pezzi si stringono (fader,
-   nome dell'uscita) e i testi secondari spariscono per primi. */
+/* Una riga sola finche' ci sta: i pezzi si stringono (fader, nome dell'uscita)
+   e i testi secondari spariscono per primi. */
 .top-bar, .top-bar .tb-group { flex-wrap: nowrap; }
 .top-bar .tb-group { flex-shrink: 0; }
-.top-bar .tb-faders { flex-shrink: 1; min-width: 0; }
+.top-bar .tb-faders { min-width: 0; }
 .top-bar .tb-right { gap: var(--s4); flex: 0 1 auto; min-width: 0; margin-left: auto; justify-content: flex-end; }
+/* Simple e Pro: con scaletta e REC insieme va a capo il gruppo di destra. Senza,
+   i fader arrivavano a zero e il cursore Master finiva sotto BLACK. */
+.mode-pro .top-bar, .mode-simple .top-bar { flex-wrap: wrap; }
+.top-bar .tb-faders { flex: 1 1 290px; max-width: max-content; }
+@media (max-width: 1299px) { .top-bar .tb-faders { flex-basis: 180px; } }
 .top-bar .btn { white-space: nowrap; flex-shrink: 0; }
 /* il chip dell'uscita si stringe per primo e il nome sparisce quando non
    ci sta, invece di ridursi a "O…" (container sul chip: la sua larghezza la
@@ -345,12 +360,13 @@
   .top-bar .tb-eye { display: none; }
   .top-bar .mode-switch button { padding-inline: var(--s4); }
   .top-bar { flex-wrap: wrap; }
-  .top-bar .tb-faders { order: 10; flex: 1 1 100%; justify-content: flex-start; }
+  .top-bar .tb-faders { order: 10; flex: 1 1 100%; max-width: none; justify-content: flex-start; }
   .tb-faders .fader .tb-master { flex-basis: 160px; }
   .top-bar .tb-faders .deck-label { display: inline; }
 }
-/* il gruppo di destra non trabocca mai sopra le emergenze: si stringono i fader */
-.top-bar .tb-right { flex-shrink: 0; }
+/* il gruppo di destra non trabocca mai sopra le emergenze: si stringono i fader. Cresce, perche' il chip dell'uscita (container: il testo
+   non conta nella sua misura) prenda lo spazio libero e mostri il nome */
+.top-bar .tb-right { flex-grow: 1; flex-shrink: 0; }
 .top-bar .tb-safety { flex-shrink: 0; }
 /* bottone solo icona: tondo, quadrato quanto e' alto */
 .btn-icon { width: var(--h-ctl); min-width: var(--h-ctl); padding: 0; border-radius: var(--r-full); }
@@ -436,9 +452,9 @@
 .stage-row { display: contents; }
 .center-fx-on { overflow: hidden; }
 .center-fx-on > * { flex-shrink: 0; }
-.center-fx-on .stage-row { display: flex; flex: 0 0 auto; height: var(--h-stage, clamp(190px, 36vh, 520px)); }
+.center-fx-on .stage-row { display: flex; flex: 0 0 auto; height: min(var(--h-stage, clamp(190px, 36vh, 520px)), 60vh); }
 /* "espandi" gives the picture the height, the pads give way */
-.center-fx-on .stage-row:has(.preview-container:not(.compact)) { height: var(--h-stage, 58vh); }
+.center-fx-on .stage-row:has(.preview-container:not(.compact)) { height: min(var(--h-stage, 58vh), 60vh); }
 .center-fx-on .preview-container { flex: 0 1 auto; aspect-ratio: var(--out-aspect, 16 / 9); height: 100%; min-width: 0; min-height: 0; width: var(--w-preview, auto); max-width: var(--w-preview, 60%); overflow: hidden; padding: 0; }
 .center-fx-on .live-lookbank { flex: 1 1 0; min-width: 240px; min-height: 0; border-top: 0; display: flex; flex-direction: column; }
 .center-fx-on .live-lookbank .panel { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -461,7 +477,7 @@
 .center-fx .fx-cat { scroll-margin-top: 44px; }   /* a jump must not land under the sticky row */
 /* centro largo: libreria a sinistra, parametri a lato, due scroll */
 @container (min-width: 560px) {
-  .fx-panel .fx-cols { --w-params-eff: var(--w-params, clamp(300px, 40cqw, 380px)); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--w-params-eff); grid-template-rows: minmax(0, 1fr); gap: var(--s2); align-items: stretch; min-height: 0; }
+  .fx-panel .fx-cols { --w-params-eff: min(var(--w-params, clamp(300px, 40cqw, 380px)), 60cqw); position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--w-params-eff); grid-template-rows: minmax(0, 1fr); gap: var(--s2); align-items: stretch; min-height: 0; }
   .fx-panel .fx-params { display: flex; grid-column: 2; grid-row: 1; overflow-y: auto; min-height: 0; }
   .fx-panel .fx-lib { display: flex; grid-column: 1; grid-row: 1; overflow-y: auto; min-height: 0; }
   .fx-panel .splitter-params { display: block; right: calc(var(--w-params-eff) + var(--s2) / 2 - 4px); }
@@ -486,7 +502,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 .deck-ab { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: var(--r-sm); background: var(--bg3); color: var(--text-primary); font-size: var(--fs-sm); }
 .deck-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 var(--s2); }
 .deck-bar select { min-width: 0; flex: 0 1 150px; }
-@container (min-width: 760px) {
+@container (min-width: 900px) {
   .deck-bar { flex-wrap: nowrap; }
   .deck-bar input[type="range"].deck-xfade { flex: 1 1 200px; max-width: 480px; }
 }
@@ -534,6 +550,12 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* finestra bassa (zoom dell'interfaccia al 125-150%): dieci schede e tre titoli
+   non ci stavano e il binario non scorre */
+@media (max-height: 540px) {
+  .sidebar-right .panel-header { min-height: 22px; }
+  .sidebar-right .rail-label { padding-block: 2px; }
+}
 .sidebar-right .panel-header > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .sidebar-right .panel-header:hover { background: var(--bg1); color: var(--text-primary); }
 .sidebar-right .panel-header[aria-expanded="true"] { background: var(--sel-bg); color: var(--text-primary); font-weight: 600; }
@@ -543,7 +565,7 @@ body.is-resizing-y, body.is-resizing-y * { cursor: row-resize !important; user-s
 /* a second open panel (saved state from before the rail) stays a tab: one drawer */
 .sidebar-right .panel:has(.panel-body) ~ .panel .panel-body { display: none; }
 .sidebar-right .panel-error { display: contents; }
-.sidebar-right .panel-error-body { grid-column: 1; grid-row: 1 / -1; padding: var(--s4); }
+.sidebar-right .panel-error-body { grid-column: 1; grid-row: 1 / -1; align-self: end; z-index: 1; background: var(--bg1); padding: var(--s4); }
 
 /* PanelBoundary: a panel that threw, kept out of the rest of the show */
 .panel-error .panel-header { color: var(--danger); cursor: default; }

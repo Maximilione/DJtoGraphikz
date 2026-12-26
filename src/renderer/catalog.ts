@@ -219,7 +219,7 @@ export const POST_CATEGORIES: { name: string; effects: { id: PostId; label: stri
       { id: 'halation', label: 'Halation', icon: '◌', desc: 'Alone caldo attorno alle luci' },
       { id: 'godrays', label: 'God Rays', icon: '☀', desc: 'Raggi radiali dalle alte luci' },
       { id: 'cinegrade', label: 'Cine Grade', icon: '▭', desc: 'Curva a S, split-toning dalla palette, vignetta' },
-      { id: 'tiltshift', label: 'Tilt Shift', icon: '⎯', desc: 'Profondita di campo finta con bokeh' },
+      { id: 'tiltshift', label: 'Tilt Shift', icon: '⎯', desc: 'Profondità di campo finta con bokeh' },
     ],
   },
   {
@@ -244,7 +244,7 @@ export const EFFECT_PALETTE_USE: Partial<Record<EffectId, 1 | 2>> = {
   eclipse: 1, chevrons: 1, matrix: 1, tribal: 1, crownsplash: 1,
   spaceghost: 2, cage: 2, reactor: 2, inkflow: 2, plasmaglobe: 2,
   ascii: 2, fluid: 2, reaction: 2, galaxy: 2, orbits: 2, lasers: 2, strobegrid: 2,
-  ps2towers: 2, caustics: 2, mesh: 2, pulsar: 2,
+  ps2towers: 2, caustics: 2, mesh: 2, pulsar: 2, halftone: 2,
   rollingmill: 2, ladle: 2, weldbots: 2, ferrofluid: 2, moth: 2, anchorchain: 2, scrapmagnet: 2, blackflag: 2,
 }
 

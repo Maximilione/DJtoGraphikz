@@ -30,7 +30,7 @@ await build({
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'module.exports = {}' }))
   } }],
 })
-const { lanIps, PairGuard, Sessions, pairOriginOk, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS } = createRequire(import.meta.url)(bundle)
+const { lanIps, PairGuard, Sessions, pairOriginOk, PAIR_ADDR_MAX, PAIR_GLOBAL_MAX, PAIR_WINDOW_MS, MAX_PAIR_CLIENTS, MAX_SESSIONS, SESSION_TTL_MS } = createRequire(import.meta.url)(bundle)
 
 let failed = 0
 const check = (name, fn) => {
@@ -182,6 +182,9 @@ check('il token vale solo dall\'indirizzo che ha abbinato', () => {
   assert.ok(!s.has('', '192.168.1.20'))
   assert.ok(!s.has(t.slice(0, -1), '192.168.1.20'))
   assert.ok(!s.has(t, ''))
+  assert.equal(s.why(t, '192.168.1.66'), 'address', 'il telefono che ha cambiato rete deve sapere perche\'')
+  assert.equal(s.why(t, '192.168.1.20'), undefined)
+  assert.equal(s.why('sconosciuto', '192.168.1.66'), undefined)
 })
 
 check('oltre il massimo esce il telefono piu\' vecchio; clear li toglie tutti', () => {
@@ -232,13 +235,28 @@ check('abbinamenti salvati su disco: sopravvivono al riavvio, senza mai scrivere
   assert.equal(saves, 3, 'Nuovo codice svuota anche il file')
   assert.deepEqual(a.saved(), [])
   const c = new Sessions()
-  c.restore([null, { hash: 'zz', ip: '1.2.3.4' }, { hash: disk[0].hash }, 'x', { hash: disk[0].hash, ip: '192.168.1.20' }])
+  c.restore([null, { hash: 'zz', ip: '1.2.3.4' }, { hash: disk[0].hash }, 'x', disk[0]])
   assert.equal(c.count, 1, 'le voci rovinate si scartano')
   c.restore({ not: 'a list' })
   assert.equal(c.count, 1)
-  const many = Array.from({ length: MAX_SESSIONS + 3 }, (_, i) => ({ hash: String(i % 10).repeat(64), ip: ip(i) }))
+  const many = Array.from({ length: MAX_SESSIONS + 3 }, (_, i) => ({ hash: String(i % 10).repeat(64), ip: ip(i), at: Date.now() }))
   c.restore(many)
   assert.equal(c.count, MAX_SESSIONS, 'mai piu\' di MAX_SESSIONS dal file')
+})
+
+check('un abbinamento salvato scade dopo SESSION_TTL_MS, contate dall\'abbinamento e non dal riavvio; senza data si scarta', () => {
+  const a = new Sessions()
+  const t = a.add('192.168.1.20')
+  const disk = JSON.parse(JSON.stringify(a.saved())), { at } = disk[0]
+  const after = (raw, now) => { const s = new Sessions(); s.restore(raw, now); return s }
+  const b = after(disk, at + SESSION_TTL_MS - 1000)
+  assert.ok(b.has(t, '192.168.1.20'), 'crash durante la serata: resta abbinato')
+  assert.deepEqual(b.saved(), disk, 'il riavvio non allunga la scadenza')
+  assert.equal(after(b.saved(), at + SESSION_TTL_MS).count, 0, 'la serata dopo no')
+  assert.equal(after(disk, at - 5000).count, 1, 'orologio corretto indietro di poco')
+  assert.equal(after([{ ...disk[0], at: at + 2 * SESSION_TTL_MS }], at).count, 0, 'data nel futuro')
+  const { hash, ip } = disk[0]
+  assert.equal(after([{ hash, ip }, { hash, ip, at: 'ieri' }], at).count, 0, 'file di una versione precedente')
 })
 
 check('ogni telefono ha il suo id di sessione, solo dal suo indirizzo', () => {

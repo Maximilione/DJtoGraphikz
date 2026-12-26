@@ -80,10 +80,10 @@ export function readPluginFile(fs: PluginFs, root: string, rel: unknown, exts: s
     const full = fs.join(root, s.path)
     const st = fs.lstat(full)
     if (st.isSymlink) return { error: `symlink non ammesso: ${s.path}` }
-    if (!st.isFile) return { error: `non e' un file: ${s.path}` }
+    if (!st.isFile) return { error: `non è un file: ${s.path}` }
     if (!fs.isInside(fs.realpath(root), fs.realpath(full))) return { error: `fuori dalla cartella del plugin: ${s.path}` }
     if (st.size > max) return { error: `file troppo grande: ${s.path} (${st.size} > ${max} byte)` }
-    return { text: fs.readFile(full) }
+    return { text: fs.readFile(full).replace(/^\uFEFF/, '') }   // the BOM some Windows editors add: JSON.parse refuses it
   } catch {
     return { error: `file illeggibile: ${s.path}` }
   }
@@ -113,10 +113,10 @@ export function loadPlugin(fs: PluginFs, dir: string, takenIds: Set<string>): Lo
     const m = readPluginFile(fs, dir, 'plugin.json', JSON_EXT, LIMITS.manifest)
     if ('error' in m) { p.errors.push(m.error); return p }
     let raw: unknown
-    try { raw = JSON.parse(m.text) } catch { p.errors.push("plugin.json non e' JSON valido"); return p }
+    try { raw = JSON.parse(m.text) } catch { p.errors.push("plugin.json non è JSON valido"); return p }
     if (!isObj(raw)) { p.errors.push('plugin.json deve essere un oggetto'); return p }
     if (typeof raw.id !== 'string' || !ID_RE.test(raw.id)) p.errors.push('id: minuscole, cifre e trattini (max 32)')
-    else if (takenIds.has(raw.id)) p.errors.push(`id duplicato: "${raw.id}" e' gia' usato da un altro plugin`)
+    else if (takenIds.has(raw.id)) p.errors.push(`id duplicato: "${raw.id}" è già usato da un altro plugin`)
     else p.id = raw.id
     if (str(raw.name, 60)) p.name = raw.name; else p.errors.push('name: stringa 1-60 caratteri')
     if (typeof raw.version === 'string' && /^\d+\.\d+\.\d+([-+][\w.]+)?$/.test(raw.version)) p.version = raw.version; else p.errors.push('version: formato X.Y.Z')
@@ -163,9 +163,11 @@ export function loadPlugin(fs: PluginFs, dir: string, takenIds: Set<string>): Lo
     each('presets', (it, id) => {
       const j = jsonFile(it, id)
       if (j === undefined) return
-      const e = validPreset(j)
+      // l'export dei preset scrive una lista: si prende il primo, come per le scalette
+      const s = Array.isArray(j) ? j[0] : j
+      const e = validPreset(s)
       if (e) return void p.errors.push(`${id}: ${e}`)
-      p.presets.push({ id, preset: j as Record<string, unknown> })
+      p.presets.push({ id, preset: s as Record<string, unknown> })
     })
     each('sequences', (it, id) => {
       const j = jsonFile(it, id)
@@ -215,7 +217,7 @@ export function loadAllPlugins(fs: PluginFs, root: string): LoadedPlugin[] {
       if (st.isSymlink) { const e = emptyPlugin(dir, n); e.errors.push('cartella symlink non ammessa'); out.push(e); continue }
       if (!st.isDirectory) continue
       const p = loadPlugin(fs, dir, taken)
-      if (p.id) taken.add(p.id)
+      if (p.status === 'ok') taken.add(p.id)   // a broken copy must not lock out the good one
       out.push(p)
     } catch { /* cartella illeggibile: ignorata */ }
   }

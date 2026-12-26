@@ -43,6 +43,8 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
   // saved a moment ago, before the event re-read it here, was overwritten.
   const addCurrent = () => {
     if (!engine) return
+    // a scene names a stock effect: saved, this one would be the effect under the shader with its params at 0
+    if (engine.isUsingCustomShader()) { pushToast('Uno shader importato non può diventare una scena: salvalo come look', 'save-scene', undefined, 'err'); return }
     const phase = savePhase || vjStatus.phase
     const next = [...loadUserScenes(), sceneFromLook(engine, vjGenre, phase)]
     // disk first: a scene shown as saved with the quota full was gone at restart

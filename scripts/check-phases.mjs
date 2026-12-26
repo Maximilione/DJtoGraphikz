@@ -24,10 +24,13 @@ import { writeFileSync } from 'node:fs'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const load = async (entry) => {
-  const out = await build({ entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform: 'neutral' })
+  const out = await build({ entryPoints: [join(REPO, entry)], bundle: true, format: 'esm', write: false, platform: 'neutral',
+    alias: { 'realtime-bpm-analyzer': join(REPO, 'scripts/stub-bpm.mjs') } })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
 const { AutoVJ, PHASE, GENRE_CONFIGS } = await load('src/engine/AutoVJ.ts')
+const { gateStep, LIBRARY_MIN_COUNT } = await load('src/engine/audio/AudioAnalyzer.ts')
+const { RealTimeBpmAnalyzer } = await load('node_modules/realtime-bpm-analyzer/dist/index.esm.js')
 const { BeatTracker } = await load('src/engine/audio/BeatTracker.ts')
 const { BandHits } = await load('src/engine/audio/BandHits.ts')
 const { KeyDetector, keyName } = await load('src/engine/audio/KeyDetector.ts')
@@ -109,8 +112,28 @@ function bandAvg(lowHz, highHz) {
 
 // ---------------------------------------------------------------- replay
 const tracker = new BeatTracker()
-// --bpm N plays the role of the BPM library / manual tempo the app feeds the PLL
-tracker.externalBpm = Number(opt('bpm', 0))
+// --bpm N plays the role of the manual tempo; without it the app is in Auto, on the BPM library
+const manualBpm = Number(opt('bpm', 0))
+tracker.externalIsGuess = !manualBpm
+// The library as AudioAnalyzer runs it (initBpmLibrary: same options, same reading of its
+// events): the track-change detector goes by ITS confidence, not by the tracker's own.
+const CHUNK = 4096
+const library = new RealTimeBpmAnalyzer({ continuousAnalysis: true, stabilizationTime: 10000 })
+const lib = { bpm: 0, confidence: 0, stable: false, fed: 0 }
+function onLibrary({ type, data }) {
+  if (type === 'analyzerReset') lib.stable = false
+  const top = data?.bpm?.[0]
+  if (!top) return
+  if (type === 'bpmStable') { lib.bpm = Math.round(top.tempo); lib.confidence = 1; lib.stable = true }
+  if (type !== 'bpm') return
+  if (top.count < LIBRARY_MIN_COUNT) {
+    lib.stable = false
+    lib.confidence = Math.min(lib.confidence, top.count / 25)
+    if (lib.bpm > 0) return
+  }
+  lib.bpm = Math.round(top.tempo)
+  lib.confidence = top.count > 20 ? 0.8 : top.count / 25
+}
 tracker.tempoPrior = GENRE_CONFIGS[genre].preferredBpm
 const tempoLog = []
 let lockedAt = -1
@@ -145,7 +168,7 @@ const trace = []
 let lastPer = 0
 const vj = new AutoVJ()
 const changes = []
-// the track-change heuristics, fed what the Engine feeds them: the tracker's tempo and confidence, the key, the Auto VJ's phase
+// the track-change heuristics, fed what the Engine feeds them: the tempo in use, the BPM library's confidence (1 on a manual tempo), the key, the Auto VJ's phase
 const trackChange = new TrackChangeDetector()
 const trackChanges = []
 vj.onSceneChange = (scene, cut, phase) => changes.push({ t: tNow, kind: 'scene', phase, effect: scene.effect, seconds: cut.seconds })
@@ -153,7 +176,13 @@ vj.setGenre(genre)
 vj.setEnabled(true)
 
 let peakEnergy = 0.05
-const NOISE_GATE = 0.015
+let gateOpen = false
+/** the level the app's gate judges: RMS of the frame without its DC offset */
+function rms(end) {
+  let sq = 0, dc = 0
+  for (let i = Math.max(0, end - N); i < end; i++) { sq += pcm[i] * pcm[i]; dc += pcm[i] }
+  return Math.sqrt(Math.max(0, sq / N - (dc / N) ** 2))
+}
 let tNow = 0
 let lastPhase = vj.getPhase()
 const segments = [{ t: 0, phase: lastPhase }]
@@ -171,16 +200,21 @@ for (let f = 0; f * hop + N <= pcm.length; f++) {
   for (let i = 0; i < HALF; i++) { const w = i < HALF / 4 ? 2 : 1; sum += spec[i] * w; count += w }
   const rawEnergy = sum / count
   peakEnergy = Math.max(rawEnergy, peakEnergy * 0.998, 0.05)
-  const gated = rawEnergy < NOISE_GATE ? 0 : 1
+  gateOpen = gateStep(gateOpen, rawEnergy, rms(end), 1)
+  const gated = gateOpen ? 1 : 0
   const norm = (v) => gated * Math.min(1, v / peakEnergy)
   bass = norm(bass)
   const energy = norm(rawEnergy)
   bandFlux[0] = bandFlux[1] = bandFlux[2] = 0
+  for (; lib.fed + CHUNK <= end; lib.fed += CHUNK) {
+    await library.analyzeChunk({ audioSampleRate: SR, channelData: pcm.subarray(lib.fed, lib.fed + CHUNK), bufferSize: CHUNK, postMessage: onLibrary })
+  }
+  tracker.externalBpm = manualBpm || (lib.stable ? lib.bpm : 0)
   const bt = tracker.update(spec, binHz, tNow, bandFlux, gated === 1)
   if (bt.beat) { beats++; beatTimes.push(tNow) }
   if (f % (FPS * 10) === 0) tempoLog.push(`${mmss(tNow)} ${bt.acfBpm.toFixed(1)}@${bt.acfConfidence.toFixed(2)} ${keyName(key)}${key ? (key.confidence * 100).toFixed(0) + '%' : ''}`)
   if (lockedAt < 0 && tracker.bpm() > 0) lockedAt = tNow
-  const hits = bandHits.update([bandFlux[0] / HALF, bandFlux[1] / HALF, bandFlux[2] / HALF], gated)
+  const hits = bandHits.update([bandFlux[0] / HALF * binHz / 23.4375, bandFlux[1] / HALF, bandFlux[2] / HALF], gated)
   // the pulse is set to 1 and decayed to 0.85 in the same frame: an onset is the frame it jumps
   const kick = hits[0] > 0.84 && prevHit <= 0.84
   prevHit = hits[0]
@@ -194,7 +228,7 @@ for (let f = 0; f * hop + N <= pcm.length; f++) {
   vj.update({ beat: bt.beat, energy, bass, barPhase: bt.barPhase, bassRaw: rawBass, energyRaw: rawEnergy, key }, tNow)
   const phase = vj.getPhase()
   if (phase !== lastPhase) { segments.push({ t: tNow, phase }); lastPhase = phase }
-  const tc = trackChange.update({ t: tNow, bpm: tracker.bpm(), bpmConfidence: bt.acfConfidence, key, phase })
+  const tc = trackChange.update({ t: tNow, bpm: tracker.bpm() || lib.bpm, bpmConfidence: manualBpm ? 1 : lib.confidence, key, phase })
   if (tc) trackChanges.push(tc)
   if (f % Math.round(FPS / 4) === 0) {
     const env = vj.getEnvelopes()

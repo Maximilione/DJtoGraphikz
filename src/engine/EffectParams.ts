@@ -20,6 +20,10 @@ export interface EffectParam {
    * — see stepRateClock.
    */
   clock?: 'time' | 'beat' | 'bass'
+  /** A selector, not an amount: the Intensity macro leaves it alone whatever its key weighs. */
+  fixed?: boolean
+  /** What a mapping of depth 1 adds, when it is not max - min: a slider made shorter keeps the saved mappings as they were. */
+  depthSpan?: number
 }
 
 /** Uniform that carries the integral of a rate param */
@@ -104,6 +108,16 @@ export const COMMON_PARAMS: EffectParam[] = [
   { key: 'speed', label: 'Velocità', min: 0, max: 3, default: 1 },
   { key: 'reactivity', label: 'Reazione', min: 0, max: 2, default: 1 },
 ]
+
+/**
+ * Effects that run on the beat alone: no shader of theirs reads uTime and none
+ * has a 'time' clock, so `speed` would move nothing. The panels do not list it;
+ * a saved value stays where it is. `check-rateclock` derives the list again.
+ */
+export const NO_SPEED: ReadonlySet<string> = new Set([
+  'spiral', 'pump', 'roll', 'spaceghost', 'opticon', 'chatter', 'airdancers',
+  'mirrorball', 'twistcube', 'weldbots', 'crownsplash',
+])
 
 // Per-effect curated params. Key == GLSL uniform name in the effect's .frag.
 // `clock` marks a rate: the shader reads `<key>Clock` instead of multiplying a
@@ -374,7 +388,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   tribal: [
     { key: 'blades', label: 'Tomoe', min: 3, max: 16, default: 3 },
     { key: 'spikes', label: 'Punte', min: 0, max: 1, default: 0.6 },
-    { key: 'turn', label: 'Velocità', min: 0, max: 2, default: 0.5, clock: 'time' },
+    { key: 'turn', label: 'Rotazione', min: 0, max: 2, default: 0.5, clock: 'time' },
   ],
   chevrons: [
     { key: 'lanes', label: 'Corsie', min: 1, max: 12, default: 5 },
@@ -627,7 +641,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   kickworks: [
     { key: 'density', label: 'Scintille', min: 24, max: 64, default: 40 },
     { key: 'gravity', label: 'Gravità', min: 0, max: 1.5, default: 0.6 },
-    { key: 'burst', label: 'Tipo', min: 0, max: 4, default: 0 },
+    { key: 'burst', label: 'Tipo', min: 0, max: 4, default: 0, fixed: true },
     { key: 'trail', label: 'Scia', min: 0.2, max: 1.5, default: 0.7 },
   ],
   eyewall: [
@@ -879,7 +893,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
   pulsar: [
     { key: 'lines', label: 'Linee', min: 16, max: 72, default: 46 },
     { key: 'peaks', label: 'Picchi', min: 0.2, max: 2.5, default: 1 },
-    { key: 'flow', label: 'Flusso', min: 0, max: 1.5, default: 0.35 },
+    { key: 'flow', label: 'Flusso', min: 0, max: 0.35, default: 0.35, depthSpan: 1.5 },   // the shader is full at 0.35; the slider ran to 1.5
   ],
 }
 
@@ -928,12 +942,12 @@ export const INTENSITY_WEIGHTS: Record<string, number> = {
  * `intensity` 0 returns `base` untouched: that is the contract the whole macro
  * rests on, because the fader must give back exactly the scene that was set by
  * hand. A positive weight heads for `def.max`, a negative one for `def.min`,
- * and a key with no weight never moves.
+ * and a key with no weight, or a `fixed` param, never moves.
  */
 export function intensityValue(def: EffectParam, base: number, intensity: number): number {
   if (intensity <= 0) return base
   const w = INTENSITY_WEIGHTS[def.key]
-  if (!w) return base
+  if (!w || def.fixed) return base
   const target = w > 0 ? def.max : def.min
   return base + Math.min(1, intensity) * Math.abs(w) * (target - base)
 }

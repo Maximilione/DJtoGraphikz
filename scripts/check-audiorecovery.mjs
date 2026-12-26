@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
+import { audioContextOn, lowpass, noise, setLevel, track } from './stub-analyser.mjs'
 // private dir: two worktrees running this at once used to overwrite each other's bundle
 const BUNDLE = join(mkdtempSync(join(tmpdir(), 'djg-aa-')), 'aa.mjs')
 process.on('exit', () => rmSync(dirname(BUNDLE), { recursive: true, force: true }))
@@ -22,7 +23,7 @@ class AC {
   resume() { return Promise.resolve() }
   close() { this.state = 'closed'; return Promise.resolve() }
   // `level`: the peak sample a side-opened card shows (the signal check before a switch)
-  createAnalyser() { return { ...mkNode(), frequencyBinCount: 1024, fftSize: 2048, getFloatTimeDomainData: b => b.fill(level),
+  createAnalyser() { return { ...mkNode(), frequencyBinCount: 1024, fftSize: 2048, getFloatTimeDomainData: b => { for (let i = 0; i < b.length; i++) b[i] = i & 1 ? -level : level },
     getByteFrequencyData() {}, getByteTimeDomainData() {} } }
   createGain() { return mkNode() }
   createMediaStreamSource() { return mkNode() }
@@ -418,7 +419,7 @@ assert.ok(Math.abs(ph1.bpm - 140) < 1e-6)
   // and at gain 1 nothing opens that main kept shut
   for (const dbfs of [-50, -55, -60, -65]) { const g = gates(dbfs, 1); assert.ok(g.main > 0 || g.now === 0, `${dbfs} dBFS x1: chiuso come su main`) }
   // hysteresis: opens at the threshold, holds down to 70% of it
-  assert.equal(gateStep(false, NOISE_GATE * 0.8, 1, 1), false); assert.equal(gateStep(true, NOISE_GATE * 0.8, 1, 1), true); assert.equal(gateStep(true, NOISE_GATE * 0.6, 1, 1), false)
+  assert.equal(gateStep(false, NOISE_GATE * 0.8, 0.01, 1), false); assert.equal(gateStep(true, NOISE_GATE * 0.8, 0.01, 1), true); assert.equal(gateStep(true, NOISE_GATE * 0.6, 0.01, 1), false)
   // gain at 0 is the operator muting the input: shut, and no division by zero
   assert.equal(gateStep(false, 0, 0, 0), false)
 }
@@ -464,8 +465,41 @@ assert.ok(Math.abs(d23.barPhase - 30 / 96) < 1e-6, 'senza ingresso audio la fase
 // 24. tap: four hits, a pause to listen, four more. The pause is not an interval of the tempo
 reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
 const taps = []; for (let i = 0; i < 8; i++) { clock += i === 4 ? 1500 : 400; taps.push(a.tap()) }
-assert.deepEqual(taps, [0, 150, 150, 150, 0, 150, 150, 150]); assert.equal(a.getManualBpm(), 150)
+assert.deepEqual(taps, [0, 150, 150, 150, 0, 150, 150, 150]); assert.ok(Math.abs(a.getManualBpm() - 150) < 1e-6)
 clock += 5000; a.tap(); clock += 1000; assert.equal(a.tap(), 60, 'il minimo, 60 BPM, si batte ancora')
+// with nothing to lock onto (no input, or the gate shut) the grid goes where the hits fall, on
+// the tempo hit with its decimals: whatever the phase it starts from, one beat a hit, on the hit
+for (const muted of [false, true]) for (const head of [0, 0.3, 0.5, 0.8]) {
+  reset(); level = 0; a = new AudioAnalyzer(); if (muted) await a.start(undefined)
+  a.setBpmMode('tap'); a.setManualBpm(140.4)
+  const per = 60000 / 140.4, t0 = clock + 2000, hits = []
+  a.data.barPhase = head / 4; a.tracker.phase = head
+  let next = 0, sum = 0
+  while (next < 24) {
+    clock += 1000 / 60
+    while (next < 24 && t0 + next * per <= clock) { const c = clock; clock = t0 + next * per; a.tap(); clock = c; next++ }
+    if (a.update().beatDetected && next >= 3) { const x = (clock - t0) / per; hits.push(x); sum += Math.abs(x - Math.round(x)) * per }
+  }
+  const where = `${muted ? 'gate chiuso' : 'senza ingresso'}, fase di partenza ${head}`
+  assert.ok(sum / hits.length < 17, `${where}: battiti a ${(sum / hits.length).toFixed(0)} ms dai tocchi`)
+  assert.ok(Math.abs(hits.length - 21) <= 1, `${where}: ${hits.length} battiti su 21 tocchi`)
+  assert.ok(Math.abs(a.getManualBpm() - 140.4) < 0.01, 'il tempo battuto tiene i decimali')
+  a.stop()
+}
+level = 0.5
+// x1/2 and x2: decimals kept, and out of 60-300 nothing changes (half of 110 used to become 60)
+a = new AudioAnalyzer(); a.setManualBpm(143)
+assert.equal(a.scaleBpm(0.5), true); assert.equal(a.getManualBpm(), 71.5); assert.equal(a.getBpmMode(), 'manual'); a.scaleBpm(2); assert.equal(a.getManualBpm(), 143)
+a.setBpmMode('tap'); a.setManualBpm(110); assert.equal(a.scaleBpm(0.5), false); assert.equal(a.getManualBpm(), 110); assert.equal(a.getBpmMode(), 'tap', 'fuori scala: resta tutto com\'era')
+a.setManualBpm(160); assert.equal(a.scaleBpm(2), false); assert.equal(a.getManualBpm(), 160)
+a.setManualBpm(119.8); assert.equal(a.scaleBpm(0.5), true, 'la metà di un 120 rilevato a 119,8 è 60'); assert.equal(a.getManualBpm(), 60)
+// from the phone, with the finger's own time: the last packet 80 ms late no longer makes 128 a 121,
+// a hit overtaken by the next is dropped, and another clock (Space, a second phone) starts a new count
+reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
+const at = [0, 1, 2, 3].map(i => 9e6 + i * 468.75)
+for (const t of at) { clock += t === at[3] ? 548 : 468; a.tap(t) }
+assert.ok(Math.abs(a.getManualBpm() - 128) < 1e-6); assert.equal(a.tap(at[2]), 0); assert.ok(Math.abs(a.getManualBpm() - 128) < 1e-6)
+assert.equal(a.tap(), 0); clock += 400; assert.equal(a.tap(), 150)
 
 // 25. the card drops with Auto locked on 150.4: the tempo survives the automatic restart (it used
 // to fall on the manual 128 for the 5.5 s the estimate takes), and only that one
@@ -481,9 +515,164 @@ streams.at(-1).t.onended(); gumImpl = async () => { throw err('NotReadableError'
 await timers.shift()(); await tick(); gumImpl = byList; assert.equal(a.isRunning, false)
 await timers.shift()(); await tick(); assert.equal(a.isRunning, true); near150('dopo un tentativo fallito e una seconda caduta')
 await a.start('c'); assert.equal(a.update().bpm, 128, 'start() dell\'operatore riparte da capo')
+// "Rileva di nuovo": the tracker forgets too (the number and the grid are its own), with no hole in the
+// tempo; a jump in a file is other music, and not even the tempo is kept
+await locked(); near150('prima di Rileva di nuovo'); a.tracker.gridPos = 900; a.resetBpm(); near150('dopo Rileva di nuovo')
+assert.ok(a.tracker.acfConfidence === 0 && a.tracker.gridPos < 10, 'la finestra della stima riparte')
+a.mediaEl = { currentTime: 0, duration: 100, pause() {} }; a.seek(5); assert.equal(a.update().bpm, 128, 'dopo un salto nel file il tempo riparte da capo'); a.stop()
 // in Manual the number is the operator's, not an estimate to carry over
 await locked(); a.setBpmMode('manual'); a.setManualBpm(100); a.update()
 streams.at(-1).t.onended(); await timers.shift()(); await tick()
 a.setBpmMode('auto'); a.setManualBpm(128); assert.equal(a.update().bpm, 128, 'il tempo manuale non passa per stimato')
 a.stop()
+
+// 26. the whole class on real samples (scripts/stub-analyser.mjs): what the gate and the hits make of a mix
+const listen = async (pcm, sr, gain = 1) => {
+  reset(); const st = { pos: 0, gain }; globalThis.AudioContext = audioContextOn(pcm, sr, st)
+  a = new AudioAnalyzer(); a.setInputGain(gain); await a.start('x')
+  let frames = 0, open = 0, kicks = 0, prev = 0
+  for (let f = 0; f * sr / 60 < pcm.length; f++) {
+    clock += 1000 / 60; st.pos = Math.floor(f * sr / 60); const d = a.update()
+    if (f < 60) { prev = d.bassHit; continue }
+    frames++; if (d.energyRaw > 0) open++
+    if (d.bassHit > 0.84 && prev <= 0.84) kicks++
+    prev = d.bassHit
+  }
+  const key = a.getData().key
+  a.stop(); globalThis.AudioContext = AC
+  return { open: open / frames, kicks, key }
+}
+// a low-pass closed on a track at full level, a sub on its own: loud, in a dozen bins out of 1024
+for (const sr of [48000, 96000]) for (const hz of [150, 250]) {
+  const r = await listen(lowpass(setLevel(track(sr, 3, 140), -15), sr, hz), sr)
+  assert.equal(r.open, 1, `passa-basso a ${hz} Hz, ${sr} Hz: gate aperto sul ${Math.round(r.open * 100)}% dei frame`)
+}
+const sub26 = db => setLevel(Float64Array.from({ length: 48000 * 3 }, (_, i) => Math.sin(2 * Math.PI * 50 * i / 48000)), db)
+assert.equal((await listen(sub26(-20), 48000)).open, 1, 'sub da solo a -20 dBFS: e\' musica')
+assert.equal((await listen(sub26(-43), 48000)).open, 0, 'ronzio a -43 dBFS: resta chiuso')
+// a DC offset is not sound: neither the hiss floor nor the loud branch may hear it
+const hiss26 = setLevel(noise(48000 * 3), -70)
+for (const [dc, gain] of [[0.00316, 10], [0.05, 1]]) assert.equal((await listen(hiss26.map(v => v + dc), 48000, gain)).open, 0, `continua ${dc} con guadagno ${gain}: gate chiuso`)
+// kick over a held bassline: the hits used to miss nearly all of them (0 of 23 here)
+for (const sr of [44100, 48000, 96000]) {
+  const r = await listen(setLevel(track(sr, 11, 140, { bass: 0.12 }), -15), sr)
+  assert.ok(r.kicks >= 19 && r.kicks <= 27, `cassa su basso tenuto a ${sr} Hz: ${r.kicks} colpi su 23`)
+}
+assert.equal((await listen(setLevel(track(48000, 11, 140, { kick: 0 }), -15), 48000)).kicks, 0, 'basso tenuto senza cassa: nessun colpo')
+{ const { kicks } = await listen(setLevel(noise(48000 * 11), -15), 48000); assert.ok(kicks <= 4, `solo rumore: ${kicks} colpi in 10 s`) }
+// the key at 96 kHz: a bin twice as wide put nearly everything on F#, A#m or E. Same chords, same answer as at 48
+const chords27 = (sr, tonic) => setLevel(Float64Array.from({ length: sr * 8 }, (_, i) => {
+  const t = i / sr, chord = [[0, 4, 7], [5, 9, 12], [9, 12, 16], [7, 11, 14]][Math.floor(t / 2) % 4]
+  const note = (semi, amp) => { let v = 0; for (let h = 1; h <= 5; h++) v += amp / h * Math.sin(2 * Math.PI * 440 * 2 ** ((48 + tonic + semi - 69) / 12) * h * t); return v }
+  return note(chord[0] - 12, 1) + chord.reduce((v, semi) => v + note(semi, 0.5), 0)
+}), -15)
+for (const tonic of [2, 6, 7]) {
+  const [lo, hi] = [(await listen(chords27(48000, tonic), 48000)).key, (await listen(chords27(96000, tonic), 96000)).key]
+  assert.deepEqual([hi.tonic, hi.mode], [lo.tonic, lo.mode], `tonalita' a 96 kHz diversa da quella a 48 (tonica ${tonic})`)
+}
+
+// 28. a choice that fails goes back to the input that played, also when another choice was still opening
+const flaky28 = async c => { const id = c.audio.deviceId?.exact; if (id === 'busy') throw err('NotReadableError'); return byList(c) }
+const onCard = async () => { reset(); a = new AudioAnalyzer(); devices = [MIC, CARD, dev('busy', 'Occupata')]; gumImpl = flaky28; await a.start('c') }
+await onCard()
+const slow28 = a.start('m')   // the first switch is still opening when the second is made
+await assert.rejects(a.start('busy'), { name: 'NotReadableError' }); await slow28; await tick()
+assert.equal(a.getStatus(), 'running'); assert.equal(a.currentDeviceId, 'c', 'due cambi rapidi: si torna alla scheda che suonava')
+assert.equal(open(), 1); assert.equal(live(), 1); assert.equal(a.lastGood, null)
+// Stop is final: a failure after it does not bring anything back
+await onCard(); a.stop(); await assert.rejects(a.start('busy')); assert.equal(a.getStatus(), 'stopped', 'dopo Stop non si torna a niente')
+// a file that cannot be read, left on the panel by mistake: the live input comes back
+globalThis.URL.createObjectURL = () => 'blob:x'; globalThis.URL.revokeObjectURL = () => {}
+globalThis.Audio = class { pause() {} play() { return Promise.resolve() } set onerror(f) { if (f) queueMicrotask(f) } }
+await onCard(); await assert.rejects(a.startFile({ name: 'foto.pdf' }), /foto\.pdf/)
+assert.equal(a.getStatus(), 'running'); assert.equal(a.getSourceKind(), 'device'); assert.equal(a.currentDeviceId, 'c', 'file illeggibile: torna l\'ingresso di prima')
+assert.equal(open(), 1); assert.equal(live(), 1)
+// on a fallback, the lost card is still wanted after the round trip
+await drop(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); assert.equal(a.fallbackFrom, 'Scarlett 2i2 USB', 'la scheda persa resta attesa')
+a.stop(); await assert.rejects(a.startFile({ name: 'foto.pdf' })); assert.equal(a.getStatus(), 'stopped')
+
+// 29. whose tempo is it: the operator's number must not reach the track-change detector as a reading
+reset(); a = new AudioAnalyzer(); assert.equal(a.tempoIsMeasured(), true)
+for (const m of ['manual', 'tap', 'midi', 'prodjlink']) { a.setBpmMode(m); assert.equal(a.tempoIsMeasured(), false, `${m} senza clock`) }
+a.setBpmMode('midi'); for (let i = 0; i < 48; i++) { clock += 60000 / (140 * 24); a.midiClock.onByte(0xf8, clock) }
+assert.equal(a.tempoIsMeasured(), true, 'clock MIDI in arrivo')
+
+// 30. useAudioRestore (the real hook, React and toasts stubbed): it saves what changes in the
+// analyser with no Audio panel mounted — the phone, the wizard, the tap key in Live
+const HOOK = join(dirname(BUNDLE), 'hook.mjs')
+await build({ entryPoints: ['src/renderer/useAudioRestore.ts'], bundle: true, format: 'esm', outfile: HOOK, logLevel: 'error',
+  plugins: [{ name: 'no-ui', setup(b) {
+    b.onResolve({ filter: /^react$|\/Toasts$/ }, x => ({ path: x.path, namespace: 'stub' }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const useEffect = f => globalThis.effect(f), useRef = c => ({ current: c }), pushToast = m => globalThis.toasts.push(m)' }))
+  } }] })
+const { useAudioRestore } = await import(pathToFileURL(HOOK).href)
+let store = {}, polls = [], unmount
+globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v }, removeItem: k => { delete store[k] } }
+globalThis.toasts = []
+globalThis.effect = f => { unmount = f() }
+globalThis.setInterval = fn => { polls.push(fn); return polls.length }
+globalThis.clearInterval = id => { if (id) polls[id - 1] = () => {} }
+const saved = () => JSON.parse(store['djtographikz-audio'] ?? '{}')
+const save = v => { store['djtographikz-audio'] = JSON.stringify(v) }
+const poll = () => { for (const f of polls) f() }
+const mount = async (an, epoch = 0) => { unmount?.(); useAudioRestore({ audioAnalyzer: an }, epoch); await tick(5) }
+const boot = async (s, list = [MIC, CARD]) => {   // the app opens with `s` in the store
+  unmount?.(); unmount = undefined; reset(); polls = []; toasts.length = 0; a = new AudioAnalyzer()
+  devices = list; gumImpl = byList; store = {}; if (s) save(s)
+  await mount(a)
+}
+// first launch: the input is saved from the analyser, and the next launch starts on it
+await boot(null); await a.start('c'); poll()
+assert.equal(saved().deviceId, 'c', 'primo avvio: ingresso salvato senza pannello'); assert.equal(saved().running, true)
+await boot(saved()); assert.equal(a.isRunning, true, 'al riavvio riparte'); assert.equal(a.currentDeviceId, 'c')
+// phone / tap in Live
+a.setBpmMode('manual'); a.setManualBpm(150); a.setSensitivity(0.8); a.setInputGain(3); poll()
+assert.deepEqual([saved().bpmMode, saved().manualBpm, saved().sensitivity, saved().inputGain], ['manual', 150, 0.8, 3])
+await boot(saved()); assert.deepEqual([a.getBpmMode(), a.getManualBpm()], ['manual', 150], 'il BPM a mano torna al riavvio')
+// only what changed is written: a choice made in the menu with the audio off stays
+a.stop(); poll(); assert.equal(saved().running, false)
+save({ ...saved(), deviceId: 'm' }); a.setSensitivity(0.2); poll()
+assert.equal(saved().deviceId, 'm', 'la scelta fatta ad audio fermo non viene riscritta')
+// a fallback is not the choice, and a drop is not a Stop
+await boot({ deviceId: 'c', running: true }); devices = [MIC]
+streams.at(-1).t.onended(); poll(); assert.equal(saved().running, true, 'scheda caduta: non e\' uno Stop')
+await timers.find(t => t.ms === 1000)(); await tick(); poll()
+assert.equal(a.currentLabel, MIC.label); assert.equal(saved().deviceId, 'c', 'il ripiego non viene salvato come scelta')
+// nothing is written while the restore is still opening the input
+let opened26; reset(); polls = []; unmount(); a = new AudioAnalyzer(); devices = [MIC, CARD]; save({ deviceId: 'c', running: true, bpmMode: 'tap' })
+gumImpl = () => new Promise(r => { opened26 = () => r(mkStream('Scarlett 2i2 USB')) })
+await mount(a); poll(); assert.deepEqual(saved(), { deviceId: 'c', running: true, bpmMode: 'tap' })
+opened26(); await tick(5); poll(); assert.equal(saved().running, true); assert.equal(saved().bpmMode, 'tap')
+// 31. the restore at launch fails: it goes on trying, like a card that drops during the night
+await boot({ deviceId: 'c', running: true }, [])   // no input at all yet
+assert.equal(a.getStatus(), 'reconnecting'); assert.equal(toasts.length, 1, 'l\'errore si dice comunque')
+devices = [CARD]; await devchange()
+assert.equal(a.getStatus(), 'running', 'scheda accesa dopo l\'avvio: ripresa'); assert.equal(a.currentLabel, CARD.label); assert.equal(a.fallbackFrom, null)
+const busy27 = async () => { throw err('NotReadableError') }
+unmount(); reset(); polls = []; a = new AudioAnalyzer(); devices = [CARD]; gumImpl = busy27; save({ deviceId: 'c', running: true })
+await mount(a); assert.equal(a.getStatus(), 'reconnecting', 'scheda occupata all\'avvio')
+gumImpl = byList; await devchange(); assert.equal(a.getStatus(), 'running', 'scheda liberata: ripresa')
+unmount(); reset(); polls = []; a = new AudioAnalyzer(); devices = [CARD]; gumImpl = async () => { throw err('NotAllowedError') }
+await mount(a); assert.equal(a.getStatus(), 'stopped', 'permesso negato: non si insiste'); assert.ok(a.lastError)
+// 32. a venue profile on the same card: started if the audio is off, accepted if it was the fallback
+const CARD2 = dev('d', 'Behringer UMC202HD')
+await boot({ deviceId: 'c', running: true }); a.stop(); save({ deviceId: 'c', running: true })
+await mount(a, 1); assert.equal(a.isRunning, true, 'Posto sulla stessa scheda ad audio fermo: parte')
+devices = [MIC, CARD2]; streams.at(-1).t.onended(); await timers.find(t => t.ms === 1000)(); await tick()
+assert.equal(a.currentDeviceId, 'd'); assert.equal(a.fallbackFrom, CARD.label)
+save({ deviceId: 'd', running: true }); await mount(a, 2)
+assert.equal(a.fallbackFrom, null, 'il Posto usa la scheda di ripiego: e\' quella scelta')
+devices = [MIC, CARD, CARD2]; await devchange(); assert.equal(a.currentDeviceId, 'd', 'la scheda di prima torna: si resta su quella del Posto')
+// 33. the card comes back at launch on another USB port, with a new id: found by its saved name
+await boot(null); await a.start('c'); poll(); assert.equal(saved().label, CARD.label, 'il nome si salva con l\'id')
+const moved = dev('c9', CARD.label), chosen = saved()
+await boot(chosen, [MIC, CARD2, moved])
+assert.equal(a.currentDeviceId, 'c9', 'la scheda scelta, non la prima esterna'); assert.equal(a.fallbackFrom, null, 'nessun avviso')
+poll(); assert.equal(saved().deviceId, 'c9', 'il nuovo id e\' quello salvato')
+await boot(chosen, [MIC]); assert.equal(a.fallbackFrom, CARD.label, 'scollegata all\'avvio: l\'avviso la nomina')
+devices = [MIC, CARD2, moved]; await devchange(); assert.equal(a.currentDeviceId, 'c9', 'collegata dopo, con un id nuovo: ripresa'); assert.equal(a.fallbackFrom, null)
+// two cards with that name are a guess; a store without the name works as before
+await boot(chosen, [MIC, moved, dev('c8', CARD.label)]); assert.equal(a.fallbackFrom, CARD.label)
+await boot({ deviceId: 'c', running: true }, [MIC, moved]); assert.equal(a.currentDeviceId, 'c9'); assert.equal(a.fallbackFrom, '')
+a.stop(); unmount()
 console.log('audio recovery ok')

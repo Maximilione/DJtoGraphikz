@@ -1,15 +1,18 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { pushToast } from './components/Toasts/Toasts'
 import type { Engine } from '@engine/Engine'
-import type { BpmMode } from '@engine/audio/AudioAnalyzer'
-import { readJson } from './storage'
-import { listAudioInputs, pickInput } from './audioDevices'
+import type { AudioAnalyzer, BpmMode } from '@engine/audio/AudioAnalyzer'
+import { readJson, writeJson } from './storage'
+import { listAudioInputs, savedInput } from './audioDevices'
+import { inputName } from '../shared/audioInput'
 // one source of truth: a venue profile rewrites this very store (P2)
 import { AUDIO_STORE_KEY } from './venues'
 
-/** What AudioPanel persists; read here at start, by the panel for its controls. */
+/** Written by the hook below; read by it at start, and by AudioPanel for its controls. */
 export interface SavedAudioSettings {
   deviceId?: string
+  /** name of that input: its id changes with the USB port. Absent in older saves. */
+  label?: string
   bpmMode?: BpmMode
   manualBpm?: number
   sensitivity?: number
@@ -23,6 +26,34 @@ export function loadAudioSettings(): SavedAudioSettings {
 }
 
 /**
+ * Each call saves what changed in the analyser since the last one, over what is
+ * in the store: a profile just loaded into it is not overwritten by old values.
+ */
+function saveChanges(a: AudioAnalyzer, saved: SavedAudioSettings): () => void {
+  let last = saved
+  let lastInput = ''
+  return () => {
+    const now: SavedAudioSettings = {
+      bpmMode: a.getBpmMode(),
+      manualBpm: a.getManualBpm(),
+      sensitivity: Math.round(a.getSensitivity() * 100) / 100,
+      inputGain: a.getInputGain(),
+      // "not stopped by the operator", not "running right now": a card that
+      // dropped must not have the next launch come up with the audio off
+      running: !a.isUserStopped(),
+    }
+    const patch: SavedAudioSettings = Object.fromEntries(
+      Object.entries(now).filter(([k, v]) => v !== last[k as keyof SavedAudioSettings]))
+    last = now
+    // a start that is not a fallback is the choice; a fallback saved would move the next launch onto it
+    const input = (a.isRunning && a.getSourceKind() === 'device' && a.fallbackFrom === null && a.currentDeviceId) || ''
+    if (input && input !== lastInput) { patch.deviceId = input; patch.label = inputName(a.currentLabel) }
+    lastInput = input
+    if (Object.keys(patch).length) writeJson(AUDIO_STORE_KEY, { ...loadAudioSettings(), ...patch })
+  }
+}
+
+/**
  * Restore last session's audio: sensitivity, gain, BPM mode and tempo into
  * the analyser, and if audio was running on a saved device, start it again.
  *
@@ -32,23 +63,18 @@ export function loadAudioSettings(): SavedAudioSettings {
  *
  * `epoch` is bumped when a venue profile rewrites the store: the hook runs
  * again and moves the analyser to the profile's input. The condition is "not
- * on that device", not "not running" — after a profile load the analyser is
- * already running, on the previous room's sound card.
+ * running on that device", not "not running" — after a profile load the analyser
+ * can be running already, on the previous room's sound card.
  *
- * The first run uses the store as it was when App rendered, before any child
- * effect: the engine arrives later, and AudioPanel's persist effect writes
- * {running:false} 250 ms after it mounts — read then, the saved input would
- * never start again (and would stay off next launch too). Later epochs are a
- * profile's own rewrite, read fresh.
+ * Once the restore is settled it also saves what the operator changes, read
+ * from the analyser: the phone, the tap key and the wizard change it with no
+ * Audio panel mounted (Live, Simple with the music step closed).
  */
 export function useAudioRestore(engine: Engine | null, epoch: number) {
-  // read synchronously on App's first render, ahead of every child's effects
-  const boot = useRef<{ epoch: number; s: SavedAudioSettings } | null>(null)
-  if (!boot.current) boot.current = { epoch, s: loadAudioSettings() }
   useEffect(() => {
     if (!engine) return
     const a = engine.audioAnalyzer
-    const s = epoch === boot.current!.epoch ? boot.current!.s : loadAudioSettings()
+    const s = loadAudioSettings()
     // start() rebuilds the audio graph: the settings go in after it as well
     const apply = () => {
       a.setSensitivity(s.sensitivity ?? 0.5)
@@ -59,28 +85,32 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
     apply()
     // Live does not mount AudioPanel, whose effect was the only one to start the listener in main
     window.api?.setProLink?.(s.bpmMode === 'prodjlink')
+    let stale = false
+    let timer = 0
+    // Not before the restore is done: an analyser still stopped would save running: false
+    const watch = () => { if (!stale) timer = window.setInterval(saveChanges(a, s), 250) }
+    const cleanup = () => { stale = true; clearInterval(timer) }
     // A file under analysis is not a room's sound card: switching to the
     // profile's input there would yank the track being tested.
-    if (!s.running || !s.deviceId || a.getSourceKind() === 'file') return
+    if (!s.running || !s.deviceId || a.getSourceKind() === 'file') { watch(); return cleanup }
     // Listing inputs can wait on the permission dialog: anyone who started or
     // stopped the analyser meanwhile (Onboarding, the Stop button) has the
     // last word, and so does a newer run of this hook.
     const gen = a.generation
-    let stale = false
     // The saved id can be the built-in mic from a rehearsal: choose again
-    // from what is plugged in now, before starting on it. A saved id that is not
+    // from what is plugged in now, before starting on it. A saved input that is not
     // plugged in is asked for anyway: the analyser falls back, flags it and takes
     // it back when it shows up — picking the substitute here made it the choice.
     listAudioInputs().catch(() => [] as MediaDeviceInfo[]).then(inputs => {
       if (stale || a.generation !== gen) return
-      const id = inputs.some(d => d.deviceId === s.deviceId) ? pickInput(inputs, s.deviceId) : (s.deviceId ?? '')
-      if (a.currentDeviceId === id) return
-      return a.start(id).then(apply)
+      const id = savedInput(inputs, s)
+      if (a.currentDeviceId === id && a.isRunning) { a.acceptInput(); return }
+      return a.restore(id, id === s.deviceId ? s.label : undefined).then(apply)
     }).catch((err: unknown) => {
       console.warn('[Audio] ripristino ingresso fallito:', err)
       // Live has no Audio panel: a grey dot was the only sign
       pushToast('Ingresso audio non avviato: controlla la scheda o il permesso microfono', 'audio-restore', undefined, 'err')
-    })
-    return () => { stale = true }
+    }).finally(watch)
+    return cleanup
   }, [engine, epoch])
 }

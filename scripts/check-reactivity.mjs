@@ -50,6 +50,16 @@ check('drop (build -> peak) flashes, soft', () => {
   const mx = Math.max(...o.map(x => x.flash))
   assert.ok(mx > 0.01 && mx <= IMPACT_LIMITS.flash)
 })
+check('drop out of a long break: flash and first kick as strong as the peak itself', () => {
+  const top = (o, f) => Math.max(...o.map(f))
+  const zoom = x => Math.abs(x.zoom - 1)
+  const peak = run(IMPACT_DEFAULT, 900, i => ({ phase: 'peak', beat: i === 600, highHit: i === 800 ? 1 : 0 }))
+  for (const from of ['break', 'build']) {
+    const o = run(IMPACT_DEFAULT, 640, i => ({ phase: i < 600 ? from : 'peak', beat: i === 600 })).slice(600)
+    assert.ok(top(o, x => x.flash) > top(peak.slice(800), x => x.flash), `${from}: a hi-hat flashes brighter than the drop`)
+    assert.ok(top(o, zoom) > 0.95 * top(peak.slice(600, 640), zoom), `${from}: punch ${top(o, zoom)}`)
+  }
+})
 check('energy chaser: peak hotter than break', () => {
   const amp = ph => Math.max(...run(IMPACT_DEFAULT, 400, i => ({ beat: i % 30 === 0, phase: ph })).slice(300).map(x => Math.abs(x.zoom - 1)))
   assert.ok(amp('peak') > amp('break'))

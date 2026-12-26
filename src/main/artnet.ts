@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import { createSocket, type Socket } from 'dgram'
 import { isIP } from 'net'
 import { lookup } from 'dns'
@@ -70,7 +70,7 @@ export function ifaceOut(name: unknown, all: IfTable = networkInterfaces()): { a
 // getifaddrs 60 times a second for an answer that changes when a cable does
 let ifaceCache: { name: unknown; at: number; out: ReturnType<typeof ifaceOut> } = { name: '', at: 0, out: null }
 function ifaceOutCached(name: unknown): ReturnType<typeof ifaceOut> {
-  const now = Date.now()
+  const now = performance.now()   // monotonic: the system time can be set back
   if (ifaceCache.name !== name || now - ifaceCache.at > 2000) ifaceCache = { name, at: now, out: ifaceOut(name) }
   return ifaceCache.out
 }
@@ -98,7 +98,7 @@ type Lookup = (host: string, opts: { family: 4 }, cb: (err: Error | null, ip?: s
 const resolved = new Map<string, { ip: string | null; at: number }>()
 export const RESOLVE_TTL_MS = 30_000
 export const RESOLVE_RETRY_MS = 3_000
-export function hostIp(h: string, now = Date.now(), look: Lookup = lookup as Lookup): string | null {
+export function hostIp(h: string, now = performance.now(), look: Lookup = lookup as Lookup): string | null {
   if (!h || isIP(h)) return h
   let r = resolved.get(h)
   if (!r || now - r.at > (r.ip === null ? RESOLVE_RETRY_MS : RESOLVE_TTL_MS)) {
@@ -143,7 +143,51 @@ function artPollPacket(): Buffer {
   return buf
 }
 
+/**
+ * Where frames went and when, so that closing the app can leave it dark: a node
+ * holds the last packet it got, and the PARs stayed lit after the show.
+ */
+const lastSent = new Map<string, { artnet: boolean; universe: number; to: string; length: number; at: number }>()
+const QUIT_RECENT_MS = 3000
+const QUIT_CAP_MS = 200
+
+function sendUniverse(artnet: boolean, universe: number, data: Uint8Array, to: string, done?: () => void): void {
+  const pkt = artnet ? artDmxPacket(universe, data) : sacnPacket(universe, data, nextSeq(sacnSeq, universe & 0xffff, false))
+  const port = artnet ? ARTNET_PORT : SACN_PORT
+  if (done) ensureSocket().send(pkt, port, to, done)
+  else ensureSocket().send(pkt, port, to)
+  lastSent.set(`${port} ${to} ${universe}`, { artnet, universe, to, length: data.length, at: performance.now() })
+}
+
+/**
+ * One zero frame to every universe fed in the last seconds, then `done`: when
+ * they have all left, or after a short cap. One silent for longer is not ours
+ * any more, another console may have taken it. False = nothing to turn off.
+ */
+function blackoutOnQuit(done: () => void): boolean {
+  const live = [...lastSent.values()].filter(d => performance.now() - d.at < QUIT_RECENT_MS)
+  lastSent.clear()
+  if (!live.length) return false
+  let left = live.length
+  const cap = setTimeout(done, QUIT_CAP_MS)
+  const one = () => { if (--left === 0) { clearTimeout(cap); done() } }
+  for (const d of live) {
+    try { sendUniverse(d.artnet, d.universe, new Uint8Array(d.length), d.to, one) } catch { one() }
+  }
+  return true
+}
+
 export function setupArtnet() {
+  // will-quit, not before-quit: that one can still be cancelled. By now the
+  // windows are gone, so no lit frame can follow the zeros.
+  let quitAsked = false
+  app.on('will-quit', e => {
+    if (quitAsked) return
+    quitAsked = true
+    // setImmediate: never from inside this very event, where the quit would be lost
+    if (blackoutOnQuit(() => setImmediate(() => app.quit()))) e.preventDefault()
+  })
+
   // Pixel map (I6): several universes a frame, ArtNet or sACN.
   // {host, protocol, iface, frames: [{universe, values}]}
   ipcMain.on('pixelmap:frame', (_e, msg: { host?: string; protocol?: 'artnet' | 'sacn'; iface?: string; frames?: { universe: number; values: number[] | Uint8Array }[] }) => {
@@ -159,9 +203,9 @@ export function setupArtnet() {
       if (!(v instanceof Uint8Array || Array.isArray(v)) || !v.length) continue
       const data = toBytes(v)
       try {
-        if (msg.protocol === 'artnet') sock.send(artDmxPacket(f.universe, data), ARTNET_PORT, host || out?.broadcast || '255.255.255.255')
+        if (msg.protocol === 'artnet') sendUniverse(true, f.universe, data, host || out?.broadcast || '255.255.255.255')
         // sACN has no universe 0: 239.255.0.0 is nobody's group
-        else if (f.universe >= 1) sock.send(sacnPacket(f.universe, data, nextSeq(sacnSeq, f.universe & 0xffff, false)), SACN_PORT, host || sacnMulticast(f.universe))
+        else if (f.universe >= 1) sendUniverse(false, f.universe, data, host || sacnMulticast(f.universe))
       } catch (e: any) {
         console.error('[PixelMap] send failed:', e.message)
       }
@@ -176,9 +220,8 @@ export function setupArtnet() {
       ? hostIp(msg.host.trim())
       : ifaceOutCached(msg.iface)?.broadcast ?? '255.255.255.255'
     if (host === null) return
-    const pkt = artDmxPacket(msg.universe ?? 0, toBytes(values))
     try {
-      ensureSocket().send(pkt, ARTNET_PORT, host)
+      sendUniverse(true, msg.universe ?? 0, toBytes(values), host)
     } catch (e: any) {
       console.error('[ArtNet] send failed:', e.message)
     }
@@ -191,9 +234,13 @@ export function setupArtnet() {
   }))
 
   // Soundcheck (P3): does a packet leave on the same socket the frames use?
-  // ArtPoll instead of ArtDMX so the probe never blinks a fixture.
-  ipcMain.handle('dmx:probe', (_e, host?: string) => new Promise<{ ok: boolean; error?: string }>(resolve => {
-    const name = typeof host === 'string' && host.trim() ? host.trim() : '255.255.255.255'
+  // ArtPoll instead of ArtDMX so the probe never blinks a fixture. With no host
+  // it leaves where the frames do: the chosen interface, which must be there.
+  ipcMain.handle('dmx:probe', (_e, host?: string, iface?: string) => new Promise<{ ok: boolean; error?: string }>(resolve => {
+    const node = typeof host === 'string' ? host.trim() : ''
+    const out = node ? null : ifaceOut(iface)
+    if (!node && iface && !out) return resolve({ ok: false, error: `interfaccia ${iface} non collegata` })
+    const name = node || out?.broadcast || '255.255.255.255'
     // one-off: by name if not cached yet (one lookup, and it warms the cache)
     const to = hostIp(name) ?? name
     try {

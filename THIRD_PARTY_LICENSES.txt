@@ -1,6 +1,10 @@
 DJtoGraphikz include i componenti di terzi elencati qui sotto. Il testo di ogni
 licenza e' copiato dal pacchetto installato (node_modules/<nome>).
 
+Electron include Chromium e ffmpeg (LGPL): le loro licenze sono nel file
+LICENSES.chromium.html, su macOS in DJtoGraphikz.app/Contents/Resources, su
+Windows e Linux accanto all'eseguibile.
+
 ================================================================================
 three 0.170.0 (MIT)
 ================================================================================

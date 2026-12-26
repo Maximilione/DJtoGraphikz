@@ -174,6 +174,8 @@ function decodeInstructions(outerPayload: Uint8Array, expectedSize: number): Uin
     else throw new Error(`HAP: byte compressore sconosciuto 0x${hex(compressor)} nel chunk ${i}`)
     const dest = offsetTable ? offsetTable[i] : writeCursor
     if (dest + decoded.length > out.length) throw new Error(`HAP: chunk ${i} scrive oltre il buffer DXT atteso`)
+    // stops at the first overlap: thousands of chunks on the same spot froze the window before the final check
+    if (writeCursor + decoded.length > expectedSize) throw new Error(`HAP: Decode Instructions oltre i ${expectedSize} byte attesi, chunk ${i}`)
     out.set(decoded, dest)
     writeCursor += decoded.length
   }

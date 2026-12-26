@@ -27,6 +27,8 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
   const [maskSoft, setMaskSoft] = useState(0.25)
   const [motionBlur, setMotionBlur] = useState(0)
   const [video, setVideo] = useState<VideoDeck>(VIDEO_DECK_DEFAULT)
+  // converting EXR/TIFF frames takes minutes: a second click started a second copy
+  const [seqBusy, setSeqBusy] = useState(false)
 
   // Sync from engine on mount (boot restore may not emit), then subscribe:
   // state changes come from ANY surface (phone remote, AutoVJ, hotkeys, presets)
@@ -79,6 +81,7 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
   }, [engine])
 
   const addSequence = useCallback(async () => {
+    setSeqBusy(true)
     try {
       const seq = await window.api?.pickSequence()
       if (!seq) return
@@ -87,6 +90,8 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
     } catch (e) {
       console.error('[Deck] sequenza non caricata:', e)
       pushToast(`Sequenza non caricata: ${(e as Error).message}`, 'deck-seq', undefined, 'err')
+    } finally {
+      setSeqBusy(false)
     }
   }, [engine])
 
@@ -113,11 +118,11 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
   return (
     <>
       {video.enabled && (
-        <div className="deck-clips" title="Playlist del deck B: mp4 (H.264), webm o HAP (Hap1/Hap5) — altre varianti HAP e ProRes vanno convertiti prima">
+        <div className="deck-clips" title="Playlist del deck B: mp4 (H.264), webm o HAP (tutte le varianti; Hap7 e HapH se la GPU le supporta) — ProRes va convertito prima">
           <span className="deck-label">CLIP</span>
           {/* controls first: long file names pushed them off the strip, behind a horizontal scroll */}
-          <button className="btn btn-sm" title="Aggiungi clip (mp4 H.264 / webm)" onClick={addClips}>＋ Clip</button>
-          <button className="btn btn-sm" title="Aggiungi una cartella di frame numerati (PNG/JPG/WebP/AVIF) come clip: il bpm della clip e gli fps ne fissano la durata" onClick={addSequence}>＋ Sequenza</button>
+          <button className="btn btn-sm" title="Aggiungi clip (mp4 H.264, webm o HAP)" onClick={addClips}>＋ Clip</button>
+          <button className="btn btn-sm" title="Aggiungi una cartella di frame numerati (PNG/JPG/WebP/AVIF) come clip: il bpm della clip e gli fps ne fissano la durata" disabled={seqBusy} onClick={addSequence}>{seqBusy ? 'Carico…' : '＋ Sequenza'}</button>
           <span className="deck-label" title="Ogni quante battute cambia clip (sul giro di battuta)">OGNI</span>
           <select
             value={video.barsPerClip}
@@ -126,7 +131,7 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
           >
             {BARS_PER_CLIP_CHOICES.map(n => <option key={n} value={n}>{n} {n === 1 ? 'battuta' : 'battute'}</option>)}
           </select>
-          {video.clips.length === 0 && <span style={{ color: 'var(--text-muted)' }}>nessuna clip — ＋ Clip per aggiungere mp4/webm</span>}
+          {video.clips.length === 0 && <span style={{ color: 'var(--text-muted)' }}>nessuna clip — ＋ Clip per aggiungere mp4, webm o HAP</span>}
           {video.clips.map((c, i) => (
             <span key={c.path + i} className={`deck-clip${i === video.clip ? ' active' : ''}`} title={c.path}>
               <button className="btn btn-ghost btn-sm deck-clip-name" aria-pressed={i === video.clip} onClick={() => engine?.setVideoDeck({ clip: i })}>{c.name}</button>
@@ -151,8 +156,8 @@ function DeckPanelImpl({ engine }: DeckPanelProps) {
 
         <span className="deck-sep" />
         <span className="deck-label">Deck B</span>
-        <button className={`pill${video.enabled ? '' : ' active'}`} title="Deck B = effetto GLSL" onClick={() => engine?.setVideoDeck({ enabled: false })}>Effetto</button>
-        <button className={`pill${video.enabled ? ' active' : ''}`} title="Deck B = playlist di clip video a tempo" onClick={() => engine?.setVideoDeck({ enabled: true })}>Video</button>
+        <button aria-pressed={!video.enabled} className={`pill${video.enabled ? '' : ' active'}`} title="Deck B = effetto GLSL" onClick={() => engine?.setVideoDeck({ enabled: false })}>Effetto</button>
+        <button aria-pressed={video.enabled} className={`pill${video.enabled ? ' active' : ''}`} title="Deck B = playlist di clip video a tempo" onClick={() => engine?.setVideoDeck({ enabled: true })}>Video</button>
 
         {!video.enabled && (
           <select value={deckB} onChange={e => changeDeckB(e.target.value as EffectId)} title="Effetto sul deck B">

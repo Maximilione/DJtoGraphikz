@@ -63,8 +63,12 @@ export function cropRect(w: number, h: number): [number, number, number, number]
   return [(w - sw) / 2, (h - sh) / 2, sw, sh]
 }
 
+/** Local date and time for a file name: in UTC a capture after midnight carried the day before. */
+export const localStamp = (d: Date): string =>
+  new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 23).replace(/[:.]/g, '-')
+
 export function reelFileName(d: Date): string {
-  return `djtographikz-reel-${d.toISOString().replace(/[:.]/g, '-')}.webm`
+  return `djtographikz-reel-${localStamp(d)}.webm`
 }
 
 export interface ReelLap<T> { startedAt: number; chunks: T[] }

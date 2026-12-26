@@ -38,6 +38,11 @@ function sameGrade(a: Grade, b: Grade): boolean {
 
 
 
+// fader on B: 'mix' and the masks leave no deck A, these four blends still show it
+function hidesDeckA(crossfade: number, blend = 'mix'): boolean {
+  return crossfade >= 0.999 && !['add', 'screen', 'multiply', 'difference'].includes(blend)
+}
+
 // the custom swatch is not in the palette list, so it cannot collide with the
 // user's own palettes that follow the factory ones
 const CUSTOM_INDEX = -1
@@ -138,7 +143,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     setCycleBeats(engine.getCycleBeatsPerSwitch())
     setCustomSrc(engine.getCustomShaderSource())
     setCustomImageInputs(engine.getCustomImageInputs())
-    setOnB(engine.getCrossfade() >= 0.999)
+    setOnB(hidesDeckA(engine.getCrossfade(), engine.getBlendMode()))
     // the engine restores its cycle list; the grid showed every palette lit
     const cyc = engine.getCyclePalettes().map(c => c.join())
     if (cyc.length >= 2) {
@@ -168,7 +173,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
       }
       setCustomSrc(state.customShader ?? '')
       setCustomImageInputs(prev => { const n = state.customImageInputs ?? []; return prev.length === n.length && prev.every((x, i) => x === n[i]) ? prev : n })
-      if (state.crossfade !== undefined) setOnB(state.crossfade >= 0.999)
+      if (state.crossfade !== undefined) setOnB(hidesDeckA(state.crossfade, state.blendMode))
     })
   }, [engine])
 
@@ -197,9 +202,9 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
 
   const importIsfFiles = useCallback(async () => {
     try {
-      const files = await window.api.importIsfFile()
-      if (files.length === 0) return
-      for (const f of files) onIsfImported(f.name, f.source)
+      const { items, skipped } = await window.api.importIsfFile()
+      if (skipped.length) pushToast(`Non importati: ${skipped.join(', ')}`, undefined, undefined, 'err')
+      for (const f of items) onIsfImported(f.name, f.source)
     } catch (e: any) {
       pushToast(`Import fallito: ${e?.message || e}`, 'isf-import-err', undefined, 'err')
     }
@@ -238,8 +243,8 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
 
   const selectIsf = useCallback((fx: IsfFx) => {
     if (!engine) return
-    onManual?.()
-    if (engine.setCustomShader(fx.frag, fx.params, fx.imageInputs)) {
+    if (engine.setCustomShader(fx.frag, fx.params, fx.imageInputs, true)) {
+      onManual?.()   // only now: a rejected shader does not switch the Auto VJ off
       setIsfError(null)
     } else {
       setIsfError(engine.getLastShaderError() || 'errore sconosciuto')
@@ -326,12 +331,13 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     // computed outside the updater: StrictMode runs updaters twice, and a toast in there would show twice
     const next = new Set(cycleSelection)
     if (next.has(idx)) next.delete(idx); else next.add(idx)
-    if (engine && cycleEnabled) {
+    if (engine) {
       const palettes = allPalettes()
         .filter((_, i) => next.has(i))
         .map(p => p.colors)
+      // with the cycle off too: the engine keeps the choice when this panel unmounts
       if (palettes.length >= 2) engine.setCyclePalettes(palettes)
-      else pushToast('Scegli almeno 2 palette per il ciclo', 'cycle-min', undefined, 'err')
+      else if (cycleEnabled) pushToast('Scegli almeno 2 palette per il ciclo', 'cycle-min', undefined, 'err')
     }
     setCycleSelection(next)
   }, [engine, cycleEnabled, cycleSelection])
@@ -369,6 +375,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
         ].map(tab => (
           <button
             key={tab.id}
+            aria-pressed={section === tab.id}
             className={`tab${section === tab.id ? ' active' : ''}`}
             onClick={() => setSection(tab.id)}
             title={`Mostra sezione ${tab.label}`}
@@ -409,7 +416,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
         {/* ====== EFFECTS TAB ====== */}
         {section === 'fx' && (
           <div className="u-col fx-cols">
-            <Splitter name="--w-params" target=".fx-panel .fx-params" axis="x" dir={-1} min={260} max={680}
+            <Splitter name="--w-params" target=".fx-panel .fx-params" axis="x" dir={-1} min={260} max={() => Math.min(680, (document.querySelector('.center-fx')?.clientWidth ?? 1200) * 0.6)}
               label="Larghezza dei parametri" className="splitter-params" />
             <div className={`fx-params u-col${search ? ' searching' : ''}`}>
             {/* Per-effect params + audio mapping */}
@@ -423,6 +430,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                 {TRANSITIONS.map(t => (
                   <button
                     key={t.id}
+                    aria-pressed={transitionType === t.id}
                     className={`pill${transitionType === t.id ? ' active' : ''}`}
                     title={`Transizione ${t.label} al cambio effetto`}
                     onClick={() => {
@@ -482,6 +490,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
                         return (
                           <button
                             key={fx.name}
+                            aria-pressed={isActive}
                             onClick={() => selectIsf(fx)}
                             title={`Shader ISF: ${fx.name}`}
                             className={`fx-btn fx-btn-isf${isActive ? ' active' : ''}`}
@@ -592,6 +601,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
             {/* Custom palette */}
             <div>
               <button
+                aria-pressed={activeColorPreset === CUSTOM_INDEX}
                 className={`pill${activeColorPreset === CUSTOM_INDEX ? ' active' : ''}`}
                 onClick={() => selectColorPreset(CUSTOM_INDEX)}
                 title="Palette personalizzata: scegli i tre colori"
@@ -671,8 +681,8 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
               </button>
 
               <div style={{ display: 'flex', gap: '3px', marginBottom: '4px' }}>
-                <button className={`pill${!cycleBeatSync ? ' active' : ''}`} title="Cambio palette a intervalli di tempo" onClick={() => handleCycleBeatSync(false)}>Timer</button>
-                <button className={`pill${cycleBeatSync ? ' active' : ''}`} title="Cambio palette sincronizzato ai beat" onClick={() => handleCycleBeatSync(true)}>Beat</button>
+                <button aria-pressed={!cycleBeatSync} className={`pill${!cycleBeatSync ? ' active' : ''}`} title="Cambio palette a intervalli di tempo" onClick={() => handleCycleBeatSync(false)}>Timer</button>
+                <button aria-pressed={cycleBeatSync} className={`pill${cycleBeatSync ? ' active' : ''}`} title="Cambio palette sincronizzato ai beat" onClick={() => handleCycleBeatSync(true)}>Beat</button>
               </div>
 
               <SliderRow

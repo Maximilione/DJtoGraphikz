@@ -45,7 +45,7 @@ const CAMERA: Record<string, [number, number]> = {
 export const BARS_CHOICES = [1, 2, 4, 8, 16]
 const BPM_MODES = ['auto', 'tap', 'manual']
 /** Beats per LFO turn, the desktop's choices (ParamControls) */
-export const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+export const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]
 const ROLLS = [4, 8, 16]
 
 /** Booleans arrive as true/false, 1/0 (OSC floats are already thresholded upstream) */
@@ -68,8 +68,9 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
   if (own(RANGES, t)) return fin(v) ? ok(clamp(v, ...RANGES[t])) : null
 
   switch (t) {
-    case 'panic': case 'panicUndo': case 'tap': case 'cameraReset': case 'saveScene': case 'postClear': return ok()
+    case 'panic': case 'panicUndo': case 'cameraReset': case 'saveScene': case 'postClear': return ok()
     case 'magicMap': case 'intensityHit': return ok()
+    case 'tap': return ok(fin(v) ? v : undefined)           // when the finger hit, on the phone's clock
     case 'beatRoll': return typeof v === 'number' && ROLLS.includes(v) ? ok(v) : null
     case 'seqNext': case 'seqPrev': case 'seqStop': return ok()
     case 'seqStart': return ok(v)                           // validSeqIndex in the player

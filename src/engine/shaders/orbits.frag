@@ -8,6 +8,7 @@ uniform float uEnergy;
 uniform float uBeat;
 uniform float uBeatPhase;
 uniform float uBarPhase;
+uniform float uBeatClock;
 uniform float uBassHit;
 uniform float uMidHit;
 uniform float uHighHit;
@@ -77,7 +78,7 @@ void main() {
     float rr = orbitr * (0.45 + ring * 0.35) * (1.0 + uBass * 0.15);
     float speed = (0.4 + h * 0.9) * (ring == 0.0 ? 1.6 : ring == 1.0 ? 1.0 : 0.65);
     float dir = mod(i, 2.0) < 1.0 ? 1.0 : -1.0;
-    float ang = t * speed * dir + h * TAU + uBarPhase * TAU * 0.1;
+    float ang = t * speed * dir + h * TAU + uBeatClock * 0.25 * TAU * 0.1;
     vec2 dv = vec2(cos(ang), sin(ang));
     vec2 pos = dv * rr;
 

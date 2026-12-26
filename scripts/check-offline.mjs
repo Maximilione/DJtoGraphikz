@@ -18,6 +18,7 @@ const EXCLUDED = {
   enginestate: 'avvia Electron', render: 'avvia Electron',
   glsl: 'vuole glslangValidator, in CI ha un passo suo',
   phases: 'vuole tracce audio',
+  layout: 'Chrome',
   'palette-use': 'Chrome con GPU', shaders: 'Chrome con GPU', posts: 'Chrome con GPU', deckmix: 'Chrome con GPU',
 }
 

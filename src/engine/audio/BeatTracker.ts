@@ -26,6 +26,8 @@ const BPM_MIN = 70
 // gabber and frenchcore sit at 190-220; the octave check in estimateTempo keeps
 // the wider range from turning a slow track into its double
 const BPM_MAX = 225
+/** Most estimates with no real peak the tempo is held through: 40 s, a long break */
+const HOLD_MAX = 80
 
 function acfAt(acf: Float32Array, i: number, max: number): number {
   return i >= 0 && i <= max ? acf[i] : 0
@@ -74,6 +76,8 @@ export class BeatTracker {
   acfConfidence = 0
   private heldBpm = 0
   private tempoCandidates: number[] = []
+  /** estimates with no real peak still to be ignored; every one with a real peak earns eight */
+  private hold = 0
 
   // Phase-locked loop
   private phase = 0
@@ -129,6 +133,7 @@ export class BeatTracker {
     this.acfConfidence = 0
     this.heldBpm = keepBpm
     this.tempoCandidates = []
+    this.hold = 0
     this.phase = 0
     this.beatIndex = 0
     this.lastBeatAt = 0
@@ -140,6 +145,9 @@ export class BeatTracker {
     this.l1 = 0
     this.slotStrength = [0, 0, 0, 0]
   }
+
+  /** The operator hit the beat: the grid goes to the nearest one (a hair before it when early, so it still fires) */
+  snapToBeat(): void { this.phase = this.phase >= 0.5 ? 1 - 1e-6 : 0 }
 
   /** Best tempo this tracker knows: caller's external BPM wins when the ACF agrees or is unsure */
   bpm(): number {
@@ -356,8 +364,10 @@ export class BeatTracker {
         this.beatIndex = (this.beatIndex + 1) % 4
       }
       // downbeat histogram: the strongest recurring slot is beat 1
-      this.slotStrength[this.beatIndex] = this.slotStrength[this.beatIndex] * 0.9 + this.f1
-      for (let i = 0; i < 4; i++) if (i !== this.beatIndex) this.slotStrength[i] *= 0.98
+      // (a beat heard just before the phase wraps belongs to the slot about to start)
+      const slot = bpm > 0 && this.phase >= 0.5 ? (this.beatIndex + 1) % 4 : this.beatIndex
+      this.slotStrength[slot] = this.slotStrength[slot] * 0.9 + this.f1
+      for (let i = 0; i < 4; i++) if (i !== slot) this.slotStrength[i] *= 0.98
       this.maybeRotateDownbeat()
     }
 
@@ -464,6 +474,17 @@ export class BeatTracker {
       if (score > bestScore) { bestScore = score; bestLag = lag }
     }
     if (!bestLag) return
+
+    // A break with no kick: the window holds pads and noise, the best lag is whatever
+    // the noise made, and a few that landed close made it a sure tempo — the drop came
+    // back on the wrong grid for 3 s. The tempo found on real peaks is kept instead,
+    // for a while only: a kick buried under the bass never peaks higher than this, and
+    // with no strong tempo before it (or once the hold is over) it locks as always.
+    // The hold is earned estimate by estimate: one lucky peak is not a tempo to defend,
+    // and neither is one still looking for its confidence.
+    const top = Math.max(acfAt(acfK, bestLag - 1, lagTop), acfK[bestLag], acfAt(acfK, bestLag + 1, lagTop))
+    if (top >= 0.2) this.hold = Math.min(HOLD_MAX, this.hold + 8)
+    else if (this.hold > 0 && this.acfConfidence > 0.5) { this.hold--; return }
 
     // Octave check. The comb sums the ACF at multiples of the lag, so twice the
     // period always scores as well as the period: a kick every 300 ms (200 BPM)

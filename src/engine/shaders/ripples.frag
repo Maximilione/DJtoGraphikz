@@ -137,7 +137,7 @@ void main() {
     color += mix(uColor1, vec3(1.0), 0.3) * s32 * s32 * (sheen - 0.5 + 1.6 * uHigh + uBeat * 0.4) * 0.7;
     // glints: single facets catching the light, a new set on every hat
     vec2 gw = w * 70.0;
-    float gh = hash(floor(gw) + floor(uHighTime * 8.0) * 3.1);
+    float gh = hash(floor(gw) + mod(floor(uHighTime * 8.0), 997.0) * 3.1);
     vec2 gf = fract(gw) - 0.5;
     color += mix(uColor1, vec3(1.0), 0.5) * step(0.9, gh) * exp(-dot(gf, gf) * 22.0) * uHigh * sheen * lod * (0.3 + 1.2 * crest);
 

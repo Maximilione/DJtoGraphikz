@@ -15,7 +15,7 @@ const ASSETS_DIR = join(USER_DATA_DIR, 'assets')
 const ISF_DIR = join(USER_DATA_DIR, 'isf')
 const PLUGINS_DIR = join(USER_DATA_DIR, 'plugins')
 /**
- * EXR/TIFF/DPX sequences converted to PNG. Not in tmpdir: a deck clip keeps
+ * EXR/TIFF sequences converted to PNG. Not in tmpdir: a deck clip keeps
  * these paths in its saved settings and must still play next week.
  * shortcut: never cleaned, main cannot tell which folders a saved clip uses;
  * needs a "libera spazio" in the renderer when disk use becomes a complaint.
@@ -28,8 +28,8 @@ const SEQ_DIR = join(USER_DATA_DIR, 'sequences')
 const execFileP = promisify(execFile)
 const SIPS_TIMEOUT_MS = 120_000
 const sips = (args: string[]) => execFileP('/usr/bin/sips', args, { timeout: SIPS_TIMEOUT_MS })
-/** sips takes the whole list in one call, but ARG_MAX says how long that list can be */
-const SIPS_BATCH = 200
+/** Frames per sips call: a noisy 16-bit 4K frame takes about 2 s, and a batch killed at the timeout loses the frames left in it */
+const SIPS_BATCH = 10
 const tmpPng = () => join(tmpdir(), `djg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.png`)
 
 /**
@@ -65,7 +65,9 @@ const NODE_PLUGIN_FS: PluginFs = {
 
 function ensureDirs() {
   for (const dir of [USER_DATA_DIR, ASSETS_DIR, ISF_DIR, PLUGINS_DIR, SEQ_DIR]) {
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    // a throw here stopped the rest of the startup: no state or audio to the outputs, no remote
+    try { if (!existsSync(dir)) mkdirSync(dir, { recursive: true }) }
+    catch (e) { console.error('[Main] cartella non creabile:', dir, (e as Error)?.message) }
   }
 }
 
@@ -136,6 +138,7 @@ export async function saveToLibrary(dir: string, rawName: unknown, dataUrl: unkn
       // wx: if the file appeared since readdir, fail instead of writing over it
       try { await writeFile(file, buf, { flag: 'wx' }) } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
+        await rm(file, { force: true }).catch(() => {}) // disk full: half a file under the good name
         throw e
       }
       return { name: candidate, path: file, created: true }
@@ -285,12 +288,18 @@ export async function writeIsfFile(dir: string, name: string, source: string): P
     const candidate = n === 1 ? name : `${name}-${n}`
     const file = join(dir, candidate + '.fs')
     try { await writeFile(file, source, { flag: 'wx' }); return candidate } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+        await rm(file, { force: true }).catch(() => {}) // as in saveToLibrary
+        throw e
+      }
     }
     try { if (await readFile(file, 'utf-8') === source) return candidate } catch { /* unreadable: next name */ }
   }
   throw new Error('troppi shader con lo stesso nome')
 }
+
+/** Not the `__MACOSX/._Name.fs` a zip made on a Mac carries beside every file */
+const isShader = (n: string) => /\.(fs|frag|glsl)$/i.test(n) && !basename(n).startsWith('.')
 
 function stripIsfExt(name: string): string {
   return safeName(name).replace(/\.(fs|frag|glsl)$/i, '').trim() || 'shader'
@@ -340,7 +349,7 @@ export function setupIpcHandlers(
   // ISF folder: every generator dropped in ~/.djtographikz/isf becomes an effect
   // One unreadable file no longer fails the whole list: it is skipped
   ipcMain.handle('isf:list', async () => {
-    const files = (await readdir(ISF_DIR)).filter(f => /\.(fs|frag|glsl)$/i.test(f))
+    const files = (await readdir(ISF_DIR)).filter(f => isShader(f))
     const all = await Promise.all(files.map(async f => {
       try { return { name: f.replace(/\.(fs|frag|glsl)$/i, ''), source: await readFile(join(ISF_DIR, f), 'utf-8') } }
       catch { return null }
@@ -369,15 +378,17 @@ export function setupIpcHandlers(
         stale = c.shaders
       }
     } catch { /* missing or corrupt cache — refetch */ }
-    let res: Response
+    let all: any[]
     try {
-      res = await net.fetch(`${ISF_API}?limit=100000`, { signal: AbortSignal.timeout(30_000) })
+      const res = await net.fetch(`${ISF_API}?limit=100000`, { signal: AbortSignal.timeout(30_000) })
       if (!res.ok) throw new Error(`editor.isf.video ha risposto ${res.status}`)
+      // in here too: a slow network sends the headers and then stalls on the 40MB
+      all = await res.json()
+      if (!Array.isArray(all)) throw new Error('risposta non valida')
     } catch (e) {
       if (stale) { console.warn('[ISF] rete assente, uso l\'indice in cache:', (e as Error)?.message); return stale }
       throw e
     }
-    const all = await res.json() as any[]
     const shaders = all
       .filter(s => {
         // same rejects as IsfLoader — don't list what can't load (~3%)
@@ -428,16 +439,18 @@ export function setupIpcHandlers(
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Shader ISF', extensions: ['fs', 'frag', 'glsl', 'zip'] }]
     })
-    if (r.canceled) return []
     const imported: { name: string; source: string }[] = []
-    const isShader = (n: string) => /\.(fs|frag|glsl)$/i.test(n)
+    const skipped: string[] = []
+    if (r.canceled) return { items: imported, skipped }
     // per file: one broken zip skips itself, not the others picked with it
     for (const fp of r.filePaths) {
       try {
         if (/\.zip$/i.test(fp)) {
           // stat first: readFile on a multi-GB "zip" filled main's heap before anything looked at it
           if (await regularFileSize(fp) > ISF_ZIP_MAX) throw new Error('ZIP troppo grande')
-          for (const ent of unzipEntries(await readFile(fp), isShader)) {
+          const entries = unzipEntries(await readFile(fp), isShader)
+          if (!entries.length) throw new Error('nessuno shader nello ZIP')
+          for (const ent of entries) {
             const source = ent.data.toString('utf-8')
             imported.push({ name: await writeIsfFile(ISF_DIR, stripIsfExt(ent.name), source), source })
           }
@@ -448,9 +461,10 @@ export function setupIpcHandlers(
         }
       } catch (e) {
         console.error('[ISF] import saltato', fp, (e as Error)?.message)
+        skipped.push(`${basename(fp)} (${(e as Error)?.message})`)
       }
     }
-    return imported
+    return { items: imported, skipped }
   })
 
   // Video files are picked by path and read on demand — base64 over IPC would
@@ -498,24 +512,34 @@ export function setupIpcHandlers(
 
   // A folder of numbered frames. One sequence per folder; frames are streamed
   // by the renderer over djg-media, so only paths cross IPC.
+  // One at a time: the panel that asked can be unmounted and remounted, button
+  // enabled again, while the conversion still runs.
+  let picking = false
   ipcMain.handle('asset:pick-sequence', async () => {
+    if (picking) return { name: '', dir: '', paths: [], note: 'una sequenza è già in caricamento: attendi che finisca' }
+    picking = true
+    try { return await pickSequence() } finally { picking = false }
+  })
+
+  async function pickSequence() {
     const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
     if (result.canceled || !result.filePaths[0]) return null
     const dir = result.filePaths[0]
-    const files = readdirSync(dir)
+    // no dotfiles: on exFAT macOS writes a `._frame.png` beside every frame, and they sort first
+    const files = readdirSync(dir).filter(f => !f.startsWith('.'))
     const native = files.filter(f => SEQ_RE.test(f))
     const foreign = files.filter(f => SEQ_CONVERT_RE.test(f))
     const name = basename(dir)
     if (native.length) {
-      const note = foreign.length ? `${foreign.length} file EXR/DPX/TIFF ignorati: una sola sequenza per cartella` : undefined
+      const note = foreign.length ? `${foreign.length} file EXR/TIFF ignorati: una sola sequenza per cartella` : undefined
       return { name, dir, paths: sortNatural(native).map(f => join(dir, f)), note }
     }
-    if (!foreign.length) return { name, dir, paths: [], note: 'nessun frame PNG/JPG/WebP/AVIF nella cartella' }
+    if (!foreign.length) return { name, dir, paths: [], note: 'nessun frame PNG/JPG/WebP/AVIF nella cartella (i DPX vanno convertiti in PNG con ffmpeg o oiiotool)' }
     if (process.platform !== 'darwin') {
-      return { name, dir, paths: [], note: 'EXR/DPX/TIFF non si leggono qui: convertili in PNG (ffmpeg, oiiotool) e riprova' }
+      return { name, dir, paths: [], note: 'EXR/TIFF non si leggono qui: convertili in PNG (ffmpeg, oiiotool) e riprova' }
     }
-    // macOS: sips → PNG in a folder of ours, in batches of SIPS_BATCH frames
-    // (ARG_MAX), two batches at a time, each one on its own: a batch that
+    // macOS: sips → PNG in a folder of ours, in batches of SIPS_BATCH
+    // frames, two batches at a time, each one on its own: a batch that
     // fails leaves the others' output, and what landed is what counts
     const out = mkdtempSync(join(SEQ_DIR, 'seq-'))
     const src = sortNatural(foreign).map(f => join(dir, f))
@@ -533,8 +557,11 @@ export function setupIpcHandlers(
       await rm(out, { recursive: true, force: true }).catch(() => {})
       return { name, dir, paths: [], note: 'conversione con sips fallita: converti i frame in PNG' }
     }
-    return { name, dir, paths: pngs, note: 'frame convertiti in PNG a 8 bit (sips)' }
-  })
+    const note = pngs.length < src.length
+      ? `convertiti ${pngs.length} frame su ${src.length}: gli altri mancano, la sequenza avrà dei salti`
+      : 'frame convertiti in PNG (sips)'
+    return { name, dir, paths: pngs, note }
+  }
 
   ipcMain.handle('asset:read-file', (_event, filePath: string) => readAsset(filePath))
 
@@ -546,28 +573,30 @@ export function setupIpcHandlers(
         { name: 'Immagini', extensions: process.platform === 'darwin' ? [...IMAGE_NATIVE, ...IMAGE_CONVERT] : IMAGE_NATIVE }
       ]
     })
-    if (result.canceled) return []
     const out: { name: string; ext: string; data: string }[] = []
+    const skipped: string[] = []
+    if (result.canceled) return { items: out, skipped }
     for (const filePath of result.filePaths) {
       let path = filePath
       let name = basename(filePath) || 'asset'
       // HEIC/TIFF/PSD/RAW...: Chromium can't decode them, macOS can. sips → PNG.
       if (CONVERT_RE.test(path)) {
-        if (process.platform !== 'darwin') continue
+        if (process.platform !== 'darwin') { skipped.push(`${name} (formato non supportato)`); continue }
         const png = tmpPng()
         try {
           await sips(['-s', 'format', 'png', path, '--out', png])
-        } catch { continue }
+        } catch { skipped.push(`${name} (formato non leggibile)`); continue }
         path = png
         name = name.replace(/\.[^.]+$/, '') + '.png'
       }
       // the picture crosses IPC as one base64 string: same ceiling as the way back (library:save)
       try {
-        if (await regularFileSize(path) > LIBRARY_SAVE_MAX) { console.error('[Asset] import saltato, file troppo grande:', name); continue }
-      } catch { continue }
-      const data = await readFile(path)
-      out.push({ name, ext: name.split('.').pop() || 'png', data: `data:${imageMime(name)};base64,${data.toString('base64')}` })
+        if (await regularFileSize(path) > LIBRARY_SAVE_MAX) { skipped.push(`${name} (oltre ${LIBRARY_SAVE_MAX >> 20} MB)`); continue }
+        const data = await readFile(path)
+        out.push({ name, ext: name.split('.').pop() || 'png', data: `data:${imageMime(name)};base64,${data.toString('base64')}` })
+      } catch { skipped.push(`${name} (file non leggibile)`) }
     }
-    return out
+    if (skipped.length) console.error('[Asset] import saltati:', skipped.join(', '))
+    return { items: out, skipped }
   })
 }

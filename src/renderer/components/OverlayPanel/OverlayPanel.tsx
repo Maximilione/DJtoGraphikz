@@ -62,6 +62,10 @@ export interface LibraryItem { name: string; path: string }
  */
 const thumbUrl = (path: string) => `djg-media://f/?p=${encodeURIComponent(path)}`
 
+/** The overlay is up, but its copy in the library is not: tomorrow it will not be there */
+const notSaved = (name: string, err: Error) =>
+  pushToast(`${name} caricato ma non salvato nella libreria: ${err.message}`, undefined, undefined, 'err')
+
 /**
  * What a card shows. The engine edits an overlay in place, so comparing the
  * items missed a change made on the phone: the switch stayed on for a layer
@@ -76,6 +80,8 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
   // A big GIF or a long video takes seconds to decode: say so instead of
   // looking frozen. Same idiom as IsfBrowser — disable and swap the label.
   const [busy, setBusy] = useState<'img' | 'video' | 'seq' | null>(null)
+  // apart from `busy`: the permission prompt can stay up for as long as it likes
+  const [camBusy, setCamBusy] = useState(false)
   const [webcamChoices, setWebcamChoices] = useState<MediaDeviceInfo[] | null>(null)
   const [webcamError, setWebcamError] = useState<string | null>(null)
   const [library, setLibrary] = useState<LibraryItem[]>([])
@@ -114,14 +120,14 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     if (!engine) return
     setBusy('img')
     try {
-      const assets = await window.api?.importAssets()
-      if (!assets || assets.length === 0) return
-      for (const asset of assets) {
+      const res = await window.api?.importAssets()
+      if (res?.skipped.length) pushToast(`Non importati: ${res.skipped.join(', ')}`, undefined, undefined, 'err')
+      for (const asset of res?.items ?? []) {
         // a corrupt image rejects; without this the failure is a silent
         // unhandled rejection and the user sees nothing happen
         try {
           await engine.addOverlay(asset.name, asset.data)
-          await window.api?.librarySave(asset.name, asset.data).catch(() => {})
+          await window.api?.librarySave(asset.name, asset.data).catch(err => notSaved(asset.name, err))
         } catch (err) {
           console.error('[Overlay] import immagine fallito:', err)
           pushToast(`Non riesco a caricare ${asset.name}`, undefined, undefined, 'err')
@@ -147,7 +153,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
         // rejects if the file moved or the drive was unplugged since the pick
         try {
           await engine.addVideoOverlay(f.name, { kind: 'video', path: f.path })
-          await window.api?.librarySaveCopy(f.name, f.path).catch(() => {})
+          await window.api?.librarySaveCopy(f.name, f.path).catch(err => notSaved(f.name, err))
         } catch (err) {
           console.error('[Overlay] import video fallito:', err)
           pushToast(`Non riesco a caricare ${f.name}`, undefined, undefined, 'err')
@@ -191,7 +197,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
       } else if (MODEL_RE.test(item.name)) {
         // a 3D model is not an overlay: it becomes the `mesh` effect's model
         onManual?.()
-        engine.setMeshModelFile({ name: item.name, path: item.path })
+        await engine.setMeshModelFile({ name: item.name, path: item.path })
         engine.setEffect('mesh')
         pushToast(`Effetto Mesh: ${item.name}`, 'mesh-model')
       } else {
@@ -233,12 +239,18 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     const used = n ? `, usato da ${n} ${n === 1 ? 'scaletta' : 'scalette'}` : ''
     if (dataUrl) {
       const saved = dataUrl
+      // the bytes live only in this closure: a failed restore offers another go
+      const restore = async () => {
+        try {
+          await window.api?.librarySave(item.name, saved)
+        } catch (err) {
+          pushToast(`Ripristino di ${item.name} non riuscito: ${(err as Error).message}`, `lib-del-${item.name}`, { label: 'Riprova', fn: restore }, 'err')
+        }
+        loadLibrary()
+      }
       pushToast(`"${item.name}" rimosso dalla libreria${used}`, `lib-del-${item.name}`, {
         label: 'Annulla',
-        fn: async () => {
-          await window.api?.librarySave(item.name, saved).catch(() => {})
-          loadLibrary()
-        },
+        fn: restore,
       })
     } else {
       pushToast(`"${item.name}" cancellato dal disco${used}`, `lib-del-${item.name}`, undefined, 'err')
@@ -258,6 +270,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     if (!engine) return
     setWebcamChoices(null)
     setWebcamError(null)
+    setCamBusy(true)
     try {
       await engine.addVideoOverlay(label || 'Webcam', { kind: 'webcam', deviceId })
       refresh()
@@ -268,11 +281,14 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
           ? 'Permesso webcam negato. Controlla le impostazioni di sistema.'
           : 'Webcam non disponibile o già in uso.'
       )
+    } finally {
+      setCamBusy(false)
     }
   }, [engine, refresh])
 
   const onWebcamClick = useCallback(async () => {
     setWebcamError(null)
+    setCamBusy(true)
     try {
       const devices = await navigator.mediaDevices.enumerateDevices()
       const cams = devices.filter(d => d.kind === 'videoinput')
@@ -284,6 +300,8 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
       }
     } catch {
       setWebcamError('Impossibile elencare le webcam.')
+    } finally {
+      setCamBusy(false)
     }
   }, [addWebcamDevice])
 
@@ -312,7 +330,9 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
           <button onClick={importSequence} disabled={busy !== null} title="Importa una cartella di frame numerati (PNG/JPG/WebP/AVIF, con alpha) come overlay animato">
             {busy === 'seq' ? 'Carico…' : <><IconFrames size={14} /> Sequenza</>}
           </button>
-          <button onClick={onWebcamClick} title="Aggiungi la webcam come overlay"><IconWebcam size={14} /> Webcam</button>
+          <button onClick={onWebcamClick} disabled={camBusy} title="Aggiungi la webcam come overlay">
+            {camBusy ? 'Apro…' : <><IconWebcam size={14} /> Webcam</>}
+          </button>
         </div>
 
         {webcamChoices && (
@@ -383,13 +403,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
               />
               <span className="media-name">{overlay.name}</span>
               <span className="media-badge">{mediaBadge(overlay)}</span>
-              <button
-                className="btn btn-ghost btn-sm danger"
-                onClick={() => removeOverlay(overlay.id)}
-                title="Rimuovi media"
-               aria-label="Rimuovi media">
-                x
-              </button>
+              <RemoveButton onRemove={() => removeOverlay(overlay.id)} />
             </div>
 
             {overlay.dataUrl ? (
@@ -482,6 +496,33 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
   )
 }
 
+/** An action with no undo asks with a second tap on the same button, armed for 3 s; a double click does not count. */
+function useSecondTap(action: () => void): [armed: boolean, tap: () => void] {
+  const [armed, setArmed] = useState(0)
+  const armTimer = useRef(0)
+  useEffect(() => () => clearTimeout(armTimer.current), [])
+  return [armed > 0, () => {
+    const now = performance.now()
+    if (armed) {
+      if (now - armed < 400) return
+      clearTimeout(armTimer.current); setArmed(0); action(); return
+    }
+    setArmed(now)
+    armTimer.current = window.setTimeout(() => setArmed(0), 3000)
+  }]
+}
+
+/** Takes a layer off the wall, with every adjustment made on it */
+function RemoveButton({ onRemove }: { onRemove: () => void }) {
+  const [armed, tap] = useSecondTap(onRemove)
+  const label = armed ? 'Tocca ancora: toglie il media, senza annulla' : 'Rimuovi media'
+  return (
+    <button className={`btn btn-ghost btn-sm danger${armed ? ' active' : ''}`} onClick={tap} title={label} aria-label={label}>
+      {armed ? 'Sicuro?' : 'x'}
+    </button>
+  )
+}
+
 /** One saved asset: click = add as overlay, ✕ = delete from disk. */
 function LibraryRow({ item, disabled, onAdd, onDelete }: {
   item: LibraryItem
@@ -493,22 +534,9 @@ function LibraryRow({ item, disabled, onAdd, onDelete }: {
   const isModel = MODEL_RE.test(item.name)
   // a file that will not decode (moved, corrupt) shows the icon, not a broken image
   const [broken, setBroken] = useState(false)
-  // A deletion with no undo (video, model, unreadable image) asks with a
-  // second tap on the same button, armed for 3 s; a double click does not count.
-  const [armed, setArmed] = useState(0)
-  const armTimer = useRef(0)
-  useEffect(() => () => clearTimeout(armTimer.current), [])
-  const needsArm = !isImage || broken
-  const del = () => {
-    if (!needsArm) { onDelete(); return }
-    const now = performance.now()
-    if (armed) {
-      if (now - armed < 400) return
-      clearTimeout(armTimer.current); setArmed(0); onDelete(); return
-    }
-    setArmed(now)
-    armTimer.current = window.setTimeout(() => setArmed(0), 3000)
-  }
+  // no undo for a video, a model, an unreadable image
+  const [armed, tap] = useSecondTap(onDelete)
+  const del = !isImage || broken ? tap : onDelete
 
   return (
     <div className="media-lib-row">

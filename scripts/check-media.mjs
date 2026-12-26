@@ -19,10 +19,11 @@ import { build } from 'esbuild'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, rmSync, existsSync, utimesSync, symlinkSync, truncateSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 
 const SELF = fileURLToPath(import.meta.url)
 if (!process.env.DJG_CHECK_MEDIA_CHILD) {
@@ -44,7 +45,11 @@ process.env.HOME = process.env.USERPROFILE = HOME
 process.env.TMPDIR = process.env.TMP = process.env.TEMP = SYSTMP
 const ipc = {}
 let picked = []
+const DL = join(TMP, 'download')
+mkdirSync(DL)
 globalThis.__electron = {
+  app: { getPath: () => DL, getVersion: () => '1.0.0', isPackaged: true },
+  net: {},
   ipcMain: { handle: (ch, fn) => { ipc[ch] = fn }, on: (ch, fn) => { ipc[ch] = fn } },
   dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: picked }) },
 }
@@ -54,18 +59,29 @@ async function load(file) {
   await build({
     entryPoints: [join(REPO, file)], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent',
     alias: { electron: join(TMP, 'electron.cjs') },
+    loader: { '.frag': 'text', '.vert': 'text' },
   })
   return import('file://' + outfile)
 }
+
+// the bundles read these modules at call time: a stand-in put here is the one they use
+const require = createRequire(import.meta.url)
+// except execFile, which ipc-handlers promisifies as it loads: this one goes in first, and calls onSips
+const cp = require('child_process'), realExecFile = cp.execFile
+let onSips = () => {}
+cp.execFile = (cmd, args, opts, cb) => { onSips(args, opts); return realExecFile(cmd, args, opts, cb) }
 
 const { planRange, mediaResponse, mediaMime } = await load('src/main/mediaRange.ts')
 const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
-const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
-const { isNewer } = await load('src/main/update-check.ts')
+const { setupIpcHandlers, unzipEntries, saveToLibrary, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
+const { isNewer, setupUpdateCheck } = await load('src/main/update-check.ts')
+const { setupRecording } = await load('src/main/recording.ts')
+const { growingFile, saveBlob, stampedName } = await load('src/renderer/download.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
+const { parseModel, MESH_MAX_VERTS } = await load('src/engine/meshModel.ts')
 const { parseGIF } = await import('gifuct-js')
 
 let checks = 0
@@ -166,11 +182,12 @@ const MATRIX = [...be32(0x10000), ...zeros(12), ...be32(0x10000), ...zeros(12), 
 const hapFrame = i => Uint8Array.from([8, 0, 0, 0xab, i + 1, 0xf8, 0, 0, 0, 0, 0, 0])
 
 /** A minimal QuickTime file: N frames of `fourcc`, 1 s each. `stsz` replaces the sample size table. */
-function mov({ fourcc = 'Hap1', frames = 3, width = 4, height = 4, moovFirst = true, stsz } = {}) {
+function mov({ fourcc = 'Hap1', frames = 3, width = 4, height = 4, moovFirst = true, stsz, audio } = {}) {
   const ftyp = box('ftyp', 'qt  ', be32(0), 'qt  ')
   const mdatBody = Buffer.concat(Array.from({ length: frames }, (_, i) => hapFrame(i)))
   const moov = mdatOffset => box('moov',
     full('mvhd', be32(0), be32(0), be32(1000), be32(frames * 1000), be32(0x10000), be16(0x100), zeros(10), MATRIX, zeros(24), be32(2)),
+    audio ?? [],
     box('trak',
       full('tkhd', be32(0), be32(0), be32(1), be32(0), be32(frames * 1000), zeros(8), be16(0), be16(0), be16(0), be16(0), MATRIX, be32(width << 16), be32(height << 16)),
       box('mdia',
@@ -236,6 +253,9 @@ await check('hap: un file non QuickTime (webm) non viene letto oltre i primi 16 
 await check('hap: un mp4 non HAP (avc1) dà null, cioè <video>', async () => {
   serve(mov({ fourcc: 'avc1' }))
   assert.equal(await probeHapTrack('/x/clip.mp4'), null)
+  const p = new HapPlayer('/x/clip.mp4')
+  await p.ready()
+  assert.deepEqual([p.status, p.probeFailed], ['not-hap', false], 'letta bene: non è HAP e basta')
 })
 
 await check('hap: una tabella campioni da 4 miliardi di voci non arriva al parser', async () => {
@@ -249,6 +269,16 @@ await check('hap: una tabella campioni da 4 miliardi di voci non arriva al parse
   serve(Buffer.concat([box('ftyp', 'qt  ', be32(0)), box('moov', box('udta', bomb))]))
   assert.equal(await probeHapTrack('/x/bomba2.mov'), null)
   assert.ok(Date.now() - t < 2000, 'nessun giro a vuoto')
+})
+
+await check('hap: una traccia audio PCM lunga non fa rifiutare la clip, senza handler il limite resta', async () => {
+  const track = (...hdlr) => box('trak', box('mdia', ...hdlr, box('minf', box('stbl', full('stsz', be32(4), be32(48000 * 11))))))
+  serve(mov({ audio: track(full('hdlr', be32(0), 'soun', zeros(12), 's\0')) }))
+  const t = await probeHapTrack('/x/pcm.mov')
+  assert.deepEqual([t?.fourcc, t?.width, t?.height, t?.durationSec], ['Hap1', 4, 4, 3])
+  assert.deepEqual([...(await t.frameAt(1)).data], [...hapFrame(1).subarray(4)])
+  serve(mov({ audio: track() }))
+  assert.equal(await probeHapTrack('/x/ostile.mov'), null)
 })
 
 await check('hap: scatole senza fine o in loop non fanno girare il probe', async () => {
@@ -265,6 +295,7 @@ await check('hap: probe fallito su un file non HAP → not-hap (si prova <video>
     serve(mov({ fourcc: 'avc1' }), mode)
     const p = new HapPlayer('/x/clip.mp4')
     await quiet(() => p.ready())
+    assert.equal(p.probeFailed, true, 'illeggibile non vuol dire non HAP')
     assert.equal(p.status, 'not-hap', `djg-media ${mode === 'whole' ? 'che risponde 200 a un Range' : 'che risponde 404'}`)
   }
   // garbage after a valid first box: whatever the parser does with it, <video> gets its turn
@@ -306,6 +337,45 @@ await check('hap: frame illeggibili → errore segnalato una volta dopo N tentat
   assert.equal(p.status, 'error')
   assert.equal(reported, 1)
   assert.ok(stats.requests >= 2 && stats.requests <= 30, `${stats.requests} tentativi`)
+})
+
+await check('hap: decodifica nel worker, errori come rifiuto, ripiego se il worker muore', async () => {
+  // the real worker file behind a Worker that moves buffers the way the browser does
+  const bundle = async (file, name) => {
+    const outfile = join(TMP, name)
+    await build({ entryPoints: [join(REPO, file)], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent', define: { 'import.meta.url': '"file:///x/"' } })
+    return 'file://' + outfile
+  }
+  let w = null, inWorker = 0, dies = false
+  globalThis.self = { postMessage(msg, { transfer = [] } = {}) { const data = structuredClone(msg, { transfer }); setImmediate(() => w.onmessage({ data })) } }
+  globalThis.Worker = class {
+    constructor(url) { assert.match(String(url), /hap\.worker\.ts$/); w = this }
+    terminate() { this.dead = true }
+    postMessage(msg, transfer) {
+      const data = structuredClone(msg, { transfer })
+      setImmediate(() => { if (dies) return this.onerror({ preventDefault() {} }); inWorker++; globalThis.self.onmessage({ data }) })
+    }
+  }
+  try {
+    await import(await bundle('src/engine/hap.worker.ts', 'hap_worker.cjs'))
+    const { probeHapTrack: probe, HapPlayer: Player } = await import(await bundle('src/engine/hapContainer.ts', 'hap_in_worker.cjs'))
+    serve(mov())
+    const track = await probe('/x/clip.mov')
+    assert.deepEqual([...(await track.frameAt(1)).data], [...hapFrame(1).subarray(4)], 'vista su un buffer spostato')
+    assert.equal(inWorker, 1)
+    serve(mov({ fourcc: 'HapY' }))
+    await assert.rejects((await probe('/x/y.mov')).frameAt(0), /non combacia/)
+    serve(mov())
+    const p = new Player('/x/clip.mov')
+    await p.ready()
+    dies = true
+    await quiet(async () => { p.show(0); await new Promise(r => setTimeout(r, 10)) })
+    assert.ok(w.dead && !p.frame, 'worker caduto: fotogramma rifiutato, non in attesa per sempre')
+    p.show(0)
+    await new Promise(r => setTimeout(r, 10))
+    assert.deepEqual([...p.frame.data], [...hapFrame(0).subarray(4)], 'e poi decodificato qui')
+    assert.equal(inWorker, 2)
+  } finally { delete globalThis.Worker; delete globalThis.self }
 })
 
 // ---------------------------------------------------------------- GIF
@@ -394,6 +464,30 @@ await check('library:save-copy: un file omonimo non viene sovrascritto', async (
   await assert.rejects(copyToLibrary(L, 'x.mp4', A + '.mp4'))
 })
 
+await check('disco pieno: né la libreria né gli shader lasciano un file mozzo con il nome buono', async () => {
+  const dir = mkdtempSync(join(TMP, 'pieno-'))
+  const fsp = require('fs/promises'), real = fsp.writeFile
+  fsp.writeFile = async (file, data, opts) => {
+    await real(file, data.slice(0, 2), opts)
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  }
+  try {
+    await assert.rejects(saveToLibrary(dir, 'logo.png', 'data:image/png;base64,AAAAAAAA'), /ENOSPC/)
+    await assert.rejects(writeIsfFile(dir, 'plasma', 'void main(){}'), /ENOSPC/)
+  } finally { fsp.writeFile = real }
+  assert.deepEqual(readdirSync(dir), [])
+})
+
+await check('avvio: una cartella dati non creabile (link a un disco staccato) non ferma gli altri canali', async () => {
+  const assets = join(HOME, '.djtographikz', 'assets')
+  mkdirSync(dirname(assets))
+  symlinkSync(join(TMP, 'disco-staccato', 'assets'), assets, 'junction')
+  await quiet(() => setupIpcHandlers())
+  rmSync(assets)
+  assert.ok(ipc['asset:import'], 'canali registrati')
+  assert.ok(existsSync(join(HOME, '.djtographikz', 'sequences')), 'le cartelle dopo quella rotta ci sono')
+})
+
 await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le cartelle vecchie in tmpdir non si cancellano', async () => {
   // a clip saved by 0.97 points in here; the lone PNG is a leftover
   const oldSeq = join(SYSTMP, 'djg-seq-vecchia')
@@ -418,6 +512,48 @@ await check('sequenze convertite: tra i dati dell’app, non in tmpdir; le carte
   const { paths } = await ipc['asset:pick-sequence']()
   assert.equal(paths.length, 1)
   assert.ok(paths[0].startsWith(seqDir) && existsSync(paths[0]), paths[0])
+
+  // one broken frame in the middle, and enough of them to need more than one sips
+  for (let i = 2; i <= 25; i++) copyFileSync(join(src, 'f1.tiff'), join(src, `f${i}.tiff`))
+  writeFileSync(join(src, 'f7.tiff'), 'non un tiff')
+  let seen = 0
+  onSips = (args, opts) => {
+    const frames = args.filter(a => a.startsWith(src)).length
+    seen += frames
+    assert.ok(opts.timeout / frames >= 10_000, `${opts.timeout} ms per ${frames} fotogrammi`)
+  }
+  try {
+    const partial = await ipc['asset:pick-sequence']()
+    assert.equal(seen, 25, 'ogni fotogramma passa da sips una volta')
+    assert.equal(partial.paths.length, 24)
+    assert.match(partial.note, /24 frame su 25/)
+  } finally { onSips = () => {} }
+})
+
+await check('file ._ di macOS: né tra i fotogrammi di una sequenza né tra gli shader', async () => {
+  const src = join(TMP, 'chiavetta')
+  mkdirSync(src)
+  for (const f of ['._f_1.png', '._f_2.png', 'f_1.png', 'f_2.png']) writeFileSync(join(src, f), '')
+  picked = [src]
+  assert.deepEqual((await ipc['asset:pick-sequence']()).paths, [join(src, 'f_1.png'), join(src, 'f_2.png')])
+
+  const isf = join(HOME, '.djtographikz', 'isf')
+  const pack = join(TMP, 'mac.zip')
+  writeFileSync(pack, zip([{ name: 'w/Nebbia.fs', data: Buffer.from('nebbia') }, { name: '__MACOSX/w/._Nebbia.fs', data: Buffer.from('x') }]))
+  picked = [pack]
+  await ipc['isf:import-file']()
+  assert.deepEqual(readdirSync(isf), ['Nebbia.fs'])
+  writeFileSync(join(isf, '._Vecchio.fs'), 'x')   // left by an earlier version
+  assert.deepEqual((await ipc['isf:list']()).map(f => f.name), ['Nebbia'])
+})
+
+await check('sequenze: una seconda richiesta mentre la prima lavora non ne avvia un’altra', async () => {
+  picked = [join(TMP, 'chiavetta')]
+  const [first, second] = await Promise.all([ipc['asset:pick-sequence'](), ipc['asset:pick-sequence']()])
+  assert.equal(first.paths.length, 2)
+  assert.deepEqual(second.paths, [])
+  assert.match(second.note, /già in caricamento/)
+  assert.equal((await ipc['asset:pick-sequence']()).paths.length, 2, 'finita la prima si riparte')
 })
 
 await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo stesso zip', async () => {
@@ -429,7 +565,7 @@ await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo 
   const pack = join(TMP, 'pacco.zip')
   writeFileSync(pack, zip([{ name: 'a/plasma.fs', data: Buffer.from('uno è') }, { name: 'b/plasma.fs', data: Buffer.from('due') }]))
   picked = [file, pack, file]
-  assert.deepEqual(await ipc['isf:import-file'](), [
+  assert.deepEqual((await ipc['isf:import-file']()).items, [
     { name: 'plasma-2', source: 'dal pacchetto' },
     { name: 'plasma-3', source: 'uno è' },
     { name: 'plasma-4', source: 'due' },
@@ -437,6 +573,34 @@ await check('isf da file: un omonimo diverso non sovrascrive, nemmeno dentro lo 
   ])
   assert.equal(readFileSync(join(isf, 'plasma.fs'), 'utf8'), 'ritoccato a mano')
   assert.equal(readFileSync(join(isf, 'plasma-3.fs'), 'utf8'), 'uno è')
+})
+
+await check('import: ogni file scartato torna con nome e motivo, gli altri entrano', async () => {
+  const at = (name, data) => { const p = join(TMP, name); writeFileSync(p, data); return p }
+  picked = [at('rotto.zip', 'non uno zip'), at('senza.zip', zip([{ name: 'leggimi.txt', data: Buffer.from('x') }])), at('buono.fs', 'buono')]
+  const isf = await quiet(() => ipc['isf:import-file']())
+  assert.deepEqual(isf.items, [{ name: 'buono', source: 'buono' }])
+  assert.deepEqual(isf.skipped, ['rotto.zip (ZIP non valido)', 'senza.zip (nessuno shader nello ZIP)'])
+
+  const big = at('enorme.png', '')
+  truncateSync(big, 129 << 20)   // sparse
+  picked = [at('rotta.heic', 'non un heic'), big, join(TMP, 'sparita.png'), at('buona.png', 'x')]
+  const img = await quiet(() => ipc['asset:import']())
+  assert.deepEqual(img.items.map(a => a.name), ['buona.png'])
+  assert.deepEqual(img.skipped, [`rotta.heic (formato non ${process.platform === 'darwin' ? 'leggibile' : 'supportato'})`, 'enorme.png (oltre 128 MB)', 'sparita.png (file non leggibile)'])
+})
+
+await check('isf online: corpo interrotto o non valido → indice in cache, non un errore', async () => {
+  const cache = join(HOME, '.djtographikz', 'isf-index.json')
+  const shaders = [{ id: '1', title: 'Vecchio' }]
+  writeFileSync(cache, JSON.stringify({ fetchedAt: 0, shaders }))
+  const stalled = () => new Response(new ReadableStream({ pull(c) { c.error(new Error('timeout')) } }))
+  for (const res of [stalled, () => new Response('<html>'), () => new Response('{}')]) {
+    globalThis.__electron.net.fetch = async () => res()
+    assert.deepEqual(await quiet(() => ipc['isf:browse']({})), shaders)
+  }
+  rmSync(cache)
+  await assert.rejects(ipc['isf:browse']({}), /non valida/, 'senza cache l’errore resta')
 })
 
 await check('isf online: stesso titolo, altro sorgente → un secondo file; risposta oltre il tetto rifiutata', async () => {
@@ -464,6 +628,90 @@ await check('aggiornamenti: la versione definitiva è più nuova della sua beta,
   assert.equal(isNewer('v1.0.0-beta', '1.0.0-beta'), false)
 })
 
+await check('aggiornamenti: senza rete si riprova dopo 10 minuti, dopo una risposta ogni 6 ore', async () => {
+  const { net } = globalThis.__electron, sent = [], waits = []
+  const win = { isDestroyed: () => false, webContents: { on() {}, send: (ch, m) => sent.push(m.version) } }
+  const replies = [() => { throw new Error('offline') }, () => ({ ok: false }), () => ({ ok: true, json: async () => ({ tag_name: 'v9.0.0' }) })]
+  net.fetch = async () => (replies.length > 1 ? replies.shift() : replies[0])()
+  const real = globalThis.setTimeout, log = console.log
+  let next = null
+  globalThis.setTimeout = (fn, ms) => { waits.push(ms); next = fn }
+  console.log = () => {}
+  try {
+    setupUpdateCheck(() => win)
+    for (let i = 0; i < 4; i++) { const fn = next; next = null; await fn(); await new Promise(r => setImmediate(r)) }
+  } finally { globalThis.setTimeout = real; console.log = log }
+  assert.deepEqual(waits, [15_000, 600_000, 600_000, 6 * 3600_000, 6 * 3600_000])
+  assert.deepEqual(sent, ['v9.0.0'], 'un avviso per versione')
+})
+
+await check('registrazione: su disco mentre si registra, in ordine; pagina chiusa o disco che rifiuta', async () => {
+  const page = {}
+  setupRecording({ webContents: { on: (ev, fn) => { page[ev] = fn } } })
+  globalThis.window = { api: {
+    recOpen: n => ipc['rec:open'](null, n), recChunk: (id, d) => ipc['rec:chunk'](null, id, d), recClose: async id => ipc['rec:close'](null, id),
+  } }
+  const slow = (text, ms) => ({ arrayBuffer: () => new Promise(r => setTimeout(() => r(new TextEncoder().encode(text).buffer), ms)) })
+  const until = async cond => { for (let i = 0; i < 200 && !cond(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(cond()) }
+  let errors = 0
+  const onError = () => { errors++ }
+
+  const a = join(DL, 'djtographikz-2026-10-01T22-15-30-123.webm')
+  const rec = growingFile('djtographikz-2026-10-01T22-15-30-123.webm', onError)
+  rec.write(slow('uno ', 40)); rec.write(slow('due ', 0))
+  await until(() => existsSync(a) && readFileSync(a, 'utf8') === 'uno due ')   // before any stop
+  rec.write(slow('tre', 20))
+  assert.equal(await rec.close(), true)
+  assert.equal(readFileSync(a, 'utf8'), 'uno due tre')
+  assert.equal(errors, 0)
+
+  assert.equal(await growingFile(stampedName('webm'), onError).close(), true, 'il nome che usa l\'app passa')
+
+  await quiet(async () => {
+    // reloaded or crashed console: the file keeps what it had, the old handle is refused
+    const cut = growingFile('djtographikz-2026-10-01T22-20-00-000.webm', onError)
+    const b = join(DL, 'djtographikz-2026-10-01T22-20-00-000.webm')
+    cut.write(slow('resta', 0))
+    await until(() => existsSync(b) && readFileSync(b, 'utf8') === 'resta')
+    page['render-process-gone']()
+    cut.write(slow('perso', 0)); cut.write(slow('perso', 0))
+    assert.equal(await cut.close(), false)
+    assert.equal(errors, 1, 'un solo avviso')
+    assert.equal(readFileSync(b, 'utf8'), 'resta')
+
+    for (const name of ['../fuori.webm', 'djtographikz-2026-10-01T1/../../x.webm', 'djtographikz-2026-10-01T22-15-30-123.webm']) {
+      assert.equal(await growingFile(name, onError).close(), false, `${name}: rifiutato o già esistente`)
+    }
+    assert.equal(errors, 4)
+    assert.equal(readFileSync(a, 'utf8'), 'uno due tre', 'un file esistente non si sovrascrive')
+  })
+})
+
+await check('download: riuscito solo quando il main dice che il file è su disco, ognuno per il suo URL', async () => {
+  const waiting = new Set(), revoked = []
+  globalThis.window = { api: { onDownloadDone: cb => { waiting.add(cb); return () => waiting.delete(cb) } }, setTimeout: () => 0 }
+  globalThis.document = { createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} } }
+  const { createObjectURL, revokeObjectURL } = URL
+  let n = 0
+  URL.createObjectURL = () => `blob:${++n}`
+  URL.revokeObjectURL = u => revoked.push(u)
+  const done = (url, state) => { for (const cb of [...waiting]) cb(url, state) }
+  try {
+    const out = {}
+    // two exports with the same name, both dialogs open
+    for (const k of ['a', 'b', 'c']) saveBlob(new Blob(['x']), 'custom-shader.frag').then(ok => { out[k] = ok })
+    const tick = () => new Promise(r => setTimeout(r, 0))
+    await tick()
+    assert.deepEqual(out, {}, 'nessun esito prima del main')
+    done('blob:2', 'cancelled'); await tick()
+    assert.deepEqual(out, { b: false })
+    done('blob:1', 'completed'); done('blob:3', 'interrupted'); await tick()
+    assert.deepEqual(out, { b: false, a: true, c: false })
+    assert.deepEqual(revoked, ['blob:2', 'blob:1', 'blob:3'])
+    assert.equal(waiting.size, 0)
+  } finally { Object.assign(URL, { createObjectURL, revokeObjectURL }) }
+})
+
 await check('loader ISF/Shadertoy: input malformato → { error }, mai un\'eccezione', () => {
   const isf = h => `/*${h}*/\nvoid main(){ gl_FragColor = vec4(1.0); }`
   for (const h of ['{"INPUTS":5}', '{"INPUTS":"x"}', '{"INPUTS":{"a":1}}']) {
@@ -485,6 +733,54 @@ await check('loader ISF/Shadertoy: input malformato → { error }, mai un\'eccez
   }
   for (const src of [undefined, null, 5]) assert.ok(loadShadertoy(src).error, String(src))
   assert.ok(loadShadertoy('void mainImage(out vec4 c, in vec2 p){ c = vec4(1.0); }').fragment)
+})
+
+// ---------------------------------------------------------------- 3D models
+await check('modello 3D: un vertice NaN costa quel punto o quel triangolo, non il modello', () => quiet(async () => {
+  const ply = (verts, faces = []) => new TextEncoder().encode(['ply', 'format ascii 1.0', `element vertex ${verts.length}`,
+    'property float x', 'property float y', 'property float z', ...(faces.length ? [`element face ${faces.length}`, 'property list uchar int vertex_indices'] : []),
+    'end_header', ...verts, ...faces, ''].join('\n')).buffer
+  const dots = Array.from({ length: 100 }, (_, i) => i === 40 ? 'nan nan nan' : `${i % 10} ${Math.floor(i / 10)} 0`)
+  const cloud = (await parseModel(ply(dots), 'x.ply')).geometry.getAttribute('position').array
+  assert.equal(cloud.length, 297)
+  assert.ok(cloud.every(Number.isFinite))
+  const mesh = (await parseModel(ply(['0 0 0', '1 0 0', '0 1 0', '1 1 0', 'nan nan nan'], ['3 0 1 2', '3 1 3 2', '3 1 4 2']), 'x.ply')).geometry
+  assert.equal(mesh.getIndex().count, 6)
+  assert.ok(mesh.getAttribute('position').array.every(Number.isFinite))
+  await assert.rejects(parseModel(ply(['nan nan nan', 'nan nan nan', 'nan nan nan'], ['3 0 1 2']), 'x.ply'), /modello vuoto/)
+}))
+
+await check('modello 3D: facce doppie, normali tutte dallo stesso lato e retro ancora disegnato', async () => {
+  const N = 20, v = [], one = [], both = []
+  for (let y = 0; y <= N; y++) for (let x = 0; x <= N; x++) v.push(`v ${x} ${y} 0`)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const a = y * (N + 1) + x + 1, b = a + 1, c = a + N + 1, d = c + 1
+    for (const [i, j, k] of [[a, b, d], [a, d, c]]) { one.push(`f ${i} ${j} ${k}`); both.push(`f ${i} ${j} ${k}`, `f ${j} ${i} ${k}`) }
+  }
+  const obj = f => parseModel(new TextEncoder().encode([...v, ...f, ''].join('\n')).buffer, 'x.obj')
+  const m = await obj(both), n = m.geometry.getAttribute('normal')
+  assert.equal(Array.from({ length: n.count }, (_, i) => n.getZ(i)).filter(z => z > 0.99).length, 441)
+  assert.equal(m.geometry.getIndex().count, both.length * 3)
+  assert.equal(m.twoSided, true)
+  assert.equal((await obj(one)).twoSided, false)
+})
+
+await check('modello 3D denso: decimato sotto il tetto senza una passata ogni 0,8', async () => {
+  const S = 700, stl = new DataView(new ArrayBuffer(84 + S * S * 2 * 50))   // 980.000 triangles
+  stl.setUint32(80, S * S * 2, true)
+  const at = (i, j) => { const x = i / S * 9, y = j / S * 9; return [x, y, Math.sin(x * 3) * Math.cos(y * 2) * 0.3] }
+  let o = 84
+  for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) for (const t of [[at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1), at(i, j + 1)]]) {
+    t.flat().forEach((f, k) => stl.setFloat32(o + 12 + k * 4, f, true)); o += 50
+  }
+  const map = globalThis.Map
+  let passes = 0
+  globalThis.Map = class extends map { constructor(...a) { super(...a); passes++ } }
+  try {
+    const verts = (await parseModel(stl.buffer, 'x.stl')).geometry.getAttribute('position').count
+    assert.ok(verts <= MESH_MAX_VERTS && verts > MESH_MAX_VERTS / 3, `${verts} vertici`)
+    assert.ok(passes <= 6, `${passes} passate`)
+  } finally { globalThis.Map = map }
 })
 
 console.log(`[check-media] ${checks} check passati`)

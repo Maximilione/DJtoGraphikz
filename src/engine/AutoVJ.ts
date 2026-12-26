@@ -344,7 +344,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('break', 'warehouse', ['filmgrain'], { pillars: v(1.5), fog: v(1.5), flicker: v(0.9) }),
       s('break', 'halftone', ['filmgrain', 'displace'], { dots: v(40), contrast: v(2.2), drift: v(0.8) }),
       s('build', 'impact', ['bloom'], { speed: v(0.7), rings: v(3), width: v(2), fade: v(0.5) }),
-      s('build', 'eclipse', ['bloom'], { radius: v(0.2), corona: a(2, 'energy', 0.6), wobble: v(1) }),
+      s('build', 'eclipse', ['bloom'], { radius: v(0.2), corona: a(1, 'energy', 0.6), wobble: v(1) }),
       s('build', 'blinds', ['filmgrain', 'frame-glitch'], { slats: v(12), open: a(0.15, 'energy', 0.9), tilt: v(0.4) }),
       s('groove', 'chevrons', ['frame-glitch'], { lanes: v(7), thickness: v(0.55), drift: v(2) }),
       s('groove', 'barcode', ['scanlines'], { bars: v(80), gap: v(0.5), jitter: v(1.6) }),
@@ -410,7 +410,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('groove', 'blinds', ['filmgrain'], { slats: v(14), open: a(0.5, 'bass', 0.5), tilt: v(0.2) }),
       s('groove', 'cage', ['bloom', 'chromatic'], { size: v(1), thickness: v(2), spin: v(0.6) }),
       s('groove', 'cathedral', ['bloom', 'godrays'], { density: v(1.4), rays: a(1, 'bass', 0.5), sway: v(0.6) }),
-      s('groove', 'pulsar', ['bloom'], { lines: v(40), peaks: a(1.3, 'bass', 0.5), flow: v(0.5) }),
+      s('groove', 'pulsar', ['bloom'], { lines: v(40), peaks: a(1.3, 'bass', 0.5), flow: v(0.35) }),
       s('groove', 'matrix', ['bloom', 'scanlines'], { cols: v(48), fallspeed: a(1, 'bass', 0.4), trailfade: v(0.85) }),
       s('groove', 'grid', ['bloom', 'scanlines'], { density: v(1.6), fogamt: a(0.25, 'energy', 0.3), wavefreq: a(2, 'bass', 0.35) }),
       s('groove', 'raymarch', ['bloom', 'chromatic', 'outline'], { speed: v(0.8), repscale: v(1.6), glowk: a(0.7, 'bass', 0.5), camfov: v(1.15) }),
@@ -515,7 +515,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('break', 'caustics', ['bloom', 'displace'], { causticscale: v(1.6), sharpness: v(0.7), depthk: v(1) }),
       s('break', 'inkflow', ['filmgrain', 'displace'], { inkscale: v(2.2), flowspd: a(0.6, 'bass', 0.3), inkcontrast: v(1.3) }),
       s('break', 'smoke', ['filmgrain'], { rise: v(1), swirl: v(1.6), dissipate: v(0.25) }),
-      s('build', 'spiral', ['bloom', 'displace'], { speed: a(0.4, 'energy', 0.8), arms: v(6), twist: v(12), pulse: v(0.2) }),
+      s('build', 'spiral', ['bloom', 'displace'], { arms: v(6), twist: a(8, 'energy', 0.6), pulse: v(0.2) }),
       s('build', 'crystals', ['bloom', 'chromatic'], { facets: v(9), dispersion: a(1, 'energy', 0.5), size: v(0.9) }),
       s('build', 'eclipse', ['bloom'], { radius: v(0.22), corona: a(1.6, 'energy', 0.6), wobble: v(1) }),
       s('build', 'quasicrystal', ['bloom', 'chromatic'], { speed: a(0.5, 'energy', 0.8), waves: v(9), qfreq: v(80), contrast: v(0.5) }),
@@ -600,7 +600,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('groove', 'sacred', ['bloom'], { speed: v(0.7), zoom: a(1, 'lfo-sine', 0.25, 32), radius: v(0.3), ringfreq: v(6) }),
       s('groove', 'hexagons', ['bloom'], { speed: v(0.7), zoom: v(3), wavefreq: a(1.5, 'lfo-sine', 0.3, 16) }),
       s('groove', 'kaleidoscope', ['bloom', 'chromatic'], { speed: v(0.7), segments: v(6), zoom: a(1, 'lfo-sine', 0.25, 32), detail: v(2.2) }),
-      s('groove', 'spiral', ['filmgrain', 'rgb-delay'], { speed: v(0.6), arms: v(1), twist: v(4), pulse: v(0.2) }),
+      s('groove', 'spiral', ['filmgrain', 'rgb-delay'], { arms: v(1), twist: v(4), pulse: v(0.2) }),
       s('groove', 'halftone', ['filmgrain'], { dots: v(70), contrast: v(1.4), drift: v(0.3) }),
       s('groove', 'blinds', ['filmgrain', 'mirror'], { slats: v(18), open: a(0.45, 'lfo-sine', 0.4, 16), tilt: v(0.4) }),
       s('peak', 'tribal', ['filmgrain'], { blades: v(6), spikes: v(0.5), turn: v(0.5) }),
@@ -669,7 +669,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('groove', 'neonpoly', ['bloom', 'feedback'], { sides: v(6), layers: v(7), thickness: a(0.9, 'lfo-sine', 0.4, 8) }),
       s('groove', 'ps2towers', ['bloom', 'filmgrain'], { towers: v(32), foglevel: v(0.9), orbit: a(0.8, 'energy', 0.3) }),
       s('groove', 'snowride', ['bloom', 'rgb-delay'], { pistewidth: v(1.2), curviness: a(0.8, 'lfo-sine', 0.4, 32), gates: v(5) }),
-      s('groove', 'starfield', ['bloom', 'feedback'], { speed: v(1), tile: v(8), density: a(0.6, 'energy', 0.4) }),
+      s('groove', 'starfield', ['bloom', 'feedback'], { speed: v(1), tile: v(8), density: a(0.4, 'energy', 0.4) }),
       s('groove', 'spiral', ['bloom', 'rgb-delay'], { arms: v(4), twist: v(6), pulse: v(0.3) }),
       s('groove', 'gyroid', ['bloom', 'mirror'], { cells: v(2), shell: v(0.4), travel: v(0.9) }, KALEIDO6),
       s('peak', 'starfield', ['bloom', 'anamorphic'], { speed: v(1.8), tile: v(10), density: v(0.6) }),
@@ -777,7 +777,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
     scenes: [
       s('break', 'pendulums', ['bloom'], { bobs: v(11), amp: v(0.5), trail: v(0.5), swing: v(0.5) }),
       s('groove', 'pendulums', ['bloom'], { bobs: v(15), amp: v(0.6), trail: v(0.7), swing: v(0.75) }),
-      s('break', 'spaceghost', ['bloom'], { speed: v(0.5), folds: v(4), glow: v(45), drift: v(0.4) }),
+      s('break', 'spaceghost', ['bloom'], { folds: v(4), glow: v(45), drift: v(0.4) }),
       s('break', 'caustics', ['bloom', 'cinegrade'], { causticscale: v(1.3), sharpness: a(0.7, 'lfo-sine', 0.25, 64), depthk: v(1.2) }),
       s('break', 'smoke', ['filmgrain', 'displace'], { rise: v(0.7), swirl: v(1), dissipate: v(0.4) }),
       s('break', 'reaction', ['bloom'], { feed: v(0.038), kill: v(0.061), inject: v(0.5) }),
@@ -785,7 +785,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('break', 'inkflow', ['filmgrain'], { speed: v(0.6), inkscale: v(2), flowspd: v(0.4), inkcontrast: a(1.1, 'bass', 0.3) }),
       s('break', 'ripples', ['bloom'], { spreadv: v(1), heightk: a(0.8, 'bass', 0.4), sheen: v(1.3) }),
       s('break', 'fluid', ['bloom', 'displace'], { speed: v(0.7), zoom: v(1.1), swirl: a(1.2, 'lfo-sine', 0.3, 32) }),
-      s('break', 'waves', ['bloom', 'feedback'], { speed: v(0.7), count: v(4), amp: a(0.12, 'bass', 0.35), freq: v(2) }),
+      s('break', 'waves', ['bloom', 'feedback'], { speed: v(0.7), count: v(4), amp: a(0.08, 'bass', 0.35), freq: v(2) }),
       s('break', 'starfield', ['bloom', 'feedback'], { speed: v(0.5), tile: v(4), density: v(0.5) }),
       s('break', 'orbits', ['bloom', 'feedback'], { speed: v(0.55), bodies: v(5), orbitr: v(0.55), trail: v(0.85) }),
       s('break', 'terrain', ['bloom', 'scanlines'], { speed: v(0.6), ridges: v(8), horizon: v(0.55), glowamt: v(0.8) }),
@@ -808,7 +808,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('groove', 'halftone', ['filmgrain'], { speed: v(0.6), dots: v(80), contrast: v(1.3), drift: v(0.2) }),
       s('peak', 'kaleidoscope', ['bloom', 'chromatic'], { speed: v(0.6), segments: v(8), zoom: a(1, 'lfo-sine', 0.2, 32), detail: v(2) }),
       s('peak', 'cracks', ['bloom'], { speed: v(0.6), cells: v(6), width: v(1.2), glow: v(0.6) }),
-      s('peak', 'spiral', ['bloom', 'rgb-delay'], { speed: v(0.4), arms: v(1), twist: v(3), pulse: v(0.1) }),
+      s('peak', 'spiral', ['bloom', 'rgb-delay'], { arms: v(1), twist: v(3), pulse: v(0.1) }),
       s('peak', 'quasicrystal', ['bloom', 'chromatic'], { speed: v(0.6), waves: v(6), qfreq: v(30), contrast: v(0.3) }),
       s('break', 'mandelbulb', ['bloom'], { power: v(6), zoom: v(0.8), glow: v(0.9) }),
       s('break', 'ribbons', ['bloom', 'rgb-delay'], { count: v(7), curl: v(0.8), twist: v(0.8) }),
@@ -917,7 +917,7 @@ export const GENRE_CONFIGS: Record<Genre, GenreConfig> = {
       s('break', 'inkflow', ['filmgrain', 'mirror'], { inkscale: v(2.4), flowspd: a(0.6, 'bass', 0.3), inkcontrast: v(1.4) }, KALEIDO8),
       s('break', 'smoke', ['filmgrain', 'displace'], { rise: v(1), swirl: v(2), dissipate: v(0.25) }),
       s('break', 'eclipse', ['bloom', 'feedback'], { radius: v(0.24), corona: a(1.4, 'bass', 0.5), wobble: v(1) }),
-      s('build', 'spiral', ['bloom', 'displace'], { speed: a(0.4, 'energy', 0.9), arms: v(7), twist: v(14), pulse: v(0.2) }),
+      s('build', 'spiral', ['bloom', 'displace'], { arms: v(7), twist: a(9, 'energy', 0.6), pulse: v(0.2) }),
       s('build', 'eclipse', ['bloom'], { radius: v(0.22), corona: a(1.8, 'energy', 0.6), wobble: v(1) }),
       s('build', 'gyroid', ['bloom', 'mirror'], { cells: v(2.4), shell: v(0.3), travel: a(0.3, 'energy', 0.9) }, KALEIDO8),
       s('groove', 'spaceghost', ['bloom', 'mirror'], { folds: v(4), glow: a(34, 'bass', 0.3), drift: v(1) }, KALEIDO8),
@@ -1141,15 +1141,16 @@ export function keyHue(key: Key): number {
 }
 
 /**
- * The genre palette nearest the key's hue, never the one already showing. A
+ * The genre palette nearest the key's hue, never the one already showing nor
+ * the one before it (a steady key would swap the best two all night). A
  * major key prefers warm palettes, a minor one cool; a grey palette is a
  * neutral the key never picks on its own.
  */
-export function paletteForKey(palettes: [string, string, string][], key: Key, current: number): number {
+export function paletteForKey(palettes: [string, string, string][], key: Key, current: number, previous = -1): number {
   const target = keyHue(key)
   let best = -1, bestScore = Infinity
   palettes.forEach((p, i) => {
-    if (i === current) return
+    if (i === current || i === previous) return
     const h = paletteHue(p)
     if (h < 0) return
     let d = Math.abs(h - target); if (d > 180) d = 360 - d
@@ -1209,8 +1210,11 @@ export class AutoVJ {
   // back in after just one switch, while the doc comment on pick() promised
   // "not a family shown in the last three switches" like the effect rule does
   private recentFamilies: Family[] = []
+  // switches per effect since the genre started: pick() draws from the least shown
+  private shown = new Map<EffectId, number>()
   private switchesOnPalette = 0
   private palette = 0
+  private prevPalette = -1
   private key: Key | null = null
 
   // the user's own scenes (P4), by genre; `onlyMine` makes them the whole
@@ -1234,15 +1238,13 @@ export class AutoVJ {
   public onDriveChange: ((drive: Drive) => void) | null = null
 
   setEnabled(enabled: boolean) {
+    if (enabled === this.enabled) return   // on twice (OSC, the phone): the phrase goes on
     this.enabled = enabled
     if (!enabled) return
-    // the phase is tracked while off too: in a break a full reset() needed 7 s
-    // to find the break again, and a drop inside them went by without its cut
-    if (this.phase === 'break' || this.phase === 'build') {
-      this.resetScheduling()
-      this.armed = true   // the break's scene on the next downbeat, not a whole phrase later
-      this.armedAt = this.lastFrameAt
-    } else this.reset()
+    // the phase and its loudness mean are tracked while off too: wiping them
+    // lost the peak a key held for half a second had interrupted, and in a
+    // break the drop that came before it was found again
+    this.resetScheduling()
     this.drive()
   }
   isEnabled(): boolean { return this.enabled }
@@ -1278,7 +1280,7 @@ export class AutoVJ {
   setGenre(genre: Genre) {
     this.genre = genre
     // scheduling/palette only — see resetScheduling(). Switching genre mid-set
-    // used to call the full reset() below: phase snapped to 'groove' and
+    // used to wipe the detector too: phase snapped to 'groove' and
     // every kick/envelope timer was wiped, even if the track was mid-peak at
     // that exact moment, so the detector had to re-acquire from scratch right
     // when continuity mattered most. The music's state didn't change just
@@ -1303,33 +1305,19 @@ export class AutoVJ {
     try { fn() } catch (e) { console.error('[AutoVJ] callback', e) }
   }
 
-  /** recency memory + palette: the part of reset() that is genuinely genre-specific */
+  /** recency memory + palette: what belongs to the genre; the phase belongs to the music */
   private resetScheduling() {
     this.beatsSinceSwitch = 0
-    this.armed = false
+    // the break's scene on the next downbeat, not a whole phrase later; in a
+    // peak the picture put back on release keeps its half phrase
+    this.armed = this.phase === 'break' || this.phase === 'build'
+    this.armedAt = this.lastFrameAt
     this.recent = []
     this.recentFamilies = []
+    this.shown.clear()
     this.switchesOnPalette = 0
+    this.prevPalette = -1
     this.palette = Math.floor(Math.random() * GENRE_CONFIGS[this.genre].palettes.length)
-  }
-
-  private reset() {
-    this.phase = 'groove'
-    this.breakLoud = 0
-    this.resetScheduling()
-    this.bassSmooth = -1
-    this.swingRing = []
-    this.swing = 0
-    this.bassRing = []
-    this.kickLowSince = -1
-    this.kickBackSince = -1
-    this.loud = 0
-    this.loudMean = -1
-    this.loudHighSince = -1
-    this.peakHoldUntil = 0
-    this.elapsed = 0
-    this.lastBeatAt = 0
-    this.lastFrameAt = 0
   }
 
   /**
@@ -1399,6 +1387,9 @@ export class AutoVJ {
     } else {
       this.kickBackSince = -1
     }
+    // the break's own level follows the room slowly: fixed at the entry (silence,
+    // before the set) any music without a kick read as a build for the whole night
+    if (this.phase === 'break' || this.phase === 'build') this.breakLoud += (this.loud - this.breakLoud) * k(30000)
     // the build: still no kick, but the room is getting louder than the break was
     if (this.phase === 'break' && t - this.breakSince > 4000 && this.loud - this.breakLoud > PHASE.buildAbove) {
       this.setPhase('build')
@@ -1476,11 +1467,13 @@ export class AutoVJ {
     this.beatsSinceSwitch = 0
     this.armed = false   // this switch is the one that was waiting for a downbeat
     this.recent = [scene.effect, ...this.recent].slice(0, 3)
+    this.shown.set(scene.effect, (this.shown.get(scene.effect) ?? 0) + 1)
     this.recentFamilies = [FAMILY[scene.effect], ...this.recentFamilies].slice(0, 3)
     this.safe(() => this.onSceneChange?.(scene, cut, phase))
     this.safe(() => this.onPostChange?.(scene.posts, scene.amounts))
     // the palette block counts groove and peak scenes; a break keeps its colour
-    if (phase !== 'break' && phase !== 'build') {
+    // for two minutes: longer is a set with no kick (Ambient), not a breakdown
+    if ((phase !== 'break' && phase !== 'build') || this.lastFrameAt - this.breakSince > 120000) {
       this.switchesOnPalette += 1
       if (this.switchesOnPalette >= PALETTE_EVERY) this.nextPalette(config)
     }
@@ -1493,9 +1486,10 @@ export class AutoVJ {
     this.switchesOnPalette = 0
     if (config.palettes.length < 2) return
     const byKey = this.key && this.key.confidence >= KEY_CONFIDENCE
-      ? paletteForKey(config.palettes, this.key, this.palette) : -1
+      ? paletteForKey(config.palettes, this.key, this.palette, this.prevPalette) : -1
     const next = byKey >= 0 ? byKey
       : (this.palette + 1 + Math.floor(Math.random() * (config.palettes.length - 1))) % config.palettes.length
+    this.prevPalette = this.palette
     this.palette = next
     this.safe(() => this.onPaletteChange?.(config.palettes[next]))
   }
@@ -1504,7 +1498,8 @@ export class AutoVJ {
    * A scene for the phase that is not one of the last three effects and not
    * one of the last three families. If the phase has none left under those
    * rules the rules relax one at a time; if the phase has no scenes at all,
-   * the neighbouring phase stands in.
+   * the neighbouring phase stands in. Among what is left, one of the least
+   * shown: drawn flat, an effect alone in its family came back every four.
    */
   private pick(config: GenreConfig, phase: Phase): Scene | null {
     const mine = this.userScenes[this.genre] ?? []
@@ -1533,6 +1528,9 @@ export class AutoVJ {
       : pool.filter(notRecent).length ? pool.filter(notRecent)
       : pool.filter(sc => sc.effect !== this.recent[0]).length ? pool.filter(sc => sc.effect !== this.recent[0])
       : pool
-    return candidates[Math.floor(Math.random() * candidates.length)]
+    const times = (sc: Scene) => this.shown.get(sc.effect) ?? 0
+    const least = Math.min(...candidates.map(times))
+    const fresh = candidates.filter(sc => times(sc) === least)
+    return fresh[Math.floor(Math.random() * fresh.length)]
   }
 }

@@ -81,9 +81,20 @@ await check('palette: al massimo 256 colori, un solo colore resta uno', () => {
 })
 
 await check('tempi: fps, ritardo, battute', () => {
-  assert.deepEqual(gifTiming(5, 15), { frames: 75, delayCs: 7 })
+  assert.equal(gifTiming(5, 15).frames, 75)
   assert.equal(barsSeconds(2, 120), 4)
   assert.equal(barsSeconds(1, 128), 1.875)
+})
+
+await check('tempi: la GIF dura quanto la cattura, non il 5% in più', async () => {
+  const px = { data: new Uint8ClampedArray(4).fill(255) }
+  for (const s of [3, 5, 8, barsSeconds(2, 142), barsSeconds(2, 174), barsSeconds(1, 70)]) {
+    const { frames, delayCs } = gifTiming(s, 15)
+    const g = await encodeGif(Array(frames).fill(px), { width: 1, height: 1, delayCs })
+    const delays = decompressFrames(parseGIF(g.buffer), false).map(f => f.delay / 10)
+    assert.equal(delays.reduce((a, b) => a + b), Math.round(s * 100), `${s.toFixed(3)} s`)
+    assert.ok(delays.every(d => d === 6 || d === 7), `ritardi ${[...new Set(delays)]}`)
+  }
 })
 
 const dec = await build({ entryPoints: [join(REPO, 'src/engine/GifDecoder.ts')], bundle: true, format: 'esm', write: false, platform: 'node' })
@@ -96,6 +107,20 @@ await check('una GIF troncata prima del primo frame e\' un errore, non un overla
   const empty = Uint8Array.from([...Buffer.from('GIF89a'), 10, 0, 10, 0, 0, 0, 0, 0x3b])
   assert.throws(() => gifFramesToDecode(parseGIF(empty.buffer)), /GIF senza frame leggibili/)
   await assert.rejects(new GifDecoder().decode('data:image/gif;base64,' + Buffer.from(empty).toString('base64')), /GIF senza frame leggibili/)
+})
+
+await check('ritardo di 1 cs: 100 ms come nei browser, da 2 cs in su resta quello dichiarato', async () => {
+  const ctx = { putImageData() {}, drawImage() {}, clearRect() {}, getImageData: () => ({}) }
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
+  globalThis.ImageData = class {}
+  for (const [cs, ms] of [[1, 100], [2, 20], [7, 70]]) {
+    const d = new GifDecoder()
+    // the encoder writes 2 cs at least: the delay is patched in the graphic control extension
+    const g = Buffer.from(await encodeGif([mk(0), mk(1)], { width: W, height: H, delayCs: 200 }))
+    for (let i = 0; (i = g.indexOf('21f904', i, 'hex')) >= 0; i += 8) g.writeUInt16LE(cs, i + 4)
+    await d.decode('data:image/gif;base64,' + g.toString('base64'))
+    assert.deepEqual(d.frames.map(f => f.delay), [ms, ms], cs + ' cs')
+  }
 })
 
 // The decoder yields, so messages reach the output window in the middle of a
@@ -117,10 +142,11 @@ globalThis.FakeEngine = class {
   addOverlay(_n, _d, id) { return slow(id) }
   addVideoOverlay(_n, _s, id) { return slow(id) }
   addTextOverlay(_t, _s, id) { return put(id) }
+  getOverlays() { return list }
   updateOverlay(id, u) { const o = list.find(x => x.id === id); if (o) Object.assign(o, u) }
   removeOverlay(id) { const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1) }
 }
-globalThis.window = { api: Object.fromEntries(['EngineState', 'AudioData', 'OverlayAdd', 'OverlayRemove', 'OverlayUpdate', 'OutputSlice', 'OutputResolution'].map(k => ['on' + k, cb => { on[k] = cb }])) }
+globalThis.window = { addEventListener() {}, api: Object.fromEntries(['EngineState', 'AudioData', 'OverlayAdd', 'OverlayRemove', 'OverlayUpdate', 'OutputSlice', 'OutputResolution'].map(k => ['on' + k, cb => { on[k] = cb }])) }
 globalThis.document = { getElementById: () => null }
 const realInterval = globalThis.setInterval
 globalThis.setInterval = () => 0
@@ -171,4 +197,13 @@ await check('uscita: tolta o sostituita durante la decodifica, un file rotto, un
   assert.equal(ids(), 'c,d,e')
   add('cam', 'webcam'); add('f', 'text'); await settle()
   assert.equal(ids(), 'c,d,e,f', 'la webcam che si apre piano non ferma le altre')
+})
+
+await check('uscita: un video lento resta sotto il logo e il testo aggiunti dopo', async () => {
+  list.length = 0
+  add('clip', 'video'); add('logo'); add('scritta', 'text'); await settle()
+  land.logo(); await settle()
+  assert.equal(ids(), 'logo,scritta')
+  land.clip(); await settle()
+  assert.equal(ids(), 'clip,logo,scritta')
 })

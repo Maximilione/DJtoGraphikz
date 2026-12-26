@@ -52,12 +52,14 @@ const PROBES_PER_MIN = 6
 export type BpmMode = 'auto' | 'manual' | 'tap' | 'midi' | 'prodjlink'
 
 /** Intervals behind the library's top tempo below which it is a fresh guess, not a reading. */
-const LIBRARY_MIN_COUNT = 8
+export const LIBRARY_MIN_COUNT = 8
 
 /** Spectrum average (0..1, after the input gain) under which there is no music */
 export const NOISE_GATE = 0.015
 /** RMS of the input before the gain under which it is hiss whatever the gain: -64 dBFS */
 export const GATE_FLOOR_RMS = 6.3e-4
+/** RMS of the input before the gain over which it is music whatever the spectrum average says: -34 dBFS */
+export const GATE_LOUD_RMS = 0.02
 
 /**
  * Noise gate, one frame. Open when the spectrum the analysis works on has
@@ -67,12 +69,16 @@ export const GATE_FLOOR_RMS = 6.3e-4
  * the gain. (The floor used to be taken off the spectrum average in dB: bins
  * under the analyser's -90 dB floor read 0 and cannot be shifted back, so any
  * gain above 1 on a quiet input kept the gate shut and the app deaf.)
- * Hysteresis on both: a level on the threshold switched the picture on and off
+ * A loud input is music even when only a handful of bins carry it: the average is
+ * over the whole spectrum, and a low-pass at 150 Hz or a sub on its own in a
+ * breakdown read as silence.
+ * Hysteresis on all: a level on the threshold switched the picture on and off
  * frame by frame.
  */
 export function gateStep(open: boolean, rawEnergy: number, rmsPostGain: number, inputGain: number): boolean {
   const k = open ? 0.7 : 1
-  return rawEnergy >= NOISE_GATE * k && rmsPostGain >= GATE_FLOOR_RMS * k * inputGain
+  return (rawEnergy >= NOISE_GATE * k || rmsPostGain > GATE_LOUD_RMS * k * inputGain)
+    && rmsPostGain >= GATE_FLOOR_RMS * k * inputGain
 }
 
 export class AudioAnalyzer {
@@ -89,6 +95,9 @@ export class AudioAnalyzer {
   private mediaUrl = ''
   private fileName = ''
   private gainNode: GainNode | null = null
+  /** At 88.2 kHz and over a 2048-point bin spans several semitones: the key gets a longer FFT of its own */
+  private keyAnalyser: AnalyserNode | null = null
+  private keyData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private stream: MediaStream | null = null
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
   private waveData: Uint8Array<ArrayBuffer> = new Uint8Array(0)
@@ -455,10 +464,21 @@ export class AudioAnalyzer {
     return true
   }
 
+  /** The input that was playing when the operator chose another source: a choice that fails goes back to it. */
+  private lastGood: { id?: string; wanted: { deviceId: string; label: string } | null } | null = null
+  /** Kept as it is while another choice is still opening: nothing plays then, and the card before both is still the way back. */
+  private noteGood() {
+    if (this.running && this.sourceKind === 'device') this.lastGood = { id: this.lastDeviceId, wanted: this.wanted }
+    return this.lastGood
+  }
+  private async switchBack(prev: NonNullable<AudioAnalyzer['lastGood']>): Promise<void> {
+    console.warn('[AudioAnalyzer] switch failed — back on the previous input')
+    this.wanted = prev.wanted
+    await this.begin(prev.id).catch(e2 => { if (!this.giveUp(e2)) this.scheduleRestart('switch back failed') })
+  }
+
   async start(deviceId?: string): Promise<void> {
-    // what is playing now: a switch that fails goes back to it
-    const prev = this.running && this.sourceKind === 'device' && this.lastDeviceId !== deviceId
-      ? { id: this.lastDeviceId, wanted: this.wanted } : null
+    const prev = this.noteGood()
     // From outside (panel, restore, onboarding) this is a choice: nothing lost is wanted back
     this.wanted = null
     try {
@@ -467,18 +487,31 @@ export class AudioAnalyzer {
       // The operator picked an input that will not open. The error still goes up
       // (the panel shows it), but the one that was working is not left torn down:
       // a wrong click in the menu used to cost the audio until the next Start.
-      if (prev) {
-        console.warn('[AudioAnalyzer] switch failed — back on the previous input')
-        this.wanted = prev.wanted
-        await this.begin(prev.id).catch(e2 => { if (!this.giveUp(e2)) this.scheduleRestart('switch back failed') })
-      }
+      if (prev && prev.id !== deviceId) await this.switchBack(prev)
+      throw err
+    }
+  }
+
+  /**
+   * start() for last session's input at launch: nobody is there to pick another one, so a card
+   * that is busy or not plugged in yet is handled like one that drops during the night.
+   * `label`: its saved name, to know it again if it is plugged in later under a new id.
+   */
+  async restore(deviceId: string, label = ''): Promise<void> {
+    if (label) this.opened = { deviceId, label }
+    if (this.running) return this.start(deviceId)   // a venue profile: start() knows the way back
+    this.wanted = null
+    try {
+      await this.begin(deviceId)
+    } catch (err) {
+      if (!this.giveUp(err)) this.scheduleRestart('restore failed')
       throw err
     }
   }
 
   /** start() for the automatic paths (recovery, devicechange): keeps what was lost. */
   private async begin(deviceId?: string, auto = true): Promise<void> {
-    this.stop()
+    this.halt()
     const gen = this.gen
     this.devChangeMissed = false
     this.userStopped = false
@@ -501,6 +534,7 @@ export class AudioAnalyzer {
     }
     // Superseded while the last await was in flight: the stream we opened is ours to drop.
     if (gen !== this.gen) { opened.forEach(o => o.getTracks().forEach(t => t.stop())); return }
+    this.lastGood = null
     // On a fallback: the lost input may be listed and just not opening yet — no devicechange will say when it does
     if (this.wanted) this.probeLater(restartPlan(0).delayMs)
     if (this.devChangeMissed) { this.devChangeMissed = false; void this.onDeviceChange() }
@@ -639,7 +673,8 @@ export class AudioAnalyzer {
    * with a transport you can rewind.
    */
   async startFile(file: File): Promise<void> {
-    this.stop()
+    const prev = this.noteGood()
+    this.halt()
     const gen = this.gen
     this.userStopped = false
     this.fatal = ''
@@ -683,24 +718,33 @@ export class AudioAnalyzer {
       }
       console.log('[AudioAnalyzer] file:', file.name, `${el.duration.toFixed(1)}s`,
         'sample rate:', this.context.sampleRate)
+      this.lastGood = null
     } catch (err) {
       // Superseded (Stop, or a second file chosen while this one loaded): the
       // graph belongs to whoever superseded us, and the user gets no false error.
       // Current: a file that will not play must not leave half a graph behind.
       if (gen !== this.gen) return
       this.teardown()
+      // A photo dropped on the panel by mistake must not cost the live input
+      if (prev) await this.switchBack(prev)
       throw err
     }
   }
 
   /** The analyser settings, which are the same whatever feeds them. */
   private makeAnalyser(): void {
-    this.analyser = this.context!.createAnalyser()
-    this.analyser.fftSize = 2048
-    // Lower smoothing = better transient detection
-    this.analyser.smoothingTimeConstant = 0.4
-    this.analyser.minDecibels = -90
-    this.analyser.maxDecibels = -10
+    const make = (fftSize: number) => {
+      const an = this.context!.createAnalyser()
+      an.fftSize = fftSize
+      // Lower smoothing = better transient detection
+      an.smoothingTimeConstant = 0.4
+      an.minDecibels = -90
+      an.maxDecibels = -10
+      return an
+    }
+    this.analyser = make(2048)
+    const octaves = Math.ceil(Math.log2(this.context!.sampleRate / 50000))
+    this.keyAnalyser = octaves > 0 ? make(2048 * 2 ** octaves) : null
   }
 
   /**
@@ -719,6 +763,10 @@ export class AudioAnalyzer {
     this.gainNode.gain.value = this.inputGain
     this.source!.connect(this.gainNode)
     this.gainNode.connect(this.analyser!)
+    if (this.keyAnalyser) {
+      this.gainNode.connect(this.keyAnalyser)
+      this.keyData = new Uint8Array(this.keyAnalyser.frequencyBinCount)
+    }
 
     this.freqData = new Uint8Array(this.analyser!.frequencyBinCount)
     this.waveData = new Uint8Array(this.analyser!.fftSize)
@@ -805,6 +853,12 @@ export class AudioAnalyzer {
   }
 
   stop(): void {
+    this.lastGood = null
+    this.halt()
+  }
+
+  /** stop() for whoever is about to open something else */
+  private halt(): void {
     this.gen++
     this.userStopped = true
     clearTimeout(this.restartTimer)
@@ -850,6 +904,7 @@ export class AudioAnalyzer {
     }
     this.context = null
     this.analyser = null
+    this.keyAnalyser = null
     this.source = null
     this.gainNode = null
     this.stream = null
@@ -885,8 +940,8 @@ export class AudioAnalyzer {
     const el = this.mediaEl
     if (!el || !Number.isFinite(seconds)) return
     el.currentTime = Math.max(0, Math.min(el.duration || 0, seconds))
-    this.tracker.reset()
     this.resetBpm()
+    this.tracker.reset()   // what was playing here is not what plays there: not even the tempo is kept
   }
 
   // ---- Public configuration ----
@@ -922,6 +977,12 @@ export class AudioAnalyzer {
 
   getBpmMode(): BpmMode { return this.bpmMode }
 
+  /** Does the tempo come from the music or the cable, and not from the operator (manual, tap, or a clock mode with no clock yet)? */
+  tempoIsMeasured(): boolean {
+    if (this.bpmMode === 'auto') return true
+    return (this.externalClock()?.read(performance.now()).bpm ?? 0) > 0
+  }
+
   // Numbers from OSC, the phone and MIDI are not trusted: a NaN here would sit
   // in data.bpm and poison the PLL phase until the next reset.
   setManualBpm(bpm: number) {
@@ -931,11 +992,27 @@ export class AudioAnalyzer {
 
   getManualBpm(): number { return this.manualBpm }
 
-  tap(): number {
-    const now = performance.now()
+  /**
+   * Half or double the tempo in use, as the operator's from here on. Out of range
+   * nothing changes (false): cut to 60, half of 110 has nothing to do with the music.
+   */
+  scaleBpm(factor: number): boolean {
+    const bpm = this.getEffectiveBpm() * factor
+    // rounded: a detected 119.8 is a 120, and its half is the 60 the range starts from
+    if (!(Math.round(bpm) >= 60 && Math.round(bpm) <= 300)) return false
+    this.setBpmMode('manual')
+    this.setManualBpm(bpm)
+    return true
+  }
+
+  /** `now`: when it was hit, on the clock of whoever taps (a phone sends its own) */
+  tap(now = performance.now()): number {
+    const last = this.tapTimes[this.tapTimes.length - 1]
     // Over a second between hits is under 60 BPM, which is refused below: a pause,
     // so a new count. Averaged in, it left the tempo way off (108 on a 150).
-    if (now - this.tapTimes[this.tapTimes.length - 1] > 1100) this.tapTimes = []
+    // Backwards by as much is another clock: a new count too.
+    if (Math.abs(now - last) > 1100) this.tapTimes = []
+    else if (now <= last) return 0   // overtaken on the wifi by the hit after it
     this.tapTimes.push(now)
     while (this.tapTimes.length > 1 && now - this.tapTimes[0] > 4000) {
       this.tapTimes.shift()
@@ -950,11 +1027,27 @@ export class AudioAnalyzer {
       const avg = intervals.reduce((a, b) => a + b, 0) / intervals.length
       const bpm = 60000 / avg
       if (bpm >= 60 && bpm <= 300) {
-        this.manualBpm = Math.round(bpm)
-        return this.manualBpm
+        this.manualBpm = bpm   // decimals kept: see getEffectiveBpm
+        this.snapToTap()
+        return Math.round(bpm)
       }
     }
     return 0
+  }
+
+  /**
+   * With no signal to lock onto, the hits are all there is to say where the beat
+   * falls: the grid goes to the nearest one. A grid just short of the beat stops a
+   * hair before it, so the next frame crosses it and the beat still fires.
+   */
+  private snapToTap(): void {
+    if (this.analyser && this.running) {
+      if (!this.gateOpen) this.tracker.snapToBeat()
+      return
+    }
+    const d = this.data, pos = d.barPhase * 4, k = Math.floor(pos)
+    d.barPhase = (pos - k >= 0.5 ? k + 1 - 1e-6 : k) / 4
+    d.beatPhase = (d.barPhase * 4) % 1
   }
 
   setSensitivity(value: number) {
@@ -986,7 +1079,13 @@ export class AudioAnalyzer {
   getBpmConfidence(): number { return this.libraryConfidence }
   isStable(): boolean { return this.libraryStable }
 
+  /**
+   * Start the estimate over (the panel's "Rileva di nuovo"). The number on show and the
+   * grid are the tracker's: it forgets its window too, and goes on with the last
+   * tempo until the new one is sure instead of falling on the manual one.
+   */
   resetBpm(): void {
+    this.tracker.reset(this.tracker.externalIsGuess ? this.tracker.bpm() : 0)
     this.libraryBpm = 0
     this.libraryConfidence = 0
     this.libraryStable = false
@@ -1064,9 +1163,11 @@ export class AudioAnalyzer {
 
     // Noise gate — below this the signal is room noise, not music (see gateStep).
     this.analyser.getFloatTimeDomainData(this.gateBuf)
-    let sq = 0
-    for (let i = 0; i < this.gateBuf.length; i++) sq += this.gateBuf[i] * this.gateBuf[i]
-    this.gateOpen = gateStep(this.gateOpen, rawEnergy, Math.sqrt(sq / this.gateBuf.length), this.inputGain)
+    // Without the mean: a cheap card's DC offset is not sound, and it held the gate open on silence.
+    const gateN = this.gateBuf.length
+    let sq = 0, dc = 0
+    for (let i = 0; i < gateN; i++) { const v = this.gateBuf[i]; sq += v * v; dc += v }
+    this.gateOpen = gateStep(this.gateOpen, rawEnergy, Math.sqrt(Math.max(0, sq / gateN - (dc / gateN) ** 2)), this.inputGain)
     const gated = this.gateOpen ? 1 : 0
 
     this.data.bassRaw = gated * this.data.bass
@@ -1105,7 +1206,8 @@ export class AudioAnalyzer {
 
     // Per-band hit pulses: adaptive threshold per band, decaying envelope
     const bandFluxN = this.bandFluxN
-    bandFluxN[0] = bandFlux[0] / binCount; bandFluxN[1] = bandFlux[1] / binCount; bandFluxN[2] = bandFlux[2] / binCount
+    // the bass by the width of a bin too: at 96 kHz half as many bins sit under 250 Hz
+    bandFluxN[0] = bandFlux[0] / binCount * binHz / 23.4375; bandFluxN[1] = bandFlux[1] / binCount; bandFluxN[2] = bandFlux[2] / binCount
     const hits = this.bandHits.update(bandFluxN, gated, dtF)
     this.data.bassHit = hits[0]
     this.data.midHit = hits[1]
@@ -1118,7 +1220,10 @@ export class AudioAnalyzer {
     // key: chroma every frame, the 24-way correlation twice a second
     if (gated) {
       const dtKey = this.lastKeyAt ? Math.min(100, now - this.lastKeyAt) : 16
-      this.keyDetector.update(this.freqData, binHz, dtKey)
+      if (this.keyAnalyser) {
+        this.keyAnalyser.getByteFrequencyData(this.keyData)
+        this.keyDetector.update(this.keyData, (sr / 2) / this.keyData.length, dtKey)
+      } else this.keyDetector.update(this.freqData, binHz, dtKey)
       if (++this.keyFrames >= 30) { this.keyFrames = 0; this.data.key = this.keyDetector.estimate() }
     }
     this.lastKeyAt = now

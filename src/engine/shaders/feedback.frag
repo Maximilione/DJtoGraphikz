@@ -10,6 +10,7 @@ uniform float uWet;
 uniform float uBass;
 uniform float uBeat;
 uniform float uTime;
+uniform float uStep;   // 60 Hz frames in this one: 2 on a 24/30 Hz display
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -27,10 +28,10 @@ void main() {
 
   // Per-frame transform of the history, all scaled by amount.
   // The beat kicks the zoom, the bass speeds up the spin.
-  float zoom  = 1.0 + mix(0.003, 0.02, a) * (1.0 + uBass * 0.5) + uBeat * 0.01 * a;
-  float rot   = mix(0.002, 0.0052, a) * (1.0 + uBass * 1.5);   // 0.11°..0.3° per frame
-  vec2  drift = vec2(cos(uTime * 0.31), sin(uTime * 0.23)) * 0.003 * a;
-  float decay = mix(0.80, 0.97, a);
+  float zoom  = 1.0 + (mix(0.003, 0.02, a) * (1.0 + uBass * 0.5) + uBeat * 0.01 * a) * uStep;
+  float rot   = mix(0.002, 0.0052, a) * (1.0 + uBass * 1.5) * uStep;   // 0.11°..0.3° per frame
+  vec2  drift = vec2(cos(uTime * 0.31), sin(uTime * 0.23)) * 0.003 * a * uStep;
+  float decay = pow(mix(0.80, 0.97, a), uStep);
 
   vec2 uv = vUv - 0.5;
   float c = cos(rot), s = sin(rot);
@@ -43,7 +44,7 @@ void main() {
     noise(uv * 4.0 + vec2(t, 0.0)) - 0.5,
     noise(uv * 4.0 + vec2(0.0, t) + 13.7) - 0.5
   );
-  uv += flow * (0.6 + 0.6 * a) * (1.0 + uBass * 2.0) * 0.05;
+  uv += flow * (0.6 + 0.6 * a) * (1.0 + uBass * 2.0) * 0.05 * uStep;
 
   vec4 prev = texture2D(tPrevFrame, uv);
 
@@ -51,6 +52,6 @@ void main() {
   // the first quarter of the fader so the intensity macro can take it to zero.
   // 8-bit target: prev*decay rounds back to itself below ~16/255, so trails never
   // reached black. The small subtractive floor lets the residue clear.
-  vec4 hist = max(prev * decay - 1.5 / 255.0, 0.0);
-  gl_FragColor = mix(current, max(current, hist), smoothstep(0.0, 0.25, a));
+  vec4 hist = max(prev * decay - uStep * 1.5 / 255.0, 0.0);
+  gl_FragColor = mix(current, max(current, hist), pow(smoothstep(0.0, 0.25, a), uStep));
 }

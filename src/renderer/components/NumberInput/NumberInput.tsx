@@ -9,6 +9,8 @@ interface NumberInputProps {
   suffix?: string
   /** spoken name: role=spinbutton needs one (SliderRow passes its label) */
   label?: string
+  /** What the value belongs to: a text typed for one is not committed to another that took its place meanwhile */
+  owner?: string
 }
 
 /**
@@ -19,7 +21,7 @@ interface NumberInputProps {
  * - Displays formatted value normally
  */
 export function NumberInput({
-  value, min, max, step, onChange, suffix = '', label,
+  value, min, max, step, onChange, suffix = '', label, owner,
 }: NumberInputProps) {
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState('')
@@ -30,30 +32,37 @@ export function NumberInput({
   const cancelled = useRef(false)
   // the text the field opened with: `value` may move while the user types
   const openedWith = useRef('')
+  const openedFor = useRef(owner)
+  // opened with Enter: closing gives the focus back to the control. After a
+  // double-click it must not, or B, F and P would stay deaf (hotkeys.ts)
+  const byKeyboard = useRef(false)
 
   const clamp = useCallback((v: number) => {
     return Math.min(max, Math.max(min, Math.round(v / step) * step))
   }, [min, max, step])
 
-  // Start editing on double-click
-  const startEdit = useCallback(() => {
+  // Start editing on double-click, or on Enter
+  const startEdit = useCallback((keyboard: boolean) => {
     cancelled.current = false
+    byKeyboard.current = keyboard
+    openedFor.current = owner
     openedWith.current = formatValue(value, step)
     setEditText(openedWith.current)
     setEditing(true)
-  }, [value, step])
+  }, [value, step, owner])
 
   // Commit edit
   const commitEdit = useCallback(() => {
     if (cancelled.current) return
-    const parsed = parseFloat(editText)
+    // the Italian keypad writes the decimal as a comma: '0,8' was read as 0
+    const parsed = parseFloat(editText.replace(',', '.'))
     // Not on the step grid of the arrows: with 0..3 in steps of 0.03, a typed 1
     // reached the engine as 0.99. Left as it opened, it changes nothing.
-    if (!isNaN(parsed) && editText !== openedWith.current) {
+    if (!isNaN(parsed) && editText !== openedWith.current && owner === openedFor.current) {
       onChange(Math.min(max, Math.max(min, step >= 1 ? Math.round(parsed) : parsed)))
     }
     setEditing(false)
-  }, [editText, onChange, min, max, step])
+  }, [editText, onChange, min, max, step, owner])
 
   // Focus input when editing starts
   useEffect(() => {
@@ -66,13 +75,17 @@ export function NumberInput({
   // Arrow key nudge
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (editing) {
-      if (e.key === 'Enter') { commitEdit(); e.preventDefault() }
-      if (e.key === 'Escape') { cancelled.current = true; setEditing(false); e.preventDefault() }
+      if (e.key !== 'Enter' && e.key !== 'Escape') return
+      e.preventDefault()
+      if (e.key === 'Enter') commitEdit()
+      else setEditing(false)
+      cancelled.current = true   // nothing left for the blur that follows to commit
+      if (byKeyboard.current) containerRef.current?.focus()
       return
     }
 
     // Enter is the keyboard twin of the double-click: same action, other device
-    if (e.key === 'Enter') { e.preventDefault(); startEdit(); return }
+    if (e.key === 'Enter') { e.preventDefault(); startEdit(true); return }
 
     const mult = e.shiftKey ? 10 : 1
     if (e.key === 'ArrowUp') {
@@ -97,7 +110,10 @@ export function NumberInput({
       if (document.activeElement !== el) return
       e.preventDefault()
       const { value, step, onChange, clamp } = latest.current
-      const delta = e.deltaY < 0 ? step : -step
+      // macOS turns Shift+wheel into a horizontal scroll: deltaY is 0 there
+      const d = e.deltaY || (e.shiftKey ? e.deltaX : 0)
+      if (!d) return
+      const delta = d < 0 ? step : -step
       const mult = e.shiftKey ? 10 : 1
       onChange(clamp(value + delta * mult))
     }
@@ -133,7 +149,7 @@ export function NumberInput({
       ) : (
         <span
           className="num-value"
-          onDoubleClick={startEdit}
+          onDoubleClick={() => startEdit(false)}
           title="Invio o doppio-click per scrivere · frecce o rotella per regolare"
         >
           {formatValue(value, step)}{suffix}

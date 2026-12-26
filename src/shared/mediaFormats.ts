@@ -19,11 +19,11 @@ export const MODEL_EXT = ['glb', 'gltf', 'obj', 'stl', 'ply', 'fbx']
 export const SEQ_NATIVE = ['png', 'jpg', 'jpeg', 'webp', 'avif']
 /**
  * Not decodable by Chromium. On macOS they are converted to PNG with `sips`
- * (EXR/DPX are 16/32-bit: sips tone-maps them to 8-bit, the HDR range is lost);
+ * (EXR is 16/32-bit float: the HDR range is lost). DPX is not here: sips cannot read it;
  * elsewhere the folder is rejected with a message. Convert upstream (ffmpeg,
  * oiiotool) if you need them on Windows/Linux.
  */
-export const SEQ_CONVERT = ['exr', 'dpx', 'tif', 'tiff']
+export const SEQ_CONVERT = ['exr', 'tif', 'tiff']
 
 const alt = (l: string[]) => new RegExp(`\\.(${l.join('|')})$`, 'i')
 export const IMAGE_RE = alt(IMAGE_NATIVE)

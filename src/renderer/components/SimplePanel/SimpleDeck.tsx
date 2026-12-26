@@ -78,7 +78,7 @@ export function SimpleDeck({ engine, vjEnabled, onVJToggle, tab, onTab }: Simple
     <>
       <div className="tab-bar simple-tabs">
         {tabs.map(([id, label, hint]) => (
-          <button key={id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => onTab(id)} title={hint}>
+          <button key={id} aria-pressed={tab === id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => onTab(id)} title={hint}>
             {label}
           </button>
         ))}

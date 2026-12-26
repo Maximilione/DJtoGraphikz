@@ -24,8 +24,8 @@ const load = async file => {
   })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
-const { stepRateClock, clockUniform, EFFECT_PARAMS, COMMON_PARAMS } = await load('EffectParams.ts')
-const { stepBeatClock } = await load('beatClock.ts')
+const { stepRateClock, clockUniform, EFFECT_PARAMS, COMMON_PARAMS, NO_SPEED } = await load('EffectParams.ts')
+const { stepBeatClock, steerClock } = await load('beatClock.ts')
 const { BeatTracker } = await load('audio/BeatTracker.ts')
 
 let checks = 0
@@ -87,6 +87,14 @@ const SHADERS = join(REPO, 'src/engine/shaders')
 const sources = id => readdirSync(SHADERS).filter(f => f.startsWith(id + '.')).map(f => readFileSync(join(SHADERS, f), 'utf8')).join('\n')
 const effects = Object.entries(EFFECT_PARAMS).filter(([id]) => existsSync(join(SHADERS, id + '.frag')))
 
+check('Velocita` manca solo dove non muoverebbe niente', () => {
+  const inert = effects.filter(([id, defs]) => {
+    const code = sources(id).replace(/\/\*[^]*?\*\//g, '').replace(/\/\/.*/g, '').replace(/uniform\s+(?:highp\s+)?float\s+uTime\s*;/g, '')
+    return !/\buTime\b/.test(code) && !defs.some(d => d.clock === 'time')
+  }).map(([id]) => id)
+  assert.deepEqual([...NO_SPEED].sort(), inert.sort())
+})
+
 check('dichiarazioni e shader coincidono', () => {
   assert.ok(!COMMON_PARAMS.some(d => d.clock), 'i parametri comuni non hanno uniform: niente clock')
   for (const [id, defs] of effects) {
@@ -131,6 +139,87 @@ check('nessun clock moltiplicato per un parametro', () => {
     }
   }
   for (const k of Object.keys(PRODUCT_ALLOWED)) assert.ok(seen.has(k), `eccezione '${k}' non piu' usata: toglierla da PRODUCT_ALLOWED`)
+})
+
+// The products above cannot see (a cell size, a phase that wraps, a hash seed):
+// the shader's own scalar expression, run here with chosen uniforms.
+const G = {
+  TAU: 2 * Math.PI, floor: Math.floor, sin: Math.sin, max: Math.max, min: Math.min,
+  mod: (a, b) => a - b * Math.floor(a / b), fract: a => a - Math.floor(a), clamp: (v, a, b) => Math.min(Math.max(v, a), b),
+  smoothstep: (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t) },
+}
+/** The expression captured by `re` in the shader, as a function of its variables */
+const formula = (id, re) => {
+  const m = sources(id).match(re)
+  assert.ok(m, `${id}: formula non trovata, aggiornare il test: ${re}`)
+  return vars => { const e = { ...G, ...vars }; return Function(...Object.keys(e), `return ${m[1]}`)(...Object.values(e)) }
+}
+/** distance between two phases of the same period */
+const gap = (a, b, period) => Math.abs((a - b) / period - Math.round((a - b) / period)) * period
+
+check('dopo ore, muovere la grandezza delle celle non sposta la camera', () => {
+  const t = { uTime: 36000, uBassTime: 14400 }
+  const cases = [
+    ['gyroid', /gPh = ([^;]+);/, { z: 25000 }, 'k', [4.52, 4.6], 2 * Math.PI],
+    ['datacenter', /float z0 = ([^;]+);/, t, 'gPeriod', [2.8, 2.7], 0],
+    ['warehouse', /float z0 = ([^;]+);/, t, 'sp', [2, 2.1], 0],
+    ['raymarch', /vec3 ro = .*\), ([^;]+)\);/, { ...t, t: t.uTime }, 'gRep', [1.1, 1.15], 0],
+  ]
+  for (const [id, re, vars, key, vals, period] of cases) {
+    const f = formula(id, re)
+    // where the camera sits inside its cell (the phase itself when the period is fixed)
+    const [a, b] = vals.map(v => period ? f({ ...vars, [key]: v }) / period : f({ ...vars, [key]: v }) / v)
+    assert.ok(gap(a, b, 1) < 1e-6, `${id}: la fase salta di ${gap(a, b, 1).toFixed(3)} celle`)
+  }
+})
+
+check('lattice: dopo ore la camera resta vicina allo zero e i colori delle celle non saltano al giro', () => {
+  // past 131072 a float32 step (0.0156) swallows the 0.004 taps of the normals: black faces
+  const z = formula('raymarch', /vec3 ro = .*\), ([^;]+)\);/), cell = formula('raymarch', /float cellH = hash\((.+)\);/)
+  const gRep = 4.4, at = n => z({ gRep, t: n * 1.1 / 0.9, uBassTime: 0 })   // after n cells
+  for (const h of [1, 7, 24, 100]) assert.ok(at(h * 3600) < 8192, `ro.z ${at(h * 3600)} a ${h} ore`)
+  // the same wall, three cells ahead, just before and just after every possible wrap
+  for (let n = 1; n <= 2048; n++) {
+    const ids = [-0.01, 0.01].map(e => cell({ gRep, p: { zz: at(n + e) + (3.5 - e) * gRep } }))
+    near(ids[0], ids[1], `la cella cambia colore a ${n} celle`)
+  }
+})
+
+check('fine battuta: nessuna rotazione torna indietro', () => {
+  const at = b => ({ uBeatClock: b, uBarPhase: G.fract(b / 4), t: 0, speed: 0, dir: 1, h: 0, rotspeedClock: 0 })
+  for (const [id, re] of [
+    ['raymarch', /uv \* rot\(([^;]+)\), fov/], ['orbits', /float ang = ([^;]+);/],
+    ['moire', /vec2 c2 = .*rot\(([^;]+)\);/], ['inkflow', /inkscale \* rot\(([^;]+)\);/],
+  ]) {
+    const f = formula(id, re), step = f(at(4.001)) - f(at(3.999))
+    assert.ok(step >= 0 && step < 0.01, `${id}: salto di ${step.toFixed(3)} rad`)
+  }
+})
+
+check('ringworld: l`onda di colore avanza sempre, anche se il clock non e` sul battere', () => {
+  const bar = formula('ringworld', /float bar = ([^;]+);/), sw = formula('ringworld', /float sw = ([^;]+);/)
+  let last = -Infinity
+  for (let b = 100; b < 116; b += 0.01) {
+    const v = { uBeatClock: b, uBarPhase: G.fract((b + 2) / 4), key: 0.5 }, tint = bar(v) - 1 + sw(v)
+    assert.ok(tint >= last - 1e-9, `battito ${b.toFixed(2)}: il colore torna da ${last.toFixed(2)} a ${tint.toFixed(2)}`)
+    last = tint
+  }
+})
+
+check('scintille sugli hat: l`argomento di sin() resta piccolo a ogni durata', () => {
+  // past ~2^22 * TAU the GPU's sin() returns 0 (842b50a)
+  for (const [id, re] of [['strobegrid', /float h2 = hash\(cell \* 1\.7 \+ ([^;]+)\);/], ['ripples', /float gh = hash\(floor\(gw\) \+ ([^;]+)\);/]]) {
+    const f = formula(id, re)
+    for (const uHighTime of [600, 5000, 40000]) assert.ok(f({ uHighTime }) * (127.1 + 311.7) < 1e7, `${id}: argomento ${f({ uHighTime }) * 438.8} a uHighTime ${uHighTime}`)
+  }
+})
+
+check('macromosh e scanlines: stesso disegno a ogni risoluzione', () => {
+  const at = y => ({ uResolution: { y }, uLineBoost: 0.5 })
+  const bs = formula('macromosh', /\n  bs = ([^;]+);/), base = formula('scanlines', /float period = ([^;]+);/), k = formula('scanlines', /period \*= ([^;]+);/)
+  const blocks = y => y / bs({ ...at(y), ps: y / 1080, bs: 20 * 1.1 }), rows = y => y / (base(at(y)) * k(at(y)))
+  for (const y of [2160, 1944, 972]) near(blocks(y), blocks(1080), `file di blocchi a ${y}`)
+  for (const y of [2160, 1944]) near(rows(y), rows(1080), `righe a ${y}`)
 })
 
 // ---- uBeatClock on the kick ----
@@ -187,6 +276,25 @@ check('uBeatClock: fase ferma = solo tempo; battere ruotato = nessuna correzione
     assert.ok(Math.abs(next - c - step) < 1e-6, `il clock insegue il battere: passo ${next - c}`)
     c = next
   }
+})
+
+// control and output windows with their own refresh, a packet every 33 ms, IPC late by 0..8 ms
+check('orologio in uscita: passo regolare con refresh diversi e IPC irregolare', () => {
+  for (const [ctrl, hz] of [[60, 60], [60, 50], [60, 75], [72, 60]]) {
+    let seed = 7, sent = -1, local = 0, last = 0, k = 0, worst = 0
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+    const packets = []
+    for (let f = 0; f < ctrl * 60; f++) { const t = f / ctrl; if (t - sent >= 0.033) { sent = t; packets.push([t + rnd() * 0.008, t]) } }
+    for (let f = 1; f < hz * 59; f++) {
+      const t = f / hz + 0.003, shown = local
+      for (; k < packets.length && packets[k][0] < t; k++) local = steerClock(local, packets[k][1], packets[k][0] - last, 1)
+      local += t - last; last = t
+      if (t > 5) worst = Math.max(worst, Math.abs(local - shown - 1 / hz))
+    }
+    assert.ok(worst < 0.001, `${ctrl} -> ${hz} Hz: passo fuori di ${(worst * 1000).toFixed(1)} ms`)
+    assert.ok(Math.abs(local - last) < 0.02, `${ctrl} -> ${hz} Hz: uscita sfasata di ${local - last} s`)
+  }
+  near(steerClock(3, 100, 0.01, 2), 99.98, 'salto grande: subito sul valore ricevuto')
 })
 
 console.log(`check-rateclock: ${checks} ok`)

@@ -10,6 +10,13 @@ export interface PendingImages { shader: string; paths: Record<string, string> }
 
 type ImageState = Pick<EngineState, 'customShader' | 'customImages' | 'customImageInputs' | 'customImagePaths'>
 
+/** The look the idle on silence faded away from: what is needed to bring it back, and to save it meanwhile */
+export type LookBefore = ImageState & Pick<EngineState, 'activeEffect' | 'customParams'>
+
+export function lookOf({ activeEffect, customShader, customParams, customImageInputs, customImages, customImagePaths }: LookBefore): LookBefore {
+  return { activeEffect, customShader, customParams, customImageInputs, customImages, customImagePaths }
+}
+
 /**
  * The shader pictures as the snapshot keeps them: by path when they are in the
  * library, in base64 only when they are nowhere else, and only for the inputs
@@ -37,6 +44,11 @@ export function missingImages(saved: Partial<ImageState>): PendingImages | null 
   return missing.length ? { shader: saved.customShader, paths: Object.fromEntries(missing) } : null
 }
 
+/** With the Auto VJ on, Intensity and push are its own: the snapshot keeps the user's (`pre`), as switching it off does */
+export function sessionDrive(state: Pick<EngineState, 'camera'>, pre: { intensity: number; push: number } | null): Partial<EngineState> {
+  return pre ? { intensity: pre.intensity, ...(state.camera && { camera: { ...state.camera, push: pre.push } }) } : {}
+}
+
 // ---- the console reloaded after a crash ----
 // The look comes back from the settings; who was driving the wall did not. The
 // record lives in sessionStorage, which survives a crash and its reload and is
@@ -44,11 +56,13 @@ export function missingImages(saved: Partial<ImageState>): PendingImages | null 
 const RESUME_KEY = 'djtographikz-resume'
 
 export interface Resume {
-  /** pre: the user's Intensity and camera push from before the Auto VJ took over */
-  vj: { genre: string; held: boolean; pre: { intensity: number; push: number } | null } | null
+  /** picked: the genre was chosen, so the tempo search follows it; pre: the user's Intensity and camera push from before the Auto VJ took over */
+  vj: { genre: string; picked: boolean; held: boolean; pre: { intensity: number; push: number } | null } | null
   /** the setlist in progress: its place in the list, its name as a check, its step */
   seq: { index: number; name: string; step: number } | null
   blackout: boolean
+  /** names of the overlays that were up: main takes them off the walls with the crash, the console can only say so */
+  overlays: string[]
 }
 
 const whole = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0
@@ -64,11 +78,12 @@ export function parseResume(raw: string | null, genres: ReadonlySet<string>, seq
   // never both: the setlist wins, as it does when it starts
   const pre = r.vj?.pre
   const vj = !seq && genres.has(r.vj?.genre) ? {
-    genre: r.vj.genre as string, held: r.vj.held === true,
+    genre: r.vj.genre as string, picked: r.vj.picked === true, held: r.vj.held === true,
     pre: Number.isFinite(pre?.intensity) && Number.isFinite(pre?.push) ? { intensity: pre.intensity, push: pre.push } : null,
   } : null
   const blackout = r.blackout === true
-  return seq || vj || blackout ? { vj, seq, blackout } : null
+  const overlays = Array.isArray(r.overlays) ? r.overlays.filter((n: unknown): n is string => typeof n === 'string') : []
+  return seq || vj || blackout || overlays.length ? { vj, seq, blackout, overlays } : null
 }
 
 /** Read once and gone: a second crash right after starts clean instead of looping */

@@ -132,9 +132,11 @@ void main() {
   float eNow = floor(bc / EPOCH);
   float look = clamp(floor(scene + 0.5), 0.0, 2.0);
 
-  // blocks
+  // blocks, in 1080p pixels: same grid at 4K and across dynamic resolution steps
+  // (scaled after the rounding, or the 4 px step would renumber them)
+  float ps = uResolution.y / 1080.0;
   float bs = block * (1.0 + 0.35 * uBass);
-  bs = max(floor(bs / 4.0) * 4.0, 4.0);
+  bs = max(max(floor(bs / 4.0) * 4.0, 4.0) * ps, 4.0);
   vec2 bid = floor(px / bs);
   vec2 ctr = (bid + 0.5) * bs;
   vec2 ctrN = ctr / uResolution.y;
@@ -207,7 +209,8 @@ void main() {
 
   // ghost block grid, fades at the I-frame
   vec2 gm = mod(px, bs);
-  if (gm.x < 1.0 || gm.y < 1.0) rgb += 0.06 * min(age, 1.0);
+  float gw = max(floor(ps + 0.5), 1.0);
+  if (gm.x < gw || gm.y < gw) rgb += 0.06 * min(age, 1.0);
 
   // I-frame
   if (clean > 0.001) {

@@ -12,6 +12,8 @@ import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)))
 const out = await build({
@@ -20,8 +22,8 @@ const out = await build({
 })
 const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
-  totalPixels, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
-  lostVerdict, LOST_KILL_MAX, adoptsPlugged,
+  totalPixels, compositionSize, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
+  lostVerdict, LOST_KILL_MAX, adoptsPlugged, movesTogether,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
@@ -75,8 +77,11 @@ check('il keystone globale di prima diventa quello dell\'uscita 1, una volta sol
 
 check('la risoluzione resta dentro quello che una GPU disegna', () => {
   assert.equal(sanitizeOutput({ width: 32000 }).width, 7680)
-  assert.equal(sanitizeOutput({ width: 4 }).width, 320)
-  assert.equal(sanitizeOutput({ height: 0 }).height, 240)
+  assert.equal(sanitizeOutput({ width: 4 }).width, 64)
+  assert.equal(sanitizeOutput({ height: 0 }).height, 64)
+  // nastro LED e totem restano della loro forma
+  const ribbon = sanitizeOutput({ width: 1920, height: 128 }), totem = sanitizeOutput({ width: 192, height: 1152 })
+  assert.deepEqual([ribbon.width, ribbon.height, totem.width, totem.height], [1920, 128, 192, 1152])
   assert.equal(sanitizeOutput({ width: 'grande' }).width, DEFAULT_OUTPUT.width)
   assert.equal(sanitizeOutput({ width: NaN }).width, DEFAULT_OUTPUT.width)
   assert.equal(sanitizeOutput({ width: 1920.6 }).width, 1921)   // intera, sempre
@@ -119,6 +124,10 @@ check('il conto dei pixel e\' quello che decide se la GPU regge', () => {
   assert.ok(totalPixels([hd, hd]) < PIXEL_BUDGET, 'due 1080p devono passare')
   assert.ok(totalPixels([hd, { ...hd, width: 3840, height: 2160 }]) > PIXEL_BUDGET,
     '1080p + 4K deve far scattare l\'avviso')
+  // un'uscita ritagliata disegna la scena intera: due meta' sono due scene 3840x1080
+  assert.deepEqual(compositionSize({ ...hd, src: [0.5, 0, 0.5, 1] }), { width: 3840, height: 1080 })
+  assert.deepEqual(compositionSize({ ...hd, src: [1 / 3, 0, 1 / 3, 1] }), { width: 5760, height: 1080 })
+  assert.equal(totalPixels([{ ...hd, src: [0, 0, 0.5, 1] }]), 3840 * 1080)
 })
 
 // Laptop (interno, all'origine) + due proiettori: la disposizione di una sala
@@ -236,6 +245,260 @@ check('il proiettore ricollegato con un altro id si riprende lo schermo, e solo 
   assert.equal(pickDisplay([LAPTOP, SPARE], [null], [2], [1, 7], false), null)
   // chi quello schermo l'ha configurato se lo prende comunque
   assert.equal(pickDisplay([LAPTOP, SPARE], [7], [2], [1, 7], false), 7)
+})
+
+check('chi si scambia lo schermo si sposta insieme, chi e\' bloccato resta fermo', () => {
+  const plan = (from, to) => [...movesTogether([...ROOM, { id: 4, internal: false, x: 5352, y: 0 }],
+    from.map((displayId, i) => ({ id: i + 1, displayId, wanted: to[i] })))]
+  assert.deepEqual(plan([2, 3], [3, 2]), [[1, 3], [2, 2]])
+  assert.deepEqual(plan([2, 3, 4], [3, 4, 2]), [[1, 3], [2, 4], [3, 2]])
+  assert.deepEqual(plan([2, 3], [3, 3]), [])             // il passo intermedio: mai due sullo stesso
+  assert.deepEqual(plan([2, 3, 4], [3, 4, 4]), [])       // catena bloccata in fondo
+  assert.deepEqual(plan([2, 3], [4, 4]), [[1, 4]])       // lo chiedono in due: il primo
+  assert.deepEqual(plan([2, 3], [9, null]), [])          // scollegato, automatico
+})
+
+// ---------------------------------------------------------------- main vero
+// src/main/index.ts con un Electron finto: schermi che si collegano e cambiano
+// misura, finestre che sono solo un rettangolo, un orologio a mano.
+const stub = { 'ipc-handlers': 'setupIpcHandlers', 'remote-server': 'publishOutput setupRemoteServer',
+  'osc-server': 'setupOscServer', prodjlink: 'setupProDjLink', 'update-check': 'setupUpdateCheck',
+  artnet: 'setupArtnet', 'debug-log': 'setupDebugLog logWindow logDisplayState logLine' }
+const mainJs = (await build({
+  entryPoints: [join(REPO, 'src/main/index.ts')],
+  bundle: true, format: 'cjs', write: false, platform: 'node', external: ['electron'], logLevel: 'error',
+  plugins: [{ name: 'stub', setup(b) {
+    b.onResolve({ filter: /^\.\// }, a => stub[a.path.slice(2)] ? { path: a.path.slice(2), namespace: 'stub' } : null)
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, a => ({ contents: stub[a.path].split(' ').map(n => `export const ${n} = () => {}`).join('\n') }))
+  } }],
+})).outputFiles[0].text
+
+const D = (id, x, w = 1920, h = 1080, internal = false) =>
+  ({ id, internal, bounds: { x, y: 0, width: w, height: h }, workArea: { x, y: 25, width: w, height: h - 25 }, size: { width: w, height: h }, label: '' })
+const L = D(1, 0, 1512, 982, true)
+
+async function room(displays, { packaged = false, platform = 'darwin', cursor = 1 } = {}) {
+  const calls = { menu: undefined, dock: 0 }
+  let now = 0, timers = []
+  const setT = (fn, ms = 0) => { const t = { fn, at: now + ms, unref() {} }; timers.push(t); return t }
+  const clearT = t => { timers = timers.filter(x => x !== t) }
+  const advance = ms => {
+    for (const end = now + ms; ;) {
+      const next = timers.filter(t => t.at <= end).sort((a, b) => a.at - b.at)[0]
+      if (!next) { now = end; return }
+      clearT(next); now = next.at; next.fn()
+    }
+  }
+  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+  const screen = Object.assign(new EventEmitter(), {
+    getAllDisplays: () => displays,
+    getPrimaryDisplay: () => displays[0],
+    getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+    getDisplayNearestPoint: () => displays.find(d => d.id === cursor),
+    getDisplayMatching: r => displays.reduce((a, d) => overlap(d.bounds, r) > overlap(a.bounds, r) ? d : a),
+  })
+  const app = Object.assign(new EventEmitter(), {
+    setName() {}, commandLine: { appendSwitch() {} }, disableDomainBlockingFor3DAPIs() {}, requestSingleInstanceLock: () => true,
+    whenReady: () => Promise.resolve(), quit() {}, getPath: () => '', isPackaged: packaged,
+    dock: { hide() {}, show() { calls.dock++ } },
+  })
+  const wins = []
+  class BrowserWindow extends EventEmitter {
+    constructor(o) {
+      super()
+      this.o = o; this.b = { x: o.x, y: o.y, width: o.width, height: o.height }
+      this.shown = o.show !== false; this.activated = this.shown; this.dead = false; this.top = false; this.sent = []
+      this.webContents = Object.assign(new EventEmitter(), { send: (...a) => this.sent.push(a), isLoading: () => false,
+        executeJavaScript: () => Promise.resolve(false), openDevTools() {}, setWindowOpenHandler() {}, reload() {},
+        forcefullyCrashRenderer: () => this.webContents.emit('render-process-gone', {}, { reason: 'crashed' }) })
+      wins.push(this)
+      app.emit('web-contents-created', {}, this.webContents)
+    }
+    isDestroyed() { return this.dead } destroy() { if (!this.dead) { this.dead = true; this.emit('closed') } } close() { this.destroy() }
+    getBounds() { return { ...this.b } } setBounds(b) { this.b = { ...b } } setSize(w, h) { this.b.width = w; this.b.height = h }
+    isAlwaysOnTop() { return this.top } setAlwaysOnTop(v) { this.top = v }
+    isVisible() { return this.shown } show() { this.shown = this.activated = true } showInactive() { this.shown = true }
+    isMinimized() { return false } isSimpleFullScreen() { return false } isFullScreen() { return false } focus() { this.activated = true }
+    setVisibleOnAllWorkspaces() {}
+    loadURL() {} loadFile() {}
+  }
+  const ipcMain = Object.assign(new EventEmitter(), { handle() {} })
+  const electron = {
+    app, BrowserWindow, ipcMain, screen, dialog: { showMessageBox: () => new Promise(() => {}) },
+    Menu: { setApplicationMenu: m => { calls.menu = m }, buildFromTemplate: t => t },
+    powerSaveBlocker: { start: () => 1, isStarted: () => false, stop() {} }, protocol: { registerSchemesAsPrivileged() {}, handle() {} },
+    session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {} } },
+    systemPreferences: { getMediaAccessStatus: () => 'granted' },
+  }
+  const req = createRequire(import.meta.url)
+  new Function('require', 'module', 'exports', '__dirname', 'process', 'console', 'setTimeout', 'clearTimeout', 'setInterval', mainJs)(
+    n => n === 'electron' ? electron : req(n), { exports: {} }, {}, '/', { env: {}, platform },
+    { ...console, log() {}, error() {} }, setT, clearT, () => 0)
+  await new Promise(r => setImmediate(r))
+
+  const live = () => wins.slice(1).filter(w => !w.dead)
+  const r = {
+    calls, wins, live, advance, console: wins[0],
+    /** lo schermo sotto ogni uscita viva, nell'ordine in cui sono nate */
+    on: () => live().map(w => screen.getDisplayMatching(w.b).id),
+    /** la finestra copre esattamente lo schermo, a tutto schermo */
+    covers: (w, id) => { const d = displays.find(x => x.id === id).bounds; assert.ok(w.top); assert.deepEqual(w.b, d) },
+    painted: () => { for (const w of live()) w.emit('ready-to-show'); advance(4000) },
+    set: (ids, removed) => { ipcMain.emit('outputs:set', {}, ids.map((o, i) => typeof o === 'object' && o ? o : { displayId: o, gamma: 1 + i / 10 }), removed); r.painted() },
+    toggle: id => { ipcMain.emit('output:toggle-fullscreen', {}, id); advance(600) },
+    plug: d => { displays = [...displays, d]; screen.emit('display-added', {}, d); r.painted() },
+    unplug: id => {
+      const gone = displays.find(d => d.id === id); displays = displays.filter(d => d !== gone)
+      screen.emit('display-removed', {}, gone); advance(600)
+    },
+    resize: (d, changed) => { displays = displays.map(x => x.id === d.id ? d : x); screen.emit('display-metrics-changed', {}, d, changed); advance(600) },
+    key: (w, key) => { w.webContents.emit('before-input-event', {}, { type: 'keyDown', key }); advance(600) },
+    crash: w => w.webContents.emit('render-process-gone', {}, { reason: 'crashed' }),
+    drift: () => screen.emit('display-metrics-changed', {}, displays[0], ['workArea']),
+  }
+  r.painted()
+  return r
+}
+const checkMain = async (name, fn) => { await fn(); checks++; console.log('  ok', name) }
+const A = D(2, 1512), B = D(3, 3432), C = D(4, 5352)
+
+await checkMain('main: la proiezione segue lo schermo che cambia misura', async () => {
+  const r = await room([L, D(2, 1512, 1280, 720)])
+  const [w] = r.live()
+  r.covers(w, 2)
+  r.resize(A, ['bounds', 'workArea'])
+  r.covers(w, 2)
+  r.resize(D(2, 1512, 960, 540), ['bounds', 'scaleFactor'])
+  r.covers(w, 2)
+})
+
+await checkMain('main: due muri invertiti si scambiano, uno scelto non si perde per strada', async () => {
+  const r = await room([L, A, B, C])
+  r.set([2, 3])
+  assert.deepEqual(r.on(), [2, 3])
+  r.set([3, 3]); assert.deepEqual(r.on(), [2, 3])
+  r.set([3, 2]); assert.deepEqual(r.on(), [3, 2])
+  for (const w of r.live()) assert.ok(w.top)
+  // l'automatica lascia lo schermo chiesto da un'altra, anche se quello libero si libera adesso
+  const s = await room([L, A, B, C])
+  s.set([2, null, 4]); assert.deepEqual(s.on(), [2, 3, 4])
+  s.set([3, null, 4]); assert.deepEqual(s.on(), [2, 3, 4])   // nessuno libero: fermi, mai due insieme
+  const t = await room([L, A, B, C])
+  t.set([2, null]); t.set([4, null, 3]); assert.deepEqual(t.on(), [4, 2, 3])
+})
+
+await checkMain('main: l\'uscita automatica passa allo schermo tornato con un altro id', async () => {
+  const r = await room([L, A, B])
+  r.set([null, null])
+  const second = r.live()[1]
+  r.unplug(3)
+  assert.ok(!second.top)
+  r.plug(C)
+  r.covers(second, 4)
+  // e il bottone, se lo schermo libero c'era gia'
+  const s = await room([L, A, B])
+  s.set([2, null]); s.set([2, null, 9])
+  s.plug(C); s.unplug(3)
+  const w = s.live()[1]
+  assert.ok(!w.top)
+  s.toggle(2); s.covers(w, 4)
+})
+
+await checkMain('main: la finestra spostata a mano resta li\' finche\' non si sceglie un altro schermo', async () => {
+  const r = await room([L, A, B])
+  r.set([2])
+  const [w] = r.live()
+  r.toggle(1)
+  w.b = { x: 3500, y: 40, width: 1000, height: 600 }
+  r.drift(); r.toggle(1); r.covers(w, 3)
+  r.set([{ displayId: 2, gamma: 1.4 }]); r.covers(w, 3)
+  // anche ricreata dopo un crash
+  r.crash(w); r.painted()
+  r.set([{ displayId: 2, gamma: 1.5 }]); r.covers(r.live()[0], 3)
+  r.set([3]); r.set([2]); r.covers(r.live()[0], 2)
+})
+
+await checkMain('main: togliere un\'uscita di mezzo spegne il suo muro, non l\'ultimo', async () => {
+  const r = await room([L, A, B, C])
+  r.set([null, null, null])
+  const [w1, w2, w3] = r.live()
+  assert.deepEqual(r.on(), [2, 3, 4])
+  r.set([null, { displayId: null, gamma: 2 }], 1)
+  assert.deepEqual(r.live(), [w1, w3])
+  assert.deepEqual(r.on(), [2, 4])
+  assert.equal(w3.sent.findLast(m => m[0] === 'output:slice')[1].gamma, 2)
+  // la finestra rinumerata e' l'uscita 2 a tutti gli effetti
+  r.toggle(2); assert.ok(!w3.top)
+  r.toggle(2)
+  r.crash(w3); r.painted()
+  assert.deepEqual(r.on(), [2, 4])
+  // quella tolta non aveva ancora uno schermo
+  const s = await room([L, A, B])
+  s.set([2, 9, 3]); assert.deepEqual(s.on(), [2, 3])
+  const last = s.live()[1]
+  s.set([2, 3], 1); assert.deepEqual(s.live()[1], last)
+  // un indice sbagliato non chiude niente: vale la lista
+  s.set([2, 3], 1); s.set([2, 3], 0); s.set([2, 3], 'x'); assert.deepEqual(s.on(), [2, 3])
+})
+
+await checkMain('main: a tutto schermo sopra la console si esce con Esc, e il proiettore si riprende', async () => {
+  const r = await room([L, A])
+  const [w] = r.live()
+  r.key(r.console, 'Escape'); r.covers(w, 2)      // un muro vero non si tocca
+  r.unplug(2); assert.ok(!w.top)
+  r.toggle(1); r.covers(w, 1)                     // schermo unico: resta possibile
+  r.key(r.console, 'b'); assert.ok(w.top)
+  r.key(r.console, 'Escape'); assert.ok(!w.top)
+  r.toggle(1); r.key(w, 'Escape'); assert.ok(!w.top)
+  r.plug(A); r.covers(w, 2)                       // lo stesso schermo che torna
+  r.unplug(2); r.toggle(1); r.covers(w, 1)
+  r.plug(B); r.covers(w, 3)                       // uno con un altro id
+})
+
+await checkMain('main: la console si apre sul portatile anche col puntatore sul proiettore', async () => {
+  const r = await room([A, L], { cursor: 2 })
+  assert.equal(r.console.o.x, L.workArea.x)
+  r.covers(r.live()[0], 2)
+})
+
+await checkMain('main: un\'uscita nuova non prende la tastiera, e l\'app torna nel Dock', async () => {
+  const r = await room([L, A, B])
+  r.set([2, 3])
+  r.crash(r.live()[1]); r.painted()
+  for (const w of r.wins.slice(1)) { assert.ok(w.shown); assert.ok(!w.activated) }
+  assert.ok(r.calls.dock > 0)
+})
+
+await checkMain('main: nel pacchetto niente menu con Reload, DevTools e chiusura', async () => {
+  assert.equal((await room([L, A])).calls.menu, undefined)     // in sviluppo resta quello di Electron
+  assert.equal((await room([L, A], { packaged: true, platform: 'win32' })).calls.menu, null)
+  const roles = (await room([L, A], { packaged: true })).calls.menu.flatMap(m => m.submenu.map(i => i.role)).filter(Boolean)
+  for (const r of ['quit', 'copy', 'paste', 'cut', 'selectAll']) assert.ok(roles.includes(r), r)
+  for (const r of ['reload', 'forceReload', 'toggleDevTools', 'close', 'hide']) assert.ok(!roles.includes(r), r)
+})
+
+await checkMain('main: un\'uscita tolta mentre aspetta di ripartire non si riapre', async () => {
+  const r = await room([L, A, B])
+  r.set([2, 3])
+  r.crash(r.live()[1]); r.painted()
+  r.crash(r.live()[1])                            // seconda volta: rimandata di 1 s
+  r.set([2], 1); r.advance(5000)
+  assert.deepEqual(r.on(), [2])
+})
+
+await checkMain('main: l\'uscita senza contesto GPU all\'avvio risulta persa, non sana', async () => {
+  const js = (await build({
+    entryPoints: [join(REPO, 'src/renderer/output-main.ts')],
+    bundle: true, format: 'cjs', write: false, platform: 'browser', logLevel: 'error',
+    plugins: [{ name: 'gpu', setup(b) {
+      b.onResolve({ filter: /engine\/Engine$/ }, () => ({ path: 'x', namespace: 'gpu' }))
+      b.onLoad({ filter: /.*/, namespace: 'gpu' }, () => ({ contents: 'export class Engine { constructor() { throw new Error("Error creating WebGL context.") } }' }))
+    } }],
+  })).outputFiles[0].text
+  const window = { api: {}, addEventListener() {} }
+  assert.throws(() => new Function('window', 'document', js)(window, { getElementById: () => ({}) }), /WebGL context/)
+  assert.equal(window['djgContextLost']?.(), true)
 })
 
 console.log(`\n${checks} controlli passati`)

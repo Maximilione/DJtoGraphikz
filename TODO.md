@@ -1,10 +1,12 @@
 # DJtoGraphikz — TODO
 
-Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Pulito il 2026-12-21 a v0.97.0-beta.
+Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Aggiornato il 2026-12-26 a v0.99.1-beta.
 Taglie: S = ore, M = un giorno o due, L = di più.
 
 ## 1. SERATA — quello che si vede mentre si suona
 
+- [ ] **Colori delle palette più scuri sul muro** — three.js converte i colori scelti in lineare e nessuno li riporta indietro, quindi a schermo escono più scuri e un po' diversi. La correzione è una riga (`THREE.ColorManagement.enabled = false` in `Engine.ts`), ma cambia l'aspetto di tutti gli effetti e le scene già tarati: guardare prima un confronto affiancato · **S** più il confronto, decisione tua
+- [ ] **Comandi tenuti uno sopra l'altro** — un post spento tenendo Q, poi un look tenuto sopra, lasciati in quest'ordine: il post resta acceso senza dita giù · **S**
 - [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` e gli override `drive` dei generi · **S**, serve la registrazione
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp, la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
 - [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
@@ -12,6 +14,8 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 
 ## 2. CODICE — non si vede, ma costa
 
+- [ ] **Regola per i tag** — aggiungere `yarn check:enginestate` e `yarn check:render` ai controlli obbligatori di `CLAUDE.md`: la CI non può lanciarle · **S**, decisione tua
+- [ ] **Durata e indice nei WebM registrati** — i lettori non mostrano la durata e la ricerca è inaffidabile; vuole la riscrittura dell'intestazione a fine registrazione · **M**
 - [ ] **`chatter` mostra un colore su tre** — `check:palette-use` misura solo il rosso, il catalogo ne dichiara tre: cambiare lo shader o la voce in `EFFECT_PALETTE_USE` · **S**
 - [ ] **Release in bozza finché le tre build non sono finite** — oggi la release diventa pubblica con la prima build pronta, e un avvio a mano della Action da un branch pubblica lo stesso · **S**, decisione tua
 - [ ] **Prova di un passo nell'editor delle scalette** — non spegne l'Auto VJ, che può sostituirla alla scena dopo · **S**
@@ -21,6 +25,8 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 
 ## 3. PROVE — vogliono una persona o un apparecchio, zero codice
 
+- [ ] **Hardware vero per la v0.99.1** — uscite ritagliate affiancate su due proiettori, OBS con i due indirizzi nuovi, icona nel Dock e Cmd+H, telefono abbinato di nuovo dopo l'aggiornamento, registrazione lunga chiudendo l'app
+- [ ] **Sospetti del controllo a cento punti di vista, da confermare su macchine vere** — gamepad muto con la console coperta da un'app a schermo intero (macOS); messaggio giusto con la fotocamera negata (macOS); permesso Rete locale negato, luci spente senza spiegazione (macOS 15+); Win+M o «Mostra desktop» che riducono a icona il proiettore (Windows); porta ALSA «Midi Through» mostrata come controller (Linux); uscita sul monitor sbagliato con Electron su Wayland nativo (Linux)
 - [ ] **Effetti nuovi della v0.99 in sala** — con musica vera e post accesi; costo di Bandiera, Elettromagnete, Corona e Saldatori a macchina scarica (media 5–6 ms in Full HD, picchi oltre); resa su Windows
 - [ ] **Hardware vero per la v0.98** — proiettore ricollegato da un'altra porta, driver grafico caduto, schermo a 120/144 Hz, clip corta in loop sul deck B, due porte MIDI con clock, controller staccato a pad premuto
 - [ ] **Telefono vero (T1–T10, v0.95–0.96.1)** — iOS e Android: schermo che resta acceso, fader relativi, pressione lunga per salvare un look, SSE e puntino del beat, abbinamenti dopo un riavvio dell'app, PANIC → ANNULLA

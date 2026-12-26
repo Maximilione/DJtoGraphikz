@@ -24,6 +24,10 @@ export function VenuePanel({ capture, apply }: VenuePanelProps) {
   })
   const [name, setName] = useState('')
 
+  // Every write starts from the list on disk: an undo toast outlives the click,
+  // and the panel, and must not put back the list of back then.
+  const current = () => sanitizeVenues(readJson<unknown>(VENUES_KEY, []))
+
   const store = (next: Venue[]) => {
     // writeJson already toasts a full store — showing "salvato" after a failed
     // write is exactly the kind of lie the storage layer exists to prevent.
@@ -38,11 +42,11 @@ export function VenuePanel({ capture, apply }: VenuePanelProps) {
     const v = capture(n)
     if (!v) { pushToast('Motore non pronto — riprova fra un istante', 'venue-capture', undefined, 'err'); return }
     // upsert replaces a same-named profile (case-insensitive) with no word of it
-    const prev = venues
-    const existed = venues.some(x => x.name.toLowerCase() === n.toLowerCase())
-    if (!store(upsertVenue(venues, v))) return
+    const cur = current()
+    const old = cur.find(x => x.name.toLowerCase() === n.toLowerCase())
+    if (!store(upsertVenue(cur, v))) return
     setName('')
-    if (existed) pushToast(`Posto "${n}" aggiornato`, 'venue-save', { label: 'Annulla', fn: () => store(prev) })
+    if (old) pushToast(`Posto "${n}" aggiornato`, `venue-save-${n.toLowerCase()}`, { label: 'Annulla', fn: () => store(upsertVenue(current(), old)) })
     else pushToast(`Posto "${n}" salvato`)
   }
 
@@ -70,8 +74,16 @@ export function VenuePanel({ capture, apply }: VenuePanelProps) {
             <span className="label" style={{ fontFamily: 'var(--font-mono)' }}>{v.outputRes}</span>
             <button className="btn btn-secondary btn-sm"
               onClick={() => {
-                const prev = venues
-                if (store(venues.filter(x => x.name !== v.name))) pushToast(`Posto "${v.name}" eliminato`, `venue-del-${v.name}`, { label: 'Annulla', fn: () => store(prev) })
+                if (!store(current().filter(x => x.name !== v.name))) return
+                pushToast(`Posto "${v.name}" eliminato`, `venue-del-${v.name}`, {
+                  label: 'Annulla',
+                  fn: () => {
+                    const cur = current()
+                    // saved again under the same name meanwhile: that one is not ours to erase
+                    if (cur.some(x => x.name.toLowerCase() === v.name.toLowerCase())) pushToast(`C'è già un posto "${v.name}": non ripristinato`, 'venue-back', undefined, 'err')
+                    else store([...cur, v])
+                  },
+                })
               }}
               title={`Elimina ${v.name}`} aria-label={`Elimina ${v.name}`}><IconClose size={14} /></button>
           </div>

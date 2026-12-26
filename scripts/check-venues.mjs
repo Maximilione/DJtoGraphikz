@@ -32,6 +32,8 @@ const venue = (over = {}) => ({
 check('la risoluzione si legge solo se e\' una risoluzione', () => {
   assert.deepEqual(parseRes('1920x1080'), [1920, 1080])
   assert.deepEqual(parseRes('3840x2160'), [3840, 2160])
+  // tutto quello che il pannello Uscite accetta: altrimenti il posto salvato sparisce
+  assert.deepEqual(parseRes('1920x64'), [1920, 64])
   for (const bad of ['', '1920', '1920X1080', '19200x10800', '10x10', 'ciao', null, 1080, undefined])
     assert.equal(parseRes(bad), null, String(bad))
 })

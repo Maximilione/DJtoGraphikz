@@ -5,7 +5,7 @@ import { pushToast } from '../Toasts/Toasts'
 import { readJson, writeJson } from '../../storage'
 import { loadReelSettings, saveReelSettings, type ReelSettings } from '../../reel'
 import {
-  DEFAULT_OUTPUT, OUTPUTS_KEY, PIXEL_BUDGET, migrateKeystone, sanitizeOutputs, totalPixels,
+  DEFAULT_OUTPUT, MIN_SIDE, OUTPUTS_KEY, PIXEL_BUDGET, migrateKeystone, sanitizeOutputs, totalPixels,
   type OutputCfg,
 } from '../../outputs'
 
@@ -31,10 +31,10 @@ function loadOutputs(): OutputCfg[] {
 /** Saves and tells main in one move. Main hears about it even when the write
  * is refused (quota full): the UI already shows the change, and the projector
  * must follow it — only the next launch loses it. Null when not saved. */
-function saveOutputs(list: OutputCfg[]): OutputCfg[] | null {
+function saveOutputs(list: OutputCfg[], removed?: number): OutputCfg[] | null {
   const clean = sanitizeOutputs(list)
   const saved = writeJson(OUTPUTS_KEY, clean)
-  try { window.api?.setOutputs?.(clean) } catch { /* no api under a test page */ }
+  try { window.api?.setOutputs?.(clean, removed) } catch { /* no api under a test page */ }
   return saved ? clean : null
 }
 
@@ -42,7 +42,7 @@ interface OutputsPanelProps {
   displays: { id: number; label: string; primary: boolean }[]
   /** so the toolbar and this panel never show two different truths */
   outputs: OutputCfg[]
-  onChange: (list: OutputCfg[]) => void
+  onChange: ChangeOutputs
 }
 
 const PRESETS: [string, number, number][] = [
@@ -64,6 +64,9 @@ const CROPS: [string, [number, number, number, number]][] = [
 
 const sameCrop = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 0.005)
 
+// makes every undo toast its own: the same key within 1.5 s would replace the first
+let removals = 0
+
 /** Multi-output: one window per wall, each with its own crop, screen and trim. */
 export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps) {
   const [open, setOpen] = useState(0)
@@ -80,8 +83,18 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
   const remove = (i: number) => {
     // Output 1 is the projector every other feature means — it cannot go.
     if (i === 0) return
-    onChange(outputs.filter((_, k) => k !== i))
+    const removed = outputs[i]
+    onChange(outputs.filter((_, k) => k !== i), i)
     setOpen(0)
+    pushToast(`Uscita ${i + 1} rimossa`, `out-del-${++removals}`, {
+      label: 'Annulla',
+      // same place as before: the position is the number of the output
+      fn: () => onChange(list => {
+        if (list.length < 8) return [...list.slice(0, i), removed, ...list.slice(i)]
+        pushToast('Ci sono già 8 uscite: non ripristinata', 'out-back', undefined, 'err')
+        return list
+      }),
+    })
   }
 
   const heavy = totalPixels(outputs) > PIXEL_BUDGET
@@ -128,6 +141,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
                     set(open, { displayId: isNaN(id) ? null : id })
                   }}>
                   <option value="">Automatico</option>
+                  {o.displayId !== null && !displays.some(d => d.id === o.displayId) && <option value={o.displayId}>Schermo non collegato</option>}
                   {displays.map(d => (
                     <option key={d.id} value={d.id}>{d.label}{d.primary ? ' (primario)' : ''}</option>
                   ))}
@@ -135,15 +149,15 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
               </div>
 
               {/* Committed on blur/Enter, not per keystroke: the sanitizer clamps
-                  the width to 320, so typing the "1" of "1920" used to snap to
-                  320 and send every intermediate size to the output window. */}
+                  the width to MIN_SIDE, so typing the "1" of "1920" used to snap to
+                  it and send every intermediate size to the output window. */}
               <div className="slider-row">
                 <span className="label">Risoluzione</span>
-                <input aria-label="Larghezza in pixel" type="number" min={320} max={7680} step={2} key={`w${open}-${o.width}`} defaultValue={o.width}
+                <input aria-label="Larghezza in pixel" type="number" min={MIN_SIDE} max={7680} step={2} key={`w${open}-${o.width}`} defaultValue={o.width}
                   onBlur={e => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n) && n !== o.width) set(open, { width: n }); e.target.value = String(o.width) }}
                   onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} style={{ width: 72 }} />
                 <span className="label">×</span>
-                <input aria-label="Altezza in pixel" type="number" min={240} max={4320} step={2} key={`h${open}-${o.height}`} defaultValue={o.height}
+                <input aria-label="Altezza in pixel" type="number" min={MIN_SIDE} max={4320} step={2} key={`h${open}-${o.height}`} defaultValue={o.height}
                   onBlur={e => { const n = parseInt(e.target.value, 10); if (Number.isFinite(n) && n !== o.height) set(open, { height: n }); e.target.value = String(o.height) }}
                   onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} style={{ width: 72 }} />
               </div>
@@ -179,7 +193,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
               <div className="u-row" style={{ gap: 4 }}>
                 <button className="btn btn-secondary btn-sm"
                   onClick={() => window.api?.toggleOutputFullscreen?.(open + 1)}
-                  title="Proiezione a tutto schermo di questa uscita">Tutto schermo</button>
+                  title="Proiezione a tutto schermo di questa uscita. Se copre la console, Esc la riporta in finestra">Tutto schermo</button>
                 {open > 0 && (
                   <button className="btn btn-secondary btn-sm" onClick={() => remove(open)}
                     title="Chiudi questa uscita">Rimuovi</button>
@@ -208,6 +222,9 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
   )
 }
 
+/** A new list, or how to make it from the current one: for what runs later than its render, like an undo toast. `removed`: position of the output just taken off. */
+export type ChangeOutputs = (next: OutputCfg[] | ((cur: OutputCfg[]) => OutputCfg[]), removed?: number) => void
+
 /**
  * Reads the saved list once, and keeps main in step with every change.
  *
@@ -217,21 +234,24 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
  * one event per pixel: each used to be a setItem plus an IPC round trip that
  * resized the output windows. The last value always lands.
  */
-export function useOutputs(): [OutputCfg[], (list: OutputCfg[]) => void] {
+export function useOutputs(): [OutputCfg[], ChangeOutputs] {
   const [outputs, setOutputs] = useState<OutputCfg[]>(loadOutputs)
   const latest = useRef<OutputCfg[] | null>(null)
+  const removedAt = useRef<number | undefined>(undefined)
   const timer = useRef(0)
   const lastSave = useRef(0)
-  const countRef = useRef(outputs.length)
+  const current = useRef(outputs)
 
   const flush = () => {
     timer.current = 0
     const list = latest.current
     if (!list) return
     latest.current = null
+    const removed = removedAt.current
+    removedAt.current = undefined
     lastSave.current = performance.now()
     // the state is already on screen: a refused write has to be said out loud
-    if (!saveOutputs(list)) pushToast('Uscite non salvate: spazio esaurito', 'outputs-quota', undefined, 'err')
+    if (!saveOutputs(list, removed)) pushToast('Uscite non salvate: spazio esaurito', 'outputs-quota', undefined, 'err')
   }
   // the last change of a drag is never lost: flush on unmount and on close
   useEffect(() => {
@@ -242,13 +262,16 @@ export function useOutputs(): [OutputCfg[], (list: OutputCfg[]) => void] {
 
   // stable identity: it reaches the Outputs panel and the mapping tools as a
   // prop, and a new function per App render re-rendered them all
-  const change = useCallback((list: OutputCfg[]) => {
-    const clean = sanitizeOutputs(list)
+  const change = useCallback<ChangeOutputs>((next, removed) => {
+    // main closes that very window: it must know the list the position refers
+    // to, and hear of the removal before any later change
+    if (removed !== undefined) { clearTimeout(timer.current); flush(); removedAt.current = removed }
+    const clean = sanitizeOutputs(typeof next === 'function' ? next(current.current) : next)
     setOutputs(clean)
-    if (clean.length > 1 && clean.length !== countRef.current) pushToast(`${clean.length} uscite attive`, 'outputs-count')
-    countRef.current = clean.length
+    if (clean.length > 1 && clean.length !== current.current.length) pushToast(`${clean.length} uscite attive`, 'outputs-count')
+    current.current = clean
     latest.current = clean
-    const wait = 33 - (performance.now() - lastSave.current)
+    const wait = removed !== undefined ? 0 : 33 - (performance.now() - lastSave.current)
     if (wait <= 0) { clearTimeout(timer.current); flush() }
     else if (!timer.current) timer.current = window.setTimeout(flush, wait)
     // flush reads refs only

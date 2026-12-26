@@ -49,7 +49,7 @@ void walk(float s0, float s1) {
   float i0 = clamp(floor(s0 / gDs - 1e-3), 0.0, gSegs - 1.0);
   float i1 = clamp(floor(s1 / gDs + 1e-3), 0.0, gSegs - 1.0);
   vec2 prev = vert(i0);
-  for (int j = 0; j < 160; j++) {
+  for (int j = 0; j < 420; j++) {
     float fi = i0 + float(j);
     if (fi > i1) break;
     vec2 cur = vert(fi + 1.0);
@@ -87,7 +87,7 @@ void main() {
     // The curve is a polyline: segments follow the frequency, a fixed 72 showed
     // its corners at the high end, and burned them on the slow default curves
     // for nothing (40 per cycle: at 20 the default 2:3 figure was a visible polygon)
-    float segs = clamp(ceil(max(freqA, freqB) * 40.0), 96.0, 160.0);
+    float segs = clamp(ceil(max(freqA, freqB) * 40.0), 96.0, 420.0);
     float ds = TAU / segs;
     gUv = uv; gAmp = amplitude; gDs = ds; gSegs = segs;
     gFr = vec2(freqA, freqB);

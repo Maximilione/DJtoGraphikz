@@ -23,7 +23,7 @@ export const SOURCE_META: Record<AudioSource, { label: string; cls: string }> = 
   'lfo-square': { label: '⊓ SCATTO', cls: 'lfo' },
 }
 
-const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]
 
 /**
  * Sliders for the active effect's params, each mappable to an audio band.
@@ -46,6 +46,8 @@ export function ParamControls({ engine }: ParamControlsProps) {
 
   const defs = engine.getParamDefs()
   if (defs.length === 0) return null
+  // the effect on screen: many share the same param keys, so React reuses the rows
+  const fx = engine.isUsingCustomShader() ? `custom:${engine.getCustomShaderSource()}` : engine.getCurrentEffect()
 
   // pointercancel (touch, pen, lost capture) and a window that loses focus
   // mid-drag never send pointerup: the panel stayed deaf to the engine —
@@ -82,7 +84,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
             onClick={() => {
               const r = magicMap(engine)
               force()
-              pushToast(`Magic Mapping: ${r.count} parametri${r.curated ? ' dal preset dedicato' : ''}`, 'magicmap', { label: 'Annulla', fn: () => { r.undo(); force() } })
+              pushToast(`Magic Mapping: ${r.count} parametri${r.curated ? ' dal preset dedicato' : ''}`, `magicmap-${fx}`, { label: 'Annulla', fn: () => { r.undo(); force() } })
             }}
           >
             <IconSparkle size={14} /> Magic Mapping
@@ -98,7 +100,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
               if (!f) return
               try {
                 const saved = await window.api.librarySaveCopy(f.name, f.path)
-                engine.setMeshModelFile({ name: saved.name, path: saved.path })
+                await engine.setMeshModelFile({ name: saved.name, path: saved.path })
                 force()
               } catch (err) {
                 console.error('[Mesh] import fallito:', err)
@@ -143,7 +145,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
       )}
       {defs.map(def => {
         const st = engine.getParamState(def.key)
-        const step = (def.max - def.min) / 100
+        const step = (def.max - def.min) / 100 || 0.01   // min = max is legal in an ISF, a step of 0 throws in NumberInput
         const meta = SOURCE_META[st.source] ?? SOURCE_META.none
         const open = openKey === def.key
         const mapped = st.source !== 'none'
@@ -151,7 +153,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
           <div key={def.key} className="pm-row">
             <SliderRow
               label={def.label} labelTitle={`${def.label} · ${def.key}`} reset={def.default}
-              value={st.value} min={def.min} max={def.max} step={step}
+              value={st.value} min={def.min} max={def.max} step={step} owner={fx}
               onChange={v => { engine.setParamValue(def.key, v); force() }}
             >
               <button
@@ -170,6 +172,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
                     return (
                       <button
                         key={src}
+                        aria-pressed={st.source === src}
                         className={`btn pm-src ${m.cls}${st.source === src ? ' on' : ''}`}
                         onClick={() => { engine.setParamMapping(def.key, src, st.depth || 0.5, st.lfoRate); force() }}
                       >
@@ -195,8 +198,9 @@ export function ParamControls({ engine }: ParamControlsProps) {
                           {LFO_RATES.map(r => (
                             <button
                               key={r}
+                              aria-pressed={(st.lfoRate || 4) === r}
                               className={`btn pm-rate${(st.lfoRate || 4) === r ? ' on' : ''}`}
-                              title={r < 1 ? `Un giro ogni ${1 / r}° di beat` : `Un giro ogni ${r} beat`}
+                              title={r < 1 ? `Un giro ogni 1/${1 / r} di beat` : `Un giro ogni ${r} beat`}
                               onClick={() => { engine.setParamMapping(def.key, st.source, st.depth, r); force() }}
                             >
                               {r < 1 ? `1/${1 / r}` : r}

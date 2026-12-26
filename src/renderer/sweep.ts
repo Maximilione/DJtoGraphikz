@@ -17,7 +17,9 @@ export async function runSweep(engine: Engine) {
   const log = (m: string) => window.api?.logToFile?.('sweep', m)
   // three shots 250 ms apart: a strobe or a flickering lamp sampled once
   // reads black between flashes; the brightest of three is what the room sees
-  const probe = async (kind: string, id: string) => {
+  // want = the scene asked for; now = what the output window itself says it has,
+  // not this window's Engine: an output that stopped following would pass
+  const probe = async (kind: string, id: string, want: string) => {
     const shots = []
     for (let i = 0; i < 3; i++) {
       const p = await window.api?.probeOutput?.()
@@ -27,7 +29,7 @@ export async function runSweep(engine: Engine) {
     if (!shots.length) { log(`[Sweep] kind=${kind} id=${id} NOPROBE`); return }
     const max = shots.reduce((a, b) => (b.mean > a.mean ? b : a))
     const avg = shots.reduce((a, b) => a + b.mean, 0) / shots.length
-    log(`[Sweep] kind=${kind} id=${id} mean=${max.mean.toFixed(3)} std=${max.std.toFixed(3)} bright=${max.bright.toFixed(3)} fps=${max.fps.toFixed(0)} avg=${avg.toFixed(3)} now=${engine.getCurrentEffect()}/${engine.getActivePosts().join('+') || '-'}`)
+    log(`[Sweep] kind=${kind} id=${id} mean=${max.mean.toFixed(3)} std=${max.std.toFixed(3)} bright=${max.bright.toFixed(3)} fps=${max.fps.toFixed(0)} avg=${avg.toFixed(3)} want=${want} now=${max.effect ?? '?'}/${max.posts?.join('+') || '-'}`)
   }
   // A throw in here (setEffect, setActivePosts) used to reject a promise nobody
   // awaited: no '[Sweep] done', no reason in the log, and check-sweep.py sat
@@ -41,7 +43,7 @@ export async function runSweep(engine: Engine) {
     engine.setActivePosts([])
     engine.setEffect(fx.id)
     await wait(500)
-    await probe('effect', fx.id)
+    await probe('effect', fx.id, `${fx.id}/-`)
   }
 
   // every post alone, half and full, over a mid-bright effect; 1.5 s lets the
@@ -51,7 +53,7 @@ export async function runSweep(engine: Engine) {
   for (const id of posts) for (const a of [0.5, 1]) {
     engine.setActivePosts([id], { [id]: a } as Partial<Record<PostId, number>>)
     await wait(1000)
-    await probe('post', `${id}@${a}`)
+    await probe('post', `${id}@${a}`, `plasma/${id}`)
   }
 
   // every post set the Auto VJ uses, at the amount it uses (1), over a bright
@@ -61,7 +63,7 @@ export async function runSweep(engine: Engine) {
     engine.setEffect(fx)
     engine.setActivePosts(set.split('+') as PostId[])
     await wait(1000)
-    await probe('set', `${fx}:${set}`)
+    await probe('set', `${fx}:${set}`, `${fx}/${set}`)
   }
   // the heavy chains of the live setlists, at their own amounts, over the three
   // scenes most likely to turn them white
@@ -69,7 +71,7 @@ export async function runSweep(engine: Engine) {
     engine.setEffect(fx)
     engine.setActivePosts(Object.keys(set.amounts) as PostId[], set.amounts)
     await wait(1000)
-    await probe('live', `${fx}:${set.name}`)
+    await probe('live', `${fx}:${set.name}`, `${fx}/${Object.keys(set.amounts).join('+')}`)
   }
   log('[Sweep] done')
   } catch (e) {

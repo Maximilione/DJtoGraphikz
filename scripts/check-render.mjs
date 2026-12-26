@@ -6,7 +6,10 @@
  * as IPC does), audio through window.api.sendAudioData → setAudioData. Each
  * case reads the final frame (after the master pass) of BOTH and checks what
  * the projector would show: an image at all, blackout black, the master fader,
- * the post chain, the grade, the crossfader, a custom shader. A parity case then
+ * the post chain, the grade, the crossfader, a custom shader, the crop, keystone
+ * and trim of one output. A parity case then
+
+ * the post chain, the grade, the crossfader, a custom shader, a transition. A parity case then
  * moves every field of the state snapshot off its default and wants the two
  * windows' snapshots identical, field by field. The other suites check state and shaders one by
  * one; this is the one that looks at the whole chain end to end. ~30 s.
@@ -25,6 +28,8 @@ const T = mkdtempSync(join(tmpdir(), 'djg-render-'))
 
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+import { loadISF } from ${JSON.stringify(join(REPO, 'src/engine/IsfLoader'))}
+import { loadShadertoy } from ${JSON.stringify(join(REPO, 'src/engine/ShadertoyLoader'))}
 
 const mk = () => {
   const canvas = document.createElement('canvas')
@@ -88,6 +93,13 @@ async function sides(e: any) {
     for (let i = 0; i < px.length; i += 4) { s += Math.max(px[i], px[i + 1], px[i + 2]); n++ }
   }
   return s / n
+}
+/** Reader of one frame's colours, x and y from the top left in 0..1 */
+async function reader(e: any) {
+  const bmp = await createImageBitmap(await e.screenshot())
+  const x = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!
+  x.drawImage(bmp, 0, 0)
+  return (u: number, v: number) => [...x.getImageData(Math.floor(u * bmp.width), Math.floor(v * bmp.height), 1, 1).data].slice(0, 3)
 }
 /** Mean over a few frames: the effect moves, one frame alone is noise. */
 async function avg(e: any, k = 4) {
@@ -175,6 +187,11 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       const a = (plain as any)[w], b = (inv as any)[w]
       ok(a && b && Math.abs(b.mean - (255 - a.mean)) < 40, w + ': invert non ribalta (prima ' + f1(a?.mean) + ', dopo ' + f1(b?.mean) + ')')
     }
+    // half wet it solarizes: a linear mix with the negative is flat grey there
+    eng.setPostAmount('invert', 0.5); await sleep(300)
+    const halfInv = await both()
+    for (const w of ['C', 'R']) ok((halfInv as any)[w]?.std > 4, w + ': invert a meta\\' e\\' un grigio piatto (std ' + f1((halfInv as any)[w]?.std) + ')')
+    eng.setPostAmount('invert', 1)
     eng.setActivePosts([]); await sleep(300)
 
     // 5. grade: saturation 0 leaves greys only
@@ -234,7 +251,110 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       ok(b && b.std > 6, w + ': crossfader su B ma non si vede il deck B ' + JSON.stringify(b))
     }
 
-    // 10. snapshot parity, stock effect first: every mirrored field off the value it had
+    // 9b. imported shaders, by their pixels: green = right, red = wrong
+    eng.setCrossfade(0)
+    const VERDE = 'vec4(0.0, 1.0, 0.0, 1.0)', ROSSO = 'vec4(1.0, 0.0, 0.0, 1.0)'
+    const importa = async (r: any, what: string, then?: () => void) => {
+      if (!ok2(!r.error && eng.setCustomShader(r.fragment, r.params, r.imageInputs), what + ': rifiutato ' + (r.error ?? eng.getLastShaderError()))) return
+      then?.(); await sleep(300)
+      const g = await both()
+      // pure green has luma ~182, the red ~54
+      for (const w of ['C', 'R']) ok((g as any)[w]?.std < 2 && (g as any)[w].mean > 120, w + ': ' + what + ' ' + JSON.stringify((g as any)[w]))
+    }
+    const ok2 = (c: any, w: string) => { ok(c, w); return c }
+    const isfSrc = (meta: any, body: string) => loadISF('/*' + JSON.stringify(meta) + '*/\\n' + body)
+    await importa(isfSrc({ INPUTS: [{ NAME: 'invert', TYPE: 'bool', LABEL: 'Inverti' }, { NAME: 'mode', TYPE: 'long', VALUES: [0, 1, 2], DEFAULT: 2 }] },
+      'int g(int mode) { return mode; }\\nvoid main() { gl_FragColor = invert && g(mode) == 2 ? ' + VERDE + ' : ' + ROSSO + '; }'),
+      'ISF: bool a 0.88 e long usato come nome di parametro', () => eng.setParamValue('invert_f', 0.88))
+    eng.setCustomShader('void main() { gl_FragColor = vec4(1.0); }', [{ key: 'q', label: { it: 'Quanto' }, min: 0, max: 1, default: 0 }], [])
+    ok(eng.getParamDefs().find((d: any) => d.key === 'q')?.label === 'q', 'etichetta non testuale arrivata ai pannelli')
+    await importa(isfSrc({ INPUTS: [], PASSES: [{ TARGET: 'stato', PERSISTENT: true }, {}] },
+      'void main() { if (PASSINDEX == 0) gl_FragColor = FRAMEINDEX == 0 ? ' + VERDE + ' : IMG_THIS_PIXEL(stato); else gl_FragColor = IMG_THIS_PIXEL(stato); }'),
+      'ISF: stato preparato al fotogramma 0')
+    const leggi = (wrap: string) => [{ channel: 0, id: 'a', ctype: 'buffer', sampler: { wrap } }]
+    const foto = (id: string) => ({ channel: 1, id, ctype: 'texture' })
+    await importa(loadShadertoy(JSON.stringify({ Shader: { renderpass: [
+      { type: 'buffer', outputs: [{ id: 'a' }], inputs: [...leggi('clamp'), foto('x')],
+        code: 'void mainImage(out vec4 o, in vec2 f) { o = vec4(f.x < iResolution.x * 0.5 ? 0.0 : 1.0, 0.0, texture(iChannel1, vec2(0.5)).a, 0.25); }' },
+      { type: 'image', outputs: [{ id: 'i' }], inputs: [...leggi('clamp'), foto('y')],
+        code: 'void mainImage(out vec4 o, in vec2 f) { bool bene = texture(iChannel0, vec2(0.5)).a == 0.25 && texture(iChannel0, vec2(-0.1, 0.5)).r < 0.5'
+          + ' && iChannelResolution[1].xy == vec2(1.0) && iChannelResolution[0].xy == iResolution.xy; o = bene ? ' + VERDE + ' : ' + ROSSO + '; }' },
+    ] } })), 'Shadertoy: alfa dei buffer, bordi e misura dei canali')
+    ok(eng.customImageInputs.join() === 'iChannel1,iChannel1_2', 'Shadertoy: due immagini sullo stesso canale ' + eng.customImageInputs)
+    eng.setCrossfade(1)
+
+    // 10. the wall of one output: crop, projection mapping, gamma and ceiling, on a still picture:
+    // four quadrants and a black square in the middle, half as tall as the scene
+    const near = (got: number[], want: number[], what: string) => ok(got.every((v, i) => Math.abs(v - want[i]) <= 4), 'output, ' + what + ': ' + got + ', atteso ' + want)
+    const RED = [255, 0, 0], GREEN = [0, 255, 0], BLUE = [0, 0, 255], WHITE = [255, 255, 255], BLACK = [0, 0, 0]
+    ok(eng.setCustomShader(\`uniform vec2 uResolution; void main() {
+      vec2 p = (gl_FragCoord.xy - uResolution * 0.5) / uResolution.y;
+      vec3 c = p.y < 0.0 ? (p.x < 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)) : (p.x < 0.0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0));
+      if (max(abs(p.x), abs(p.y)) < 0.25) c = vec3(0.0);
+      gl_FragColor = vec4(c, 1.0); }\`, []), 'shader dei quadranti rifiutato')
+    eng.setCrossfade(0); await sleep(400)
+    const FULL = { src: [0, 0, 1, 1], keystone: [0, 0, 1, 0, 1, 1, 0, 1], gamma: 1, brightness: 1 }
+    const wall = async (s: object) => { out.setSlice({ ...FULL, ...s }); await sleep(150); return reader(out) }
+    let px = await wall({})
+    near(px(0.1, 0.9), RED, 'scena intera, in basso a sinistra'); near(px(0.9, 0.1), WHITE, 'scena intera, in alto a destra')
+    px = await wall({ src: [0.5, 0, 0.5, 1] })
+    near(px(0.05, 0.05), WHITE, 'meta\\' destra, in alto'); near(px(0.05, 0.95), GREEN, 'meta\\' destra, in basso')
+    // the square keeps its shape: a quarter of the height to the right of the seam, 0.14 of a 16:9 window (0.28 when stretched)
+    near(px(0.11, 0.5), BLACK, 'meta\\' destra, dentro il quadrato'); near(px(0.17, 0.52), GREEN, 'meta\\' destra, fuori dal quadrato')
+    px = await wall({ src: [0, 0.66, 1, 0.34] })
+    near(px(0.1, 0.1), BLUE, 'striscia alta, a sinistra'); near(px(0.9, 0.1), WHITE, 'striscia alta, a destra')
+    // the vignette belongs to the scene: next to the seam it is almost nothing (0.77 when each window has its own)
+    eng.setGrade({ vignette: 1 }); await sleep(200)
+    px = await wall({ src: [0.5, 0, 0.5, 1] })
+    ok(px(0.17, 0.52)[1] > 245, 'output, vignettatura sulla giunta fra due uscite: verde ' + px(0.17, 0.52)[1])
+    eng.setGrade({ vignette: 0 }); await sleep(200)
+    // top left corner pulled in: outside the quad is black, the middle goes where the diagonals cross
+    px = await wall({ keystone: [0.2, 0, 1, 0, 1, 1, 0, 1] })
+    near(px(0.05, 0.1), BLACK, 'keystone, fuori dal quadrilatero'); near(px(0.24, 0.06), BLUE, 'keystone, angolo spostato')
+    near(px(0.03, 0.95), RED, 'keystone, angolo fermo'); near(px(0.5556, 0.4444), BLACK, 'keystone, centro della scena')
+    // the ceiling holds whatever the grade and the gamma do; gamma alone lifts the midtones
+    near((await wall({ brightness: 0.5 }))(0.9, 0.1), [128, 128, 128], 'luminosita\\' massima 50%')
+    near((await wall({ brightness: 0.5, gamma: 2 }))(0.9, 0.1), [128, 128, 128], 'luminosita\\' massima 50% con gamma 2')
+    eng.setGrade({ exposure: 2 }); await sleep(200)
+    near((await wall({ brightness: 0.5 }))(0.9, 0.1), [128, 128, 128], 'luminosita\\' massima 50% con esposizione 2')
+    eng.setGrade({ exposure: 1.1 }); eng.setBrightness(0.5); await sleep(200)
+    near((await wall({ gamma: 2 }))(0.9, 0.1), [180, 180, 180], 'master 50% con gamma 2')
+    eng.setBrightness(1); eng.setCrossfade(1); await wall({})
+
+    // 10b. a transition on the output: the console's type and duration, not a cut (NOT_MIRRORED leans on this)
+    eng.setCrossfade(0); eng.setEffect('rings', { immediate: true })
+    eng.setTransitionType('dissolve'); eng.setTransitionDuration(1)
+    eng.setEffect('plasma', { immediate: true }); await sleep(400)
+    ok(out.transitionProgress > 0 && out.transitionProgress < 1, 'output: la transizione non e\\' in corso, progress ' + out.transitionProgress)
+    ok(canon(out.transitionLive) === canon({ type: 'dissolve', duration: 1 }), 'output: transizione ' + canon(out.transitionLive))
+    await sleep(1200)
+    ok(out.transitionProgress === -1 && out.getCurrentEffect() === 'plasma', 'output: transizione mai finita, progress ' + out.transitionProgress)
+    eng.setTransitionType('crossfade'); eng.setTransitionDuration(0)
+
+    {
+    // 9b. pixel map: each LED is the mean of its patch (a line off its centre counts), and the
+    // projector's keystone stays off the panel
+    eng.setCrossfade(0); eng.setImpact({ on: false })   // the kick bends the frame: the line must stay where it is
+    const led = (cols: number, rows: number) => new Promise<number[]>(res => {
+      eng.setPixelMap(null); eng.setPixelMap({ cols, rows, fps: 30 })
+      let k = 0
+      eng.onPixelFrame = (p: Uint8Array) => { if (++k > 2) { eng.onPixelFrame = null; res([...p].filter((_v, i) => i % 4 === 0)) } }
+    })
+    ok(eng.setCustomShader('uniform vec2 uResolution; void main() { float y = gl_FragCoord.y / uResolution.y; gl_FragColor = vec4(vec3(y > 0.1 && y < 0.2 ? 1.0 : 0.0), 1.0); }', []), 'shader a riga rifiutato')
+    await sleep(300)
+    const strip = await led(150, 1)
+    ok(strip.every(v => Math.abs(v - 25.5) < 3), 'striscia 150x1: una riga alta il 10% deve dare 25, letto ' + strip[0] + '..' + Math.max(...strip))
+    const wall = await led(8, 10)
+    ok(wall.every((v, i) => Math.abs(v - (i >> 3 === 1 ? 255 : 0)) < 12), 'pannello 8x10: riga fuori posto ' + wall)
+    ok(eng.setCustomShader('void main() { gl_FragColor = vec4(1.0); }', []), 'shader bianco rifiutato')
+    eng.setKeystone([0.2, 0.1, 0.8, 0.1, 1, 1, 0, 1]); await sleep(300)
+    const straight = await led(32, 8)
+    ok(Math.min(...straight) > 250, 'il keystone del proiettore arriva al pannello LED: minimo ' + Math.min(...straight))
+    ok((await sides(eng)) < 200, 'il keystone non e\\' piu\\' sul canvas dopo il campione')
+    eng.setKeystone([0, 0, 1, 0, 1, 1, 0, 1]); eng.setPixelMap(null); eng.setImpact({ on: true })
+    }
+
+    // 11. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
     eng.setEffect('rings', { immediate: true })
     eng.setActivePosts(['bloom', 'mirror']); eng.setPostAmount('mirror', 0.35)

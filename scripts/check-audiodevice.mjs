@@ -1,9 +1,8 @@
 // pickInput / findExternal / restartPlan: la scheda esterna batte il microfono di sistema (src/shared/audioInput.ts)
 import { build } from 'esbuild'
-import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
-await build({ entryPoints: ['src/shared/audioInput.ts'], bundle: true, format: 'esm', outfile: '/tmp/djg-ad.mjs', logLevel: 'error' })
-const { pickInput, findExternal, findWanted, inputName, isBuiltInLabel, isBluetoothLabel, isVirtualCallLabel, isNotACardLabel, restartPlan } = await import(pathToFileURL('/tmp/djg-ad.mjs').href)
+const out = await build({ entryPoints: ['src/shared/audioInput.ts'], bundle: true, format: 'esm', write: false, logLevel: 'error' })
+const { pickInput, findExternal, findWanted, inputName, isBuiltInLabel, isBluetoothLabel, isVirtualCallLabel, isNotACardLabel, restartPlan } = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 const d = (deviceId, label) => ({ deviceId, label, kind: 'audioinput' })
 const mac = [d('default', 'Default - MacBook Pro Microphone'), d('a1', 'MacBook Pro Microphone'), d('b2', 'Behringer UMC202HD (1397:0507)')]
 const win = [d('default', 'Predefinito - Microphone (Realtek)'), d('communications', 'Communications - Microphone (Realtek)'), d('c3', 'Microphone (Focusrite USB Audio)')]
@@ -45,6 +44,14 @@ for (const l of ['Scarlett 2i2 USB', 'Focusrite USB Audio', 'UMC202HD 192k', 'Be
   assert.equal(isBuiltInLabel(l), false, l + ' deve essere esterna')
 for (const l of ['Microphone (Realtek(R) Audio)', 'Microphone Array (Intel Smart Sound)', 'MacBook Air Microphone', 'Microfono integrato'])
   assert.equal(isBuiltInLabel(l), true, l + ' deve essere di sistema')
+// Linux (PulseAudio/PipeWire) e driver generico Windows: l'audio interno porta il nome del chip PCI
+for (const l of ['Family 17h/19h/1ah HD Audio Controller Analog Stereo', 'Sunrise Point-LP HD Audio Analog Stereo', 'Raptor Lake-P/U/H cAVS Digital Microphone',
+  'sof-hda-dsp Digital Microphone', 'Alder Lake PCH-P High Definition Audio Controller Digital Microphone', 'Microphone (High Definition Audio Device)']) {
+  assert.equal(isBuiltInLabel(l), true, l + ' deve essere di sistema')
+  assert.equal(pickInput([d('default', 'Default'), d('p', l), d('s', 'Scarlett 2i2 USB Analog Stereo')]), 's', l + ': vince la scheda USB')
+}
+for (const l of ['Microphone (USB High Definition Audio)', 'USB PnP HD Audio', 'UMC202HD 192k Analog Stereo', 'RME HDSPe AIO'])
+  assert.equal(isBuiltInLabel(l), false, l + ' deve essere esterna')
 // Windows: la scheda Realtek elencata col suo id non e' una scheda esterna
 const winReal = [d('default', 'Default - Microphone (Realtek(R) Audio)'), d('r1', 'Microphone (Realtek(R) Audio)'), d('f1', 'Line (Focusrite USB Audio)')]
 assert.equal(pickInput(winReal), 'f1', 'windows: Realtek non e\' esterna')

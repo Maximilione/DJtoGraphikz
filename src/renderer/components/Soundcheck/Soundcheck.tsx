@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import type { Engine } from '@engine/Engine'
-import { readJson } from '../../storage'
 import { useModal } from '../../useModal'
-import { DMX_STORE_KEY } from '../../venues'
+import { loadDmxConfig } from '../../useDmxOutput'
 import {
-  INPUT_WINDOW_S, judgeDisk, judgeDmx, judgeFps, judgeInput, judgeOutput, judgeRemote, worst, type Row,
+  INPUT_WINDOW_S, judgeDisk, judgeDmx, judgeFps, judgeInput, judgeLights, judgeOutput, judgeRemote, worst, type Row,
 } from '../../soundcheck'
 import { IconCheck, IconClose, IconWarning } from '../Icons/Icons'
 
@@ -41,6 +40,7 @@ function runSoundcheck(engine: Engine, outputRes: string, onRow: (row: Row) => v
   const f0 = engine.frames
   const t0 = performance.now()
   let outputFps: number | null = null
+  let outputHz: number | undefined
 
   // 2: the projector answers with a frame's statistics and its own pace
   const outputDone = Promise.all([
@@ -48,12 +48,18 @@ function runSoundcheck(engine: Engine, outputRes: string, onRow: (row: Row) => v
     quiet(window.api.probeOutput()),
   ]).then(([info, probe]) => {
     outputFps = probe?.fps ?? null
+    outputHz = probe?.hz
     put(judgeOutput(!!info?.open, probe))
   })
 
-  // 4: a packet down the ArtNet socket, to the configured node or broadcast
-  const dmx = readJson<{ enabled?: boolean; host?: string }>(DMX_STORE_KEY, {}) ?? {}
-  quiet(window.api.probeDmx(dmx.host ?? '')).then(res => put(judgeDmx(!!dmx.enabled, dmx.host ?? '', res)))
+  // 4: a packet down the ArtNet socket, the way the frames of the PARs and of
+  // the pixel map leave: to the configured node, or out of the chosen interface
+  const dmx = loadDmxConfig()
+  const pm = dmx.pixelMap.enabled ? dmx.pixelMap : null
+  Promise.all([
+    quiet(window.api.probeDmx(dmx.host, dmx.iface)),
+    pm ? quiet(window.api.probeDmx(pm.host, dmx.iface)) : null,
+  ]).then(([par, map]) => put(judgeLights(judgeDmx(dmx.enabled, dmx.host, par), pm, map, dmx.enabled)))
   // 5 + 6
   quiet(window.api.getRemoteInfo()).then(info => put(judgeRemote(info)))
   quiet(window.api.getDiskFree()).then(free => put(judgeDisk(free)))
@@ -63,7 +69,7 @@ function runSoundcheck(engine: Engine, outputRes: string, onRow: (row: Row) => v
     const controlFps = (engine.frames - f0) / ((performance.now() - t0) / 1000)
     put(judgeInput(signalMs / 1000, engine.audioAnalyzer.isRunning))
     await outputDone
-    put(judgeFps(controlFps, outputFps, outputRes))
+    put(judgeFps(controlFps, outputFps, outputRes, engine.displayHz, outputHz))
   })
 
   return () => { cancelled = true; unsub() }
@@ -93,9 +99,9 @@ export function Soundcheck({ engine, outputRes, onClose }: SoundcheckProps) {
         <h2>Soundcheck</h2>
         <p className="onboarding-hint">
           {overall === null ? `Ascolto l'ingresso per ${INPUT_WINDOW_S} secondi e interrogo proiettore, rete e disco…`
-            : overall === 'ok' ? 'Tutto verde: si puo\' partire.'
+            : overall === 'ok' ? 'Tutto verde: si può partire.'
             : overall === 'warn' ? 'Si parte, ma guarda le righe gialle.'
-            : 'C\'e\' qualcosa da sistemare prima di partire.'}
+            : 'C\'è qualcosa da sistemare prima di partire.'}
         </p>
         <ul className="sc-list">
           {ORDER.map(id => {
