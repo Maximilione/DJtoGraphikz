@@ -3,7 +3,7 @@ import { shouldIgnoreHotkey } from '../../hotkeys'
 import { momentary } from '../../momentary'
 import type { Engine } from '@engine/Engine'
 import { pushToast } from '../Toasts/Toasts'
-import { loadLooks, persistLooks, makeThumb, SLOTS, SAVE_LOOK_EVENT, type SavedLook } from '../../looks'
+import { loadLooks, persistLooks, makeThumb, SLOTS, SAVE_LOOK_EVENT, LOOKS_SEEDED_EVENT, type SavedLook } from '../../looks'
 import { Panel } from '../Panel/Panel'
 import { IconClose, IconEdit } from '../Icons/Icons'
 
@@ -96,6 +96,12 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
     window.addEventListener(SAVE_LOOK_EVENT, onSave)
     return () => window.removeEventListener(SAVE_LOOK_EVENT, onSave)
   }, [saveLook])
+
+  useEffect(() => {
+    const onSeeded = () => setLooks(loadLooks())
+    window.addEventListener(LOOKS_SEEDED_EVENT, onSeeded)
+    return () => window.removeEventListener(LOOKS_SEEDED_EVENT, onSeeded)
+  }, [])
 
   const deleteLook = useCallback((i: number) => {
     const removed = looksRef.current[i]
