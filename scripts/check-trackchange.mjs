@@ -108,6 +108,25 @@ check('tonalita\': confidenza sotto 0.5 ignorata, null ignorato', () => {
   assert.equal(run(det, t0 + 30000, 30, { key: null }).length, 0)
 })
 
+check('due lampi della stessa lettura lontani minuti non sono una tenuta', () => {
+  const weak = { key: { ...Am, confidence: 0.4 } }
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  run(det, t0, 1, { key: Fsm })
+  run(det, t0 + 1000, 180, weak)
+  const ev = run(det, t0 + 181000, 12, { key: Fsm })
+  assert.equal(ev.length, 1)
+  assert.ok(ev[0].at >= t0 + 191000, `tonalita\': la tenuta riparte dal secondo lampo, ${ev[0].at - t0}`)
+  const d2 = new TrackChangeDetector()
+  settle(d2)
+  run(d2, t0, 1, { bpm: 134 })
+  run(d2, t0 + 1000, 60, { bpmConfidence: 0 })
+  assert.equal(run(d2, t0 + 61000, 5, { bpm: 134 }).length, 0, 'tempo')
+  // ...while the library's own gap, up to 10 s, does not break a real hold
+  run(d2, t0 + 66000, 1, { bpmConfidence: 0 })
+  assert.equal(run(d2, t0 + 67000, 4, { bpm: 134 }).length, 1, 'un vuoto breve non azzera la tenuta')
+})
+
 check('drop: pausa >= 20 s poi peak e\' un cambio', () => {
   const det = new TrackChangeDetector()
   const t0 = settle(det)

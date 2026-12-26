@@ -79,6 +79,9 @@ export const TRACK_CHANGE = {
   /** the key analyser must stand this far above the runner-up */
   keyConfidence: 0.5,
   keyHoldMs: 20000,
+  /** a candidate nobody confirmed for this long starts its hold over (tempo: the BPM library's confidence drops to zero every 10 s) */
+  bpmGapMs: 12000,
+  keyGapMs: 5000,
   /** a break shorter than this followed by a drop is the same track's drop */
   breakMinMs: 20000,
   // The header's own figure: a mix changes track every 2–6 minutes. A pause as
@@ -102,9 +105,11 @@ export class TrackChangeDetector {
   private refBpmSince = 0
   private candBpm = 0
   private candBpmSince = 0
+  private candBpmSeen = 0
   private refKey: Key | null = null
   private candKey: Key | null = null
   private candKeySince = 0
+  private candKeySeen = 0
   private lastPhase: Phase = 'groove'
   private pauseSince = -1
   /** ms outside a break since the last reset */
@@ -193,7 +198,9 @@ export class TrackChangeDetector {
     // ponytail: an octave flip (128 → 64) is the tracker misreading the same
     // tempo, not a new track; a real halftime switch is lost with it
     if (near(f.bpm, this.refBpm * 2) || near(f.bpm, this.refBpm / 2)) return null
-    if (!this.candBpm || !near(f.bpm, this.candBpm)) { this.candBpm = f.bpm; this.candBpmSince = f.t; return null }
+    const stale = f.t - this.candBpmSeen > TRACK_CHANGE.bpmGapMs
+    this.candBpmSeen = f.t
+    if (!this.candBpm || stale || !near(f.bpm, this.candBpm)) { this.candBpm = f.bpm; this.candBpmSince = f.t; return null }
     if (f.t - this.candBpmSince < TRACK_CHANGE.bpmHoldMs) return null
     // the new tempo has held: it is the reference now. It is a track change
     // only if the old one had settled; an estimator still hunting is not news.
@@ -210,7 +217,9 @@ export class TrackChangeDetector {
     if (!k) return null
     if (!this.refKey) { this.refKey = k; return null }
     if (sameKey(k, this.refKey)) { this.candKey = null; return null }
-    if (!sameKey(k, this.candKey)) { this.candKey = k; this.candKeySince = f.t; return null }
+    const stale = f.t - this.candKeySeen > TRACK_CHANGE.keyGapMs
+    this.candKeySeen = f.t
+    if (stale || !sameKey(k, this.candKey)) { this.candKey = k; this.candKeySince = f.t; return null }
     if (f.t - this.candKeySince < TRACK_CHANGE.keyHoldMs) return null
     const reason = `tonalità ${keyName(this.refKey)} → ${keyName(k)}`
     this.refKey = k
