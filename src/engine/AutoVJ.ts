@@ -1483,7 +1483,8 @@ export class AutoVJ {
     this.safe(() => this.onSceneChange?.(scene, cut, phase))
     this.safe(() => this.onPostChange?.(scene.posts, scene.amounts))
     // the palette block counts groove and peak scenes; a break keeps its colour
-    if (phase !== 'break' && phase !== 'build') {
+    // for two minutes: longer is a set with no kick (Ambient), not a breakdown
+    if ((phase !== 'break' && phase !== 'build') || this.lastFrameAt - this.breakSince > 120000) {
       this.switchesOnPalette += 1
       if (this.switchesOnPalette >= PALETTE_EVERY) this.nextPalette(config)
     }

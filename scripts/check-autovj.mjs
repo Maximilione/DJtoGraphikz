@@ -492,9 +492,9 @@ check('spento e riacceso in pausa: la scena di pausa arriva e il drop taglia sul
 })
 
 // An app opened in silence and a set with no kick (Ambient, a warm-up): the
-// break's level was fixed at the silence, so the phase
-// stuck on the build.
-check('silenzio e poi musica senza cassa: prevale la pausa e le scene girano', () => {
+// break's level was fixed at the silence, so the phase stuck on the build, and
+// a break that is the whole set never changed the colours.
+check('silenzio e poi musica senza cassa: prevale la pausa, le scene girano e le palette arrivano', () => {
   const { events } = run('ambient', [
     { ms: 20000, energy: 0, bass: 0, beats: false, silent: true },
     ...Array.from({ length: 40 }, (_, i) => ({ ms: 500, energy: 0.3, bass: 0.1, beats: false, bassRaw: 0.4 * (i + 1) / 40, energyRaw: 0.25 * (i + 1) / 40 })),
@@ -506,6 +506,9 @@ check('silenzio e poi musica senza cassa: prevale la pausa e le scene girano', (
   const sc = scenes(events)
   const kinds = new Set(sc.map(e => e.scene.effect)).size
   assert.ok(kinds >= 8, `${kinds} effetti diversi su ${sc.length} cambi`)
+  const pal = events.filter(e => e.palette)
+  assert.ok(pal.length >= 2, `${pal.length} palette in venti minuti`)
+  assert.ok(pal[0].t > 120000, `palette a ${(pal[0].t / 1000) | 0} s: una pausa corta tiene i suoi colori`)
 })
 
 console.log(`\n${checks} controlli passati`)
