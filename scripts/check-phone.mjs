@@ -214,17 +214,25 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
     '--bundle', '--format=cjs', '--platform=node', `--outfile=${mBundle}`], { cwd: REPO, stdio: 'pipe' })
   const { momentary } = createRequire(import.meta.url)(mBundle)
   const noop = () => {}
+  const cBundle = join(out, 'catalog.cjs')
+  execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/catalog.ts'),
+    '--bundle', '--format=cjs', '--platform=node', `--outfile=${cBundle}`], { cwd: REPO, stdio: 'pipe' })
+  const { effectLabel, postLabel, GENRES } = createRequire(import.meta.url)(cBundle)
+  const label = /^function cmdToastLabel\([\s\S]*?\n}$/m.exec(app)[0]
+  const cmdToastLabel = new Function('effectLabel', 'postLabel', 'GENRES',
+    (await transform(label, { loader: 'ts' })).code + '\nreturn cmdToastLabel')(effectLabel, postLabel, GENRES)
 
   /** App's dispatchCmd over a fake engine; anything it does not need is a no-op */
   const rig = () => {
     const s = { blackout: false, freeze: false, intensity: 0.2, roll: 0, posts: new Set(), look: 'prima', vj: true, held: true }
-    const timers = []
+    const timers = [], toasts = []
     const engine = {
       isBlackout: () => s.blackout, setBlackout: x => { s.blackout = x },
       setFreeze: x => { s.freeze = x },
       getIntensity: () => s.intensity, setIntensity: x => { s.intensity = x },
       getBeatRoll: () => s.roll, setBeatRoll: x => { s.roll = x },
       isPostActive: id => s.posts.has(id), togglePost: id => { s.posts.has(id) ? s.posts.delete(id) : s.posts.add(id) },
+      setCustomShader: () => false, getLastShaderError: () => 'riga 3',
       createPreset: () => s.look, applyPreset: p => { s.look = p },
     }
     const known = {
@@ -232,15 +240,16 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       blackoutRef: { current: false }, frozenRef: { current: false }, intensityRef: { current: 0.2 },
       vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
       toggleVJ: on => { s.vj = on; if (!on) s.held = false }, toggleVJHold: h => { s.held = h },
-      getLook: () => ({ preset: 'richiamato' }), useCallback: f => f,
-      EXT_STABLE: new Set(), cmdToastLabel: () => '',
+      getLook: i => i === 11 ? null : { preset: 'richiamato' }, useCallback: f => f,
+      EXT_STABLE: new Set(), cmdToastLabel, pushToast: t => { toasts.push(t) },
+      isfLibrary: () => ({ ok: [{ name: 'Rotto', frag: 'x' }] }),
       setTimeout: fn => { timers.push(fn); return timers.length - 1 }, clearTimeout: noop,
     }
     // `with` over a proxy: every other App identifier resolves to a no-op
     const scope = new Proxy(known, { has: (t, k) => k in t || !(k in globalThis), get: (t, k) => k === Symbol.unscopables ? undefined : k in t ? t[k] : noop })
     const dispatch = new Function('scope', `with (scope) { ${js}\nreturn make() }`)(scope)
     const snap = () => JSON.stringify({ ...s, posts: [...s.posts] })
-    return { s, dispatch, snap, timers }
+    return { s, dispatch, snap, timers, toasts }
   }
   const HOLDS = [['blackout', true, 'blackout'], ['freeze', true, 'freeze'], ['intensityHit', undefined, 'int'],
     ['beatRoll', 8, 'roll:8'], ['post', 'bloom', 'post:bloom'], ['look', 1, 'look:1']]
@@ -259,6 +268,23 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       assert.notEqual(r.snap(), before)
     })
   }
+  check('avvisi dal telefono e da OSC: solo per cio\' che e\' successo, con i nomi che si leggono nell\'app', () => {
+    const say = (type, value, hold) => { const r = rig(); r.dispatch({ type, value, hold, source: 'osc' }); return r.toasts }
+    assert.deepEqual(say('look', 11), [], 'slot vuoto: nessuna conferma')
+    const e = rig(), before = e.snap()
+    e.dispatch({ type: 'look', value: 11, hold: 'look:11', source: 'osc' })
+    assert.deepEqual([e.snap(), e.toasts, e.timers.length], [before, [], 0], 'slot vuoto tenuto: niente da rilasciare')
+    assert.deepEqual(say('look', 1), ['Look 2 · osc'])
+    assert.deepEqual(say('shader', 'Rotto'), ['Shader "Rotto": riga 3'], 'solo l\'errore')
+    assert.deepEqual(say('shader', 'Assente'), [])
+    const r = rig()
+    for (let i = 0; i < 2; i++) r.dispatch({ type: 'beatRoll', value: 4, source: 'telefono' })
+    assert.deepEqual(r.toasts, ['Beat-roll 1/4 · telefono', 'Beat-roll spento · telefono'])
+    assert.equal(cmdToastLabel('effect', 'neonpoly'), `Effetto ${effectLabel('neonpoly')}`)
+    assert.notEqual(effectLabel('neonpoly'), 'neonpoly')
+    assert.equal(cmdToastLabel('genre', 'drum-n-bass'), 'Genere Drum & Bass')
+    assert.equal(cmdToastLabel('post', 'bloom'), `Post ${postLabel('bloom')}`)
+  })
   check('look da un pad: dispatchCmd restituisce il ritorno dell\'Auto VJ, solo se era acceso', () => {
     const r = rig()
     const back = r.dispatch({ type: 'look', value: 1 })
