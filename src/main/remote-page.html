@@ -737,7 +737,7 @@ function arm(btn, armedText, fn, onArm){
   btn.addEventListener('click', function(){
     if (Date.now() - at < 2500) { at = 0; btn.classList.remove('armed'); btn.textContent = label; fn(); return }
     if (onArm) onArm()
-    at = Date.now(); btn.classList.add('armed'); btn.textContent = armedText
+    at = Date.now(); btn.classList.add('armed'); btn.textContent = typeof armedText === 'function' ? armedText() : armedText
     // at = 0 once fired: the label may be someone else's by now (PANIC's ANNULLA)
     setTimeout(function(){ if (at && Date.now() - at >= 2400) { btn.classList.remove('armed'); btn.textContent = label } }, 2600)
   })
@@ -755,7 +755,8 @@ function wireExclude(btn){
     ev.stopImmediatePropagation()
     endUndo(); cmd({ type: 'vjInclude', value: id })
   }, true)
-  arm(btn, 'SICURO?', function(){
+  // under a clip the wall does not show which effect goes: the button says it
+  arm(btn, function(){ return local.clip ? 'TOGLIERE ' + postLabelFx(id).toUpperCase() + '? È SOTTO LA CLIP' : 'SICURO?' }, function(){
     if (!id) return
     cmd({ type: 'vjExclude', value: id }).then(function(ok){
       if (ok === false) return
@@ -1237,6 +1238,8 @@ function fxLabel(e){
   for (let i = 0; i < list.length; i++) if (list[i].id === e.activeEffect) return list[i].label
   return e.activeEffect || '—'
 }
+// the console's words: a clip of the Auto VJ covers the effect, which stays the one named
+function onWall(e){ return (e.clipShow && e.clipShow.on ? 'clip su ' : '') + fxLabel(e) }
 
 // ---- scalette: the app is the source of truth, the phone only mirrors it ----
 let seqBusy = false, seqArm = 0
@@ -1307,6 +1310,7 @@ function renderExt(x, e, bpm){
     setOn($('vjcolors'), !!x.keepColors)
     // the user's own scenes leave from the app's Auto VJ panel, not from here
     local.vjFx = local.autovj && !x.vjMine ? x.vjFx : null
+    local.clip = !!(e.clipShow && e.clipShow.on)
     const ex = $('vjexcl')
     ex.disabled = !local.vjFx && !ex.classList.contains('armed') && !ex.classList.contains('undo')
     setText($('vjinfo'), (local.autovj ? 'Fase ' + x.phase + ' · ' : '') + (local.autovj && x.vjMine ? 'in onda una tua scena · ' : '') + x.scenes + ' scene salvate per questo genere')
@@ -1531,7 +1535,7 @@ function applyState(j){
   // a partial payload in one section must not stop the rest of the page
   try { renderSeq(j.seq) } catch (_) {}
   try { renderExt(j.ext, e, bpm) } catch (_) {}
-  setText($('wname'), fxLabel(e))   // after renderExt: it names the ISF on the wall
+  setText($('wname'), onWall(e))   // after renderExt: it names the ISF on the wall
 
   // FX: active effect highlight + params
   // an ISF on the wall lights its own button: the stock effect under it is not on air
