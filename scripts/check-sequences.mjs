@@ -237,6 +237,50 @@ assert.ok(host2.items.some(o => o.id === 'overlay_user'))
 assert.deepEqual(paramsFromScreen([{ name: 'logo.png', opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' }], 'logo.png'),
   { opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' })
 assert.deepEqual(paramsFromScreen([], 'logo.png'), { opacity: 1, scale: 0.3, offsetX: 0, offsetY: 0 }, 'non a schermo: default centrati')
+// blend, clean and overBlack: from the screen to the step, to the stored file and back, to the wall
+{
+  const looks = { blend: 'screen', clean: true, overBlack: true }
+  const at = { name: 'logo.png', opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free' }
+  assert.deepEqual(paramsFromScreen([{ ...at, ...looks }], 'logo.png'), { opacity: 0.4, scale: 1.2, offsetX: 0.2, offsetY: 0.1, gifSync: 'free', ...looks })
+  assert.deepEqual(paramsFromScreen([{ ...at, blend: 'mix', clean: false, overBlack: false }], 'logo.png'), paramsFromScreen([at], 'logo.png'), 'valori normali: niente di nuovo nel passo')
+  const store = overlays => migrate(JSON.parse(JSON.stringify({ name: 's', steps: [{ name: 'a', preset: look('a'), hold: 1, overlays }] }))).steps[0].overlays
+  const [img, txt] = store([{ ...stepA.overlays[0], ...looks }, { ...stepA.overlays[2], ...looks, blend: 'add' }])
+  assert.deepEqual([img, txt], [{ ...stepA.overlays[0], ...looks }, { ...stepA.overlays[2], ...looks, blend: 'add' }], 'andata e ritorno')
+  assert.deepEqual(store(stepA.overlays), stepA.overlays, 'una scaletta vecchia si legge identica')
+  assert.deepEqual(store([{ ...stepA.overlays[0], blend: 'boh', clean: 'si', overBlack: 1 }]), [stepA.overlays[0]], 'valori ignoti = predefinito')
+  const got = []
+  await enterStep({ getOverlays: () => [], removeOverlay() {}, addOverlay: async (_n, _d, _id, init) => { got.push(init) }, addTextOverlay: (_t, _o, _id, init) => { got.push(init) } }, { overlays: [img, txt] }, readPath)
+  assert.deepEqual(got.map(({ blend, clean, overBlack }) => ({ blend, clean, overBlack })), [looks, { ...looks, blend: 'add' }], 'arrivano al motore gia\' alla nascita')
+}
+
+// what an overlay put up by hand is born as: texts and PNGs over the effects, the rest in the scene
+{
+  const lib = join(out, 'overlayLibrary.cjs')
+  execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/overlayLibrary.ts'), '--bundle', '--format=cjs', '--platform=node', `--outfile=${lib}`], { cwd: REPO, stdio: 'pipe' })
+  const { addLibraryOverlay, addNewImage, addText, libraryPathOf } = await import('file://' + lib)
+  let n = 0
+  const eng = {
+    addOverlay: async (name, _d, _id, init) => ({ id: 'o' + ++n, name, clean: !!init?.clean }),
+    addTextOverlay: (name, _o, _id, init) => ({ id: 'o' + ++n, name, clean: !!init?.clean }),
+    addVideoOverlay: async (name, _s, _id, init) => ({ id: 'o' + ++n, name, clean: !!init?.clean }),
+  }
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:x'; this.onload() } }
+  globalThis.window = { api: { readFile: async () => new Uint8Array(1), librarySave: async name => ({ name, path: '/lib/2-' + name, created: true }) } }
+  for (const [name, clean] of [['logo.png', true], ['LOGO.PNG', true], ['loop.gif', false], ['foto.jpg', false], ['clip.mp4', false]]) {
+    const o = await addLibraryOverlay(eng, { name, path: '/lib/' + name })
+    assert.equal(o.clean, clean, name + ' dalla libreria')
+    assert.equal(libraryPathOf(o.id), '/lib/' + name)
+  }
+  assert.equal(addText(eng, 'DROP', { color: '#fff' }).clean, true, 'testo')
+  assert.equal(libraryPathOf('o' + n), undefined, 'un testo non ha file')
+  const failed = []
+  await addNewImage(eng, 'nuovo.png', 'data:x', e => failed.push(e))
+  assert.equal(libraryPathOf('o' + n), '/lib/2-nuovo.png', 'il percorso e\' quello che dice la libreria')
+  window.api.librarySave = async () => { throw new Error('disco pieno') }
+  await addNewImage(eng, 'altro.png', 'data:x', e => failed.push(e))
+  assert.deepEqual([failed.length, libraryPathOf('o' + n)], [1, undefined], 'non salvato: sul muro si\', in libreria no, e si sa')
+  delete globalThis.window; delete globalThis.FileReader
+}
 console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/escono, overlay utente intatti')
 
 {
