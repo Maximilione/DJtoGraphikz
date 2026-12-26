@@ -20,6 +20,11 @@ export interface EffectParam {
    * — see stepRateClock.
    */
   clock?: 'time' | 'beat' | 'bass'
+  /**
+   * Beats: the live value is taken only when uBeatClock crosses a multiple of this, and kept in between
+   * (see holdParam). For a stride that is measured from the last hit. Needs `clock: 'beat'`.
+   */
+  hold?: number
   /** A selector, not an amount: the Intensity macro leaves it alone whatever its key weighs. */
   fixed?: boolean
   /** What a mapping of depth 1 adds, when it is not max - min: a slider made shorter keeps the saved mappings as they were. */
@@ -47,6 +52,26 @@ export function stepRateClock(acc: number, def: EffectParam, value: number, dTim
   if (def.clock === 'beat') return acc + dBeat * value
   if (def.clock === 'bass') return acc + dBass * value
   return acc + dTime * (def.key === 'speed' ? 1 : value)
+}
+
+/** The value a `hold` param is drawn with, and which stretch of `hold` beats it was taken in */
+export interface Held { n: number; v: number }
+
+/** The held value at this beat: the same object inside a stretch, the live value on entering another (a clock that leaps or goes back included) */
+export function holdParam(prev: Held | undefined, beatClock: number, hold: number, live: number): Held {
+  const n = Math.floor(beatClock / hold)
+  return prev && prev.n === n ? prev : { n, v: live }
+}
+
+/**
+ * What to add to the rate clock when a held value changes: stepRateClock gives the whole frame to the
+ * new value, but the part before the beat belongs to the old one. Without it two windows that cross the
+ * beat on different frames would integrate different roads.
+ */
+export function holdSplit(prev: Held, next: Held, beatClock: number, dBeat: number, hold: number): number {
+  if (prev.n === next.n || !dBeat) return 0
+  const edge = (dBeat > 0 ? next.n : next.n + 1) * hold
+  return (edge - (beatClock - dBeat)) * (prev.v - next.v)
 }
 
 /** Live value + audio mapping for one param. depth -1..1 modulates over the full range. */
@@ -615,7 +640,7 @@ export const EFFECT_PARAMS: Record<string, EffectParam[]> = {
     { key: 'tape', label: 'Nastro VHS', min: 0, max: 1, default: 0 },
   ],
   kaijustomp: [
-    { key: 'pace', label: 'Andatura', min: 0.3, max: 3, default: 1, clock: 'beat' },
+    { key: 'pace', label: 'Andatura', min: 0.3, max: 3, default: 1, clock: 'beat', hold: 4 },
     { key: 'pyro', label: 'Pirotecnica', min: 0, max: 2, default: 1 },
     { key: 'haze', label: 'Fumo', min: 0, max: 2, default: 1 },
     { key: 'tape', label: 'Nastro VHS', min: 0, max: 1, default: 0 },

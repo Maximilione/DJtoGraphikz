@@ -8,7 +8,7 @@ import { FlashGate } from './flashLimit'
 import { IMPACT_DEFAULT, IMPACT_NEUTRAL, impactActive, newImpactRuntime, sanitizeImpact, stepImpact, type ImpactOut, type ImpactState } from './impact'
 import { TrackChangeDetector, type TrackChangeEvent } from './audio/TrackChange'
 import type { Phase } from './AutoVJ'
-import { COMMON_PARAMS, EFFECT_PARAMS, NO_SPEED, type EffectParam, type ParamState, type AudioSource, sanitizeEffectParams, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
+import { COMMON_PARAMS, EFFECT_PARAMS, NO_SPEED, type EffectParam, type ParamState, type AudioSource, sanitizeEffectParams, intensityValue, intensityWet, clockUniform, stepRateClock, holdParam, holdSplit, type Held } from './EffectParams'
 import { recommendedFor } from './recommendedMappings'
 import { GifDecoder, GifFrame } from './GifDecoder'
 import { splitCustomPasses } from './customPasses'
@@ -537,8 +537,11 @@ const errorText = (e: unknown) => e instanceof Error ? e.stack ?? e.message : St
 /** Longest stall the clocks run through, seconds; past it they lose the rest */
 const MAX_CLOCK_DT = 2
 
-/** A rate param of one material: `acc` is its `<key>Clock` uniform, `rate` its plain `<key>` one */
-interface RateClock { def: EffectParam; acc: THREE.IUniform; rate: THREE.IUniform }
+/** A rate param of one material: `acc` is its `<key>Clock` uniform, `rate` its plain `<key>` one, `held` the value a `hold` param keeps until the next beat */
+interface RateClock { def: EffectParam; acc: THREE.IUniform; rate: THREE.IUniform; held?: Held }
+
+/** Rate clocks of one deck as the control sends them. `h`: the held values, in the same order; missing from an older control, null over SSE */
+interface RateClockSnapshot { fx: string; v: number[]; h?: (Held | null | undefined)[] }
 
 /** Simulation buffers of one effect instance, ping-ponged once per frame */
 interface PassChain {
@@ -1081,6 +1084,7 @@ export class Engine {
   // is not drawn (deck B faded out, anything but deck A under blackout or
   // freeze) does not advance; deck A always does, like uTime.
   private rateClocks = new WeakMap<Record<string, THREE.IUniform>, RateClock[]>()
+  private heldFedAt = -Infinity   // output window: when the control last sent the held values
   private clockMark = { time: 0, timeB: 0, beat: 0, bass: 0 }   // effectTime / beatClock / bassTime at the last frame
   private dTime = 0   // their advance this frame: negative when a beat roll rewinds,
   private dBeat = 0   // and in the output window it includes the control's corrections
@@ -3139,7 +3143,7 @@ export class Engine {
   // ---- Remote (output window) API ----
 
   /** Feed audio received over IPC. Beats are latched so each one is consumed exactly once. */
-  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; effectTimeB?: number; bassTime?: number; highTime?: number; rateClocks?: { fx: string; v: number[] }; rateClocksB?: { fx: string; v: number[] }; spectrum?: Uint8Array; roll?: boolean }) {
+  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; effectTimeB?: number; bassTime?: number; highTime?: number; rateClocks?: RateClockSnapshot; rateClocksB?: RateClockSnapshot; spectrum?: Uint8Array; roll?: boolean }) {
     this.smoothBass = data.bass || 0
     this.smoothMid = data.mid || 0
     this.smoothHigh = data.high || 0
@@ -3190,12 +3194,17 @@ export class Engine {
     if (data.beatDetected) this.pendingBeat = true
   }
 
-  private applyRateClockSnapshot(rc: { fx: string; v: number[] } | undefined, mat: THREE.ShaderMaterial | null, fx: string, dT: number) {
+  private applyRateClockSnapshot(rc: RateClockSnapshot | undefined, mat: THREE.ShaderMaterial | null, fx: string, dT: number) {
     const list = rc && mat && rc.fx === fx && this.rateClocks.get(mat.uniforms)
     if (!rc || !list || list.length !== rc.v.length) return
     const dB = this.clockDelta(this.beatClock, this.clockMark.beat)
     const dS = this.clockDelta(this.bassTime, this.clockMark.bass)
-    for (let i = 0; i < list.length; i++) list[i].acc.value = stepRateClock(rc.v[i], list[i].def, list[i].rate.value, -dT, -dB, -dS)
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i], h = rc.h?.[i]
+      // the held value first: the clock below is brought back to this window's frame at that slope
+      if (c.def.hold && h) { c.held = h; c.rate.value = h.v; this.heldFedAt = performance.now() }
+      c.acc.value = stepRateClock(rc.v[i], c.def, c.rate.value, -dT, -dB, -dS)
+    }
   }
 
   /** Apply engine state received over IPC (output window) */
@@ -4303,7 +4312,6 @@ export class Engine {
     }
     this.effectSpeed = speed
     this.deckBSpeed = this.ownParams(this.deckBEffect).find(d => d.key === 'speed')?.default ?? 1
-    this.applyParams(this.mainMaterial)
     if (this.rollDivision > 0) {
       // division 4 = a quarter of a beat (a sixteenth note), 8 an eighth, 16 a sixteenth
       const loopSec = (60 / (bpm || 128)) / this.rollDivision
@@ -4329,6 +4337,8 @@ export class Engine {
     this.clockMark.timeB = this.deckB.effectTime
     this.clockMark.beat = this.beatClock
     this.clockMark.bass = this.bassTime
+    // On the final beat clock: a held value must change on the very frame that draws the new stomp
+    this.applyParams(this.mainMaterial)
 
     // Update main effect uniforms
     this.applyEffectUniforms(this.mainMaterial, time)
@@ -4633,8 +4643,20 @@ export class Engine {
       // the slider and jump on every move, so it keeps seeing the default
       // (1 for a default of 0, which would hold the shader still for good).
       const u = mat.uniforms[def.key]
-      if (u) u.value = def.key === 'speed' && !def.clock ? def.default || 1 : this.effParamValue(def)
+      if (u) u.value = def.key === 'speed' && !def.clock ? def.default || 1 : def.hold ? this.heldValue(mat, def) : this.effParamValue(def)
     }
+  }
+
+  /** A `hold` param's value on this material. An output fed by the control takes none of its own: it crosses the beat on another frame and would read another value. */
+  private heldValue(mat: THREE.ShaderMaterial, def: EffectParam): number {
+    const live = this.effParamValue(def)
+    const c = this.rateClocks.get(mat.uniforms)?.find(c => c.def.key === def.key)
+    if (!c || !def.hold) return live
+    if (c.held && performance.now() - this.heldFedAt < 1000) return c.held.v
+    const prev = c.held
+    c.held = holdParam(prev, this.beatClock, def.hold, live)
+    if (prev) c.acc.value += holdSplit(prev, c.held, this.beatClock, this.dBeat, def.hold)
+    return c.held.v
   }
 
   /** Run `fn` on deck B's clock and audio scale instead of deck A's (and its own pipe count, latched per screen) */
@@ -5114,9 +5136,12 @@ export class Engine {
     } catch (_) {}
   }
 
-  private rateClockSnapshot(mat: THREE.ShaderMaterial | null, fx: string): { fx: string; v: number[] } | undefined {
+  private rateClockSnapshot(mat: THREE.ShaderMaterial | null, fx: string): RateClockSnapshot | undefined {
     const list = mat && this.rateClocks.get(mat.uniforms)
-    return list ? { fx, v: list.map(c => c.acc.value) } : undefined
+    if (!list) return undefined
+    const rc: RateClockSnapshot = { fx, v: list.map(c => c.acc.value) }
+    if (list.some(c => c.held)) rc.h = list.map(c => c.held)
+    return rc
   }
 
   dispose() {
