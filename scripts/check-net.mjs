@@ -33,7 +33,8 @@ async function load(entry) {
   })
   return require(outfile)
 }
-const { toCmd, createThrottle, rateGate, OSC_MAX_EMITS_PER_S, OSC_MAX_PACKETS_PER_S } = await load('src/main/osc-server.ts')
+const { rateGate } = await load('src/shared/rateGate.ts')
+const { toCmd, createThrottle, OSC_MAX_EMITS_PER_S, OSC_MAX_PACKETS_PER_S } = await load('src/main/osc-server.ts')
 
 let failed = 0
 const check = async (name, fn) => {

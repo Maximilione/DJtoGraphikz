@@ -7,6 +7,7 @@ import { readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { AUDIO_SOURCES } from '../engine/EffectParams'
 import { encodeEvent, feedStalled, tokenFromRequest, type FeedMark } from '../shared/obsWire'
+import { rateGate } from '../shared/rateGate'
 // The phone's page (vanilla, no build step): one file, served as is. Catalogs are built at runtime from /defs.
 import REMOTE_PAGE from './remote-page.html?raw'
 
@@ -32,6 +33,12 @@ export const PAIR_ADDR_MAX = 5
 export const PAIR_GLOBAL_MAX = 20
 export const PAIR_WINDOW_MS = 600_000
 export const MAX_PAIR_CLIENTS = 64
+// Anyone on the wifi can send requests without a code, and this process also
+// carries audio, state and BLACK to the walls: a pipelined burst stopped it
+// for seconds. Wide of real use (a phone on a fader, OBS loading the page) and
+// per address, so nobody can shut the DJ's own phone out.
+export const HTTP_MAX_REQUESTS_PER_S = 200
+export const HTTP_MAX_CONNECTIONS = 32
 
 type PairBucket = { fails: number; since: number; lockedUntil: number }
 const emptyBucket = (): PairBucket => ({ fails: 0, since: 0, lockedUntil: 0 })
@@ -570,8 +577,24 @@ export function setupRemoteServer(
       res.end()
     })
   })
+  // An idle connection goes after 30 s; /live writes every second and /events every 15
+  server.timeout = 30_000
+  const peers = new Map<string, { open: number; gate: (now: number) => boolean }>()
+  server.on('connection', socket => {
+    const addr = socket.remoteAddress ?? ''
+    // Kept after the last connection closes, or reconnecting would reset the count
+    if (peers.size >= MAX_PAIR_CLIENTS) for (const [a, p] of peers) if (p.open === 0) peers.delete(a)
+    let peer = peers.get(addr)
+    if (!peer) peers.set(addr, peer = { open: 0, gate: rateGate(HTTP_MAX_REQUESTS_PER_S) })
+    if (peer.open >= HTTP_MAX_CONNECTIONS) { socket.destroy(); return }
+    peer.open++
+    socket.on('close', () => { peer.open-- })
+  })
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // The rest of a pipelined block is still parsed after its socket is destroyed
+    if (req.socket.destroyed) return
+    if (peers.get(req.socket.remoteAddress ?? '')?.gate(Date.now()) === false) { req.socket.destroy(); return }
     const url = req.url || '/'
     const path = url.split('?')[0]
 
