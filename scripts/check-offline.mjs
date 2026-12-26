@@ -20,6 +20,7 @@ const EXCLUDED = {
   phases: 'vuole tracce audio',
   layout: 'Chrome',
   notice: 'Chrome, vuole yarn build',
+  keyboard: 'Chrome, vuole yarn build',
   'palette-use': 'Chrome con GPU', shaders: 'Chrome con GPU', posts: 'Chrome con GPU', deckmix: 'Chrome con GPU',
 }
 
