@@ -83,7 +83,8 @@ assert.deepStrictEqual(keepWindow(0, 0, 40), [])
 // formats: frames Chromium decodes vs the ones that need a conversion
 assert.ok(f.SEQ_RE.test('frame_0001.PNG') && f.SEQ_RE.test('a.webp') && f.SEQ_RE.test('a.avif'))
 assert.ok(!f.SEQ_RE.test('a.exr') && !f.SEQ_RE.test('a.dpx'))
-assert.ok(f.SEQ_CONVERT_RE.test('a.exr') && f.SEQ_CONVERT_RE.test('a.DPX') && f.SEQ_CONVERT_RE.test('a.tif'))
+assert.ok(f.SEQ_CONVERT_RE.test('a.exr') && f.SEQ_CONVERT_RE.test('a.TIFF') && f.SEQ_CONVERT_RE.test('a.tif'))
+assert.ok(!f.SEQ_CONVERT_RE.test('a.dpx'), 'sips non legge i DPX')
 
 // The player itself, on a virtual clock: 4K frames that take longer to decode
 // than their turn lasts. Each one used to land outside the window and be thrown

@@ -15,7 +15,7 @@ const ASSETS_DIR = join(USER_DATA_DIR, 'assets')
 const ISF_DIR = join(USER_DATA_DIR, 'isf')
 const PLUGINS_DIR = join(USER_DATA_DIR, 'plugins')
 /**
- * EXR/TIFF/DPX sequences converted to PNG. Not in tmpdir: a deck clip keeps
+ * EXR/TIFF sequences converted to PNG. Not in tmpdir: a deck clip keeps
  * these paths in its saved settings and must still play next week.
  * shortcut: never cleaned, main cannot tell which folders a saved clip uses;
  * needs a "libera spazio" in the renderer when disk use becomes a complaint.
@@ -531,12 +531,12 @@ export function setupIpcHandlers(
     const foreign = files.filter(f => SEQ_CONVERT_RE.test(f))
     const name = basename(dir)
     if (native.length) {
-      const note = foreign.length ? `${foreign.length} file EXR/DPX/TIFF ignorati: una sola sequenza per cartella` : undefined
+      const note = foreign.length ? `${foreign.length} file EXR/TIFF ignorati: una sola sequenza per cartella` : undefined
       return { name, dir, paths: sortNatural(native).map(f => join(dir, f)), note }
     }
-    if (!foreign.length) return { name, dir, paths: [], note: 'nessun frame PNG/JPG/WebP/AVIF nella cartella' }
+    if (!foreign.length) return { name, dir, paths: [], note: 'nessun frame PNG/JPG/WebP/AVIF nella cartella (i DPX vanno convertiti in PNG con ffmpeg o oiiotool)' }
     if (process.platform !== 'darwin') {
-      return { name, dir, paths: [], note: 'EXR/DPX/TIFF non si leggono qui: convertili in PNG (ffmpeg, oiiotool) e riprova' }
+      return { name, dir, paths: [], note: 'EXR/TIFF non si leggono qui: convertili in PNG (ffmpeg, oiiotool) e riprova' }
     }
     // macOS: sips → PNG in a folder of ours, in batches of SIPS_BATCH
     // frames, two batches at a time, each one on its own: a batch that
