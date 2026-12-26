@@ -1,31 +1,46 @@
 # DJtoGraphikz — TODO
 
-Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Aggiornato il 2026-12-26 a v0.99.1-beta.
+Solo voci aperte, in ordine di priorità; le chiuse sono in ARCHIVIO (dettagli nel CHANGELOG). Aggiornato il 2026-12-26 a v0.100.0-beta.
 Taglie: S = ore, M = un giorno o due, L = di più.
 
 ## 1. SERATA — quello che si vede mentre si suona
 
 - [ ] **Colori delle palette più scuri sul muro** — three.js converte i colori scelti in lineare e nessuno li riporta indietro, quindi a schermo escono più scuri e un po' diversi. La correzione è una riga (`THREE.ColorManagement.enabled = false` in `Engine.ts`), ma cambia l'aspetto di tutti gli effetti e le scene già tarati: guardare prima un confronto affiancato · **S** più il confronto, decisione tua
-- [ ] **Comandi tenuti uno sopra l'altro** — un post spento tenendo Q, poi un look tenuto sopra, lasciati in quest'ordine: il post resta acceso senza dita giù · **S**
 - [ ] **S6 Taratura delle fasi sull'impianto vero** — 10 minuti registrati dal mixer, cue a mano (`m:ss drop|break`), `yarn check:phases rec.wav --genre hard-tekno --cues rec.cues`, poi ritocco di `PHASE` in `AutoVJ.ts`. A tavolino: 3 drop su 3, 2 pause su 3, 1 falso drop. Con la stessa registrazione: ritoccare `PHASE_DRIVE` e gli override `drive` dei generi · **S**, serve la registrazione
 - [ ] **E1 Disegni intermedi degli eroi** — circa 30 pose per eroe (corsa con sguardo indietro, fermo che respira, giro, scivolata, caduta, rialzata, capriola, pugni, calci, raggio), sugli stessi fogli dei vicini; 15–20 generazioni, 20–25 crediti, più un giro di `scripts/toku/ingest.py`. Insieme: i piedi che scivolano in Kaiju Stomp, la testa dell'eroe 3 piccola dell'8–16% in tre fogli, il casco ridisegnato a ogni posa · **M**
-- [ ] **N8 Piede di Kaiju Stomp che pattina** — mentre **Andatura** si muove (cursore, Intensità o mappatura audio) il piede appoggiato scivola sulla strada; da fermo è rigido. Il prezzo per avere il colpo sempre sul battito · **S/M**
-- [ ] **Blackout dal telefono oltre 60 s** — `REMOTE_HOLD_MAX_MS` (`App.tsx`) rilascia da solo ogni pressione `remote:*` dopo 60 s: BLACK tenuto più a lungo riaccende il muro. Decidere se escludere blackout/freeze · **S**, decisione tua
+- [ ] **Clip dell'Auto VJ nel genere Ambient** — con «Nelle pause» e senza cassa la pausa dura a lungo, quindi una sola clip può restare in onda finché non riparte il ritmo: decidere se farla cambiare · **S**
+- [ ] **Clip dell'Auto VJ non segnalata sul telefono** — quando la clip copre l'effetto lo dice solo la console · **S**
+- [ ] **Posto caricato mentre suona un file** — quando il file finisce o viene fermato, l'ingresso audio del Posto non si apre · **S**
+- [ ] **Pausa automatica con musica a volume basso** — dopo una scelta a mano nel silenzio resta sospesa finché non suonano 8 s senza un fotogramma a zero, e a volume basso può non succedere mai (`musicSince` in `App.tsx`) · **S**
+- [ ] **Loghi SVG e WebP trasparenti** — nascono sotto gli effetti; sopra ci vanno da soli solo PNG e testi · **S**
 
 ## 2. CODICE — non si vede, ma costa
 
 - [ ] **Regola per i tag** — aggiungere `yarn check:enginestate` e `yarn check:render` ai controlli obbligatori di `CLAUDE.md`: la CI non può lanciarle · **S**, decisione tua
-- [ ] **Durata e indice nei WebM registrati** — i lettori non mostrano la durata e la ricerca è inaffidabile; vuole la riscrittura dell'intestazione a fine registrazione · **M**
+- [ ] **Durata e indice nei WebM registrati** — solo sui computer che non registrano in MP4: i lettori non mostrano la durata e la ricerca è inaffidabile; vuole la riscrittura dell'intestazione a fine registrazione · **M**
 - [ ] **Release in bozza finché le tre build non sono finite** — oggi la release diventa pubblica con la prima build pronta, e un avvio a mano della Action da un branch pubblica lo stesso · **S**, decisione tua
-- [ ] **Prova di un passo nell'editor delle scalette** — non spegne l'Auto VJ, che può sostituirla alla scena dopo · **S**
-- [ ] **Shader importati a più passate** — ripartono da zero a ogni passo della scala di rendering · **M**
-- [ ] **`~/.djtographikz/sequences` senza pulizia** — i frame convertiti di EXR/TIFF/DPX restano per sempre · **S**
 - [ ] **Beat a 150 BPM e 30 fps con uno stab in sincope** — 69% dei kick con un beat e 15% dei beat fuori (soglie 85% e 15%): il battito dura 12 fotogrammi esatti e lo stab cade sul bordo della finestra. A 60 e 100 fps, e a 128 e 170 BPM anche a 30 fps, è sopra il 95%. Due correzioni in `BeatTracker.ts` provate e scartate: peggiorano altri tempi. `check:beat` lo stampa come avviso · **M**
-- [ ] **`blinds` e `storm` al limite in `check:palette-use`** — il terzo colore sta attorno alla soglia del 10%: `blinds` fra l'8 e il 10%, `storm` fra il 5 e il 9% con la macchina carica e al 15% da scarica. La suite intera può cadere su questi due da un giro all'altro; decidere se ravvivare il terzo colore o misurare più a lungo · **S**
+- [ ] **`blinds`, `storm` e `kaleidoscope` al limite in `check:palette-use`** — il terzo colore sta attorno alla soglia del 10%: `blinds` fra l'8 e il 10%, `storm` fra il 5 e il 9% con la macchina carica e al 15% da scarica, `kaleidoscope` al 9%. La suite intera può cadere su questi tre da un giro all'altro; decidere se ravvivare il terzo colore o misurare più a lungo · **S**
 - [ ] **Aggiornare Electron, electron-vite ed electron-builder**, obbligatorio prima della vendita — Electron 33 è fuori supporto. Su un ramo a parte, mai unito senza la prova sui tre sistemi. Da riverificare: permesso `midiSysex`, evento `console-message`, `protocol.handle` di `djg-media`, bytecode, fuse in `scripts/afterPack.cjs`, `contextIsolation` e preload, codec di `MediaRecorder`, versioni minime dei sistemi, lingue di Chromium con `en-US` sempre inclusa, AppImage · **L**
+- [ ] **Fuoco perso dopo la rinomina di un look** — confermata con Invio, lo Spazio successivo batte il TAP · **S**
+- [ ] **Miniatura sbagliata di un look con shader** — salvato senza immagine può mostrare quella di un altro shader con un ingresso dallo stesso nome · **S**
+- [ ] **Interfaccia stretta** — in Live gli avvisi coprono di pochi pixel la barra in alto; con la console a 390 px «espandi» e «proiettore non collegato» si sovrappongono al passo 1 · **S**
+- [ ] **Shader che leggono un pixel fisso con `texture2D`** — non vengono riconosciuti come memoria: a un passo della scala vengono ricampionati invece di ripartire · **S**
+- [ ] **`check:render` instabile di un livello** — «add: il fondo nero cambia il visual» è caduto una volta su due in un giro · **S**
+- [ ] **Scatto alla prima comparsa di un effetto** — ora si misura (righe `[FirstDraw]` nel log): valutare `compileAsync` solo se i log di una serata mostrano il problema · **M**
+- [ ] **LED dei pad con nomi diversi** — si accendono solo se ingresso e uscita del controller hanno lo stesso nome; altrimenti serve la scelta dell'uscita a mano · **S**
 
 ## 3. PROVE — vogliono una persona o un apparecchio, zero codice
 
+- [ ] **Limitatore dei lampi** — registrare `flash` a 185 BPM e `strobegrid` a 155 e 200 BPM con il limitatore acceso, misurarli con IRIS, conservare i rapporti e giudicarli a occhio in sala. Le suite provano solo la regola interna
+- [ ] **Registrazione con la musica** — almeno un'ora con la scheda vera, staccandola e riattaccandola: sincronia fra suono e immagine, fps con reel e REC insieme. `node scripts/check-recmedia.mjs` su macOS, Windows e Linux dice se lì si registra in MP4
+- [ ] **Copia di sicurezza** — salvataggio e ripristino nell'app installata, con un'uscita aperta in finestra, poi su Windows e Linux
+- [ ] **LED dei pad e PAR con canali in più** — controller vero (note e CC, cavo staccato, spegnimento alla chiusura, LED che si spengono da soli al rilascio) e fari veri da 7-8 canali e RGBW
+- [ ] **Auto VJ con materiale proprio** — clip vere MP4 e HAP «Nelle pause» e «Ogni 4 scene», logo «Sul drop» e «Nelle pause», grafiche che tornano dopo un crash della console
+- [ ] **Immagine di prova** — su un proiettore vero, dritto e capovolto
+- [ ] **Brano dimostrativo** — ascoltarlo dalle casse; timbri e volumi in `src/renderer/demoTrack.ts`
+- [ ] **Telefono vero per la v0.100** — BLACK tenuto 90 s, scritta e logo mandati sul muro da iPhone e Android, sezione Auto VJ con «SICURO?» e ANNULLA, testata con «LAMPI LIMITATI»
+- [ ] **App installata, menu Aiuto** — Licenze, copia per l'assistenza ed Esci con il proiettore a schermo intero
 - [ ] **Hardware vero per la v0.99.1** — uscite ritagliate affiancate su due proiettori, OBS con i due indirizzi nuovi, icona nel Dock e Cmd+H, telefono abbinato di nuovo dopo l'aggiornamento, registrazione lunga chiudendo l'app
 - [ ] **Sospetti del controllo a cento punti di vista, da confermare su macchine vere** — gamepad muto con la console coperta da un'app a schermo intero (macOS); messaggio giusto con la fotocamera negata (macOS); permesso Rete locale negato, luci spente senza spiegazione (macOS 15+); Win+M o «Mostra desktop» che riducono a icona il proiettore (Windows); porta ALSA «Midi Through» mostrata come controller (Linux); uscita sul monitor sbagliato con Electron su Wayland nativo (Linux)
 - [ ] **Effetti nuovi della v0.99 in sala** — con musica vera e post accesi; costo di Bandiera, Elettromagnete, Corona e Saldatori a macchina scarica (media 5–6 ms in Full HD, picchi oltre); resa su Windows
@@ -52,6 +67,17 @@ Taglie: S = ore, M = un giorno o due, L = di più.
 - Pixel sorting come post: rimandato, costoso e di nicchia.
 
 ## ARCHIVIO — fatto
+
+### Chiuse il 2026-12-26 (v0.98 → v0.100)
+
+- [x] **Dal TODO**: BLACK dal telefono oltre 60 s, comandi tenuti uno sopra l'altro, N8 piede di Kaiju Stomp, «Prova» di un passo che spegne l'Auto VJ, shader a più passate che non ripartono, pulizia delle sequenze convertite, `chatter` e gli altri colori del catalogo, C29b, beat a 30 fps sui ritmi sincopati (resta il limite a 150 BPM), percorso a tastiera provato da una suite
+- [x] **Sicurezza in sala**: limitatore dei lampi su schermo, pixel map e luci; avviso luci lampeggianti
+- [x] **Registrazione**: musica dentro REC e reel, MP4 dove il computer lo permette, serata intera su disco
+- [x] **Auto VJ**: prossima scena, «Non mostrarlo più», colori fissi, ritmo dei cambi, genere dell'ultima volta, shader importati e clip proprie nella rotazione
+- [x] **Overlay**: fusione luce, logo pulito sopra gli effetti anche in BLACK, logo che entra da solo e torna al riavvio, scritte e loghi dal telefono
+- [x] **Uscite e apparecchi**: immagine di prova, specchia e capovolgi, LED dei pad MIDI, PAR con canali in più e bianco
+- [x] **Preparazione**: copia di sicurezza e ripristino, brano dimostrativo, assistenza e guida ai collegamenti audio
+- [x] **Controllo da cento punti di vista**: 337 difetti confermati, 333 chiusi nella v0.99.1
 
 ### Chiuse fra il 2026-12-17 e il 2026-12-18 (v0.94 → v0.97)
 
