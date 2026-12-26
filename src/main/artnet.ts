@@ -234,9 +234,13 @@ export function setupArtnet() {
   }))
 
   // Soundcheck (P3): does a packet leave on the same socket the frames use?
-  // ArtPoll instead of ArtDMX so the probe never blinks a fixture.
-  ipcMain.handle('dmx:probe', (_e, host?: string) => new Promise<{ ok: boolean; error?: string }>(resolve => {
-    const name = typeof host === 'string' && host.trim() ? host.trim() : '255.255.255.255'
+  // ArtPoll instead of ArtDMX so the probe never blinks a fixture. With no host
+  // it leaves where the frames do: the chosen interface, which must be there.
+  ipcMain.handle('dmx:probe', (_e, host?: string, iface?: string) => new Promise<{ ok: boolean; error?: string }>(resolve => {
+    const node = typeof host === 'string' ? host.trim() : ''
+    const out = node ? null : ifaceOut(iface)
+    if (!node && iface && !out) return resolve({ ok: false, error: `interfaccia ${iface} non collegata` })
+    const name = node || out?.broadcast || '255.255.255.255'
     // one-off: by name if not cached yet (one lookup, and it warms the cache)
     const to = hostIp(name) ?? name
     try {

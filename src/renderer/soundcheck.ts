@@ -93,6 +93,17 @@ export function judgeDmx(enabled: boolean, host: string, res: { ok: boolean; err
   }
 }
 
+/**
+ * The pixel map next to the PARs: its own destination, its own packet. The probe
+ * is an ArtPoll, so for sACN it says the network works, not the multicast.
+ */
+export function judgeLights(par: Row, pm: { host: string; protocol: string } | null, res: { ok: boolean; error?: string } | null, parOn: boolean): Row {
+  if (!pm) return par
+  const row = judgeDmx(true, pm.host, res)
+  const detail = `pixel map: ${row.detail}${pm.protocol === 'sacn' && row.status === 'ok' ? ', sACN provato solo come rete' : ''}`
+  return parOn ? { ...row, status: worst([par, row]), detail: `PAR: ${par.detail} · ${detail}` } : { ...row, detail }
+}
+
 export const NO_NETWORK_HINT = 'Nessuna rete: collega il computer al wifi o a un hotspot, poi riapri'
 
 export function judgeRemote(info: { url: string } | null): Row {

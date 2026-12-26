@@ -180,6 +180,22 @@ await check('interfaccia scelta: broadcast diretto della sua rete; vuota o assen
 
 setupArtnet()
 
+await check('soundcheck: la sonda esce dalla strada dei frame, e un\'interfaccia scelta che manca e\' un errore', async () => {
+  const res = await ipc['dmx:probe'](null, '', 'en-che-non-esiste')
+  assert.equal(res.ok, false); assert.match(res.error, /en-che-non-esiste non collegata/)
+  assert.equal(udp.length, 0)
+  const real = (await ipc['dmx:ifaces']())[0]
+  if (real) {
+    assert.equal((await ipc['dmx:probe'](null, '', real.name)).ok, true)
+    assert.equal(udp.at(-1).to, ifaceOut(real.name).broadcast)
+  }
+  // a unicast node is routed by the system: the interface does not matter
+  assert.equal((await ipc['dmx:probe'](null, '10.0.0.9', 'en-che-non-esiste')).ok, true)
+  assert.equal(udp.at(-1).to, '10.0.0.9')
+  assert.equal((await ipc['dmx:probe'](null, '')).ok, true)
+  assert.equal(udp.at(-1).to, '255.255.255.255')
+})
+
 await check('chiusura: zeri a ogni universo usato da poco, poi si esce', async () => {
   const quit = () => { let held = false; onApp['will-quit']({ preventDefault() { held = true } }); return held }
   const now = performance.now
