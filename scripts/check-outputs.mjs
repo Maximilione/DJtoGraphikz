@@ -24,6 +24,7 @@ const {
   sanitizeOutput, sanitizeOutputs, sanitizeKeystone, keystoneActive, migrateKeystone,
   totalPixels, compositionSize, DEFAULT_OUTPUT, DEFAULT_KEYSTONE, PIXEL_BUDGET, pickDisplay, hangVerdict, HANG_GRACE_MS,
   lostVerdict, LOST_KILL_MAX, adoptsPlugged, movesTogether,
+  mirrorKeystone, rotateKeystone, keystoneOrientation,
 } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
@@ -258,10 +259,26 @@ check('chi si scambia lo schermo si sposta insieme, chi e\' bloccato resta fermo
   assert.deepEqual(plan([2, 3], [9, null]), [])          // scollegato, automatico
 })
 
+check('specchia e capovolgi: due volte = com\'era, commutano, si leggono dagli angoli', () => {
+  for (const k of [DEFAULT_KEYSTONE, SKEW, [0.2, -0.1, 0.9, 0.15, 1.2, 0.8, -0.05, 1.1]]) {
+    const m = mirrorKeystone(k), r = rotateKeystone(k), both = mirrorKeystone(r)
+    assert.deepEqual(mirrorKeystone(m), k)
+    assert.deepEqual(rotateKeystone(r), k)
+    assert.deepEqual(rotateKeystone(m), both)
+    for (const x of [m, r, both]) { assert.deepEqual(sanitizeKeystone(x), x); assert.ok(keystoneActive(x)) }
+    assert.deepEqual([k, m, r, both].map(keystoneOrientation), [
+      { mirrored: false, flipped: false }, { mirrored: true, flipped: false },
+      { mirrored: false, flipped: true }, { mirrored: true, flipped: true }])
+  }
+  // mezzo giro, non ribaltamento verticale: l'angolo in alto a sinistra finisce in basso a destra
+  assert.deepEqual(rotateKeystone(DEFAULT_KEYSTONE).slice(0, 2), [1, 1])
+  assert.deepEqual(mirrorKeystone(DEFAULT_KEYSTONE).slice(0, 2), [1, 0])
+})
+
 // ---------------------------------------------------------------- main vero
 // src/main/index.ts con un Electron finto: schermi che si collegano e cambiano
 // misura, finestre che sono solo un rettangolo, un orologio a mano.
-const stub = { 'ipc-handlers': 'setupIpcHandlers', 'remote-server': 'publishOutput setupRemoteServer',
+const stub = { 'ipc-handlers': 'setupIpcHandlers', 'remote-server': 'setupRemoteServer publishOutput',
   'osc-server': 'setupOscServer', prodjlink: 'setupProDjLink', 'update-check': 'setupUpdateCheck',
   artnet: 'setupArtnet', 'debug-log': 'setupDebugLog logWindow logDisplayState logLine' }
 const mainJs = (await build({
@@ -269,7 +286,7 @@ const mainJs = (await build({
   bundle: true, format: 'cjs', write: false, platform: 'node', external: ['electron'], logLevel: 'error',
   plugins: [{ name: 'stub', setup(b) {
     b.onResolve({ filter: /^\.\// }, a => stub[a.path.slice(2)] ? { path: a.path.slice(2), namespace: 'stub' } : null)
-    b.onLoad({ filter: /.*/, namespace: 'stub' }, a => ({ contents: stub[a.path].split(' ').map(n => `export const ${n} = () => {}`).join('\n') }))
+    b.onLoad({ filter: /.*/, namespace: 'stub' }, a => ({ contents: stub[a.path].split(' ').map(n => `export const ${n} = (...a) => { globalThis.__main?.push(['${n}', ...a]) }`).join('\n') }))
   } }],
 })).outputFiles[0].text
 
@@ -355,6 +372,7 @@ async function room(displays, { packaged = false, platform = 'darwin', cursor = 
     resize: (d, changed) => { displays = displays.map(x => x.id === d.id ? d : x); screen.emit('display-metrics-changed', {}, d, changed); advance(600) },
     key: (w, key) => { w.webContents.emit('before-input-event', {}, { type: 'keyDown', key }); advance(600) },
     crash: w => w.webContents.emit('render-process-gone', {}, { reason: 'crashed' }),
+    card: on => ipcMain.emit('outputs:test-card', {}, on),
     drift: () => screen.emit('display-metrics-changed', {}, displays[0], ['workArea']),
   }
   r.painted()
@@ -499,6 +517,79 @@ await checkMain('main: l\'uscita senza contesto GPU all\'avvio risulta persa, no
   const window = { api: {}, addEventListener() {} }
   assert.throws(() => new Function('window', 'document', js)(window, { getElementById: () => ({}) }), /WebGL context/)
   assert.equal(window['djgContextLost']?.(), true)
+})
+
+await checkMain('main: immagine di prova sulle finestre, anche su quelle aperte dopo, mai su OBS', async () => {
+  const seen = globalThis.__main = []
+  const r = await room([L, A, B, C])
+  const cards = w => w.sent.filter(m => m[0] === 'output:test-card').map(m => m[1])
+  const loaded = w => w.webContents.emit('did-finish-load')
+  r.set([2, 3])
+  const [w1, w2] = r.live()
+  loaded(w1); assert.deepEqual(cards(w1), [])      // spenta: nessun messaggio
+  r.card(true); r.card(true)
+  assert.deepEqual([w1, w2].map(cards), [[1], [2]])
+  // un'uscita aperta adesso, una ricaricata e una ricreata dopo un crash
+  r.set([2, 3, 4])
+  const w3 = r.live()[2]
+  assert.deepEqual(cards(w3), []); loaded(w3); assert.deepEqual(cards(w3), [3])
+  loaded(w1); assert.equal(cards(w1).at(-1), 1)
+  r.crash(w3); r.painted()
+  const again = r.live()[2]; loaded(again); assert.deepEqual(cards(again), [3])
+  // tolta la 2: la 3 diventa la 2, come nel pannello
+  r.set([2, 4], 1); assert.equal(cards(again).at(-1), 2)
+  r.card(false); assert.deepEqual(r.live().map(w => cards(w).at(-1)), [null, null])
+  // la console che si ricarica, cade o si chiude la toglie
+  for (const gone of ['did-navigate', 'render-process-gone']) {
+    r.card(true); assert.equal(cards(w1).at(-1), 1)
+    r.console.webContents.emit(gone, {}, { reason: 'crashed' }); assert.equal(cards(w1).at(-1), null)
+    const n = cards(w1).length; loaded(w1); assert.equal(cards(w1).length, n)
+  }
+  // OBS: ne' in diretta ne' quando si collega
+  r.card(true)
+  const connect = seen.find(c => c[0] === 'setupRemoteServer')[2], got = []
+  connect((...a) => got.push(a))
+  assert.ok(got.some(m => m[0] === 'output:slice'))
+  assert.ok(![...got.map(m => m[0]), ...seen.filter(c => c[0] === 'publishOutput').map(c => c[1])].includes('output:test-card'))
+  r.console.emit('closed'); assert.equal(cards(w1).at(-1), null)
+  delete globalThis.__main
+})
+
+await checkMain('console: l\'immagine di prova si spegne da sola 15 minuti dopo l\'ultima modifica, mai nei self-test', async () => {
+  const js = (await build({
+    entryPoints: [join(REPO, 'src/renderer/useTestCard.ts')],
+    bundle: true, format: 'cjs', write: false, platform: 'browser', logLevel: 'error',
+    plugins: [{ name: 'finti', setup(b) {
+      b.onResolve({ filter: /^react$|Toasts$/ }, a => ({ path: a.path, namespace: 'finti' }))
+      b.onLoad({ filter: /.*/, namespace: 'finti' }, () => ({ contents: 'export const { useState, useEffect, useCallback, pushToast } = globalThis.__hook' }))
+    } }],
+  })).outputFiles[0].text
+  const mount = selfTest => {
+    let on = false, now = 0, timer = null, old = null, undo
+    const sent = [], toasts = []
+    globalThis.__hook = {
+      useState: () => [on, v => { on = v }], useCallback: f => f, pushToast: m => toasts.push(m),
+      useEffect: (f, [a, b]) => { if (old && old[0] === a && old[1] === b) return; undo?.(); old = [a, b]; undo = f() },
+    }
+    const m = { exports: {} }
+    new Function('module', 'exports', 'window', 'setTimeout', 'clearTimeout', js)(m, m.exports,
+      { api: { setTestCard: v => sent.push(v) } }, (fn, ms) => (timer = { fn, at: now + ms }), t => { if (timer === t) timer = null })
+    let list = []
+    const render = () => m.exports.useTestCard(list, selfTest)
+    render()
+    return {
+      sent, toasts, on: () => render()[0], set: v => { render()[1](v); render() }, edit: () => { list = []; render() },
+      wait: min => { now += min * 60_000; if (timer && timer.at <= now) { const t = timer; timer = null; t.fn(); render() } },
+    }
+  }
+  const h = mount(false)
+  h.set(true); assert.deepEqual([h.on(), h.sent], [true, [true]])
+  h.wait(14); h.edit(); h.wait(14); assert.ok(h.on())
+  h.wait(1); assert.deepEqual([h.on(), h.sent, h.toasts.length], [false, [true, false], 1])
+  h.set(true); h.set(false); h.wait(60); assert.equal(h.toasts.length, 1)   // tolta a mano: nessun avviso dopo
+  const t = mount(true)
+  t.set(true); assert.deepEqual([t.on(), t.sent], [false, []])
+  delete globalThis.__hook
 })
 
 console.log(`\n${checks} controlli passati`)
