@@ -45,6 +45,8 @@ export class ProDjLinkClock {
   private beatInBar = 1
   private pendingBeat = false
   private everSeen = false
+  /** "Titolo — Artista" of the last track the followed deck played, '' until main has read it. */
+  trackLabel = ''
   /** Decks announced on the network, number → name. Fed by main's announcements and by beats. */
   readonly devices = new Map<number, string>()
 
@@ -71,6 +73,10 @@ export class ProDjLinkClock {
     for (const d of list) this.devices.set(d.device, d.name)
   }
 
+  setTrack(t: { title?: string; artist?: string }): void {
+    this.trackLabel = [t.title, t.artist].filter(Boolean).join(' — ')
+  }
+
   /** Forget everything — the user switched the mode off. */
   reset(): void {
     this.source = 0
@@ -81,6 +87,7 @@ export class ProDjLinkClock {
     this.beatInBar = 1
     this.pendingBeat = false
     this.everSeen = false
+    this.trackLabel = ''
     this.devices.clear()
   }
 
