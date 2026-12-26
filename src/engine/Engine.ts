@@ -3503,11 +3503,16 @@ export class Engine {
     if (typeof preset.crossfade === 'number') this.setCrossfade(preset.crossfade)
     if (preset.blendMode && BLEND_MODES.includes(preset.blendMode)) this.blendMode = preset.blendMode
     if (typeof preset.maskSoft === 'number') this.maskSoft = preset.maskSoft
+    // '__custom__' goes with customShaderSource: only a look that loads its own shader
+    // replaces it, a stock one carries whatever was there when it was saved
+    const customBucket = this.paramState['__custom__'] ?? {}
     if (preset.effectParams) this.paramState = sanitizeEffectParams(preset.effectParams)   // a fresh copy: the look keeps its own
+    if (!preset.customShader) this.paramState['__custom__'] = customBucket
 
     if (preset.customShader) {
-      if (!this.hasCustomShader(preset.customShader, preset.customParams)) {
-        this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)
+      if (!this.hasCustomShader(preset.customShader, preset.customParams)
+        && !this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)) {
+        this.paramState['__custom__'] = customBucket   // refused: the shader on air keeps its own
       }
       this.loadPresetImages(preset)
       return

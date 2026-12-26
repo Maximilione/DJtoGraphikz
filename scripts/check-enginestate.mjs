@@ -376,6 +376,14 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(uni(eng, 'zoom') === 0.5 && last.effectParams.__custom__?.zoom?.source !== 'bass', 'shader nuovo coi parametri del precedente: ' + uni(eng, 'zoom') + ' ' + JSON.stringify(last.effectParams.__custom__))
     eng.applyPreset(look({ customShader: zoomA, customParams: def1('zoom', 0, 10, 2), effectParams: { __custom__: { zoom: { value: 7, source: 'none', depth: 0.5 } } } }))
     ok(uni(eng, 'zoom') === 7, 'un look perde i valori del suo shader: ' + uni(eng, 'zoom'))
+    // a stock look carries the bucket of whatever shader was loaded when it was saved
+    eng.setCustomShader(zoomB, def1('zoom', 0, 1, 0.5), [], true)
+    const ofA = { __custom__: { zoom: { value: 8, source: 'bass', depth: 0.5 } } }
+    eng.applyPreset(look({ effectParams: ofA }))
+    eng.setCustomShader(zoomB, def1('zoom', 0, 1, 0.5), [], true)
+    ok(uni(eng, 'zoom') === 0.5 && last.effectParams.__custom__?.zoom?.source !== 'bass', 'shader riscelto dopo un look di serie: prende i parametri di un altro, ' + JSON.stringify(last.effectParams.__custom__))
+    eng.applyPreset(look({ customShader: 'void main() { rotto ', customParams: def1('zoom', 0, 10, 2), effectParams: ofA }))
+    ok(uni(eng, 'zoom') === 0.5 && last.effectParams.__custom__?.zoom?.source !== 'bass', 'look con uno shader rifiutato: quello in onda ne prende i parametri, ' + JSON.stringify(last.effectParams.__custom__))
 
     // --- an ISF input called speed: TIME * speed runs at the slider's value, whatever the default
     for (const [dflt, value] of [[5, 5], [0.2, 0.2], [5, 2], [0, 3], [1, 2]]) {
