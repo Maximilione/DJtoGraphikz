@@ -359,8 +359,10 @@ export class BeatTracker {
         this.beatIndex = (this.beatIndex + 1) % 4
       }
       // downbeat histogram: the strongest recurring slot is beat 1
-      this.slotStrength[this.beatIndex] = this.slotStrength[this.beatIndex] * 0.9 + this.f1
-      for (let i = 0; i < 4; i++) if (i !== this.beatIndex) this.slotStrength[i] *= 0.98
+      // (a beat heard just before the phase wraps belongs to the slot about to start)
+      const slot = bpm > 0 && this.phase >= 0.5 ? (this.beatIndex + 1) % 4 : this.beatIndex
+      this.slotStrength[slot] = this.slotStrength[slot] * 0.9 + this.f1
+      for (let i = 0; i < 4; i++) if (i !== slot) this.slotStrength[i] *= 0.98
       this.maybeRotateDownbeat()
     }
 
