@@ -2843,6 +2843,14 @@ export class Engine {
 
   /** Restore a saved settings snapshot (same shape as EngineState). */
   applySettings(state: Partial<EngineState>) {
+    // One emit, at the end: App sends the first one at once, and after a console
+    // crash the walls got a half restored show (master at full, no post, deck A).
+    // The last one used to leave with the transition still at 0, and was saved so.
+    this.batch(() => { this.restoreSettings(state); this.emitState() })
+  }
+
+  /** applySettings's body: whoever calls it does the emit */
+  private restoreSettings(state: Partial<EngineState>) {
     const duration = this.transitionDuration
     this.transitionDuration = 0 // switch instantly while restoring
     if (state.customShader) {
@@ -2991,6 +2999,7 @@ export class Engine {
   setColorTransitionSpeed(speed: number) {
     // speed 0..1 → lerpSpeed 1.0 (instant) .. 0.005 (~3s)
     this.colorLerpSpeed = speed <= 0 ? 1.0 : 0.005 + (1.0 - speed) * 0.995
+    this.emitState()
   }
 
   getColorTransitionSpeed(): number {
@@ -3015,6 +3024,7 @@ export class Engine {
   setCyclePalettes(palettes: [string, string, string][]) {
     this.cyclePalettes = palettes
     this.cycleIndex = 0
+    this.emitState()
   }
 
   setCycleInterval(ms: number) {

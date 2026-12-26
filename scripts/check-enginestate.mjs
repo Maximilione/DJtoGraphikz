@@ -182,6 +182,18 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setParamValue('reactivity', 1)
     eng.setTransitionDuration(0); eng.setEffect('tunnel'); eng.setParamValue('reactivity', 1)
 
+    // --- boot restore: one emit, whole, with the saved transition; colour speed and cycle palettes emit too
+    const kept = structuredClone(last)
+    e0 = emits
+    eng.applySettings({ ...kept, activeEffect: 'plasma', activePost: ['bloom'], brightness: 0.3, crossfade: 0.4, transitionDuration: 1.5 })
+    ok(emits === e0 + 1, 'ripristino: ' + (emits - e0) + ' emit, il primo a meta\\'')
+    ok(last.activeEffect === 'plasma' && last.brightness === 0.3 && last.crossfade === 0.4 && last.transitionDuration === 1.5, 'ripristino, ultimo stato: durata ' + last.transitionDuration + ', master ' + last.brightness)
+    eng.setColorTransitionSpeed(0.8)
+    ok(Math.abs(last.colorSpeed - 0.8) < 1e-6, 'velocita\\' colori non emessa: ' + last.colorSpeed)
+    eng.setCyclePalettes([['#111111', '#222222', '#333333'], ['#444444', '#555555', '#666666']])
+    ok(last.cycle.palettes.length === 2, 'palette del ciclo non emesse')
+    eng.applySettings({ ...kept, activeEffect: 'tunnel' })
+
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)
     eng.setEffect('rings')
