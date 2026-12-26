@@ -69,10 +69,11 @@ void main() {
   float glow = 0.0;
   float hit = -1.0;
   float steps = 44.0;
-  for (int i = 0; i < 44; i++) {
+  for (int i = 0; i < 64; i++) {
     vec3 p = ro + rd * dist;
     float d = map(p);
-    glow += 0.02 / (abs(d) + 0.08);
+    // glow and ao stay tuned on the first 44 steps, the others only reach the far walls
+    if (i < 44) glow += 0.02 / (abs(d) + 0.08);
     if (d < 0.002 + 0.0015 * dist) { hit = dist; steps = float(i); break; }
     dist += d * 0.85;
     if (dist > 14.0) break;
