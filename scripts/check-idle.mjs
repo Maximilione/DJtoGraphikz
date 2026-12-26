@@ -84,7 +84,7 @@ function rig(effect = 'tunnel') {
   const idleBeforeRef = { current: null }, heardInputRef = { current: false }, vj = { on: false }
   const m = mount({
     eng, idleBeforeRef, preDriveRef: { current: null }, IdleWatch, ...session, vj: { update() {}, getPhase() {}, isEnabled: () => vj.on },
-    seqPlayingRef: { current: false }, lastSoundRef: {}, heardInputRef, performance: { now: () => now }, window: { setTimeout: () => 0 },
+    seqPlayingRef: { current: false }, lastSoundRef: { current: -Infinity }, heardInputRef, performance: { now: () => now }, window: { setTimeout: () => 0 },
     loadIdleSettings: () => ({ enabled: true, seconds: 12, effect: 'caustics' }), onIdleSettings: fn => { settings = fn },
     writeJsonText: (_k, text) => { saved = JSON.parse(text); return true }, setTimeout() {}, clearTimeout() {}, requestIdleCallback() {},
   })
@@ -158,7 +158,7 @@ check('idle: una scelta fatta nel silenzio e\' quella che si salva', () => {
 check('brano demo: un rumore nel microfono non conta come musica, otto secondi di fila si\'', () => {
   const r = rig()
   for (let i = 0; i < 20; i++) { r.play(50, true); r.play(1000, false) }   // knocks
-  r.play(6000, true); r.play(200, false); r.play(6000, true)                // two long sentences
+  r.play(6000, true); r.play(1000, false); r.play(6000, true)               // two long sentences
   assert.equal(r.heard(), false)
   r.source('file'); r.play(20000, true)                                     // a file, or the demo itself
   r.source('device'); r.play(7000, true)
@@ -168,6 +168,11 @@ check('brano demo: un rumore nel microfono non conta come musica, otto secondi d
   const v = rig()
   v.vj.on = true; v.play(8500, true)   // with the idle not in charge too
   assert.equal(v.heard(), true)
+  const k = rig()
+  for (let i = 0; i < 18; i++) { k.play(150, true); k.play(250, false) }   // a quiet track: the gate shuts between two kicks at 150 BPM
+  assert.equal(k.heard(), false)
+  for (let i = 0; i < 4; i++) { k.play(150, true); k.play(250, false) }
+  assert.equal(k.heard(), true)
 })
 
 console.log(`\n${checks} controlli passati`)

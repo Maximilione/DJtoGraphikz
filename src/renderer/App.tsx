@@ -661,7 +661,10 @@ export function App() {
     let idleFx: EffectId | null = null      // effect the idle itself faded to
     let userHold = false
     let musicSince = -1
-    let inputSince = -1   // the same from a real input only, for the demo track: a word or a door is not music
+    // The same from a real input only, for the demo track: a word or a door is not music.
+    // The gate shuts between two kicks of a quiet track: only a longer gap starts the count again.
+    let inputSince = -1
+    const KICK_GAP_MS = 800
     const fadeTo = (effect: EffectId, seconds: number) => {
       lastFx = idleFx = effect
       const prevType = eng.getTransitionType(), prevSeconds = eng.getTransitionDuration()
@@ -695,11 +698,13 @@ export function App() {
       // renderFrame on every frame until the cause went away — frozen preview.
       try {
         const heardAt = performance.now()
-        if (energyRaw > 0) lastSoundRef.current = heardAt
-        if (energyRaw > 0 && eng.audioAnalyzer.getSourceKind() === 'device') {
-          if (inputSince < 0) inputSince = heardAt
-          if (heardAt - inputSince >= MUSIC_MS) heardInputRef.current = true
-        } else inputSince = -1
+        const input = eng.audioAnalyzer.getSourceKind() === 'device'
+        if (!input || heardAt - lastSoundRef.current > KICK_GAP_MS) inputSince = -1
+        if (energyRaw > 0) {
+          lastSoundRef.current = heardAt
+          if (input && inputSince < 0) inputSince = heardAt
+          if (input && heardAt - inputSince >= MUSIC_MS) heardInputRef.current = true
+        }
         // one emit for the whole cut: drive, palette, scene and posts sent apart reached the projector 33 ms from each other
         eng.batch(() => vj.update({ beat, energy, bass, barPhase, bassRaw, energyRaw, key }))
         eng.notePhase(vj.getPhase())   // the track-change detector reads it after this listener
