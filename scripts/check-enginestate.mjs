@@ -425,6 +425,33 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     out3.applyRemoteState({ ...refused, customShader: undefined }); out3.applyRemoteState(refused)
     ok(builds === 3, 'shader rifiutato, effetto di serie, di nuovo lui: ' + builds + ' compilazioni, attese 3')
 
+    // --- pictures that land late: the last one asked for wins, not the last one read or decoded
+    const foto = 'uniform sampler2D foto; ' + HEAD + 'void main() { gl_FragColor = texture2D(foto, vUv); }'
+    const pic = (px: number) => { const c = document.createElement('canvas'); c.width = px; c.height = 1; c.getContext('2d')!.fillRect(0, 0, px, 1); return c.toDataURL() }
+    const files: Record<string, string> = { '/a': pic(3), '/b': pic(5), '/c': pic(7) }
+    const reads: (() => void)[] = []
+    eng.readImage = (p: string) => new Promise(r => reads.push(() => r(files[p])))
+    const flush = async () => { for (const go of reads.splice(0)) go(); await sleep(60) }
+    const withPic = (p: string) => look({ customShader: foto, customParams: [], customImageInputs: ['foto'], customImagePaths: { foto: p } })
+    eng.applyPreset(withPic('/a')); await flush()
+    ok(eng.customImages.foto === files['/a'], 'immagine del look non caricata')
+    eng.applyPreset(withPic('/b')); eng.applyPreset(withPic('/a')); await flush()
+    ok(eng.customImages.foto === files['/a'], 'l\\'immagine del look rilasciato resta su quello a cui si e\\' tornati')
+    eng.applyPreset(withPic('/b')); eng.setCustomImage('foto', files['/c'], '/c'); await flush()
+    ok(eng.customImages.foto === files['/c'], 'l\\'immagine del look scavalca quella scelta a mano dopo')
+    // the browser's load events, handed back in reverse order
+    const listen = HTMLImageElement.prototype.addEventListener, late: (() => void)[] = []
+    HTMLImageElement.prototype.addEventListener = function (this: any, type: string, fn: any, ...a: any[]) {
+      return listen.call(this, type, type === 'load' ? (ev: Event) => late.push(() => fn.call(this, ev)) : fn, ...a)
+    } as any
+    eng.setCustomImage('foto', files['/a']); eng.setCustomImage('foto', files['/b'])
+    HTMLImageElement.prototype.addEventListener = listen
+    await sleep(100)
+    ok(late.length === 2, 'decodifiche attese 2, viste ' + late.length)
+    const wide = late.map(go => { go(); return eng.customTextures.foto?.image.width })
+    late.reverse().forEach(go => go())
+    ok(wide[1] === 5 && eng.customTextures.foto?.image.width === 5, 'vince la decodifica piu\\' lenta: larghezza ' + eng.customTextures.foto?.image.width + ', attesa 5')
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0

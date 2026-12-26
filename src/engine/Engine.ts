@@ -851,6 +851,8 @@ export class Engine {
   private customImageInputs: string[] = []
   /** dataURL per image input — rides the snapshot so the output window matches */
   private customImages: Record<string, string> = {}
+  /** Looks recalled so far: a picture still being read belongs to one of them */
+  private presetGen = 0
   /** library file per image input, when the picture came from one */
   private customImagePaths: Record<string, string> = {}
   /** Reads a library picture as a data URL for a look's image inputs; set by the control window only */
@@ -2222,6 +2224,7 @@ export class Engine {
     if (path) this.customImagePaths[name] = path
     else delete this.customImagePaths[name]
     new THREE.TextureLoader().load(dataUrl, tex => {
+      if (this.customImages[name] !== dataUrl) return tex.dispose()   // decoded after a later pick
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping
       this.customTextures[name]?.dispose()
       this.customTextures[name] = tex
@@ -3449,17 +3452,20 @@ export class Engine {
 
   /**
    * A look's pictures, read back from the library. Asynchronous: a picture that
-   * lands after another shader came up is thrown away, not put on the wrong one.
+   * lands after another shader, look or pick by hand is thrown away, not put on
+   * the wrong one.
    */
   private loadPresetImages(preset: Preset) {
     const paths = preset.customImagePaths
     const shader = preset.customShader
     // a shader that did not compile left the old one up: its inputs are not this look's
     if (!paths || !this.readImage || !this.usingCustom || this.customShaderSource !== shader) return
+    const gen = this.presetGen
     for (const [name, path] of Object.entries(paths)) {
       if (typeof path !== 'string' || !this.customImageInputs.includes(name) || this.customImagePaths[name] === path) continue
+      const before = this.customImages[name]
       this.readImage(path, name)
-        .then(url => { if (this.usingCustom && this.customShaderSource === shader) this.setCustomImage(name, url, path) })
+        .then(url => { if (gen === this.presetGen && this.customImages[name] === before && this.usingCustom && this.customShaderSource === shader) this.setCustomImage(name, url, path) })
         .catch(e => console.warn('[Engine] look image not loaded:', name, e))
     }
   }
@@ -3478,6 +3484,7 @@ export class Engine {
 
   /** applyPreset's body: whoever calls it does the emit */
   private recallPreset(preset: Preset) {
+    this.presetGen++
     this.postChain = (Array.isArray(preset.post) ? preset.post : [])
       .filter(p => this.postMaterials.has(p))
       .map(p => ({ id: p, amount: preset.postAmounts?.[p] ?? 1 }))
