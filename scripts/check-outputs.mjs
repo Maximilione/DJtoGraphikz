@@ -471,4 +471,13 @@ await checkMain('main: nel pacchetto niente menu con Reload, DevTools e chiusura
   for (const r of ['reload', 'forceReload', 'toggleDevTools', 'close', 'hide']) assert.ok(!roles.includes(r), r)
 })
 
+await checkMain('main: un\'uscita tolta mentre aspetta di ripartire non si riapre', async () => {
+  const r = await room([L, A, B])
+  r.set([2, 3])
+  r.crash(r.live()[1]); r.painted()
+  r.crash(r.live()[1])                            // seconda volta: rimandata di 1 s
+  r.set([2], 1); r.advance(5000)
+  assert.deepEqual(r.on(), [2])
+})
+
 console.log(`\n${checks} controlli passati`)

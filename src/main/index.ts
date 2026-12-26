@@ -671,7 +671,7 @@ function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | 
     // Same id and same config: a crashed second wall comes back as itself,
     // on the display it was actually on.
     const recreate = () => {
-      if (!quitting && controlWindow && !outputs.has(id)) {
+      if (!quitting && controlWindow && !outputs.has(id) && id <= wantedCfgs.length) {   // or taken off the list meanwhile
         createOutputWindow(id, out.cfg, out)
       }
     }
