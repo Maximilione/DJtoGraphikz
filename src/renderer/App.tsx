@@ -1700,8 +1700,9 @@ export function App() {
       }
       if (r.seq) seqNow.current.start(seqNow.current.sequences[r.seq.index], r.seq.step)
       const back = [r.vj && 'Auto VJ', r.seq && `scaletta "${r.seq.name}"`, r.blackout && 'blackout'].filter(Boolean)
-      pushToast(`Console ripartita dopo un errore. Ripresi: ${back.join(', ')}`, 'resume', undefined, 'err')
-      window.api?.logToFile?.('resume', `[Resume] ripresi: ${back.join(', ')}`)
+      const said = [back.length && `Ripresi: ${back.join(', ')}`, r.overlays.length && `Overlay tolti dal muro, da rimettere: ${r.overlays.join(', ')}`].filter(Boolean).join('. ')
+      pushToast(`Console ripartita dopo un errore. ${said}`, 'resume', undefined, 'err')
+      window.api?.logToFile?.('resume', `[Resume] ${said}`)
     }
     const upSince = performance.now()
     let black = engine.isBlackout()
@@ -1717,6 +1718,8 @@ export function App() {
         vj: vj.isEnabled() ? { genre: vj.getGenre(), held: vj.isHeld(), pre: preDriveRef.current } : null,
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
+        // the setlist puts its own back
+        overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).map(o => o.name),
       })
     }, 1000)
     return () => clearInterval(id)

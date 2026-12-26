@@ -96,8 +96,13 @@ const G = new Set(['techno', 'hard-tekno']), SEQS = [{ name: 'A', steps: [1] }, 
 const P = (o, seqs = SEQS) => parseResume(typeof o === 'string' || o === null ? o : JSON.stringify(o), G, seqs)
 const VJ = { genre: 'techno', held: true, pre: { intensity: 0.1, push: 0 } }
 check('ripresa: Auto VJ, scaletta e blackout come erano', () => {
-  assert.deepEqual(P({ vj: VJ, seq: null, blackout: true }), { vj: VJ, seq: null, blackout: true })
-  assert.deepEqual(P({ vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false }), { vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false })
+  assert.deepEqual(P({ vj: VJ, seq: null, blackout: true }), { vj: VJ, seq: null, blackout: true, overlays: [] })
+  assert.deepEqual(P({ vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false }), { vj: null, seq: { index: 1, name: 'B', step: 2 }, blackout: false, overlays: [] })
+})
+check('ripresa: gli overlay tolti dal muro si nominano, anche da soli', () => {
+  assert.deepEqual(P({ overlays: ['logo.png', 7, null] }), { vj: null, seq: null, blackout: false, overlays: ['logo.png'] })
+  assert.equal(P({ overlays: 'logo' }), null)
+  assert.equal(P({ overlays: [] }), null)
 })
 check('ripresa: mai Auto VJ e scaletta insieme, vince la scaletta', () => {
   const both = { vj: VJ, seq: { index: 1, name: 'B', step: 0 } }
@@ -115,7 +120,7 @@ check('ripresa: il record si legge una volta sola', () => {
   const store = new Map()
   globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) }
   assert.equal(takeResume(), null)
-  saveResume({ vj: VJ, seq: null, blackout: false })
+  saveResume({ vj: VJ, seq: null, blackout: false, overlays: [] })
   assert.deepEqual(P(takeResume()).vj, VJ)
   assert.equal(takeResume(), null)
   globalThis.sessionStorage = { getItem() { throw new Error('SecurityError') }, setItem() { throw new Error('SecurityError') } }

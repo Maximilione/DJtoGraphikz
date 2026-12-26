@@ -56,6 +56,8 @@ export interface Resume {
   /** the setlist in progress: its place in the list, its name as a check, its step */
   seq: { index: number; name: string; step: number } | null
   blackout: boolean
+  /** names of the overlays that were up: main takes them off the walls with the crash, the console can only say so */
+  overlays: string[]
 }
 
 const whole = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0
@@ -75,7 +77,8 @@ export function parseResume(raw: string | null, genres: ReadonlySet<string>, seq
     pre: Number.isFinite(pre?.intensity) && Number.isFinite(pre?.push) ? { intensity: pre.intensity, push: pre.push } : null,
   } : null
   const blackout = r.blackout === true
-  return seq || vj || blackout ? { vj, seq, blackout } : null
+  const overlays = Array.isArray(r.overlays) ? r.overlays.filter((n: unknown): n is string => typeof n === 'string') : []
+  return seq || vj || blackout || overlays.length ? { vj, seq, blackout, overlays } : null
 }
 
 /** Read once and gone: a second crash right after starts clean instead of looping */
