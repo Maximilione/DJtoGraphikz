@@ -198,6 +198,12 @@ await check('Decode Instructions che non coprono il frame, frame oltre 8K: error
   assert.throws(() => decodeHapFrame(section(0xab, new Uint8Array(8)), 'Hap5', 16384, 16384), /8192x8192/)
 })
 
+await check('Decode Instructions con chunk sovrapposti: errore al secondo, non dopo averli scritti tutti', () => {
+  const n = 100, chunk = SnappyJS.compress(tile(DXT1_RED, NB))
+  const container = section(0x01, cat(section(0x02, Array(n).fill(0x0b)), section(0x03, le32s(Array(n).fill(chunk.length))), section(0x04, le32s(Array(n).fill(0)))))
+  assert.throws(() => decodeHapFrame(section(0xcb, cat(container, ...Array(n).fill(chunk))), 'Hap1', W, H), /chunk 1$/)
+})
+
 await check('dxtBufferSize arrotonda i blocchi per eccesso (10x6, 5x5)', () => {
   assert.equal(dxtBufferSize('dxt1', 10, 6), 3 * 2 * 8)
   assert.equal(dxtBufferSize('rgtc1', 10, 6), 3 * 2 * 8)
