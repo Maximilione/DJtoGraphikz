@@ -1154,14 +1154,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('output:info', () => {
     const o = primaryOutput()
     const win = o?.win
-    if (!win || win.isDestroyed()) return { open: false, fullscreen: false, display: '' }
+    /** Any wall, not just the projector: the others go on when it is closed */
+    const anyFullscreen = liveOutputs().some(x => x.win.isAlwaysOnTop())
+    if (!win || win.isDestroyed()) return { open: false, fullscreen: false, anyFullscreen, display: '' }
     const d = screen.getDisplayMatching(win.getBounds())
     const idx = screen.getAllDisplays().findIndex(x => x.id === d.id)
     return {
       open: true,
       fullscreen: win.isAlwaysOnTop(),
-      /** Any wall, not just the projector */
-      anyFullscreen: liveOutputs().some(x => x.win.isAlwaysOnTop()),
+      anyFullscreen,
       display: d.label || `Display ${idx + 1}`,
       /** How many walls the show is on right now — the chip says "+N" */
       count: liveOutputs().length,
