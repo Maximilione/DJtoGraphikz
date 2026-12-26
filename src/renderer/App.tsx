@@ -1255,7 +1255,7 @@ export function App() {
         if (u.seq) seqNow.current.start(u.seq.list, u.seq.step)
         panicUndo.current = null   // spent: a later P must snapshot afresh
     }
-    pushToast(`PANIC · post, crossfade, intensità e beat-roll azzerati${u.vj ? ', Auto VJ spento' : ''}${u.seq ? ', scaletta fermata' : ''}`, 'panic-undo', {
+    pushToast(`PANIC · post, crossfade, intensità e beat-roll azzerati${u.brightness < 1 ? ', master al 100%' : ''}${u.vj ? ', Auto VJ spento' : ''}${u.seq ? ', scaletta fermata' : ''}`, 'panic-undo', {
       label: 'Annulla',
       fn: () => panicUndoFn.current(),
     })
@@ -1847,7 +1847,7 @@ export function App() {
       <button
         className="btn btn-emg btn-panic"
         onClick={panic}
-        title="PANIC — azzera post, crossfade, motion blur, intensità, beat-roll, blackout e freeze, ferma scaletta e Auto VJ (P)"
+        title="PANIC — azzera post, crossfade, motion blur, intensità, beat-roll, blackout e freeze, porta il master al 100%, ferma scaletta e Auto VJ (P)"
       >
         PANIC<kbd className="emg-key" aria-hidden="true">P</kbd>
       </button>
