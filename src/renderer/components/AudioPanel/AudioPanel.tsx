@@ -777,7 +777,8 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
                 key={manualBpm}
                 defaultValue={manualBpm}
                 title="BPM manuale (60-300)"
-                onBlur={e => { const n = parseInt(e.target.value); if (n >= 60 && n <= 300) handleManualBpm(n) }}
+                // a refused value does not stay written as if it held (a new one remounts the field: key)
+                onBlur={e => { const n = parseInt(e.target.value); if (n >= 60 && n <= 300) handleManualBpm(n); e.target.value = String(manualBpm) }}
                 onKeyDown={blurOnEnter}
                 style={{
                   flex: 1,
@@ -831,7 +832,11 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             <span className="label">Se silenzio per</span>
           </label>
           <input type="number" min={3} max={120} key={idle.seconds} defaultValue={idle.seconds} style={{ width: 48 }}
-            onBlur={e => setIdleCfg({ seconds: Math.max(3, Math.min(120, +e.target.value | 0)) })}
+            onBlur={e => {
+              const n = parseInt(e.target.value, 10)
+              if (Number.isFinite(n)) setIdleCfg({ seconds: Math.max(3, Math.min(120, n)) })
+              e.target.value = String(idle.seconds)   // empty or clamped to the same value: a new one remounts the field (key)
+            }}
             onKeyDown={blurOnEnter} aria-label="Secondi di silenzio" />
           <span className="label">s →</span>
           <select style={{ flex: '1 1 90px', minWidth: 0 }} value={idle.effect} onChange={e => setIdleCfg({ effect: e.target.value as IdleSettings['effect'] })} aria-label="Effetto durante il silenzio">
