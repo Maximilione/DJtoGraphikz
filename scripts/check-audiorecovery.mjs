@@ -91,7 +91,8 @@ assert.equal(timers.length, 0, 'denied: no retry'); assert.ok(a.lastError.starts
 reset(); a = new AudioAnalyzer(); await a.start('x'); gumImpl = async () => { throw err('NotReadableError') }
 streams[0].t.onended(); await timers.shift()(); await tick()
 assert.equal(timers.length, 1, 'retry scheduled'); assert.equal(open(), 0, 'failed attempts leave no context')
-a.stop(); assert.equal(a.getStatus(), 'stopped'); timers.length = 0
+assert.equal(a.choices, 1, 'a retry is not a choice'); assert.equal(a.isUserStopped(), false)
+a.stop(); assert.equal(a.choices, 2); assert.equal(a.getStatus(), 'stopped'); timers.length = 0
 a.scheduleRestart('t'); assert.equal(timers.length, 0, 'user stopped: no restart')
 
 // 7. Stop while the restart lists the cards: nothing is opened

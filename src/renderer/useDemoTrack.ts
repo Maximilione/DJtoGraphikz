@@ -29,9 +29,11 @@ export function demoRun(a: AudioAnalyzer, d: DemoDeps) {
 
   /** The input in use now, to be taken up as at launch: a card that is busy or gone is waited for. */
   const inputNow = (): (() => Promise<void>) | null => {
-    if (a.getStatus() === 'stopped' || a.getSourceKind() === 'file') return null
-    // on a fallback, or while reconnecting, it is the saved choice that has to come back
-    const s = a.isRunning && a.fallbackFrom === null ? { deviceId: a.currentDeviceId, label: inputName(a.currentLabel) } : loadAudioSettings()
+    const saved = loadAudioSettings()
+    // not getStatus(): an input still opening reads 'stopped' too. Stopped with `running` saved: at launch, about to be opened
+    if ((a.isUserStopped() && !saved.running) || a.getSourceKind() === 'file') return null
+    // on a fallback, or while opening, it is the saved choice that has to come back; the one being opened if none is saved
+    const s = a.isRunning && a.fallbackFrom === null ? { deviceId: a.currentDeviceId, label: inputName(a.currentLabel) } : { deviceId: a.currentDeviceId, ...saved }
     return () => s.deviceId ? a.restore(s.deviceId, s.label) : a.start()
   }
   const close = (goBack: boolean) => {
@@ -52,10 +54,10 @@ export function demoRun(a: AudioAnalyzer, d: DemoDeps) {
       if (busy || run) return
       busy = true
       try {
-        const gen = a.generation
+        const choices = a.choices
         const file = new File([await toWav(await renderDemo(SAMPLE_RATE), SAMPLE_RATE)], DEMO_NAME, { type: 'audio/wav' })
         // another source chosen, or Stop, while it was being made: that one wins
-        if (a.generation !== gen || !d.allowed()) return
+        if (a.choices !== choices || !d.allowed()) return
         run = { back: inputNow(), touches: -1 }
         d.setVJ(true)   // before the first kick, which already changes the scene
         run.touches = d.vjTouches()

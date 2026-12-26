@@ -179,6 +179,9 @@ export class AudioAnalyzer {
    */
   private gen = 0
   get generation() { return this.gen }
+  /** Sources chosen and stops from outside: unlike `generation`, a retry by itself does not count. */
+  private picks = 0
+  get choices() { return this.picks }
   /** Why automatic recovery gave up (permission denied), '' otherwise. */
   private fatal = ''
   get lastError() { return this.fatal }
@@ -499,6 +502,7 @@ export class AudioAnalyzer {
   }
 
   async start(deviceId?: string): Promise<void> {
+    this.picks++
     const prev = this.noteGood()
     // From outside (panel, restore, onboarding) this is a choice: nothing lost is wanted back
     this.wanted = null
@@ -694,6 +698,7 @@ export class AudioAnalyzer {
    * with a transport you can rewind.
    */
   async startFile(file: File): Promise<void> {
+    this.picks++
     const prev = this.noteGood()
     this.halt()
     const gen = this.gen
@@ -875,6 +880,7 @@ export class AudioAnalyzer {
   }
 
   stop(): void {
+    this.picks++
     this.lastGood = null
     this.halt()
   }
