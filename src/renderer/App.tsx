@@ -39,7 +39,8 @@ import { QuickGuide } from './components/Help/QuickGuide'
 import { IconCamera, IconRecord, IconStop, IconPhone, IconFullscreen, IconHelp, IconLogo, IconMonitor, IconMonitorOff, IconChevronDown, IconChevronUp, IconNext, IconPrev, IconWarning } from './components/Icons/Icons'
 import { Engine, BLEND_MODES, type EffectId, type PostId, type EngineState, type TransitionType, type Preset } from '@engine/Engine'
 import { AutoVJ, GENRE_CONFIGS, type Genre, type Phase } from '@engine/AutoVJ'
-import { PHASE_LABEL } from './components/AutoVJ/AutoVJControl'
+import { MINE_NOT_EXCLUDED, PHASE_LABEL, type VJStatus } from './components/AutoVJ/AutoVJControl'
+import { getVjPrefs, onVjPrefs, paceLabel, pickGenre, proposedGenre, setExcluded, setKeepColors, setPace, useVjPrefs } from './vjPrefs'
 import { ALL_EFFECTS, GENRES, POST_CATEGORIES, TRANSITIONS, effectLabel, postLabel } from './catalog'
 import { SOURCE_META } from './components/ParamControls/ParamControls'
 import { allThumbs, onThumbs } from './fxThumbs'
@@ -154,6 +155,10 @@ function cmdToastLabel(type: string, v: any): string {
     case 'saveScene': return 'Scena salvata'
     case 'beatRoll': return v ? `Beat-roll 1/${v}` : 'Beat-roll spento'
     case 'intensityHit': return 'Intensità'
+    case 'vjNext': return 'Prossima scena'
+    case 'vjInclude': return `${effectLabel(v)} torna nell'Auto VJ`
+    case 'keepColors': return v ? 'Colori fissi' : 'Colori dell\'Auto VJ'
+    case 'vjPace': return `Cambi: ${paceLabel(v).toLowerCase()}`
     case 'vjHold': return v ? 'Tieni scena ON' : 'Tieni scena OFF'
     case 'magicMap': return 'Magic Mapping'
     case 'transitionBeatSync': return v ? 'Transizione a tempo ON' : 'Transizione a tempo OFF'
@@ -319,7 +324,17 @@ export function App() {
     // Only AutoVJPanel handed the user scenes over, and it mounts in Pro only:
     // an app started in Simple or Live ran on factory scenes, "Solo le mie" ignored.
     vjRef.current.setUserScenes(userScenesByGenre(loadUserScenes()), getOnlyMine())
+    // off, this only says which genre the panels and the phone show; toggleVJ makes it a choice
+    const last = proposedGenre()
+    if (last) vjRef.current.setGenre(last)
   }
+  const vjPrefs = useVjPrefs()
+  useEffect(() => {
+    // not from the render: an exclusion must be in before the skip() that follows it
+    const apply = () => { const p = getVjPrefs(); vjRef.current.setExcluded(p.excluded); vjRef.current.setPace(p.pace) }
+    apply()
+    return onVjPrefs(apply)
+  }, [])
   // Pro: gli FX stanno sotto il Look Bank; sotto 1100px tornano nella sidebar
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1100px)').matches)
   useEffect(() => {
@@ -331,7 +346,8 @@ export function App() {
   const fxCenter = mode === 'pro' && wide
   const [vjEnabled, setVjEnabled] = useState(false)
   const [vjGenre, setVjGenre] = useState<Genre>(() => vjRef.current.getGenre())
-  const [vjStatus, setVjStatus] = useState<{ current: string; count: number; phase: Phase }>({ current: '', count: 0, phase: 'groove' })
+  const [vjStatus, setVjStatus] = useState<VJStatus>({ effect: null, label: '', mine: false, count: 0, phase: 'groove' })
+  const lastGenre = proposedGenre(vjPrefs)
   // hold: picture stays put, phase detection keeps running underneath — the
   // on/off toggle was the only way to pin a look, and it also surrendered
   // phase-driven palette/post automation and reset scheduling memory
@@ -619,7 +635,7 @@ export function App() {
           else eng.setParamMapping(key, 'none', 0.5)
         }
       })
-      setVjStatus(prev => ({ current: scene.effect, count: prev.count + 1, phase }))
+      setVjStatus(prev => ({ effect: scene.effect, label: effectLabel(scene.effect), mine: !!vj.getCurrentScene()?.mine, count: prev.count + 1, phase }))
       // the drop is the hard cut into peak — the reel (I4) may want it
       if (phase === 'peak' && cut.seconds === 0) reelRef.current?.drop()
     }
@@ -627,7 +643,7 @@ export function App() {
     vj.onPhaseChange = (phase) => setVjStatus(prev => ({ ...prev, phase }))
     // A1: the phase sets Intensity and the camera push-in; a hand on them wins until the next phase
     vj.onDriveChange = (d) => { eng.setIntensity(d.intensity); setIntensity(d.intensity); eng.setCamera({ push: d.push }) }
-    vj.onPaletteChange = (colors) => eng.setColors(colors[0], colors[1], colors[2])
+    vj.onPaletteChange = (colors) => { if (!getVjPrefs().keepColors) eng.setColors(colors[0], colors[1], colors[2]) }
     // Idle on silence (S5): with the Auto VJ off, N seconds of nothing fade
     // the wall to a calm look and the music brings the old one back. The Auto
     // VJ handles silence itself (it is a break there), so it is left alone.
@@ -1100,7 +1116,10 @@ export function App() {
 
   const toggleVJ = useCallback((on: boolean) => {
     const eng = engineRef.current
+    const last = proposedGenre()
+    if (on && last) changeVJGenre(last)   // like last time, from any surface
     if (eng && on && !vjRef.current.isEnabled()) preDriveRef.current = { intensity: eng.getIntensity(), push: eng.getCamera().push }
+    const was = vjRef.current.isEnabled()
     vjRef.current.setEnabled(on)
     if (eng && !on && preDriveRef.current) {
       const p = preDriveRef.current
@@ -1109,7 +1128,7 @@ export function App() {
     }
     setVjEnabled(on)
     idleBeforeRef.current = null   // a look remembered before the toggle is not the one to restore after it
-    if (on) setVjStatus({ current: '', count: 0, phase: vjRef.current.getPhase() })
+    if (on && !was) setVjStatus({ effect: null, label: '', mine: false, count: 0, phase: vjRef.current.getPhase() })
     // held is meaningless with the Auto VJ off; don't carry it into the next enable
     if (!on) { vjRef.current.setHeld(false); setVjHeld(false) }
     // Keep the phone remote honest — hotkeys/effect cmds disable AutoVJ silently
@@ -1120,6 +1139,18 @@ export function App() {
     vjRef.current.setHeld(held)
     setVjHeld(held)
   }, [])
+
+  const nextVJScene = useCallback(() => { engineRef.current?.batch(() => vjRef.current.skip()) }, [])
+
+  // The effect named by the button that was pressed, on air or not any more
+  const excludeFromVJ = useCallback((id: EffectId) => {
+    const cur = vjRef.current.getCurrentScene()
+    const onAir = cur?.scene.effect === id
+    if (onAir && cur.mine) { pushToast(MINE_NOT_EXCLUDED, 'vj-exclude'); return }
+    setExcluded(id, true)
+    pushToast(`${effectLabel(id)} non torna più nell'Auto VJ`, `vj-exclude-${id}`, { label: 'Annulla', fn: () => setExcluded(id, false) })
+    if (onAir) nextVJScene()
+  }, [nextVJScene])
 
   // Call it before toggleVJ(false), which spends all of this: what puts the
   // Auto VJ back as it was, for a held key or pad that gets released. Undefined
@@ -1149,12 +1180,13 @@ export function App() {
     return restore
   }, [toggleVJ, captureVJ])
 
-  // The genre is not saved: at every start the Auto VJ is on its default
-  // (hard-tekno) and nobody chose it. The tempo search stays on its neutral
-  // prior (126) until a genre is really picked, here or in the onboarding.
-  const genrePickedRef = useRef(false)
+  // The genre is not saved as a choice: at every start the Auto VJ shows the
+  // last one used (hard-tekno if there is none) and proposes it, see
+  // proposedGenre. The tempo search stays on its neutral prior (126) until a
+  // genre is really picked, here or in the onboarding, or the Auto VJ is
+  // switched on, which accepts the proposal.
   const changeVJGenre = useCallback((g: Genre) => {
-    genrePickedRef.current = true
+    pickGenre(g)
     vjRef.current.setGenre(g)
     // the genre is the best tempo hint we have — center the BPM search on it
     engineRef.current?.audioAnalyzer.setTempoPrior(GENRE_CONFIGS[g].preferredBpm)
@@ -1502,6 +1534,10 @@ export function App() {
       favs: getFavs(),
       audio: engine.audioAnalyzer.getStatus(),
       vjHeld: vj.isHeld(),
+      vjFx: vj.getCurrentScene()?.scene.effect ?? null,
+      vjMine: !!vj.getCurrentScene()?.mine,
+      keepColors: getVjPrefs().keepColors,
+      vjPace: getVjPrefs().pace,
       roll: engine.getBeatRoll(),
       flash: flashLimitText(engine),
       sens: Math.round(engine.audioAnalyzer.getSensitivity() * 100) / 100,
@@ -1527,6 +1563,8 @@ export function App() {
     const t = window.setInterval(pushPhoneExt, 1000)
     return () => clearInterval(t)
   }, [engine, pushPhoneExt])
+  // at once, not at the next tick: the phone excludes the effect it was told is on air
+  useEffect(() => { pushPhoneExt() }, [pushPhoneExt, vjStatus.effect, vjStatus.mine, vjPrefs])
 
   // Shared command dispatch — phone remote, OSC (via remote:cmd) and MIDI all
   // land here so every surface drives the engine identically
@@ -1710,6 +1748,13 @@ export function App() {
         }
         // the , . / keys: the same division again taps it off
         case 'beatRoll': engine.setBeatRoll(engine.getBeatRoll() === v ? 0 : v); setBeatRollUi(engine.getBeatRoll()); break
+        case 'vjNext':
+          if (!vjRef.current.isEnabled() || vjRef.current.isHeld()) return   // nothing happened, nothing to say
+          nextVJScene(); break
+        case 'vjExclude': excludeFromVJ(v); break
+        case 'vjInclude': setExcluded(v, false); break
+        case 'keepColors': setKeepColors(v); break
+        case 'vjPace': setPace(v); break
         case 'vjHold': if (vjRef.current.isEnabled()) toggleVJHold(!!v); break
         case 'magicMap': magicMap(engine); break
         case 'transitionBeatSync': engine.setTransitionBeatSync(!!v); break
@@ -1722,11 +1767,11 @@ export function App() {
     // U1.4 — toast for external surfaces (phone/OSC). MIDI cmds arrive without
     // source and stay silent: MIDI is the operator's own hands.
     // Keyed on cmd.type so a slider stream collapses into one updating toast.
-    // lookSave has no word here: LookBank saves later, and says itself how it went
-    if (cmd.source && cmd.type !== 'lookSave') pushToast(`${cmdToastLabel(cmd.type, cmd.type === 'beatRoll' ? engine.getBeatRoll() : v)} · ${cmd.source}`, cmd.type)
+    // lookSave has no word here: LookBank saves later, and says itself how it went; so does vjExclude, with its Annulla
+    if (cmd.source && cmd.type !== 'lookSave' && cmd.type !== 'vjExclude') pushToast(`${cmdToastLabel(cmd.type, cmd.type === 'beatRoll' ? engine.getBeatRoll() : v)} · ${cmd.source}`, cmd.type)
     if (!EXT_STABLE.has(cmd.type)) pushPhoneExt()
     return restoreVj
-  }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, captureVJ, changeVJGenre, panic, tapBpm])
+  }, [engine, pushPhoneExt, toggleVJ, toggleVJHold, captureVJ, changeVJGenre, nextVJScene, excludeFromVJ, panic, tapBpm])
 
   // The Auto VJ and a playlist would fight for the wall: the playlist wins,
   // when it starts and if the Auto VJ is turned on under it, from any surface.
@@ -1746,6 +1791,7 @@ export function App() {
     if (r) {
       if (r.vj) {
         if (r.vj.picked || r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
+        setKeepColors(!!r.vj.keepColors); setPace(r.vj.pace ?? 1)
         if (r.vj.held) toggleVJHold(true)   // before, as in captureVJ
         toggleVJ(true)
         if (r.vj.pre) preDriveRef.current = r.vj.pre
@@ -1769,7 +1815,7 @@ export function App() {
       // saved from the editor while it plays: another object, the same name
       if (index < 0 && s.playing) index = s.sequences.findIndex(q => q.name === s.playingSeq?.name)
       saveResume({
-        vj: vj.isEnabled() ? { genre: vj.getGenre(), picked: genrePickedRef.current, held: vj.isHeld(), pre: preDriveRef.current } : null,
+        vj: vj.isEnabled() ? { genre: vj.getGenre(), picked: getVjPrefs().genrePicked, held: vj.isHeld(), pre: preDriveRef.current, keepColors: getVjPrefs().keepColors, pace: getVjPrefs().pace } : null,
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
         // the setlist puts its own back
@@ -2268,6 +2314,8 @@ export function App() {
                 onVJToggle={toggleVJ}
                 onVJGenre={changeVJGenre}
                 onVJHold={toggleVJHold}
+                onVJNext={nextVJScene}
+                onVJExclude={excludeFromVJ}
                 flow={flow}
                 bpm={bpm}
                 audio={
@@ -2294,6 +2342,8 @@ export function App() {
                   onToggle={toggleVJ}
                   onGenre={changeVJGenre}
                   onHold={toggleVJHold}
+                  onNext={nextVJScene}
+                  onExclude={excludeFromVJ}
                 />
               </PanelBoundary>
             </>
@@ -2384,9 +2434,18 @@ export function App() {
                     >
                       {vjHeld ? 'Riprendi' : 'Tieni'}
                     </button>
+                    <button
+                      className="btn"
+                      disabled={!vjEnabled || vjHeld}
+                      onClick={nextVJScene}
+                      aria-label="Prossima scena"
+                      title="Prossima scena: cambia subito, senza aspettare la fine della frase"
+                    >
+                      Prossima
+                    </button>
                   </div>
                   <div className="u-hint ld-now">
-                    {vjEnabled ? `${PHASE_LABEL[vjStatus.phase]} · ora: ${vjStatus.current ? effectLabel(vjStatus.current as EffectId) : '—'}` : 'Comandi tu'}
+                    {vjEnabled ? `${PHASE_LABEL[vjStatus.phase]} · ora: ${vjStatus.label || '—'}` : lastGenre ? `Riparte da ${GENRE_CONFIGS[lastGenre].label}` : 'Comandi tu'}
                   </div>
                 </div>
                 <div className="ld-row">

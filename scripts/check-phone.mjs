@@ -350,6 +350,82 @@ ${app.slice(from, to)}\n  }, [])\nreturn dispatchCmd }`, { loader: 'ts' })).code
       assert.deepEqual([saved.length, said.length], custom ? [0, 2] : [2, 0], `shader importato: ${custom}`)
     }
   })
+  // ---- the Auto VJ preferences from the phone, through App's own excludeFromVJ ----
+  check('preferenze Auto VJ: valori ostili scartati', () => {
+    assert.deepEqual(S('vjNext', { x: 1 }), { type: 'vjNext' })
+    for (const t of ['vjExclude', 'vjInclude']) {
+      assert.equal(val(t, 'plasma'), 'plasma')
+      for (const bad of [undefined, null, '', 'nope', 'constructor', 7, ['plasma'], { id: 'plasma' }]) assert.equal(S(t, bad), null, `${t} ${JSON.stringify(bad)}`)
+    }
+    assert.deepEqual([val('keepColors', true), val('keepColors', 0)], [true, false])
+    for (const bad of [undefined, null, 'true', 2, {}]) assert.equal(S('keepColors', bad), null)
+    for (const p of [0.5, 1, 2]) assert.equal(val('vjPace', p), p)
+    for (const bad of [undefined, null, 0, -1, 3, NaN, Infinity, '1', [1], true]) assert.equal(S('vjPace', bad), null)
+  })
+  {
+    const a = app.indexOf('const nextVJScene = useCallback('), b = app.indexOf('\n  }, [nextVJScene])', a)
+    assert.ok(a > 0 && b > a, 'excludeFromVJ non trovata in App.tsx')
+    const src = transformSync(`${app.slice(a, b)}\n  }, [])`, { loader: 'ts' }).code
+    const vjRig = (cur, vj = {}) => {
+      const x = { excluded: new Set(), skips: 0, said: [] }
+      const deps = {
+        useCallback: f => f, engineRef: { current: { batch: f => f() } }, effectLabel, MINE_NOT_EXCLUDED: 'tua',
+        vjRef: { current: { getCurrentScene: () => cur, skip: () => { x.skips++ }, isEnabled: () => true, isHeld: () => false, ...vj } },
+        setExcluded: (id, on) => { on ? x.excluded.add(id) : x.excluded.delete(id) },
+        pushToast: (msg, _k, action) => { x.said.push({ msg, action }) },
+      }
+      const fns = new Function(...Object.keys(deps), `${src}; return { nextVJScene, excludeFromVJ }`)(...Object.values(deps))
+      return { x, r: rig({ ...deps, ...fns }) }
+    }
+    check('vjExclude: esclude l\'effetto indicato; cambia scena solo se e\' ancora quello in onda; Annulla lo rimette', () => {
+      const on = vjRig({ scene: { effect: 'plasma' }, mine: false })
+      on.r.dispatch({ type: 'vjExclude', value: 'plasma', source: 'telefono' })
+      assert.deepEqual([[...on.x.excluded], on.x.skips], [['plasma'], 1])
+      assert.deepEqual(on.x.said.map(t => t.msg), [`${effectLabel('plasma')} non torna più nell'Auto VJ`], 'un avviso solo')
+      on.x.said[0].action.fn()
+      assert.equal(on.x.excluded.size, 0)
+      const gone = vjRig({ scene: { effect: 'tunnel' }, mine: false })
+      gone.r.dispatch({ type: 'vjExclude', value: 'plasma', source: 'telefono' })
+      assert.deepEqual([[...gone.x.excluded], gone.x.skips], [['plasma'], 0])
+      gone.r.dispatch({ type: 'vjInclude', value: 'plasma', source: 'telefono' })
+      assert.equal(gone.x.excluded.size, 0)
+    })
+    check('vjExclude su una tua scena: rifiutata, e lo si dice', () => {
+      const { x, r } = vjRig({ scene: { effect: 'plasma' }, mine: true })
+      r.dispatch({ type: 'vjExclude', value: 'plasma', source: 'telefono' })
+      assert.deepEqual([x.excluded.size, x.skips, x.said.map(t => t.msg)], [0, 0, ['tua']])
+    })
+    check('vjNext: cambia scena; spento o fermo non fa e non dice niente', () => {
+      for (const [vj, n] of [[{}, 1], [{ isEnabled: () => false }, 0], [{ isHeld: () => true }, 0]]) {
+        const { x, r } = vjRig(null, vj)
+        r.dispatch({ type: 'vjNext', source: 'telefono' })
+        assert.deepEqual([x.skips, x.said.length], [n, n])
+      }
+    })
+  }
+  check('pagina: il secondo tocco esclude l\'effetto del primo, poi ANNULLA per 5 s', () => {
+    const page = readFileSync(join(REPO, 'src/main/remote-page.html'), 'utf8')
+    const cutFn = name => new RegExp(`^function ${name}\\([\\s\\S]*?\\n}$`, 'm').exec(page)[0]
+    const on = [], cls = new Set(), sent = [], waits = new Map(), local = { vjFx: 'plasma' }
+    let id = 0, now = 1e6
+    const btn = { textContent: 'NON MOSTRARLO PIÙ', classList: { add: c => cls.add(c), remove: c => cls.delete(c), contains: c => cls.has(c) },
+      addEventListener: (_t, fn, capture) => { capture ? on.unshift(fn) : on.push(fn) } }
+    new Function('local', 'cmd', 'Date', 'setTimeout', 'clearTimeout', `${cutFn('arm')}\n${cutFn('wireExclude')}\nreturn wireExclude`)(
+      local, c => { sent.push(c); return { then: f => f(true) } }, { now: () => now }, (fn, ms) => { waits.set(++id, [fn, ms]); return id }, i => waits.delete(i))(btn)
+    const tap = () => { let stop = false; for (const fn of on) { if (!stop) fn.call(btn, { stopImmediatePropagation: () => { stop = true } }) } }
+    tap()
+    assert.deepEqual([btn.textContent, sent.length], ['SICURO?', 0])
+    local.vjFx = 'tunnel'; now += 800   // the scene changed between the two taps
+    tap()
+    assert.deepEqual([sent, btn.textContent], [[{ type: 'vjExclude', value: 'plasma' }], 'ANNULLA'])
+    tap()
+    assert.deepEqual([sent[1], btn.textContent], [{ type: 'vjInclude', value: 'plasma' }, 'NON MOSTRARLO PIÙ'])
+    now += 10_000; tap(); now += 800; tap()
+    assert.equal(sent[2].value, 'tunnel')
+    const [undo] = [...waits.values()].filter(([, ms]) => ms === 5000).slice(-1)
+    undo[0]()
+    assert.equal(btn.textContent, 'NON MOSTRARLO PIÙ')
+  })
   check('look su uno slot vuoto tenuto: quello che cambia intanto resta', () => {
     const r = rig()
     r.dispatch({ type: 'look', value: 9, hold: 'look:9' })

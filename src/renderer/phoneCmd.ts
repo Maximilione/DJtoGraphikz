@@ -47,6 +47,10 @@ const BPM_MODES = ['auto', 'tap', 'manual']
 /** Beats per LFO turn, the desktop's choices (ParamControls) */
 export const LFO_RATES = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]
 const ROLLS = [4, 8, 16]
+/** How long the Auto VJ's scenes last: Veloce, Normale, Calmo */
+export const VJ_PACES = [0.5, 1, 2] as const
+export type VjPace = (typeof VJ_PACES)[number]
+export const isVjPace = (x: unknown): x is VjPace => VJ_PACES.includes(x as VjPace)
 
 /** Booleans arrive as true/false, 1/0 (OSC floats are already thresholded upstream) */
 const bool = (x: unknown): boolean | null => (typeof x === 'boolean' ? x : x === 1 ? true : x === 0 ? false : null)
@@ -69,7 +73,7 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
 
   switch (t) {
     case 'panic': case 'panicUndo': case 'cameraReset': case 'saveScene': case 'postClear': return ok()
-    case 'magicMap': case 'intensityHit': return ok()
+    case 'magicMap': case 'intensityHit': case 'vjNext': return ok()
     case 'tap': return ok(fin(v) ? v : undefined)           // when the finger hit, on the phone's clock
     case 'beatRoll': return typeof v === 'number' && ROLLS.includes(v) ? ok(v) : null
     case 'seqNext': case 'seqPrev': case 'seqStop': return ok()
@@ -82,7 +86,7 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
       if (fin(cmd.heldMs) && cmd.heldMs >= 0) out.heldMs = cmd.heldMs
       return out
     }
-    case 'effect': case 'deckB': return str(v) && k.effects.has(v) ? ok(v) : null
+    case 'effect': case 'deckB': case 'vjExclude': case 'vjInclude': return str(v) && k.effects.has(v) ? ok(v) : null
     case 'post': return str(v) && k.posts.has(v) ? ok(v) : null
     case 'postAmount':
       return isObj(v) && str(v.id) && k.posts.has(v.id) && fin(v.value) ? ok({ id: v.id, value: clamp(v.value, 0, 1) }) : null
@@ -90,8 +94,9 @@ export function sanitizeCmd(cmd: unknown, k: Known): RemoteCmd | null {
       return isObj(v) && str(v.id) && k.posts.has(v.id) && fin(v.delta) ? ok({ id: v.id, delta: v.delta < 0 ? -1 : 1 }) : null
     case 'palette':
       return Array.isArray(v) && v.length === 3 && v.every(c => typeof c === 'string' && HEX.test(c)) ? ok([v[0], v[1], v[2]]) : null
-    case 'blackout': case 'freeze': case 'onlyMine': case 'vjHold': case 'transitionBeatSync': { const b = bool(v); return b === null ? null : ok(b) }
+    case 'blackout': case 'freeze': case 'onlyMine': case 'vjHold': case 'keepColors': case 'transitionBeatSync': { const b = bool(v); return b === null ? null : ok(b) }
     case 'autovj': { if (v === '__toggle__') return ok(v); const b = bool(v); return b === null ? null : ok(b) }
+    case 'vjPace': return isVjPace(v) ? ok(v) : null
     case 'genre': return str(v) && k.genres.has(v) ? ok(v) : null
     case 'blendMode': return str(v) && k.blendModes.has(v) ? ok(v) : null
     case 'transitionType': return str(v) && k.transitions.has(v) ? ok(v) : null

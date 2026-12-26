@@ -1,4 +1,5 @@
 import type { EngineState } from '@engine/Engine'
+import { isVjPace, type VjPace } from './phoneCmd'
 
 /**
  * What the session snapshot leaves out or must not carry whole. Pure, so
@@ -57,7 +58,11 @@ const RESUME_KEY = 'djtographikz-resume'
 
 export interface Resume {
   /** picked: the genre was chosen, so the tempo search follows it; pre: the user's Intensity and camera push from before the Auto VJ took over */
-  vj: { genre: string; picked: boolean; held: boolean; pre: { intensity: number; push: number } | null } | null
+  vj: {
+    genre: string; picked: boolean; held: boolean; pre: { intensity: number; push: number } | null
+    /** the Auto VJ preferences that live as long as the session */
+    keepColors?: boolean; pace?: VjPace
+  } | null
   /** the setlist in progress: its place in the list, its name as a check, its step */
   seq: { index: number; name: string; step: number } | null
   blackout: boolean
@@ -80,6 +85,8 @@ export function parseResume(raw: string | null, genres: ReadonlySet<string>, seq
   const vj = !seq && genres.has(r.vj?.genre) ? {
     genre: r.vj.genre as string, picked: r.vj.picked === true, held: r.vj.held === true,
     pre: Number.isFinite(pre?.intensity) && Number.isFinite(pre?.push) ? { intensity: pre.intensity, push: pre.push } : null,
+    ...(typeof r.vj.keepColors === 'boolean' && { keepColors: r.vj.keepColors }),
+    ...(isVjPace(r.vj.pace) && { pace: r.vj.pace }),
   } : null
   const blackout = r.blackout === true
   const overlays = Array.isArray(r.overlays) ? r.overlays.filter((n: unknown): n is string => typeof n === 'string') : []
