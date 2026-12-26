@@ -256,6 +256,14 @@ try {
   ok('due sovrascritture di fila: un avviso solo', !await first() && await js(`document.querySelectorAll('.toast button').length === 1`))
   await js(`document.querySelector('.toast button').click()`); await sleep(200)
   ok('due sovrascritture di fila: Annulla riporta il look di partenza al suo posto', await first())
+  // further apart each save has its own toast: the older Annulla must not erase the look saved last
+  await reload('3c', 'l => { l[0].preset.prova = 1; l[5] = null }')
+  const slot = i => js(`JSON.stringify(JSON.parse(localStorage.getItem('djtographikz-looks'))[${i}]?.preset ?? null)`)
+  for (let i = 0; i < 2; i++) { if (i) await sleep(1700); await js(`document.querySelector('.look-hit').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true, detail: 1 }))`); await sleep(400) }
+  const newest = await slot(0)
+  ok('due sovrascritture distanti: due avvisi', !await first() && await js(`document.querySelectorAll('.toast button').length === 2`))
+  await js(`document.querySelector('.toast button').click()`); await sleep(200)
+  ok('due sovrascritture distanti: il primo Annulla non tocca l\'ultimo look, quello di partenza va nello slot libero', await slot(0) === newest && JSON.parse(await slot(5))?.prova === 1)
 
   const vjOn = `[...document.querySelectorAll('.row-item')].find(b => /Auto VJ/.test(b.textContent)).ariaPressed === 'true'`
   await reload(4, 'l => { l[0] = null }')

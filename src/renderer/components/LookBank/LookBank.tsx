@@ -44,7 +44,7 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
   const gridRef = useRef<HTMLDivElement>(null)
   /** slot to focus once the bank just committed is drawn, -1: none */
   const refocus = useRef(-1)
-  /** colors of a look overwritten → colors of the one put over it: how an 'Annulla' still finds the slot */
+  /** colors of a look overwritten → colors of the one put over it, when both saves share one 'Annulla': how it still finds the slot */
   const savedOver = useRef(new WeakMap<object, [string, string, string]>())
 
   /**
@@ -100,15 +100,14 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
     next[i] = { name: previous?.name ?? preset.name, preset, thumb }
     if (!commit(next)) return
     if (previous) {
-      if (previous.preset.colors) savedOver.current.set(previous.preset.colors, preset.colors)
       // Overwriting was the one destructive path with no way back, while
       // DELETING a look has had undo all along.
-      pushToast(`Look ${i + 1} sovrascritto`, `look-save-${i}`, {
+      const shared = pushToast(`Look ${i + 1} sovrascritto`, `look-save-${i}`, {
         label: 'Annulla',
         fn: () => {
           const back = [...looksRef.current]
           // the look just saved may have been moved: colors is the one object a swap and a rename both keep.
-          // Or saved over again: a second save in a row keeps this undo, the one to the original
+          // Or saved over again: a second save in the same toast keeps this undo, the one to the original
           let at = -1
           for (let c: typeof preset.colors | undefined = preset.colors; at < 0 && c; c = savedOver.current.get(c)) at = back.findIndex(l => l?.preset.colors === c)
           if (at < 0) at = back[i] ? back.findIndex(l => !l) : i
@@ -117,6 +116,8 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
           if (commit(back, at) && at !== i) pushToast(`Look ripristinato nello slot ${at + 1}`, 'look-back', undefined, 'ok')
         },
       }, 'ok')
+      // with a toast of its own the look put over has its own undo, and the older one must not erase it
+      if (shared && previous.preset.colors) savedOver.current.set(previous.preset.colors, preset.colors)
     } else {
       pushToast(`Look ${i + 1} salvato`, `look-save-${i}`, undefined, 'ok')
     }
