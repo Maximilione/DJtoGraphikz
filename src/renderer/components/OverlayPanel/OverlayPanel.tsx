@@ -9,6 +9,7 @@ import { migrateAll, sequencesUsing, STORAGE_KEY_PLAYLISTS } from '../PresetPane
 import { IMAGE_RE, MODEL_RE } from '../../../shared/mediaFormats'
 import { SEQ_DEFAULT_FPS, SEQ_BEAT_CHOICES } from '../../../shared/imageSequence'
 import { addLibraryOverlay, addNewImage, addText as addTextOverlay, readLibraryImage, type LibraryItem } from '../../overlayLibrary'
+import { overlayRules, WHEN, type When } from '../../overlayRules'
 import { useVisibleInterval } from '../useVisibleInterval'
 import { IconClose, IconCube, IconFrames, IconImage, IconVideo, IconWebcam } from '../Icons/Icons'
 
@@ -66,7 +67,7 @@ const notSaved = (name: string, err: Error) =>
  * already hidden, and the click to hide it showed it again.
  */
 const cardSig = (list: OverlayItem[]) => list.map(o =>
-  [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats, o.blend, o.clean, o.overBlack].join('|')).join('\n')
+  [o.id, o.visible, o.opacity, o.scale, o.offsetX, o.offsetY, o.displace, o.gifSync, o.seqFps, o.seqBeats, o.blend, o.clean, o.overBlack, overlayRules.whenOf(o.id), o.fade === 0].join('|')).join('\n')
 
 function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
   const [overlays, setOverlays] = useState<OverlayItem[]>([])
@@ -404,6 +405,20 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
             ) : overlay._video ? (
               <VideoThumb video={overlay._video} />
             ) : null}
+
+            {!overlay.id.startsWith('seq:') && (
+              <div>
+                <div className="label">Quando</div>
+                <div className="u-row">
+                  <select aria-label="Quando" title="Quando si vede da solo. Interruttore e opacità restano tuoi"
+                    style={{ minWidth: 0 }} value={overlayRules.whenOf(overlay.id)}
+                    onChange={e => { overlayRules.set(overlay.id, e.target.value as When, performance.now()); refresh() }}>
+                    {WHEN.map(w => <option key={w.id} value={w.id}>{w.label}</option>)}
+                  </select>
+                  {overlay.visible && overlay.fade === 0 && <span className="u-hint" style={{ whiteSpace: 'nowrap' }}>in attesa</span>}
+                </div>
+              </div>
+            )}
 
             {/* GIF Sync Mode — only for GIFs */}
             {overlay._isGif && (
