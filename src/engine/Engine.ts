@@ -2431,17 +2431,31 @@ export class Engine {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping
       this.customTextures[name]?.dispose()
       this.customTextures[name] = tex
-      if (this.usingCustom) {
-        // a multi-pass custom shader reads the picture in its buffer passes too
-        const chain = this.chains.get(this.mainMaterial)
-        for (const m of chain?.materials ?? []) {
-          const cu = m.uniforms[name]
-          if (cu) cu.value = tex
-        }
-        const u = (this.mainMaterial as THREE.ShaderMaterial).uniforms[name]
-        if (u) u.value = tex
-      }
+      this.bindCustomImage(name, tex)
     })
+    this.emitState()
+  }
+
+  private bindCustomImage(name: string, tex: THREE.Texture) {
+    if (!this.usingCustom) return
+    // a multi-pass custom shader reads the picture in its buffer passes too
+    const chain = this.chains.get(this.mainMaterial)
+    for (const m of chain?.materials ?? []) {
+      const cu = m.uniforms[name]
+      if (cu) cu.value = tex
+    }
+    const u = (this.mainMaterial as THREE.ShaderMaterial).uniforms[name]
+    if (u) u.value = tex
+  }
+
+  /** Back to no picture: they are kept by input name, so another shader's would show */
+  private clearCustomImage(name: string) {
+    if (!(name in this.customImages)) return
+    delete this.customImages[name]
+    delete this.customImagePaths[name]
+    this.bindCustomImage(name, this.getWhiteTexture())
+    this.customTextures[name]?.dispose()
+    delete this.customTextures[name]
     this.emitState()
   }
 
@@ -3336,6 +3350,7 @@ export class Engine {
         }
       }
       if (state.customImages) {
+        for (const n of Object.keys(this.customImages)) if (!(n in state.customImages)) this.clearCustomImage(n)
         for (const [n, d] of Object.entries(state.customImages)) {
           if (this.customImages[n] !== d) this.setCustomImage(n, d)
         }
@@ -3846,7 +3861,7 @@ export class Engine {
   /**
    * A look's pictures, read back from the library. Asynchronous: a picture that
    * lands after another shader, look or pick by hand is thrown away, not put on
-   * the wrong one.
+   * the wrong one. An empty path (an Auto VJ scene) means no picture there.
    */
   loadPresetImages(preset: Pick<Preset, 'customShader' | 'customImagePaths'>) {
     const paths = preset.customImagePaths
@@ -3856,6 +3871,7 @@ export class Engine {
     const gen = ++this.presetGen   // the Auto VJ comes here without a look
     for (const [name, path] of Object.entries(paths)) {
       if (typeof path !== 'string' || !this.customImageInputs.includes(name) || this.customImagePaths[name] === path) continue
+      if (!path) { this.clearCustomImage(name); continue }
       const before = this.customImages[name]
       this.readImage(path, name)
         .then(url => { if (gen === this.presetGen && this.customImages[name] === before && this.usingCustom && this.customShaderSource === shader) this.setCustomImage(name, url, path) })

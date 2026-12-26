@@ -52,7 +52,6 @@ function applyShader(eng: Engine, shader: NonNullable<Scene['shader']>, cut: Sce
     if (cut.seconds === 0 && !eng.wasCompiled(frag)) return false
     if (!eng.setCustomShader(frag, params, lib?.imageInputs ?? Object.keys(shader.images ?? {}))) return false
   }
-  const paths = Object.entries(shader.images ?? {}).filter(([, path]) => path)
-  if (paths.length) eng.loadPresetImages({ customShader: frag, customImagePaths: Object.fromEntries(paths) })
+  eng.loadPresetImages({ customShader: frag, customImagePaths: shader.images })
   return true
 }

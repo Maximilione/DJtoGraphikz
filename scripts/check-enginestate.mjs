@@ -1077,6 +1077,21 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.customImages.foto === files['/a'], 'l\\'immagine del look rilasciato resta su quello a cui si e\\' tornati')
     eng.applyPreset(withPic('/b')); eng.setCustomImage('foto', files['/c'], '/c'); await flush()
     ok(eng.customImages.foto === files['/c'], 'l\\'immagine del look scavalca quella scelta a mano dopo')
+    // --- an Auto VJ scene saved without a picture: not the one of the shader before, same input name
+    { const wall: any = new Engine(mk(), { remote: true })
+      const sync = async () => { wall.applyRemoteState(structuredClone(eng.stateSnapshot())); await sleep(60) }
+      const shown = (e: any) => [e.customImages.foto ?? '', e.mainMaterial.uniforms.foto.value === e.getWhiteTexture(), e.customTextures.foto !== undefined].join()
+      await sync()
+      ok(shown(wall) === files['/c'] + ',false,true', 'uscita senza l\\'immagine: ' + shown(wall))
+      const other = foto + ' // un altro', scene = (path: string) => { eng.batch(() => applyScene(eng, { effect: 'plasma', phase: 'groove', posts: [], shader: { frag: other, params: [], images: { foto: path } } }, { type: 'crossfade', seconds: 1 })) }
+      scene(''); await sync()
+      ok(eng.getCustomShaderSource() === other && shown(eng) === ',true,false', 'scena senza immagine: resta ' + shown(eng))
+      ok(shown(wall) === ',true,false', 'scena senza immagine, sul proiettore: resta ' + shown(wall))
+      scene('/a'); scene(''); await flush()
+      ok(shown(eng) === ',true,false', 'immagine chiesta dalla scena prima arrivata su quella che non ne ha')
+      scene('/b'); await flush(); await sync()
+      ok(shown(eng) === files['/b'] + ',false,true' && shown(wall) === shown(eng), 'scena con immagine: ' + shown(eng))
+      wall.dispose() }
     // the browser's load events, handed back in reverse order
     const listen = HTMLImageElement.prototype.addEventListener, late: (() => void)[] = []
     HTMLImageElement.prototype.addEventListener = function (this: any, type: string, fn: any, ...a: any[]) {
