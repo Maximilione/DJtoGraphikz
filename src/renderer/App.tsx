@@ -460,7 +460,7 @@ export function App() {
       if (performance.now() - lastWrite > 5000) { whenIdle(); return }
       persistTimer = window.setTimeout(whenIdle, 400)
     }
-    eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split('/').pop()}`, 'deck-clip-err', undefined, 'err')
+    eng.onDeckClipError = path => pushToast(`Clip non leggibile: ${path.split(/[\\/]/).pop()}`, 'deck-clip-err', undefined, 'err')
     // the last look must survive a close: flush on the way out
     window.addEventListener('pagehide', flush)
     eng.start()
