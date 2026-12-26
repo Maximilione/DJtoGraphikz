@@ -240,7 +240,8 @@ class MidiEngine {
     // Bindings hold the name (the id can change between sessions), presses the id
     // (two identical devices share the name).
     const portId = (e.target as MIDIInput | null)?.id ?? ''
-    const port = (e.target as MIDIInput | null)?.name || undefined
+    // Windows numbers a device moved to another USB socket ("2- Name"): same device.
+    const port = (e.target as MIDIInput | null)?.name?.replace(/^\d+- /, '') || undefined
 
     const msg = `${kind.toUpperCase()} ${num} ch${ch + 1}`
     const changed = msg !== this.lastMessage

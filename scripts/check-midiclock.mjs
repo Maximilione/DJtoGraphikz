@@ -462,6 +462,17 @@ check('due controller sullo stesso CC: ognuno muove il suo comando', () => {
   assert.deepEqual(sent, ['crossfade', 'brightness'])
 })
 
+// Windows puts "2- " before the name when the device moves to another USB socket
+check('stesso controller in un\'altra presa USB: i comandi rispondono ancora', () => {
+  const nano = Object.assign(port('n1'), { name: 'nanoKONTROL2' }), moved = Object.assign(port('n2'), { name: '2- nanoKONTROL2' })
+  access.onstatechange()
+  learn('master', nano, 0xb0, 9, 100); assert.equal(fader(moved, 0xb0, 9, 127), 1)
+  learn('master', moved, 0xb0, 9, 100); assert.equal(fader(nano, 0xb0, 9, 127), 1)
+  assert.equal(fader(A, 0xb0, 9, 127), undefined, 'risponde anche un altro dispositivo')
+  ports.delete('n1'); ports.delete('n2')
+  midi.seenNames.delete(nano.name); midi.seenNames.delete(moved.name); access.onstatechange()
+})
+
 check('learn di un fader a 14 bit che parte da zero: prende il byte alto', () => {
   midi.learn('motionblur')
   say(A, 1000, 0xb0, 19, 0); say(A, 1001, 0xb0, 51, 40)
