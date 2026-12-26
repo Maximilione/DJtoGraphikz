@@ -22,7 +22,7 @@ uniform float size;
 
 // Crystal tunnel: the camera flies down the axis of a ring of faceted
 // crystals (stretched octahedra, one per sector and slice, each with its own
-// size). Raymarched once, 56 steps; at the hit the ray is refracted three
+// size). Raymarched once, 96 steps; at the hit the ray is refracted three
 // times with a slightly different index of refraction, once per palette
 // colour, and each refracted direction reads a bright studio of light bands.
 // Because the three directions diverge, the bands split into the three palette
@@ -65,7 +65,7 @@ float map(vec3 p) {
   // tilt every crystal differently around the radial axis
   q.yz = vec2(q.y * gC - q.z * gSn, q.y * gSn + q.z * gC);
   gQ = vec3(q.x / 0.55, q.yz);
-  return (abs(q.x) + abs(q.y) + abs(q.z) - gS) * 0.577 * 0.55 * 0.8;
+  return (abs(q.x) + abs(q.y) + abs(q.z) - gS) * 0.577 * 0.55 * 1.3;
 }
 
 vec3 normalAt(vec3 p) {
@@ -118,7 +118,7 @@ void main() {
 
   float t = hash(gl_FragCoord.xy) * 0.05;
   bool hit = false;
-  for (int i = 0; i < 56; i++) {
+  for (int i = 0; i < 96; i++) {
     float d = map(ro + rd * t);
     if (d < 0.003) { hit = true; break; }
     t += d;

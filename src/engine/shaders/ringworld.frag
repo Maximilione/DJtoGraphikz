@@ -10,7 +10,6 @@ uniform float uBassHit;
 uniform float uBassTime;
 uniform float uBeatClock;
 uniform float uBeatPhase;
-uniform float uBarPhase;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
 uniform vec3 uColor3;
@@ -231,7 +230,7 @@ void main() {
     float ndist = ceil(gNC / 4.0);
     float key = fract(did.x / ndist + hd * 0.1);
     float bar = floor(uBeatClock / 4.0);
-    float sw = smoothstep(key * 0.9, key * 0.9 + 0.1, uBarPhase);
+    float sw = smoothstep(key * 0.9, key * 0.9 + 0.1, fract(uBeatClock / 4.0));
     vec3 tint = mix(palK(bar - 1.0, hd), palK(bar, hd), sw);
 
     vec3 surf;

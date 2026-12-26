@@ -58,7 +58,9 @@ void main() {
   float th = 0.04 + shell * 0.55 + uBass * 0.12;
 
   float z = uTime * 0.35 + travelClock * 0.9 + uBassTime * 0.6;
-  gPh = mod(z * k, TAU);
+  // 4.52 = k at the default cells: with the live k, moving the slider ran the
+  // lattice through the whole uptime
+  gPh = mod(z * 4.52, TAU);
   gPa = mod(z * vec2(0.21, 0.17), TAU);
   vec3 ro = vec3(path(0.0), 0.0);
   vec3 rd = normalize(vec3(uv, 1.5));

@@ -61,7 +61,8 @@ void main() {
   float sp = max(0.5, pillars);
   gSp = sp;
   gInvSp = 1.0 / sp;
-  float z0 = mod(uBassTime * 2.2 + uTime * 0.3, sp * 32.0);
+  // counted in bays (2.0 = the default one), so moving pillars does not slide them
+  float z0 = sp * mod((uBassTime * 2.2 + uTime * 0.3) / 2.0, 32.0);
   vec3 ro = vec3(0.35 * sin(uTime * 0.31), -0.35 + 0.05 * sin(uTime * 0.7), z0);
   vec3 rd = normalize(vec3(p.x, p.y, 1.4));
   // a slow hand-held roll

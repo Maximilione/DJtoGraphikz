@@ -8,6 +8,7 @@ uniform float uEnergy;
 uniform float uBeat;
 uniform float uBeatPhase;
 uniform float uBarPhase;
+uniform float uBeatClock;
 uniform float uBassHit;
 uniform float uMidHit;
 uniform float uHighHit;
@@ -60,19 +61,22 @@ void main() {
   float t = uTime;
   gRep = 2.2 / max(repscale, 0.3);
 
-  // stay near the axis of the carved tube
-  vec3 ro = vec3(0.18 * sin(t * 0.22), 0.15 * cos(t * 0.17), t * 0.9 + uBassTime * 0.9);
+  // stay near the axis of the carved tube. The advance counts cells (1.1 = the
+  // default one): in world units, moving repscale slid the lattice by the whole uptime.
+  // Wrapped: far from zero float32 swallows the eh taps and the faces go black
+  vec3 ro = vec3(0.18 * sin(t * 0.22), 0.15 * cos(t * 0.17), gRep * mod((t * 0.9 + uBassTime * 0.9) / 1.1, 256.0));
   float fov = camfov * (1.0 - uBassHit * 0.18);
-  vec3 rd = normalize(vec3(uv * rot(uBarPhase * TAU * 0.12 + t * 0.05), fov));
+  vec3 rd = normalize(vec3(uv * rot(uBeatClock * 0.25 * TAU * 0.12 + t * 0.05), fov));
 
   float dist = 0.0;
   float glow = 0.0;
   float hit = -1.0;
   float steps = 44.0;
-  for (int i = 0; i < 44; i++) {
+  for (int i = 0; i < 64; i++) {
     vec3 p = ro + rd * dist;
     float d = map(p);
-    glow += 0.02 / (abs(d) + 0.08);
+    // glow and ao stay tuned on the first 44 steps, the others only reach the far walls
+    if (i < 44) glow += 0.02 / (abs(d) + 0.08);
     if (d < 0.002 + 0.0015 * dist) { hit = dist; steps = float(i); break; }
     dist += d * 0.85;
     if (dist > 14.0) break;
@@ -88,7 +92,7 @@ void main() {
                          k.yxy * map(p + k.yxy * eh) + k.xxx * map(p + k.xxx * eh));
     float diff = max(dot(nrm, normalize(vec3(0.5, 0.8, -0.4))), 0.0);
     float fog = exp(-hit * 0.22);
-    float cellH = hash(floor((p.zz + 0.0) / gRep));
+    float cellH = hash(mod(floor(p.zz / gRep), 256.0));
     vec3 base = mix(uColor1, uColor2, cellH);
     // march step count as free occlusion: crevices and cross carves go dark
     float ao = 1.0 - 0.6 * clamp(steps / 44.0, 0.0, 1.0);

@@ -74,6 +74,8 @@ async function grab() {
   const out: any[] = []
   for (const fx of ALL_EFFECTS) {
     if (!only.includes(fx.id)) continue
+    // Impact splits white into R/G/B fringes on the kick: Xerox prints in white, and would show three colours
+    eng.setImpact({ on: fx.id !== 'halftone' })
     eng.setEffect(fx.id)
     await sleep(1500)
     const samples = []
