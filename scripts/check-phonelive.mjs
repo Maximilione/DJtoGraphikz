@@ -224,6 +224,21 @@ await check('richiesta con limite: scatta anche se il corpo si ferma a meta\', e
   srv.closeAllConnections(); srv.close()
 })
 
+await check('catalogo nuovo a muro fermo: la pagina si ridipinge dall\'ultimo stato; se lo scarico fallisce no', async () => {
+  const painted = [], state = { defsRev: 2 }
+  let ok = false
+  const p = page(['refreshDefs'], {
+    defsFetching: false, holding: 0, defs: {}, defsRev: 1, lastState: state, auth: () => ({}), buildStatic() {}, paintThumbs() {},
+    prev: { fx: 'a', chain: 'bloom', psig: 'x', shaders: 's' },
+    applyState: j => painted.push([j, p.defsRev, p.defsFetching, Object.keys(p.prev)]),
+    tfetch: async () => { if (!ok) throw new Error('rete'); return { status: 200, json: async () => ({ posts: [1] }) } },
+  })
+  await p.refreshDefs(2); assert.equal(painted.length, 0); assert.equal(p.defsRev, 1)
+  ok = true; await p.refreshDefs(2)
+  assert.equal(painted.length, 1); assert.equal(painted[0][0], state)
+  assert.deepEqual(JSON.parse(JSON.stringify(painted[0].slice(1))), [2, false, ['shaders']], 'revisione gia\' presa: nessun giro a vuoto')
+})
+
 await check('slider: il valore del rilascio non sorpassa quello ancora in volo', async () => {
   let inFlight = 0, most = 0, ok = true
   const got = []

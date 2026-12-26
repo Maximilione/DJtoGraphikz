@@ -558,6 +558,7 @@
 let token = localStorage.getItem('djg-token') || ''
 let defs = null            // catalogs from /defs
 let looksRev = -1, defsRev = -1
+let lastState = null       // the last state received: a rebuilt page is painted from it
 let thumbsRev = -1, thumbs = {}, srvThumbsRev = -1
 const prev = {}            // dirty-check cache for structural updates
 const dragging = {}        // range keys currently touched — poll must not move them
@@ -1005,12 +1006,14 @@ async function refreshDefs(rev){
     if (holding) return
     defs = d
     buildStatic()
-    // the highlights live on the buttons just replaced: the next state paints them again
-    delete prev.fx; delete prev.blend; delete prev.pal; delete prev.favs
+    // the highlights live on the buttons just replaced, the post list and the param menus take their names from the catalogs
+    delete prev.fx; delete prev.blend; delete prev.pal; delete prev.favs; delete prev.chain; delete prev.psig
     paintThumbs()
     defsRev = rev
-  } catch (_) {}
+  } catch (_) { return }
   finally { defsFetching = false }
+  // painted now: with a still wall the app sends no other state
+  if (lastState) applyState(lastState)
 }
 
 // ---- effect thumbnails behind the effect buttons (like the desktop grid) ----
@@ -1370,7 +1373,7 @@ function live(){
   })
   es.addEventListener('audio', function(ev){
     esAt = Date.now()
-    try { const a = JSON.parse(ev.data); setStopped(a.stopped); renderAudio(a) } catch (_) {}
+    try { const a = JSON.parse(ev.data); if (lastState) { lastState.audio = a; lastState.stopped = a.stopped } setStopped(a.stopped); renderAudio(a) } catch (_) {}
   })
   es.onerror = function(){
     dropLive()
@@ -1406,6 +1409,7 @@ async function pollOnce(){
 }
 
 function applyState(j){
+  lastState = j
   setStopped(j.stopped)
   if (typeof j.defsRev === 'number' && j.defsRev !== defsRev && !holding) refreshDefs(j.defsRev)
   try { renderAudio(j.audio) } catch (_) {}
