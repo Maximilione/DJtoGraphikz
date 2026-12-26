@@ -416,6 +416,10 @@ export function App() {
       persistTimer = 0
       idleQueued = false
       if (latest === null) return
+      // the calm look of the idle is nobody's choice: closed in the silence after
+      // the last track, the app must come back with the look from before it
+      const before = idleBeforeRef.current
+      if (before && !latest.customShader && latest.activeEffect === idleFx) latest = { ...latest, ...before }
       // paramDefs, the audio readings and the running transition are never
       // read back by applySettings: out of the file, and out of the compare —
       // with `energy` in it no two snapshots were ever the same string
@@ -430,9 +434,9 @@ export function App() {
     eng.onStateChange = (state) => {
       pending = state
       // another shader came up, or the input got a picture from elsewhere: the
-      // restored one is not wanted any more
+      // restored one is not wanted any more (the idle only borrows the wall: its shader comes back)
       if (pendingImages) {
-        if (state.customShader !== pendingImages.shader) pendingImages = null
+        if (state.customShader !== pendingImages.shader && (state.customShader || !idleBeforeRef.current)) pendingImages = null
         else for (const n of Object.keys(pendingImages.paths)) if (state.customImages?.[n]) delete pendingImages.paths[n]
       }
       const wait = 33 - (performance.now() - lastSent)

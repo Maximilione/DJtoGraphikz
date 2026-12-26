@@ -133,4 +133,27 @@ check('idle: una scelta in attesa del beat non viene cancellata', () => {
   r.eng.setEffect('plasma'); r.play(15000, false)
   assert.equal(r.s.effect, 'plasma')
 })
+check('idle: chiudere nel silenzio salva il look di prima, con le modifiche fatte dopo', () => {
+  const r = rig()
+  r.play(12500, false)
+  r.s.brightness = 0.4; r.emit()
+  let d = r.disk()
+  assert.deepEqual([d.activeEffect, d.brightness, d.customShader], ['tunnel', 0.4, undefined])
+  r.play(1000, true)
+  r.eng.setCustomShader('ISF', [{ key: 'a' }], ['tex', 'mask', 'lib'])
+  r.s.images = { tex: 'data:A', mask: 'data:B' }; r.s.paths = { tex: '/lib/a.png' }
+  r.setPending({ shader: 'ISF', paths: { lib: '/lib/c.png' } })   // still being read back
+  r.emit(); r.play(9000, true); r.play(12500, false)
+  assert.equal(r.s.shader, '')
+  d = r.disk()
+  assert.deepEqual([d.activeEffect, d.customShader, d.customParams, d.customImages, d.customImagePaths],
+    ['tunnel', 'ISF', [{ key: 'a' }], { mask: 'data:B' }, { tex: '/lib/a.png', lib: '/lib/c.png' }])
+})
+check('idle: una scelta fatta nel silenzio e\' quella che si salva', () => {
+  const r = rig()
+  r.play(12500, false)
+  r.eng.setEffect('plasma')
+  assert.equal(r.disk().activeEffect, 'plasma')
+})
+
 console.log(`\n${checks} controlli passati`)
