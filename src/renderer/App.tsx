@@ -1,6 +1,6 @@
 import './styles/features.css'
 import { withoutSentFrames } from '@engine/videoDeck'
-import React, { useEffect, useRef, useState, useCallback } from 'react'
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { AudioPanel } from './components/AudioPanel/AudioPanel'
 import { Splitter, resetSize } from './components/Splitter/Splitter'
 import { Toasts, pushToast } from './components/Toasts/Toasts'
@@ -357,6 +357,9 @@ export function App() {
   const [vjEnabled, setVjEnabled] = useState(false)
   const [vjGenre, setVjGenre] = useState<Genre>(() => vjRef.current.getGenre())
   const [vjStatus, setVjStatus] = useState<VJStatus>({ effect: null, label: '', mine: false, count: 0, phase: 'groove' })
+  // while one of the user's clips covers the scene, every «ora:» says so
+  const [clipOn, setClipOn] = useState(false)
+  const shownStatus = useMemo(() => clipOn ? { ...vjStatus, label: `la tua clip, sopra ${vjStatus.label || '—'}` } : vjStatus, [clipOn, vjStatus])
   const lastGenre = proposedGenre(vjPrefs)
   // hold: picture stays put, phase detection keeps running underneath — the
   // on/off toggle was the only way to pin a look, and it also surrendered
@@ -408,7 +411,7 @@ export function App() {
     // a look's shader pictures come back from the library, through the same library-only reader as step graphics
     eng.readImage = readStepImage
     // the engine drops the freeze by itself when a lost context comes back
-    const offFrozen = eng.onState(s => setFrozen(!!s.frozen))
+    const offFrozen = eng.onState(s => { setFrozen(!!s.frozen); setClipOn(!!s.clipShow?.on) })
     // Persistence debounced: a synchronous localStorage write per emitted state
     // (~16/s while dragging a remote slider) blocks the render thread
     let persistTimer = 0
@@ -2314,7 +2317,7 @@ export function App() {
               <SimplePanel
                 vjEnabled={vjEnabled}
                 vjGenre={vjGenre}
-                vjStatus={vjStatus}
+                vjStatus={shownStatus}
                 vjHeld={vjHeld}
                 onVJToggle={toggleVJ}
                 onVJGenre={changeVJGenre}
@@ -2342,7 +2345,7 @@ export function App() {
                   vj={vjRef.current}
                   vjEnabled={vjEnabled}
                   vjGenre={vjGenre}
-                  vjStatus={vjStatus}
+                  vjStatus={shownStatus}
                   vjHeld={vjHeld}
                   onToggle={toggleVJ}
                   onGenre={changeVJGenre}
@@ -2450,7 +2453,7 @@ export function App() {
                     </button>
                   </div>
                   <div className="u-hint ld-now">
-                    {vjEnabled ? `${PHASE_LABEL[vjStatus.phase]} · ora: ${vjStatus.label || '—'}` : lastGenre ? `Riparte da ${GENRE_CONFIGS[lastGenre].label}` : 'Comandi tu'}
+                    {vjEnabled ? `${PHASE_LABEL[vjStatus.phase]} · ora: ${shownStatus.label || '—'}` : lastGenre ? `Riparte da ${GENRE_CONFIGS[lastGenre].label}` : 'Comandi tu'}
                   </div>
                 </div>
                 <div className="ld-row">

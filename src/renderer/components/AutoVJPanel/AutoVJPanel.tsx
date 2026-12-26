@@ -126,14 +126,15 @@ function AutoVJPanelImpl({ engine, vj, vjEnabled, vjGenre, vjStatus, vjHeld, onT
           </div>
           {mineHere.length > 0 && (
             <>
-              <label className="u-row" style={{ cursor: 'pointer', minHeight: 28 }}>
+              <label className="u-row" style={{ cursor: 'pointer', minHeight: 28 }}
+                title="Sul drop uno shader importato entra solo se è già andato in onda da quando l'app è aperta: se al picco hai solo shader nuovi, resta l'immagine di prima fino al cambio seguente">
                 <input type="checkbox" checked={onlyMine} onChange={e => toggleOnlyMine(e.target.checked)} />
                 <span className="label">Usa solo le mie, nelle fasi dove ne ho</span>
               </label>
               <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none' }}>
                 {mineHere.map(m => (
                   <li key={m.id} className="u-row" style={{ minHeight: 28 }}>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}>{sceneLabel(m)} · {PHASE_LABEL[m.phase]}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)', overflowWrap: 'anywhere' }}>{sceneLabel(m)} · {PHASE_LABEL[m.phase]}{m.posts.length ? ` · ${m.posts.map(postLabel).join('+')}` : ''}</span>
                     <button type="button" className="btn btn-sm" onClick={() => remove(m.id)} aria-label={`Rimuovi la scena ${m.name}`} title="Rimuovi"><IconClose size={14} /></button>
                   </li>
                 ))}

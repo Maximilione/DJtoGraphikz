@@ -105,7 +105,7 @@ check('spento, fermo o deck occupato a meta\' clip', () => {
 // the promise is made in App: every way of stopping the Auto VJ goes through these
 check('in App: spegnimento, fermo, mano e clip illeggibile arrivano alla regola', () => {
   const app = readFileSync(join(REPO, 'src/renderer/App.tsx'), 'utf8')
-  for (const s of ['if (!on) runClip(vjClips.stop())', 'if (held) runClip(vjClips.stop())', 'eng.onDeckHand = () => vjClips.hand()', 'runClip(vjClips.failed(path))', 'transition, clipShow, ...persist'])
+  for (const s of ['if (!on) runClip(vjClips.stop())', 'if (held) runClip(vjClips.stop())', 'eng.onDeckHand = () => vjClips.hand()', 'runClip(vjClips.failed(path))', 'setClipOn(!!s.clipShow?.on)', 'transition, clipShow, ...persist'])
     assert.ok(app.includes(s), s)
 })
 

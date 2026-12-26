@@ -80,6 +80,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
   const isfActive = customOn ? isfEffects.find(f => f.frag === customSrc)?.name ?? null : null
   // crossfader hard on B: a grid click changes deck A, which is not visible
   const [onB, setOnB] = useState(false)
+  const [clipOn, setClipOn] = useState(false)   // the Auto VJ's clip hides it too
   const [isfError, setIsfError] = useState<string | null>(null)
 
   // Cycling state
@@ -144,6 +145,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
     setCustomSrc(engine.getCustomShaderSource())
     setCustomImageInputs(engine.getCustomImageInputs())
     setOnB(hidesDeckA(engine.getCrossfade(), engine.getBlendMode()))
+    setClipOn(!!engine.getClipShow()?.on)
     // the engine restores its cycle list; the grid showed every palette lit
     const cyc = engine.getCyclePalettes().map(c => c.join())
     if (cyc.length >= 2) {
@@ -174,6 +176,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
       setCustomSrc(state.customShader ?? '')
       setCustomImageInputs(prev => { const n = state.customImageInputs ?? []; return prev.length === n.length && prev.every((x, i) => x === n[i]) ? prev : n })
       if (state.crossfade !== undefined) setOnB(hidesDeckA(state.crossfade, state.blendMode))
+      setClipOn(!!state.clipShow?.on)
     })
   }, [engine])
 
@@ -405,7 +408,7 @@ function EffectPanelImpl({ engine, onManual }: EffectPanelProps) {
             {/* Active effect indicator */}
             <div className="active-banner">
               <span className="active-banner-label" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {isfActive ? isfActive.replace(/\.(fs|frag|glsl)$/i, '') : customOn ? 'Shader custom' : effectLabel(activeEffect)}{onB ? ' · nascosto, crossfader su B' : ''}
+                {isfActive ? isfActive.replace(/\.(fs|frag|glsl)$/i, '') : customOn ? 'Shader custom' : effectLabel(activeEffect)}{onB ? ' · nascosto, crossfader su B' : clipOn ? ' · nascosto dalla tua clip' : ''}
               </span>
             </div>
           </>
