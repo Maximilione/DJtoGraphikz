@@ -511,4 +511,16 @@ check('silenzio e poi musica senza cassa: prevale la pausa, le scene girano e le
   assert.ok(pal[0].t > 120000, `palette a ${(pal[0].t / 1000) | 0} s: una pausa corta tiene i suoi colori`)
 })
 
+check('con la tonalita\' ferma girano piu\' di due palette', () => {
+  for (const [genre, cfg] of Object.entries(GENRE_CONFIGS)) {
+    const vj = new AutoVJ()
+    const seen = new Set()
+    vj.onPaletteChange = (p) => seen.add(String(p))
+    vj.setGenre(genre); vj.setEnabled(true)
+    vj['key'] = { tonic: 9, mode: 'minor', confidence: 1 }
+    for (let i = 0; i < 40; i++) vj['nextPalette'](cfg)
+    assert.ok(seen.size > 2, `${genre}: ${seen.size} palette su ${cfg.palettes.length}`)
+  }
+})
+
 console.log(`\n${checks} controlli passati`)

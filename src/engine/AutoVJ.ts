@@ -1141,15 +1141,16 @@ export function keyHue(key: Key): number {
 }
 
 /**
- * The genre palette nearest the key's hue, never the one already showing. A
+ * The genre palette nearest the key's hue, never the one already showing nor
+ * the one before it (a steady key would swap the best two all night). A
  * major key prefers warm palettes, a minor one cool; a grey palette is a
  * neutral the key never picks on its own.
  */
-export function paletteForKey(palettes: [string, string, string][], key: Key, current: number): number {
+export function paletteForKey(palettes: [string, string, string][], key: Key, current: number, previous = -1): number {
   const target = keyHue(key)
   let best = -1, bestScore = Infinity
   palettes.forEach((p, i) => {
-    if (i === current) return
+    if (i === current || i === previous) return
     const h = paletteHue(p)
     if (h < 0) return
     let d = Math.abs(h - target); if (d > 180) d = 360 - d
@@ -1211,6 +1212,7 @@ export class AutoVJ {
   private recentFamilies: Family[] = []
   private switchesOnPalette = 0
   private palette = 0
+  private prevPalette = -1
   private key: Key | null = null
 
   // the user's own scenes (P4), by genre; `onlyMine` makes them the whole
@@ -1310,6 +1312,7 @@ export class AutoVJ {
     this.recent = []
     this.recentFamilies = []
     this.switchesOnPalette = 0
+    this.prevPalette = -1
     this.palette = Math.floor(Math.random() * GENRE_CONFIGS[this.genre].palettes.length)
   }
 
@@ -1497,9 +1500,10 @@ export class AutoVJ {
     this.switchesOnPalette = 0
     if (config.palettes.length < 2) return
     const byKey = this.key && this.key.confidence >= KEY_CONFIDENCE
-      ? paletteForKey(config.palettes, this.key, this.palette) : -1
+      ? paletteForKey(config.palettes, this.key, this.palette, this.prevPalette) : -1
     const next = byKey >= 0 ? byKey
       : (this.palette + 1 + Math.floor(Math.random() * (config.palettes.length - 1))) % config.palettes.length
+    this.prevPalette = this.palette
     this.palette = next
     this.safe(() => this.onPaletteChange?.(config.palettes[next]))
   }
