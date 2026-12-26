@@ -4,6 +4,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/) · versioni [SemVer](ht
 
 ## [Unreleased]
 
+## [0.101.0-beta] — 2026-12-26
+
 ### Added
 - Modo BPM «StagelinQ»: tempo, battuta, titolo e cambio brano dai lettori Denon (Engine OS) in rete. Spento finché non lo scegli; mai provato su un lettore vero (7fd252c)
 - Pro DJ Link: titolo e artista del brano accanto allo stato nel pannello Audio. Con un solo CDJ precedente al 3000 il titolo non arriva; mai provato su un lettore vero (3fc3938)
