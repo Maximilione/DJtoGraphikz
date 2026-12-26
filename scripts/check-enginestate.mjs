@@ -164,6 +164,15 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
     ok(!eng.transitionOldMaterial && eng.transitionProgress === -1, 'taglio secco a transizione in corso: resta l\\'effetto uscente')
 
+    // --- leaving a custom shader waits for the beat and fades like any other change, back to the effect under it too
+    eng.setCustomShader('void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }', [])
+    eng.setTransitionBeatSync(true); eng.setTransitionDuration(3)
+    eng.setEffect('tunnel')
+    ok(eng.isUsingCustomShader() && last.customShader, 'uscita dallo shader custom fuori dal beat')
+    await sleep(2300)
+    ok(!eng.isUsingCustomShader() && !last.customShader && eng.transitionProgress >= 0, 'ritorno all\\'effetto sotto lo shader: taglio secco, progress ' + eng.transitionProgress)
+    eng.setTransitionBeatSync(false); eng.setTransitionDuration(0); eng.setEffect('rings'); eng.setEffect('tunnel')
+
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)
     eng.setEffect('rings')

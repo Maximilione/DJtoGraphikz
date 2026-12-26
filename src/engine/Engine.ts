@@ -1819,14 +1819,9 @@ export class Engine {
    */
   setEffect(id: EffectId, opts?: { immediate?: boolean }) {
     if (!Object.hasOwn(EFFECT_SHADERS, id)) return   // stale id from a preset/remote/settings
-    if (this.usingCustom) {
-      // leave custom-shader mode: rebuild the stock material even for the same id
-      this.usingCustom = false
-      this.startTransition(id)
-      return
-    }
-    // re-picking what is on air cancels a queued effect, or it fires on the next beat
-    if (id === this.currentEffect) { this.transitionPending = null; return }
+    // re-picking what is on air cancels a queued effect, or it fires on the next beat.
+    // Under a custom shader the same id is a real change: it leaves custom mode.
+    if (!this.usingCustom && id === this.currentEffect) { this.transitionPending = null; return }
 
     // If beat-sync is on and no beat right now, queue the transition
     if (this.transitionBeatSync && !opts?.immediate) {
@@ -1866,8 +1861,9 @@ export class Engine {
     // Built before anything below changes: if it throws, currentEffect and
     // mainMaterial still describe what is on screen.
     const next = this.createEffectMaterial(id)
+    this.usingCustom = false
 
-    if (this.transitionDuration <= 0 || id === this.currentEffect) {
+    if (this.transitionDuration <= 0) {
       // Instant switch
       this.cancelCurrentTransition()
       this.currentEffect = id
