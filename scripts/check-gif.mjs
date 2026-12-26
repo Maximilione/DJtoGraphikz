@@ -131,6 +131,7 @@ globalThis.FakeEngine = class {
   addOverlay(_n, _d, id) { return slow(id) }
   addVideoOverlay(_n, _s, id) { return slow(id) }
   addTextOverlay(_t, _s, id) { return put(id) }
+  getOverlays() { return list }
   updateOverlay(id, u) { const o = list.find(x => x.id === id); if (o) Object.assign(o, u) }
   removeOverlay(id) { const i = list.findIndex(x => x.id === id); if (i >= 0) list.splice(i, 1) }
 }
@@ -185,4 +186,13 @@ await check('uscita: tolta o sostituita durante la decodifica, un file rotto, un
   assert.equal(ids(), 'c,d,e')
   add('cam', 'webcam'); add('f', 'text'); await settle()
   assert.equal(ids(), 'c,d,e,f', 'la webcam che si apre piano non ferma le altre')
+})
+
+await check('uscita: un video lento resta sotto il logo e il testo aggiunti dopo', async () => {
+  list.length = 0
+  add('clip', 'video'); add('logo'); add('scritta', 'text'); await settle()
+  land.logo(); await settle()
+  assert.equal(ids(), 'logo,scritta')
+  land.clip(); await settle()
+  assert.equal(ids(), 'clip,logo,scritta')
 })
