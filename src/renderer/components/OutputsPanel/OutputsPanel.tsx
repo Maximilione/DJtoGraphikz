@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import type { Engine } from '@engine/Engine'
 import { Panel } from '../Panel/Panel'
+import { FlashLimitRow } from './FlashLimitRow'
 import { SliderRow } from '../SliderRow/SliderRow'
 import { pushToast } from '../Toasts/Toasts'
 import { readJson, writeJson } from '../../storage'
@@ -39,6 +41,7 @@ function saveOutputs(list: OutputCfg[], removed?: number): OutputCfg[] | null {
 }
 
 interface OutputsPanelProps {
+  engine: Engine | null
   displays: { id: number; label: string; primary: boolean }[]
   /** so the toolbar and this panel never show two different truths */
   outputs: OutputCfg[]
@@ -68,7 +71,7 @@ const sameCrop = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[
 let removals = 0
 
 /** Multi-output: one window per wall, each with its own crop, screen and trim. */
-export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps) {
+export function OutputsPanel({ engine, displays, outputs, onChange }: OutputsPanelProps) {
   const [open, setOpen] = useState(0)
 
   const set = (i: number, patch: Partial<OutputCfg>) =>
@@ -106,6 +109,7 @@ export function OutputsPanel({ displays, outputs, onChange }: OutputsPanelProps)
   return (
     <Panel id="outputs" title="Uscite" defaultCollapsed group="right" active={outputs.length > 1}>
       <div className="u-col" style={{ gap: 8 }}>
+        <FlashLimitRow engine={engine} />
         <div className="u-hint">
           Una finestra per muro. Un muro LED col suo processore è un display come gli altri:
           scegli lo schermo, la risoluzione vera del pannello e che pezzo della scena mostra.

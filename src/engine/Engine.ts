@@ -4,6 +4,7 @@ import { AudioAnalyzer } from './audio/AudioAnalyzer'
 import { LINE_BOOST_DEFAULT, sanitizeLineBoost } from './lineBoost'
 import { pipesWalk, pipesCount, PIPES_EPOCH, PIPES_TEX_WIDTH } from './pipesWalk'
 import { PRESENCE_DEFAULT, sanitizePresence } from './presence'
+import { FlashGate } from './flashLimit'
 import { IMPACT_DEFAULT, IMPACT_NEUTRAL, impactActive, newImpactRuntime, sanitizeImpact, stepImpact, type ImpactOut, type ImpactState } from './impact'
 import { TrackChangeDetector, type TrackChangeEvent } from './audio/TrackChange'
 import type { Phase } from './AutoVJ'
@@ -168,6 +169,7 @@ import overlayFrag from './shaders/overlay.frag?raw'
 import bloomPrefilterFrag from './shaders/bloomPrefilter.frag?raw'
 import blurFrag from './shaders/blur.frag?raw'
 import masterFrag from './shaders/master.frag?raw'
+import flashfieldFrag from './shaders/flashfield.frag?raw'
 import deckmixFrag from './shaders/deckmix.frag?raw'
 import eyewallFrag from './shaders/eyewall.frag?raw'
 import airdancersFrag from './shaders/airdancers.frag?raw'
@@ -441,6 +443,8 @@ export interface EngineState {
   frozen?: boolean
   motionBlur?: number
   grade?: Grade
+  /** Flash limiter: on unless false. Rides the snapshot for the outputs, never restored at start */
+  flashLimit?: boolean
 }
 
 // Preset system
@@ -1248,6 +1252,8 @@ export class Engine {
         uGamma: { value: 1 },
         uOutBright: { value: 1 },
         uPresence: { value: 0 },
+        uLimitAmt: { value: 0 },
+        tLimit: { value: null },
       }
     })
 
@@ -1310,6 +1316,7 @@ export class Engine {
     canvas.addEventListener('webglcontextlost', e => {
       e.preventDefault()
       console.error('[Engine] WebGL context LOST — waiting for restore')
+      this.dropFlash()   // targets and counters start over on the new context
     })
     canvas.addEventListener('webglcontextrestored', () => {
       console.warn('[Engine] WebGL context restored')
@@ -2997,6 +3004,16 @@ export class Engine {
   setBlackout(on: boolean) { this.blackout = on; this.emitState() }
   isBlackout(): boolean { return this.blackout }
 
+  /** On at every start: applySettings leaves the saved value alone. Looks, playlists and PANIC never touch it. */
+  setFlashLimit(on: boolean) {
+    this.flashLimit = on
+    if (!on) this.dropFlash()
+    this.emitState()
+  }
+  isFlashLimit(): boolean { return this.flashLimit }
+  /** This window is dimming flashes, or was within the last second */
+  isFlashLimiting(): boolean { return !!this.flash?.gate.limiting }
+
   setFreeze(on: boolean) {
     if (on && !this.frozen) this.freezeRequested = true
     this.frozen = on
@@ -3114,7 +3131,7 @@ export class Engine {
       this.setCycleEnabled(state.cycle.enabled)
     }
     // blackout/frozen are deliberately NOT restored — booting into a black
-    // screen looks like a crash
+    // screen looks like a crash. Nor is flashLimit: it is back on at every start
     this.transitionDuration = typeof state.transitionDuration === 'number'
       ? state.transitionDuration : duration
   }
@@ -3231,6 +3248,8 @@ export class Engine {
     if (state.imgbeatImages) this.loadImgbeat(state.imgbeatImages)
     if (typeof state.brightness === 'number') this.brightness = state.brightness
     if (typeof state.blackout === 'boolean') this.blackout = state.blackout
+    this.flashLimit = state.flashLimit !== false
+    if (!this.flashLimit) this.dropFlash()
     if (typeof state.motionBlur === 'number') this.motionBlur = state.motionBlur
     if (typeof state.frozen === 'boolean') { this.wantFrozen = state.frozen; this.followFreeze() }
     if (state.grade) this.setGrade(state.grade)
@@ -3815,6 +3834,7 @@ export class Engine {
       frozen: this.frozen,
       motionBlur: this.motionBlur,
       grade: { ...this.grade },
+      flashLimit: this.flashLimit,
       effectParams: this.paramState,
       paramDefs: this.getParamDefs(),
       // The output window resolves params with its own audio, so the macro has
@@ -4828,14 +4848,32 @@ export class Engine {
     this.renderPass(this.postMaterials.get(id)!, write)
   }
 
-  private renderMaster(texture: THREE.Texture) {
+  /**
+   * The one way to the screen. `brightness` replaces master and blackout,
+   * `neutral` leaves the grade out, `skipLimit` the flash limiter: for this
+   * frame only, every uniform goes back to what it was.
+   */
+  private renderMaster(texture: THREE.Texture, opts?: { brightness?: number; neutral?: boolean; skipLimit?: boolean }) {
     const mu = this.masterMaterial.uniforms
     mu.tDiffuse.value = texture
-    mu.uBrightness.value = this.blackout ? 0 : this.brightness
-    mu.uPresence.value = this.presence
+    mu.uBrightness.value = opts?.brightness ?? (this.blackout ? 0 : this.brightness)
+    mu.uPresence.value = opts?.neutral ? 0 : this.presence
+    if (opts?.neutral) {
+      mu.uLift.value = mu.uVignette.value = 0
+      mu.uExposure.value = mu.uContrast.value = mu.uSaturation.value = 1
+    }
+    mu.uLimitAmt.value = 0
+    if (this.flashLimit && !opts?.skipLimit && !this.isContextLost()) this.limitFlashes()
     this.renderPass(this.masterMaterial, null)
     this.renderer.setRenderTarget(null)
     this.samplePixelMap()
+    if (opts?.neutral) {
+      mu.uLift.value = this.grade.lift
+      mu.uVignette.value = this.grade.vignette
+      mu.uExposure.value = this.exposureGain()
+      mu.uContrast.value = this.grade.contrast
+      mu.uSaturation.value = this.grade.saturation
+    }
 
     // Screenshot must read the buffer in the same task as the render.
     // A list, not a slot: saving a look and capturing an effect thumbnail can
@@ -4857,6 +4895,99 @@ export class Engine {
   onFrameRendered(fn: (canvas: HTMLCanvasElement) => void): () => void {
     this.frameRenderedListeners.add(fn)
     return () => { this.frameRenderedListeners.delete(fn) }
+  }
+
+  // ---- Flash limiter (see flashLimit.ts) ----
+  private flashLimit = true
+  private flash: ReturnType<Engine['createFlash']> | null = null
+
+  private createFlash() {
+    const opts: THREE.RenderTargetOptions = {
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false,
+    }
+    const cells = 32 * 18
+    const small = (type: THREE.TextureDataType) => new THREE.WebGLRenderTarget(32, 18, { ...opts, type })
+    return {
+      gate: new FlashGate(cells),
+      signal: new Float32Array(cells),
+      meas: new THREE.WebGLRenderTarget(256, 144, opts),
+      field: small(THREE.HalfFloatType), fieldPrev: small(THREE.HalfFloatType),
+      // measures on their way back from the GPU, handed to the gate in order
+      ring: [0, 1, 2, 3].map(() => ({
+        rt: small(THREE.UnsignedByteType), buf: new Uint8Array(cells * 4), t: 0, open: true, busy: false, ready: false, failed: false,
+      })),
+      spare: small(THREE.UnsignedByteType),   // no free place: the field still needs this frame's light
+      head: 0, tail: 0, lastT: 0,
+      /** frames never handed to the gate: read by check:render */
+      missed: 0,
+      material: new THREE.ShaderMaterial({
+        vertexShader: FULLSCREEN_VERT,
+        fragmentShader: flashfieldFrag,
+        uniforms: {
+          tDiffuse: { value: null }, tPrev: { value: null },
+          uReduce: { value: true }, uClosed: { value: false }, uHolding: { value: false }, uDt: { value: 0 },
+        },
+      }),
+    }
+  }
+
+  private dropFlash() {
+    const f = this.flash
+    if (!f) return
+    this.flash = null   // a read still on its way finds another one, or none, and gives up
+    this.masterMaterial.uniforms.tLimit.value = null
+    for (const rt of [f.meas, f.field, f.fieldPrev, f.spare, ...f.ring.map(s => s.rt)]) rt.dispose()
+    f.material.dispose()
+  }
+
+  /** Measures the frame about to be shown and, when they come too often, arms the master pass to dim it */
+  private limitFlashes() {
+    const f = this.flash ??= this.createFlash()
+    const mu = this.masterMaterial.uniforms, u = f.material.uniforms
+    const now = this.lastFrameAt
+    const slot = f.ring[f.head]
+    const free = !slot.busy
+    const sig = free ? slot.rt : f.spare
+    // the frame as it would go out: same grade, crop and keystone
+    this.renderPass(this.masterMaterial, f.meas)
+    u.uReduce.value = true
+    u.tDiffuse.value = f.meas.texture
+    this.renderPass(f.material, sig)
+    const prev = f.field
+    f.field = f.fieldPrev; f.fieldPrev = prev
+    u.uReduce.value = false
+    u.uClosed.value = f.gate.closed
+    u.uHolding.value = f.gate.holding
+    u.uDt.value = (now - f.lastT) / 1000
+    u.tDiffuse.value = sig.texture
+    u.tPrev.value = prev.texture
+    this.renderPass(f.material, f.field)
+    f.lastT = now
+    mu.tLimit.value = f.field.texture
+    mu.uLimitAmt.value = f.gate.hot ? 1 : 0
+    if (!free) { f.missed++; return }
+    slot.busy = true; slot.ready = slot.failed = false
+    slot.t = now; slot.open = !f.gate.closed
+    f.head = (f.head + 1) % f.ring.length
+    const read = this.renderer.readRenderTargetPixelsAsync(slot.rt, 0, 0, 32, 18, slot.buf)
+    // three leaves its buffer bound while it waits: a plain readPixels in the meantime would fail
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+    read
+      .catch(() => { slot.failed = true; f.missed++ })
+      .then(() => {
+        slot.ready = true
+        if (this.flash !== f) return
+        for (let s = f.ring[f.tail]; s.ready; s = f.ring[f.tail]) {
+          if (!s.failed) {
+            for (let i = 0; i < f.signal.length; i++) f.signal[i] = (s.buf[i * 4] / 255) ** 2
+            f.gate.step(f.signal, s.t, s.open, performance.now() - s.t)
+          }
+          s.busy = s.ready = false
+          f.tail = (f.tail + 1) % f.ring.length
+        }
+      })
   }
 
   // ---- Pixel map (I6): the master frame at the LED panel's resolution ----
@@ -5019,6 +5150,7 @@ export class Engine {
     this.deckSeq?.dispose(); this.deckSeq = null
     this.teardownDeckHap()
     this.hapBlitMaterial?.dispose()
+    this.dropFlash()
     this.masterMaterial.dispose()
     for (const rt of [this.pixelRT, this.pixelMid, this.pixelRow]) rt?.dispose()
     this.pixelAvgMaterial.dispose()

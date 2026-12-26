@@ -582,6 +582,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ext.loseContext()
     await sleep(300)
     ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
+    ok(eng.isFlashLimit() && !eng.flash, 'limitatore dei lampi: passaggi o contatori vivi a contesto perso')
     if (chain) chain.frames = 999
     let histories: number[] = []
     canvas.addEventListener('webglcontextrestored', () => { histories = [eng.rgbDelayLastFrame, eng.feedbackLastFrame, eng.motionBlurLastFrame] }, { once: true })
@@ -595,6 +596,7 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     leds = 0
     for (let i = 0; i < 30 && leds < 3; i++) await sleep(100)
     ok(leds > 2, 'pixel map ferma dopo il ripristino del contesto')
+    ok(eng.flash?.gate.at.length === 576 && eng.flash.missed === 0 && eng.flash.gate.ref.some((v: number) => v > 0), 'limitatore dei lampi: non misura dopo il ripristino, persi ' + eng.flash?.missed)
 
     // --- pixel map pace: 60 Hz with 0.3 ms of jitter, ten seconds a rate
     { const real = eng.renderer.readRenderTargetPixelsAsync, clock = performance.now, paces: string[] = []

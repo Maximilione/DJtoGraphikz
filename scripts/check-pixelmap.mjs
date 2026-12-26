@@ -136,7 +136,7 @@ globalThis.window = Object.assign(bus, { localStorage, api: { sendDmxFrame: f =>
 const { useDmxOutput, saveDmxConfig, DMX_DEFAULTS } = await import('data:text/javascript;base64,' + Buffer.from(hook.outputFiles[0].text).toString('base64'))
 let tick
 useDmxOutput({
-  onAudioFrame: fn => { tick = () => fn(true); return () => {} }, getCurrentColors: () => ['#ffffff'],
+  isFlashLimit: () => true, onAudioFrame: fn => { tick = () => fn(true); return () => {} }, getCurrentColors: () => ['#ffffff'],
   getAudioLevels: () => ({ bass: 1, energy: 1, beatPulse: 1 }), setPixelMap() {}, onPixelFrame: null,
 })
 /** what one config change sends */

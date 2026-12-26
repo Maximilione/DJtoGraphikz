@@ -45,13 +45,14 @@ const eng: any = new Engine(mk())
 eng.onStateChange = (s: any) => out.applyRemoteState(structuredClone(s))
 
 // steady synthetic music: a kick on every beat at 128 BPM
-const t0 = performance.now(), beatMs = 60000 / 128
+const t0 = performance.now()
+let beatMs = 60000 / 128
 let lastBeat = -1
 const d = eng.audioAnalyzer.update()
 eng.audioAnalyzer.update = () => {
   const t = performance.now() - t0, b = Math.floor(t / beatMs), ph = (t % beatMs) / beatMs, kick = Math.exp(-ph * 6)
   Object.assign(d, { sub: 0.5 * kick, bass: 0.3 + 0.6 * kick, mid: 0.5, high: 0.45, presence: 0.4, energy: 0.55 + 0.3 * kick,
-    bassRaw: 0.5, energyRaw: 0.5, bassHit: kick, midHit: 0.3 * kick, highHit: 0.2, bpm: 128,
+    bassRaw: 0.5, energyRaw: 0.5, bassHit: kick, midHit: 0.3 * kick, highHit: 0.2, bpm: 60000 / beatMs,
     beatDetected: b !== lastBeat, beatPhase: ph, barPhase: ((b % 4) + ph) / 4 })
   lastBeat = b
   return d
@@ -139,6 +140,7 @@ function parity(step: string) {
   return a
 }
 const fails: string[] = []
+const notes: Record<string, any> = {}
 let n = 0
 const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
 
@@ -354,6 +356,112 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     eng.setKeystone([0, 0, 1, 0, 1, 1, 0, 1]); eng.setPixelMap(null); eng.setImpact({ on: true })
     }
 
+    // 10c. flash limiter: a scene without flashes comes out bit for bit the same with it on and off
+    {
+      const bytes = async (e: any) => new Uint8Array(await (await e.screenshot()).arrayBuffer())
+      eng.setEffect('plasma', { immediate: true }); await sleep(300)
+      eng.setFreeze(true); await sleep(300)
+      ok(eng.isFlashLimit() && eng.flash && out.flash, 'limitatore: non e\\' acceso di fabbrica')
+      ok(!eng.isFlashLimiting(), 'limitatore: scatta su una scena senza lampi')
+      const on = [await bytes(eng), await bytes(out)]
+      eng.setFlashLimit(false); await sleep(200)
+      ok(!eng.flash && !out.flash, 'limitatore spento: i bersagli restano')
+      const off = [await bytes(eng), await bytes(out)]
+      for (const i of [0, 1]) ok(on[i].length === off[i].length && on[i].every((v, k) => v === off[i][k]), (i ? 'output' : 'controllo') + ': il limitatore cambia i pixel di una scena senza lampi')
+      eng.setFreeze(false)
+      eng.applySettings({ flashLimit: false })
+      ok(!eng.isFlashLimit(), 'limitatore: applySettings lo ha toccato')
+      eng.setFlashLimit(true); eng.applySettings({ flashLimit: false })
+      ok(eng.isFlashLimit() && out.isFlashLimit(), 'limitatore: un valore salvato lo spegne all\\'avvio')
+
+      // one call of the master pass with its options leaves the uniforms as they were
+      eng.setGrade({ contrast: 1.3, saturation: 0.7, vignette: 0.4, lift: 0.1, exposure: 1.4 })
+      const mu = eng.masterMaterial.uniforms, names = ['uLift', 'uVignette', 'uExposure', 'uContrast', 'uSaturation']
+      const before = names.map(k => mu[k].value)
+      let seen: number[] = []
+      const pass = eng.renderPass
+      eng.renderPass = function (m: any, t: any) { if (!t) seen = [...names, 'uPresence', 'uBrightness', 'uLimitAmt'].map(k => mu[k].value); pass.call(this, m, t) }
+      eng.renderMaster(eng.rtA.texture, { neutral: true, brightness: 0.3, skipLimit: true })
+      delete eng.renderPass
+      ok(seen.join() === '0,0,1,1,1,0,0.3,0', 'passaggio neutro: ' + seen)
+      ok(names.every((k, i) => mu[k].value === before[i]), 'passaggio neutro: gli uniform non tornano com\\'erano')
+      eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0, exposure: 1.1 })
+
+      // light of every frame that reaches the canvas, for a while
+      const c = new OffscreenCanvas(32, 18).getContext('2d', { willReadFrequently: true })!
+      const watch = async (ms: number, each?: () => void) => {
+        const list: { t: number; v: number }[] = []
+        const stop = eng.onFrameRendered((cv: any) => {
+          c.drawImage(cv, 0, 0, 32, 18)
+          const px = c.getImageData(0, 0, 32, 18).data
+          let s = 0
+          for (let i = 0; i < px.length; i += 4) s += 0.2126 * (px[i] / 255) ** 2.2 + 0.7152 * (px[i + 1] / 255) ** 2.2 + 0.0722 * (px[i + 2] / 255) ** 2.2
+          list.push({ t: performance.now(), v: s / (px.length / 4) })
+          each?.()
+        })
+        await sleep(ms); stop()
+        return list
+      }
+      // the real strobe scenes over 180 BPM: dimmed, and still brighter than a groove scene
+      beatMs = 60000 / 185
+      const peak = (l: { v: number }[]) => Math.max(...l.map(f => f.v))
+      eng.setColors('#ffffff', '#ff2060', '#40c0ff'); eng.setImpact({ on: false })
+      eng.setEffect('rings', { immediate: true }); await sleep(300)
+      const groove = peak(await watch(1500))
+      for (const fx of ['flash', 'strobegrid']) {
+        eng.setEffect(fx, { immediate: true }); await sleep(2500)
+        let held = 0
+        const p = peak(await watch(3000, () => { if (eng.isFlashLimiting()) held++ }))
+        notes[fx] = Math.round(p * 1000) / 1000 + (held ? ' limitato' : ' libero')
+        ok(p > groove, fx + ' a 185 BPM: picco ' + p.toFixed(3) + ' sotto la scena di groove ' + groove.toFixed(3))
+      }
+      notes.groove = Math.round(groove * 1000) / 1000
+      beatMs = 60000 / 128
+      eng.setImpact({ on: true })
+
+      // flashes of ONE frame: every one is counted, no measure is lost, at most three a second go out
+      ok(eng.setCustomShader('void main() { gl_FragColor = vec4(1.0); }', []), 'shader bianco rifiutato')
+      for (const every of [12, 6]) {
+        eng.setFlashLimit(false); eng.setFlashLimit(true); await sleep(300)
+        let k = 0, starts = 0, last = 0
+        const lit: number[] = []
+        const gate = eng.flash.gate
+        const l = await watch(4000, () => {
+          eng.brightness = ++k % every ? 0 : 1
+          if (!(k % every)) lit.push(k)
+          if (gate.starts[3] > last) { last = gate.starts[3]; starts++ }
+        })
+        const fps = l.length / 4
+        const what = 'lampi di un fotogramma ogni ' + every + ' (' + Math.round(fps / every * 10) / 10 + ' Hz)'
+        ok(eng.flash.missed === 0, what + ': misure perse ' + eng.flash.missed)
+        ok(Math.abs(starts - lit.length) <= 2, what + ': contati ' + starts + ' su ' + lit.length)
+        const on = l.filter(f => f.v > 0.12 && f.t > l[0].t + 1500)
+        ok(on.length > 0 && on.every(a => on.filter(b => b.t >= a.t && b.t < a.t + 980).length <= 3), what + ': passati troppi, ' + on.map(f => Math.round(f.t - l[0].t)))
+        notes['ogni' + every] = starts + '/' + lit.length + ' contati, ' + on.length + ' passati in 2,5 s, ' + Math.round(fps) + ' fps'
+      }
+      eng.setBrightness(1)
+
+      // most of the frame flashes at 200 BPM, the right side comes on and stays on: full light within 1,5 s
+      beatMs = 300
+      ok(eng.setCustomShader('uniform float uBeatPhase; uniform float lit; varying vec2 vUv; void main() { gl_FragColor = vec4(vec3(vUv.x < 0.6 ? exp(-uBeatPhase * 4.0) : 0.9 * lit), 1.0); }',
+        [{ key: 'lit', label: 'lit', min: 0, max: 1, default: 0 }]), 'shader a due zone rifiutato')
+      await sleep(2500)
+      const zone = () => { const px = c.getImageData(24, 9, 1, 1).data; return px[0] / 255 }
+      const took: number[] = []
+      for (let k = 0; k < 6; k++) {
+        eng.setParamValue('lit', 0); await sleep(1000 + k * 53)
+        eng.setParamValue('lit', 1)
+        const T = performance.now()
+        let low = 0, top = 0
+        await watch(2200, () => { const v = zone(); top = Math.max(top, v); if (v < 0.8) low = performance.now() - T })
+        ok(eng.isFlashLimiting(), 'zona che resta accesa: il limitatore non sta agendo')
+        ok(top > 0.85 && low < 1500, 'zona che resta accesa: ancora scura dopo ' + Math.round(low) + ' ms')
+        took.push(Math.round(low))
+      }
+      notes.zona = took.join(' ') + ' ms per tornare piena'
+      beatMs = 60000 / 128
+    }
+
     // 11. snapshot parity, stock effect first: every mirrored field off the value it had
     const start = snap(eng)
     eng.setEffect('rings', { immediate: true })
@@ -366,6 +474,7 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
     eng.setParamValue('speed', 2.2); eng.setIntensity(0.45)
     eng.setCamera({ zoom: 1.4, rotation: 12 }); eng.setImpact({ intensity: 0.8, on: false })
     eng.setLineBoost(0.9); eng.setPresence(0.6); eng.setBrightness(0.65)
+    eng.setFlashLimit(false)
     eng.setFreeze(true); eng.setBlackout(true)
     const stock = parity('parita\\' con effetto di serie')
     eng.setCustomShader('uniform sampler2D foto; uniform float quanto; void main() { gl_FragColor = texture2D(foto, vec2(quanto)); }',
@@ -379,7 +488,7 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       ok(canon(start[f]) !== canon(stock[f]) || canon(stock[f]) !== canon(custom[f]), 'parita\\': il campo ' + f + ' non viene mosso dal test')
     }
 
-    ;(window as any).__done = { n, fails, base: { C: base.C && f1(base.C.mean), R: base.R && f1(base.R.mean) } }
+    ;(window as any).__done = { n, fails, notes, base: { C: base.C && f1(base.C.mean), R: base.R && f1(base.R.mean) } }
   } catch (e: any) {
     ;(window as any).__done = { n, fails: [...fails, 'eccezione: ' + (e?.stack || e)] }
   }
@@ -426,6 +535,7 @@ try {
 }
 if (res.fails.length) {
   for (const f of res.fails) console.error('  FAIL', f)
+  console.error('  limitatore:', JSON.stringify(res.notes))
   process.exit(1)
 }
-console.log(`check:render OK — ${res.n} controlli (luminanza media controllo ${res.base.C}, output ${res.base.R})`)
+console.log(`check:render OK — ${res.n} controlli (luminanza media controllo ${res.base.C}, output ${res.base.R})\n  limitatore: ${JSON.stringify(res.notes)}`)

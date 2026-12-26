@@ -420,7 +420,8 @@
 .deck-bar > .deck-label.deck-ab { font-size: var(--fs-md); color: var(--text-secondary); }
 
 /* Barra di stato: le scorciatoie si accorciano con i puntini, mai a capo */
-.bottom-bar .bb-keys { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+/* basis 0, up to its own width: a notice coming up (FREEZE, Lampi limitati) shortens the hint, never adds a row */
+.bottom-bar .bb-keys { min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0; }
 
 .look-slot.empty { position: relative; border-style: dashed; }
 

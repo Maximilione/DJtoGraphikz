@@ -26,6 +26,7 @@ import { CameraPanel, ImpactPanel } from './components/CameraPanel/CameraPanel'
 import { DmxPanel } from './components/DmxPanel/DmxPanel'
 import { VenuePanel } from './components/VenuePanel/VenuePanel'
 import { OutputsPanel, useOutputs } from './components/OutputsPanel/OutputsPanel'
+import { FlashLimitBadge, flashLimitText } from './components/FlashLimitBadge'
 import { Onboarding, type OnboardingResult } from './components/Onboarding/Onboarding'
 import { RemoteModal } from './components/RemoteModal/RemoteModal'
 import { Soundcheck } from './components/Soundcheck/Soundcheck'
@@ -1526,6 +1527,7 @@ export function App() {
       audio: engine.audioAnalyzer.getStatus(),
       vjHeld: vj.isHeld(),
       roll: engine.getBeatRoll(),
+      flash: flashLimitText(engine),
       sens: Math.round(engine.audioAnalyzer.getSensitivity() * 100) / 100,
       overlays: engine.getOverlays().filter(o => !o.id.startsWith('seq:')).slice(0, 24)
         .map(o => ({ id: o.id, name: o.name.slice(0, 40), visible: o.visible, opacity: Math.round(o.opacity * 100) / 100 })),
@@ -2451,7 +2453,7 @@ export function App() {
             <PanelBoundary name="Impatto"><ImpactPanel engine={engine} /></PanelBoundary>
             <PanelBoundary name="Camera"><CameraPanel engine={engine} /></PanelBoundary>
             <div className="rail-label">Impianto</div>
-            <PanelBoundary name="Uscite"><OutputsPanel displays={displays} outputs={outputs} onChange={setOutputs} /></PanelBoundary>
+            <PanelBoundary name="Uscite"><OutputsPanel engine={engine} displays={displays} outputs={outputs} onChange={setOutputs} /></PanelBoundary>
             <PanelBoundary name="Mapping">
               <MappingPanel engine={engine} outputs={outputs} onChange={setOutputs}
                 selected={mappingSel} onSelect={setMappingOut} />
@@ -2469,6 +2471,7 @@ export function App() {
         <FpsLabel engine={engine} />
         <span>|</span>
         <span>{outputRes}</span>
+        <FlashLimitBadge engine={engine} />
         {blackout && <><span>|</span><span style={{ color: 'var(--danger)' }}>BLACKOUT</span></>}
         {frozen && <><span>|</span><span style={{ color: 'var(--state-frozen)' }}>FREEZE</span></>}
         {beatRoll > 0 && <><span>|</span><span style={{ color: 'var(--warning)' }}>ROLL 1/{beatRoll}</span></>}
