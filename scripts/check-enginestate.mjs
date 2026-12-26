@@ -273,6 +273,10 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ext.loseContext()
     await sleep(300)
     ok(eng.isContextLost() && eng.health().includes('ctxLost=true'), 'contesto perso non riportato')
+    let leds = 0
+    eng.setPixelMap({ cols: 8, rows: 2, fps: 60 }); eng.onPixelFrame = () => { leds++ }
+    await sleep(200)
+    ok(leds > 2, 'pixel map: nessun frame')
     if (chain) chain.frames = 999
     let histories: number[] = []
     canvas.addEventListener('webglcontextrestored', () => { histories = [eng.rgbDelayLastFrame, eng.feedbackLastFrame, eng.motionBlurLastFrame] }, { once: true })
@@ -286,6 +290,36 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
 
     // --- picture overlays: capped at 4096, shape kept, small ones untouched
     for (const [w, h, cw, ch] of [[100, 50, 100, 50], [8192, 200, 4096, 100], [9000, 1, 4096, 1]]) {
+    leds = 0; await sleep(300)
+    ok(leds > 2, 'pixel map ferma dopo il ripristino del contesto')
+
+    // --- pixel map pace: 60 Hz with 0.3 ms of jitter, ten seconds a rate
+    { const real = eng.renderer.readRenderTargetPixelsAsync, clock = performance.now, paces: string[] = []
+      let sampled = 0, t = 1e6
+      await sleep(50); eng.pixelBusy = false
+      eng.renderer.readRenderTargetPixelsAsync = () => { sampled++; return new Promise(() => {}) }
+      performance.now = () => t
+      for (const fps of [25, 30, 50, 60]) {
+        eng.setPixelMap({ cols: 8, rows: 2, fps }); sampled = 0
+        for (let i = 0; i < 600; i++) { t = 1e6 * fps + i * 1000 / 60 + ((i * 7919) % 13 / 6 - 1) * 0.3; eng.pixelBusy = false; eng.samplePixelMap() }
+        paces.push((sampled / 10).toFixed(1))
+        ok(Math.abs(sampled / 10 - fps) < 1, 'pixel map a ' + fps + ' fps: ' + sampled / 10)
+      }
+      performance.now = clock; eng.renderer.readRenderTargetPixelsAsync = real; eng.pixelBusy = false
+      eng.onPixelFrame = null; eng.setPixelMap(null) }
+
+    // --- keystone on the control canvas (what reel, recording and screenshot copy): only while Mapping is open
+    { const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
+      const outputs: any = [{ keystone: [0.1, 0.1, 0.9, 0.1, 1, 1, 0, 1] }]
+      root.render(createElement(MappingPanel, { engine: eng, outputs, onChange() {}, selected: 0, onSelect() {} }))
+      await sleep(100)
+      const head = host.querySelector('.panel-header') as HTMLElement
+      ok(!eng.isKeystoneActive(), 'keystone sul canvas con Mapping chiuso')
+      head.click(); await sleep(100)
+      ok(eng.isKeystoneActive(), 'Mapping aperto: anteprima senza keystone')
+      head.click(); await sleep(100)
+      ok(!eng.isKeystoneActive(), 'keystone rimasto dopo aver chiuso Mapping')
+      root.unmount(); host.remove() }
       const c = document.createElement('canvas'); c.width = w; c.height = h
       const x = c.getContext('2d')!; x.fillStyle = '#0f0'; x.fillRect(0, 0, w, h)
       const o = await eng.addOverlay('foto', c.toDataURL())

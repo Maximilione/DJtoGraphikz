@@ -1228,6 +1228,7 @@ export class Engine {
       // hold black. On the output window the next snapshot freezes it again.
       for (const chain of this.chains.values()) chain.frames = 0
       this.dropPostHistory()
+      this.pixelBusy = false   // a readback that never settled must not hold the LED panel
       if (this.frozen) { this.frozen = false; this.freezeRequested = false; this.emitState() }
     })
 
@@ -4493,6 +4494,8 @@ export class Engine {
   private samplePixelMap() {
     const cfg = this.pixelCfg
     if (!cfg || !this.pixelRT || !this.pixelBuf || this.pixelBusy || !this.onPixelFrame) return
+    // with the context lost the readback's promise never settles, and pixelBusy would stay on for good
+    if (this.isContextLost()) return
     const now = performance.now()
     if (now - this.pixelLastAt < 1000 / cfg.fps) return
     this.pixelLastAt = now
