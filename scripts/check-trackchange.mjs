@@ -57,8 +57,8 @@ function run(det, t0, seconds, frame) {
   }
   return events
 }
-/** 40 s of steady 128 BPM in A minor: a settled reference, no event. */
-const settle = (det) => { assert.equal(run(det, 0, 40, {}).length, 0, 'il primo aggancio non e\' un cambio'); return 40000 }
+/** 40 s of steady 128 BPM in A minor on a deck already named (id 1): a settled reference, no event. */
+const settle = (det) => { det.feedProLink(1, 0); assert.equal(run(det, 0, 40, {}).length, 0, 'il primo aggancio non e\' un cambio'); return 40000 }
 
 check('BPM: +3 % tenuto 8 s su un tempo assestato e\' un cambio, con il motivo', () => {
   const det = new TrackChangeDetector()
@@ -410,6 +410,13 @@ check('Pro DJ Link: id 0 e id ripetuto ignorati, id nuovo scatta', () => {
   assert.equal(det.feedProLink(0, 4000), null)
   assert.equal(det.feedProLink(43, 5000).trackId, 43)
   assert.equal(det.last.trackId, 43)
+})
+
+check('Pro DJ Link collegato a brano in corso: il primo id non e\' un cambio, il secondo si\'', () => {
+  const det = new TrackChangeDetector()
+  run(det, 0, 40, {})
+  assert.equal(det.feedProLink(7, 40000), null)
+  assert.equal(det.feedProLink(8, 45000)?.trackId, 8)
 })
 
 check('dopo Pro DJ Link l\'euristica audio tace 30 s, poi riparte', () => {

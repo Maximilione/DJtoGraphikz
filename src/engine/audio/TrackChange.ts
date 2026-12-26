@@ -178,6 +178,8 @@ export class TrackChangeDetector {
   /** A status packet named this rekordbox id on the followed deck. 0 = nothing loaded. */
   feedProLink(trackId: number, t: number): TrackChangeEvent | null {
     if (!trackId || trackId === this.lastTrackId) return null
+    // The link joined with the music already locked: this names the song on air, it does not change it.
+    const joined = !this.lastTrackId && this.refBpm > 0
     this.lastTrackId = trackId
     this.quietUntil = Math.max(this.quietUntil, t + TRACK_CHANGE.prolinkQuietMs)
     this.held = null
@@ -188,6 +190,7 @@ export class TrackChangeDetector {
     this.candBpm = 0
     this.refKey = null
     this.candKey = null
+    if (joined) return null
     return (this.last = { at: t, source: 'prolink', reason: 'Pro DJ Link', trackId })
   }
 
