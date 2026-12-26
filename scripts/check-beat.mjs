@@ -15,6 +15,7 @@ import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import assert from 'assert'
+import { audioContextOn, noise, setLevel, track } from './stub-analyser.mjs'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = mkdtempSync(join(tmpdir(), 'djg-beat-'))
@@ -162,6 +163,53 @@ assert.ok(Math.abs(lastBpm - 95) < 2, `prior 95, kick ogni 316 ms: resta 95, non
   console.log(`128 BPM con stab in sincope: ${(hit * 100).toFixed(0)}% dei kick hanno un beat, ${(stray * 100).toFixed(0)}% dei beat sono fuori dal kick ${ok ? 'ok' : 'FALLITO'}`)
   console.log('   accettati per: ' + JSON.stringify(lastAccepted))
   if (!ok) failures++
+}
+
+// Real samples through the analyser's own window and smoothing: the synthetic spectra
+// above have no attack to speak of, and the PLL sits on them too well.
+const SR = 44100
+function onSamples(pcm, fps, each) {
+  const st = { pos: 0, gain: 1 }, analyser = new (audioContextOn(pcm, SR, st))().createAnalyser()
+  analyser.smoothingTimeConstant = 0.4
+  const bytes = new Uint8Array(1024), tracker = new BeatTracker()
+  for (let f = 0; f * SR / fps < pcm.length; f++) {
+    st.pos = Math.floor(f * SR / fps)
+    analyser.getByteFrequencyData(bytes)
+    each(f / fps, tracker.update(Float32Array.from(bytes, v => v / 255), SR / 2048, f * 1000 / fps), tracker)
+  }
+}
+
+// the downbeat: with a crash on every 1 the bar starts there. A beat heard just before
+// the phase wraps used to be credited to the slot before, and the bar started on the 4
+for (const [bpm, fps] of [[140, 60], [132, 60], [128, 30]]) {
+  const period = 60 / bpm, crash = noise(SR * 30, 9)
+  const pcm = track(SR, 30, bpm, { bass: 0.1 }).map((v, i) => v + 0.4 * Math.exp(-(i / SR % (period * 4)) / 0.25) * crash[i])
+  let right = 0, bars = 0, last = -1
+  onSamples(setLevel(pcm, -15), fps, (t, frame) => {
+    const bar = Math.floor(t / period / 4 - 0.125)   // read half a beat into the 1
+    if (t > 20 && bar !== last) { bars++; if (Math.floor(frame.barPhase * 4) === 0) right++ }
+    last = bar
+  })
+  console.log(`${bpm} BPM a ${fps} fps, crash sull'uno: battere giusto in ${right} battute su ${bars} ${right === bars ? 'ok' : 'FALLITO'}`)
+  if (right !== bars) failures++
+}
+
+// a break with no kick is noise to the autocorrelation: the tempo from before holds, and the
+// drop lands on it. A kick buried under the bass, never a strong peak, still locks as it did
+{
+  const bpm = 150, hiss = setLevel(noise(SR * 40, 150), -32)
+  const pcm = setLevel(track(SR, 40, bpm, { bass: 0.12 }), -15).map((v, i) => {
+    const t = i / SR
+    return t < 15 || t > 36 ? v : hiss[i] + 0.04 * [220, 277, 330].reduce((a, f) => a + Math.sin(2 * Math.PI * f * t) * (1 + 0.2 * Math.sin(t * 1.3 + f)), 0)
+  })
+  let worst = 0
+  onSamples(pcm, 60, (t, _, tracker) => { if (t > 15) worst = Math.max(worst, Math.abs(tracker.bpm() - bpm)) })
+  console.log(`150 BPM, pausa di 21 s senza cassa: tempo tenuto entro ${worst.toFixed(1)} BPM ${worst < 3 ? 'ok' : 'FALLITO'}`)
+  if (!(worst < 3)) failures++
+  let locked = 0
+  onSamples(setLevel(track(SR, 20, bpm, { kick: 0.08 }), -15), 60, (_, __, tracker) => { locked = tracker.bpm() })
+  console.log(`150 BPM, cassa sepolta sotto il basso: tempo ${locked.toFixed(1)} ${Math.abs(locked - bpm) < 3 ? 'ok' : 'FALLITO'}`)
+  if (!(Math.abs(locked - bpm) < 3)) failures++
 }
 
 // the threshold needs 16 frames of history before it may fire at all

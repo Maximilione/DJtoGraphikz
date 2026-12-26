@@ -23,6 +23,12 @@ export class BandHits {
   private pulse = [0, 0, 0]
   private out: [number, number, number] = [0, 0, 0]
   sensitivity = 1.4
+  /**
+   * Flux under which a band fires nothing. Lower for the bass: divided by all the
+   * bins with a dozen of its own, a kick over a held bassline peaks at 0.0004-0.0008.
+   * Not lower still: at 0.0003 loud noise with no kick in it fires once a second.
+   */
+  private readonly floor = [0.0004, 0.0008, 0.0008]
 
   reset() {
     this.n[0] = this.n[1] = this.n[2] = 0
@@ -31,7 +37,7 @@ export class BandHits {
   }
 
   /**
-   * `flux` per band, already divided by the bin count; `frames` = time since the
+   * `flux` per band, already divided by the bin count (the bass by the bin width too); `frames` = time since the
    * last call in 60 fps frames. Returns the three pulses (one array, reused).
    */
   update(flux: ArrayLike<number>, gated: number, frames = 1): [number, number, number] {
@@ -53,7 +59,7 @@ export class BandHits {
         let sq = 0
         for (let k = 0; k < n; k++) sq += (hist[(start + k) % size] - mean) ** 2
         const std = Math.sqrt(sq / n)
-        if (f > mean + std * this.sensitivity && f > 0.0008) this.pulse[b] = 1
+        if (f > mean + std * this.sensitivity && f > this.floor[b]) this.pulse[b] = 1
       }
       this.pulse[b] *= decay
     }

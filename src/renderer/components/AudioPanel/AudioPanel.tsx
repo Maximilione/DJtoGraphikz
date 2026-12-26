@@ -313,16 +313,14 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
   // these snap the current BPM by the factor and hand control to manual mode
   const scaleBpm = useCallback((factor: number) => {
     if (!engine) return
-    const current = engine.audioAnalyzer.getEffectiveBpm()
-    const next = Math.round(Math.max(60, Math.min(300, current * factor)))
     // This leaves Auto. Neither the label nor the tooltip used to say so, and
     // the detector then stayed off for the rest of the set.
     const wasAuto = engine.audioAnalyzer.getBpmMode() === 'auto'
-    engine.audioAnalyzer.setBpmMode('manual')
-    engine.audioAnalyzer.setManualBpm(next)
+    if (!engine.audioAnalyzer.scaleBpm(factor)) { pushToast('BPM fuori da 60-300: invariato', 'bpmScale'); return }
+    const next = engine.audioAnalyzer.getManualBpm()
     setBpmMode('manual')
     setManualBpm(next)
-    if (wasAuto) pushToast(`BPM ${next} — rilevamento automatico disattivato`, 'bpm-manual')
+    if (wasAuto) pushToast(`BPM ${Math.round(next)} — rilevamento automatico disattivato`, 'bpm-manual')
   }, [engine])
 
   const startAudio = async () => {
@@ -369,10 +367,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
 
   const handleTap = useCallback(() => {
     if (!engine) return
-    const result = engine.audioAnalyzer.tap()
-    if (result > 0) {
-      setManualBpm(result)
-    }
+    if (engine.audioAnalyzer.tap() > 0) setManualBpm(engine.audioAnalyzer.getManualBpm())
   }, [engine])
 
   const handleSensitivity = useCallback((val: number) => {
@@ -707,7 +702,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
               color: 'var(--text-primary)',
               fontFamily: 'var(--font-mono)',
             }}>
-              {bpmMode === 'manual' || bpmMode === 'tap' ? manualBpm : (audioActive || clock.seen || link.live) ? displayBpm : '—'}
+              {bpmMode === 'manual' || bpmMode === 'tap' ? Math.round(manualBpm) : (audioActive || clock.seen || link.live) ? displayBpm : '—'}
             </span>
             {bpmMode === 'auto' && audioActive && confidence > 0 && (
               <span className="u-hint" style={{
@@ -790,7 +785,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
                 marginBottom: '4px',
               }}
             >
-              TAP ({manualBpm} BPM)
+              TAP ({Math.round(manualBpm)} BPM)
             </button>
           )}
 
@@ -810,10 +805,10 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
               <input
                 type="number"
                 min={60} max={300}
-                key={manualBpm}
-                defaultValue={manualBpm}
+                key={Math.round(manualBpm)}
+                defaultValue={Math.round(manualBpm)}
                 title="BPM manuale (60-300)"
-                onBlur={e => { const n = parseInt(e.target.value); if (n >= 60 && n <= 300) handleManualBpm(n) }}
+                onBlur={e => { const n = parseInt(e.target.value); if (n >= 60 && n <= 300 && n !== Math.round(manualBpm)) handleManualBpm(n) }}
                 onKeyDown={blurOnEnter}
                 style={{
                   flex: 1,
