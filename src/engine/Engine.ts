@@ -3607,7 +3607,8 @@ export class Engine {
   /** Text rendered to a canvas, then straight into the normal overlay pipeline. */
   addTextOverlay(
     text: string,
-    opts?: { font?: string; color?: string; size?: number },
+    /** maxWidth: born smaller, if needed, to stay within that part of the screen's width */
+    opts?: { font?: string; color?: string; size?: number; maxWidth?: number },
     existingId?: string,
     init?: OverlayInit
   ): OverlayItem {
@@ -3624,8 +3625,9 @@ export class Engine {
     const pad = Math.round(size * 0.25)
     const w = Math.max(2, Math.ceil(ctx.measureText(text).width) + pad * 2)
     const h = Math.ceil(size * 1.4)
-    // a very long sentence is drawn smaller: past the GPU limit the upload fails and nothing shows
-    const fit = Math.min(1, this.renderer.capabilities.maxTextureSize / w)
+    // a very long sentence is drawn smaller: past the GPU limit the upload fails and nothing shows.
+    // 4096 covers a full-screen 4K output, as for the pictures
+    const fit = Math.min(1, Math.min(4096, this.renderer.capabilities.maxTextureSize) / w)
     canvas.width = Math.floor(w * fit)
     canvas.height = Math.ceil(h * fit)
     // resizing the canvas resets the context state
@@ -3639,10 +3641,11 @@ export class Engine {
     const texture = this.pictureTexture(ctx.getImageData(0, 0, canvas.width, canvas.height))
     texture.premultiplyAlpha = true
 
+    const widest = opts?.maxWidth ? opts.maxWidth * (this.resolution.x / this.resolution.y) / (w / h) : Infinity
     const source = { kind: 'text' as const, text, font: opts?.font, color, size }
     const overlay: OverlayItem = {
       id, name: text, dataUrl: '',
-      opacity: init?.opacity ?? 1.0, scale: init?.scale ?? 0.3,
+      opacity: init?.opacity ?? 1.0, scale: Math.min(init?.scale ?? 0.3, widest),
       offsetX: init?.offsetX ?? 0, offsetY: init?.offsetY ?? 0,
       visible: true, gifSync: init?.gifSync ?? 'free', displace: 0,
       blend: init?.blend, clean: init?.clean, overBlack: init?.overBlack,

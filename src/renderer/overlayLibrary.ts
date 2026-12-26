@@ -38,6 +38,6 @@ export async function addLibraryOverlay(engine: Engine, item: LibraryItem): Prom
   return o
 }
 
-export function addText(engine: Engine, text: string, opts?: { color?: string }): OverlayItem {
+export function addText(engine: Engine, text: string, opts?: { color?: string; maxWidth?: number }): OverlayItem {
   return engine.addTextOverlay(text, opts, undefined, { clean: true })
 }
