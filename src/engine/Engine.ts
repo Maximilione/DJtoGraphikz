@@ -980,6 +980,9 @@ export class Engine {
   private beatPulse = 0
   private beatPhase = 0
   private barPhase = 0
+  // Output window: the phase of the last packet, and until when it may be carried on from there
+  private sentBarPhase = 0
+  private phaseLiveUntil = 0
 
   // Extended vocabulary: per-band onset pulses + gated clocks
   // (uBassTime advances only while bass is playing — breakdowns freeze it)
@@ -2905,6 +2908,9 @@ export class Engine {
     this.remoteBpm = data.bpm || 128
     this.beatPhase = data.beatPhase || 0
     this.barPhase = data.barPhase || 0
+    // a phase that stands still (closed gate) stays still here too
+    this.phaseLiveUntil = this.barPhase !== this.sentBarPhase ? performance.now() + 60 : 0
+    this.sentBarPhase = this.barPhase
     const local = { beat: this.beatClock, effect: this.effectTime, bass: this.bassTime, high: this.highTime }
     if (typeof data.beatClock === 'number') this.beatClock = data.beatClock
     if (data.spectrum && data.spectrum.length === this.spectrumPixels.length) {
@@ -3836,6 +3842,14 @@ export class Engine {
       beatDetected = this.pendingBeat
       this.pendingBeat = false
       bpm = this.remoteBpm
+      // Packets come every 2-3 frames: carry the phase on in between, or it steps
+      // while uTime flows. Never past the end of the beat: the turn is the packet's,
+      // a late one would bring the phase back and fire the pulse twice.
+      if (performance.now() < this.phaseLiveUntil) {
+        const next = Math.max(this.beatPhase, Math.min(this.beatPhase + dt * bpm / 60, 0.999))
+        this.barPhase += (next - this.beatPhase) / 4
+        this.beatPhase = next
+      }
     } else {
       const audio = this.audioAnalyzer.update()
       beatDetected = audio.beatDetected

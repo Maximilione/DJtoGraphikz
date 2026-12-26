@@ -374,6 +374,24 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.stateSnapshot().bpm === 140, 'BPM con i decimali nello snapshot: ' + eng.stateSnapshot().bpm)
     d.bpm = 128
 
+    // --- output window: the beat phase moves on every frame between two packets, never past the turn, and stands still with the control's
+    let bp = 0.1
+    const packet = (over: object = {}) => out.setAudioData({ bass: 0.5, mid: 0.5, high: 0.4, energy: 0.5, beatPulse: 0, bpm: 128, beatDetected: false, beatPhase: bp % 1, barPhase: (bp / 4) % 1, ...over })
+    run(0.05, () => out.renderFrame())
+    let f = 0, gaps = 0, back = 0, prev = 0
+    run(1, () => {
+      if (f++ % 2 === 0) { packet(); prev = Math.min(prev, bp % 1) }
+      out.renderFrame(); bp += 128 / 3600
+      if (out.beatPhase === prev && prev < 0.999) gaps++
+      if (out.beatPhase < prev && prev < 0.95) back++
+      prev = out.beatPhase
+    })
+    ok(!gaps && !back, 'uscita, fase del beat: ferma per ' + gaps + ' fotogrammi, indietro per ' + back)
+    bp = 0.98; packet(); run(0.05, () => out.renderFrame())
+    ok(out.beatPhase === 0.999, 'uscita: la fase gira da sola prima del pacchetto: ' + out.beatPhase)
+    bp = 0.5; packet(); packet(); run(0.05, () => out.renderFrame())
+    ok(out.beatPhase === 0.5, 'uscita: la fase ferma della console avanza lo stesso: ' + out.beatPhase)
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
