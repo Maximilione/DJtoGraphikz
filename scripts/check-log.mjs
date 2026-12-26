@@ -296,8 +296,8 @@ await check('budget: a renderer tag trips at 32 KB a minute, says so once, the o
   // a window's console is a renderer too
   const on = {}
   log.logWindow({ webContents: { on: (ev, fn) => { on[ev] = fn } } }, 'fakewin')
-  for (let i = 0; i < 100; i++) on['console-message']({}, 2, `c=${i} ${'w'.repeat(1000)}`, 7, 'file:///a/b.js')
-  on['console-message']({}, 1, 'an info line', 7, 'file:///a/b.js')
+  for (let i = 0; i < 100; i++) on['console-message']({ level: 'warning', message: `c=${i} ${'w'.repeat(1000)}`, lineNumber: 7, sourceId: 'file:///a/b.js' })
+  on['console-message']({ level: 'info', message: 'an info line', lineNumber: 7, sourceId: 'file:///a/b.js' })
   await flushed()
   assert.equal(count(/ \[log\] tag fakewin\/warn rate-limited/), 1)
   assert.ok(count(/ \[fakewin\/warn\] c=\d+ w+ \(b\.js:7\)$/) <= 32)
@@ -309,7 +309,7 @@ await check('with two outputs a line says which one: the second ends with uscita
   log.logWindow({ webContents: { ...SECOND, on: (ev, fn) => { on[ev] = fn }, once: () => {} } }, 'output', 2)
   fromRenderer('output/health', 'frames=31 first', OUTPUT)
   fromRenderer('output/health', 'frames=32 second', SECOND)
-  on['console-message']({}, 3, 'WebGL context LOST', 7, 'file:///a/b.js')
+  on['console-message']({ level: 'error', message: 'WebGL context LOST', lineNumber: 7, sourceId: 'file:///a/b.js' })
   on['render-process-gone']({}, { reason: 'crashed', exitCode: 5 })
   await flushed()
   const l = lines()

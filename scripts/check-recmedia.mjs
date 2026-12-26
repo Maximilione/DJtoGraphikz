@@ -239,7 +239,7 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 340, height: 220, show: false, paintWhenInitiallyHidden: true,
     webPreferences: { backgroundThrottling: false } })
   win.webContents.setAudioMuted(true)
-  win.webContents.on('console-message', (_e, _l, msg) => {
+  win.webContents.on('console-message', ({ message: msg }) => {
     if (process.env.DEBUG) console.log(msg)
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })

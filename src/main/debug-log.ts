@@ -297,15 +297,15 @@ export function logWindow(win: BrowserWindow, name: string, outputId = 1) {
     WINDOWS.set(id, { name, where })
     win.webContents.once?.('destroyed', () => WINDOWS.delete(id))
   }
-  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
-    // level: 0 verbose, 1 info, 2 warning, 3 error — keep warnings and up.
+  win.webContents.on('console-message', ({ level, message, lineNumber, sourceId }) => {
+    // level: debug, info, warning, error — keep warnings and up.
     // This is the one place renderer output is recorded: index.ts used to
     // log the same messages again through console.error (twice the I/O).
-    if (level < 2) return
-    const src = sourceId ? ` (${sourceId.split('/').pop()}:${line})` : ''
-    logRenderer(`${name}/${level >= 3 ? 'error' : 'warn'}`, message + src + where)
+    if (level !== 'warning' && level !== 'error') return
+    const src = sourceId ? ` (${sourceId.split('/').pop()}:${lineNumber})` : ''
+    logRenderer(`${name}/${level === 'error' ? 'error' : 'warn'}`, message + src + where)
     // in dev the terminal still shows renderer errors, without re-entering the log
-    if (level >= 3 && !app.isPackaged) process.stderr.write(`[${name.toUpperCase()} ERROR] ${message}${src}\n`)
+    if (level === 'error' && !app.isPackaged) process.stderr.write(`[${name.toUpperCase()} ERROR] ${message}${src}\n`)
   })
   win.webContents.on('render-process-gone', (_e, d) =>
     logLine(`${name}/fatal`, `render process gone: ${d.reason} (exit ${d.exitCode})${where}`))

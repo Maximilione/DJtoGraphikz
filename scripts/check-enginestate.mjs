@@ -1377,7 +1377,7 @@ app.dock?.hide()
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 340, height: 220, show: false, paintWhenInitiallyHidden: true,
     webPreferences: { backgroundThrottling: false } })
-  win.webContents.on('console-message', (_e, _l, msg) => {
+  win.webContents.on('console-message', ({ message: msg }) => {
     if (msg === 'KILL_GPU') process.kill(app.getAppMetrics().find(m => m.type === 'GPU').pid, 'SIGKILL')
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })
