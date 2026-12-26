@@ -7,6 +7,12 @@ import { loadLooks, persistLooks, makeThumb, SLOTS, SAVE_LOOK_EVENT, LOOKS_SEEDE
 import { Panel } from '../Panel/Panel'
 import { IconClose, IconEdit } from '../Icons/Icons'
 
+/** Focus on the pad of slot `i` once React has drawn it, look or empty */
+const focusSlot = (grid: Element | null, i: number) => requestAnimationFrame(() => {
+  const el = grid?.querySelectorAll<HTMLElement>(':scope > .look-slot')[i]
+  ;(el?.matches('button') ? el : el?.querySelector<HTMLElement>('.look-hit'))?.focus()
+})
+
 /** bare: the grid alone, no Panel — Live and Simple draw it full height. A Panel folded in Pro
  *  used to take the looks away from Live as well, body unmounted. */
 function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
@@ -259,10 +265,7 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
                 if (j < 0 || j >= slots.length) return
                 swapLooks(i, j)
                 // il fuoco segue il look spostato
-                requestAnimationFrame(() => {
-                  const el = grid.querySelectorAll<HTMLElement>(':scope > .look-slot')[j]
-                  ;(el?.matches('button') ? el : el?.querySelector<HTMLElement>('.look-hit'))?.focus()
-                })
+                focusSlot(grid, j)
               }}
             />
             {look.thumb ? <img src={look.thumb} alt="" />
@@ -299,7 +302,11 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
             <button
               className="btn btn-ghost btn-sm danger look-del"
               title="Elimina look"
-              onClick={e => { if (e.detail < 2) deleteLook(i) }}
+              onClick={e => {
+                if (e.detail > 1) return
+                deleteLook(i)
+                if (e.detail === 0) focusSlot(e.currentTarget.closest('.look-bank-grid'), i)
+              }}
              aria-label="Elimina look">
               <IconClose size={14} />
             </button>
@@ -311,7 +318,13 @@ function LookBankImpl({ engine, onManual, last, setLast, bare, compactEmpty }: {
             className={`btn look-slot empty${dragOver === i ? ' drag-over' : ''}`}
             title="Salva il look corrente"
             // after 'Elimina look' this button takes the place of the X: a double click there saved into the slot
-            onClick={e => { if (e.detail < 2) saveLook(i) }}
+            onClick={async e => {
+              if (e.detail > 1) return
+              const byKeyboard = e.detail === 0, grid = e.currentTarget.parentElement
+              await saveLook(i)
+              // the pad pressed is gone: on <body>, the next Space would tap the tempo
+              if (byKeyboard) requestAnimationFrame(() => { if (document.activeElement === document.body) focusSlot(grid, i) })
+            }}
             {...dropHandlers(i)}
           >
             <span className="look-num">{i + 1}</span>

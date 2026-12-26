@@ -138,6 +138,7 @@ export function NumberInput({
         <input
           ref={inputRef}
           className="num-edit"
+          aria-label={label}
           type="text"
           value={editText}
           onChange={e => setEditText(e.target.value)}
