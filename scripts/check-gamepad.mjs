@@ -42,6 +42,11 @@ check('grilletto analogico: valori intermedi passano, edge a 0.5', () => {
   assert.ok(!t.poll(0, fr([0.3]))[0].pressed)
   assert.ok(t.poll(0, fr([0.6]))[0].pressed)
 })
+check('grilletto analogico: la corsa arriva a 1 e torna a 0', () => {
+  const t = new GamepadTracker()
+  const seen = [0, 0.3, 0.7, 0.95, 1, 1, 0.8, 0.45, 0.2, 0, 0].flatMap(v => t.poll(0, fr([v])).map(e => e.value))
+  assert.deepEqual(seen, [0.3, 0.7, 0.95, 1, 0.8, 0.45, 0.2, 0])
+})
 check('asse: debounce e dead zone silenziosa', () => {
   const t = new GamepadTracker()
   t.poll(0, fr([], [0]))

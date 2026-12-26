@@ -60,8 +60,8 @@ export class GamepadTracker {
       if (prev === undefined) return
       const pressed = prev < PRESS_AT && v >= PRESS_AT
       const released = prev >= PRESS_AT && v < PRESS_AT
-      // analog triggers report while moving; plain buttons only on edges
-      if (pressed || released || (v !== prev && v > 0 && v < 1)) {
+      // analog triggers report while moving, 0 and 1 included; plain buttons only on edges
+      if (v !== prev) {
         out.push({ kind: 'btn', num: i, value: v, pressed, released })
       }
     })
