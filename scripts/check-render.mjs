@@ -7,7 +7,7 @@
  * case reads the final frame (after the master pass) of BOTH and checks what
  * the projector would show: an image at all, blackout black, the master fader,
  * the post chain, the grade, the crossfader, a custom shader, the crop, keystone
- * and trim of one output. A parity case then
+ * and trim of one output, the test card over all of it. A parity case then
 
  * the post chain, the grade, the crossfader, a custom shader, a transition. A parity case then
  * moves every field of the state snapshot off its default and wants the two
@@ -28,6 +28,7 @@ const T = mkdtempSync(join(tmpdir(), 'djg-render-'))
 
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+import { mirrorKeystone, rotateKeystone, DEFAULT_KEYSTONE } from ${JSON.stringify(join(REPO, 'src/shared/outputs'))}
 import { loadISF } from ${JSON.stringify(join(REPO, 'src/engine/IsfLoader'))}
 import { loadShadertoy } from ${JSON.stringify(join(REPO, 'src/engine/ShadertoyLoader'))}
 
@@ -614,6 +615,88 @@ const ok = (cond: unknown, what: string) => { n++; if (!cond) fails.push(what) }
       eng.setBlackout(false); eng.removeOverlay(logo.id)
       eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0, exposure: 1.1 }); eng.setPresence(0); eng.setImpact({ on: true })
       ok(!out.getOverlays().length, 'overlay rimasti sull\\'uscita')
+
+      // 10e. upside down and mirrored, on a picture with no symmetry: what the wall gets once the projector turns it
+      // physically is the picture itself, lettering included
+      const turned = (im: ImageData, half: boolean) => {
+        const r = new ImageData(im.width, im.height)
+        for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
+          const i = (y * im.width + x) * 4, j = ((half ? im.height - 1 - y : y) * im.width + im.width - 1 - x) * 4
+          for (let c = 0; c < 4; c++) r.data[j + c] = im.data[i + c]
+        }
+        return r
+      }
+      ok(eng.setCustomShader('varying vec2 vUv; void main() { gl_FragColor = vec4(0.2 + 0.6 * vUv.x, 0.2 + 0.6 * vUv.y, 0.5, 1.0); }', []), 'specchia: shader fermo rifiutato')
+      out.setRenderSize(320, 180); await wall({}); await sleep(2500)   // the limiter lets go of BLACK
+      eng.setFreeze(true); await sleep(300)
+      const show = await raw(out)
+      const flat = { keystone: DEFAULT_KEYSTONE }, down = rotateKeystone(DEFAULT_KEYSTONE), back = mirrorKeystone(DEFAULT_KEYSTONE)
+      await wall({ keystone: down }); const hung = await raw(out)
+      await wall({ keystone: back }); const behind = await raw(out)
+      await wall({ keystone: mirrorKeystone(down) }); const two = await raw(out)
+      ok(gap(show, hung) > 50 && gap(show, behind) > 50, 'capovolgi e specchia non cambiano niente')
+      ok(gap(turned(hung, true), show) <= 2, 'capovolta e girata di mezzo giro: diversa di ' + gap(turned(hung, true), show))
+      ok(gap(turned(behind, false), show) <= 2, 'specchiata e vista da dietro: diversa di ' + gap(turned(behind, false), show))
+      ok(gap(turned(turned(two, true), false), show) <= 2, 'appesa e dietro al telo: diversa di ' + gap(turned(turned(two, true), false), show))
+
+      // 10f. test card. Rim lit on the four sides, centre box in the output's colour, true circle at 0.4 of the height
+      const mu = out.masterMaterial.uniforms
+      const kept = () => JSON.stringify(['uSrcOff', 'uSrcScale', 'uGamma', 'uOutBright', 'uWarpOn', 'uWarpInv', 'uLift', 'uVignette', 'uExposure', 'uContrast', 'uSaturation'].map(k => mu[k].value))
+      const bright = (p: number[]) => Math.max(...p)
+      const card = (im: ImageData, w: string) => {
+        const { width: W, height: H } = im
+        for (const u of [0.03, 0.4, 0.97]) {
+          const x = Math.floor(u * W), y = Math.floor(u * H)
+          const px = (a: number, b: number) => [...im.data.slice((b * W + a) * 4, (b * W + a) * 4 + 3)]
+          for (const [p, s] of [[px(x, 0), 'sopra'], [px(x, H - 1), 'sotto'], [px(0, y), 'sinistra'], [px(W - 1, y), 'destra']] as const)
+            ok(p[0] < 30 && p[1] > 200 && p[2] > 230, w + ': cornice ' + s + ' ' + p)
+        }
+        // along the row and the column through the centre: the outermost white between box and grid is the circle
+        const near2 = (u: number, v: number) => { let m = 0; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) m = Math.max(m, Math.min(...at(im, u + a / W, v + b / H))); return m }
+        for (const deg of [35, 60, 120, 145, 215, 240, 300, 325]) {
+          const t = deg * Math.PI / 180, r = 0.4
+          ok(near2(0.5 + r * Math.cos(t) * 9 / 16, 0.5 + r * Math.sin(t)) > 200, w + ': cerchio assente a ' + deg + ' gradi')
+        }
+        let ink = 0
+        for (let i = 0; i < W * H; i++) { const x = i % W, y = Math.floor(i / W); if (Math.abs(x / W - 0.5) < 0.2 && Math.abs(y / H - 0.5) < 0.1 && im.data[i * 4] < 30 && im.data[i * 4 + 1] > 200) ink++ }
+        ok(ink > W * H * 0.003, w + ': nessuna scritta al centro, ' + ink)
+      }
+      await wall({ ...flat, src: [0.5, 0, 0.5, 1], gamma: 2, brightness: 0.4 }); await sleep(200)
+      const half = await raw(out), was = kept(), con = await raw(eng)
+      out.setTestCard(1); await sleep(250)
+      card(await raw(out), 'griglia su meta\\' fetta e FREEZE')
+      ok(kept() === was, 'griglia accesa: gli uniform non tornano, ' + kept() + ' contro ' + was)
+      ok(!('testCard' in out.stateSnapshot()), 'griglia: e\\' nello stato')
+      eng.setTestCard(1); await sleep(100)
+      ok(same(await raw(eng), con), 'la console mostra la griglia')
+      out.setTestCard(2); await sleep(150)
+      ok(at(await raw(out), 0.5, 0.002)[0] > 230, 'uscita 2: stesso colore della prima')
+      out.setTestCard(1); out.setRenderSize(400, 100); await sleep(150)
+      ok(out.cardTexture.image.width === 400 && out.cardTexture.image.height === 100, 'griglia non rifatta alla nuova misura')
+      out.setRenderSize(320, 180); await sleep(150)
+      out.setTestCard(null); await sleep(200)
+      const after = await raw(out)
+      ok(same(after, half), 'griglia spenta: pixel diversi di ' + gap(after, half))
+      ok(kept() === was && !out.cardTexture, 'griglia spenta: resta qualcosa')
+      eng.setBrightness(0); out.setTestCard(1); await sleep(300)
+      card(await raw(out), 'griglia col master a zero')
+      out.setTestCard(null); eng.setBrightness(1); eng.setFreeze(false); await wall({})
+
+      // 10g. all three uses of the master pass together: limiter holding, a logo that stays in BLACK, the card on and off
+      beatMs = 300
+      ok(eng.setCustomShader('uniform float uBeatPhase; void main() { gl_FragColor = vec4(vec3(exp(-uBeatPhase * 4.0)), 1.0); }', []), 'lampi: shader rifiutato')
+      const mark = await eng.addOverlay('logo.png', url, undefined, { scale: 0.5 })
+      eng.updateOverlay(mark.id, { clean: true, overBlack: true }); await sleep(2500)
+      ok(out.isFlashLimiting(), 'tutto insieme: il limitatore non sta agendo')
+      out.setTestCard(1); await sleep(250)
+      const lit = await raw(out); card(lit, 'griglia col limitatore attivo'); ok(out.isFlashLimit() && mu.uLimitAmt.value === 0, 'griglia: il limitatore la tocca')
+      eng.setBlackout(true); await sleep(250)
+      ok(same(await raw(out), lit), 'griglia in BLACK diversa')
+      out.setTestCard(null); await sleep(250)
+      { const im = await raw(out); ok(at(im, 0.5, 0.5)[0] >= 200 && bright(at(im, 0.1, 0.1)) === 0, 'BLACK con logo dopo la griglia: ' + at(im, 0.5, 0.5) + ' / ' + at(im, 0.1, 0.1)) }
+      eng.setBlackout(false); await sleep(2000)
+      ok(out.isFlashLimiting(), 'tutto insieme: il limitatore non e\\' ripartito')
+      eng.removeOverlay(mark.id); beatMs = 60000 / 128
     }
 
     // 11. snapshot parity, stock effect first: every mirrored field off the value it had
@@ -661,7 +744,7 @@ app.whenReady().then(async () => {
     if (msg === 'PROBE_DONE') win.webContents.executeJavaScript('JSON.stringify(window.__done)').then(j => {
       fs.writeFileSync(process.env.OUT, j); app.quit() })
   })
-  setTimeout(() => app.quit(), 150000)
+  setTimeout(() => app.quit(), 170000)
   await win.loadFile(path.join(__dirname, 'index.html'))
 })
 `)

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The flashing-lights notice and the help menu on the built renderer, in
+ * The flashing-lights notice, the help menu and the test card's own on the built renderer, in
  * headless Chrome with a fake window.api: no window, not the app.
  *
  *     yarn build && node scripts/check-notice.mjs
@@ -164,6 +164,30 @@ async function drive(PLAYLISTS) {
   localStorage.removeItem(KEY)
   sessionStorage.setItem('djtographikz-resume', JSON.stringify({ blackout: true, overlays: [] }))
   await open(); ok('ripresa da un crash: non compare, il nero torna', !notice() && pressed('.btn-black'))
+  // test card: from the Mapping panel, a standing notice in every mode, off with PANIC and before the soundcheck
+  sessionStorage.clear(); localStorage.setItem(KEY, '1'); localStorage.setItem('djtographikz-ui-mode', 'pro')
+  await open()
+  const sent = [], real = w.api
+  w.api = new Proxy(real, { get: (t, k) => k === 'setTestCard' ? v => sent.push(v) : t[k] })
+  const last = () => sent.at(-1), banner = () => [...d.querySelectorAll('.audio-banner')].find(b => b.textContent.includes('Immagine di prova in onda'))
+  await click([...d.querySelectorAll('.panel-header')].find(h => h.textContent.trim().startsWith('Mapping')))
+  await click(btn('Immagine di prova'))
+  ok('immagine di prova: accesa con un tocco, con avviso', last() === true && banner() && btn('Togli immagine di prova'))
+  await press('b'); ok('immagine di prova: niente «PROIETTORE NERO» con BLACK', !d.querySelector('.black-banner')); await press('b')
+  await click(btn('Simple')); ok('immagine di prova: avviso anche a pannello chiuso', banner())
+  await click(banner().querySelector('button')); ok('immagine di prova: Togli', last() === false && !banner())
+  await click(btn('Pro')); await click(btn('Immagine di prova')); await press('p')
+  ok('immagine di prova: PANIC la toglie', last() === false && !banner())
+  await click(btn('Immagine di prova')); await click(d.querySelector('button[title^="Strumenti"]')); await click(btn('Soundcheck'))
+  ok('immagine di prova: via prima del soundcheck', last() === false && !banner() && d.querySelector('.soundcheck'))
+  await press('Escape')
+  await click([...d.querySelectorAll('.row-item')].find(b => b.textContent.trim().startsWith('Auto VJ'))); const n = sent.length
+  await click(btn('Immagine di prova')); ok('con Auto VJ: il primo tocco chiede', sent.length === n && btn('Sostituisce lo show su tutte le uscite: tocca ancora'))
+  await sleep(450); await click(btn('Sostituisce')); ok('con Auto VJ: il secondo la mette', last() === true && banner())
+  await click(btn('Togli immagine di prova'))
+  await click(btn('Specchia')); await click(btn('Capovolgi'))
+  ok('specchia e capovolgi: premuti e detti', btn('Specchia').getAttribute('aria-pressed') === 'true' && d.body.textContent.includes('Immagine specchiata e capovolta'))
+  await click(btn('Azzera mapping')); ok('Azzera mapping li toglie', btn('Specchia').getAttribute('aria-pressed') === 'false' && btn('Capovolgi').getAttribute('aria-pressed') === 'false')
   return log
 }
 
