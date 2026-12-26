@@ -60,8 +60,8 @@ function saveChanges(a: AudioAnalyzer, saved: SavedAudioSettings): () => void {
  *
  * `epoch` is bumped when a venue profile rewrites the store: the hook runs
  * again and moves the analyser to the profile's input. The condition is "not
- * on that device", not "not running" — after a profile load the analyser is
- * already running, on the previous room's sound card.
+ * running on that device", not "not running" — after a profile load the analyser
+ * can be running already, on the previous room's sound card.
  *
  * Once the restore is settled it also saves what the operator changes, read
  * from the analyser: the phone, the tap key and the wizard change it with no
@@ -101,7 +101,7 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
     listAudioInputs().catch(() => [] as MediaDeviceInfo[]).then(inputs => {
       if (stale || a.generation !== gen) return
       const id = inputs.some(d => d.deviceId === s.deviceId) ? pickInput(inputs, s.deviceId) : (s.deviceId ?? '')
-      if (a.currentDeviceId === id) return
+      if (a.currentDeviceId === id && a.isRunning) { a.acceptInput(); return }
       return a.restore(id).then(apply)
     }).catch((err: unknown) => {
       console.warn('[Audio] ripristino ingresso fallito:', err)

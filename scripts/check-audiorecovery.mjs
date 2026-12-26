@@ -544,6 +544,15 @@ await mount(a); assert.equal(a.getStatus(), 'reconnecting', 'scheda occupata all
 gumImpl = byList; await devchange(); assert.equal(a.getStatus(), 'running', 'scheda liberata: ripresa')
 unmount(); reset(); polls = []; a = new AudioAnalyzer(); devices = [CARD]; gumImpl = async () => { throw err('NotAllowedError') }
 await mount(a); assert.equal(a.getStatus(), 'stopped', 'permesso negato: non si insiste'); assert.ok(a.lastError)
+// 28. a venue profile on the same card: started if the audio is off, accepted if it was the fallback
+const CARD2 = dev('d', 'Behringer UMC202HD')
+await boot({ deviceId: 'c', running: true }); a.stop(); save({ deviceId: 'c', running: true })
+await mount(a, 1); assert.equal(a.isRunning, true, 'Posto sulla stessa scheda ad audio fermo: parte')
+devices = [MIC, CARD2]; streams.at(-1).t.onended(); await timers.find(t => t.ms === 1000)(); await tick()
+assert.equal(a.currentDeviceId, 'd'); assert.equal(a.fallbackFrom, CARD.label)
+save({ deviceId: 'd', running: true }); await mount(a, 2)
+assert.equal(a.fallbackFrom, null, 'il Posto usa la scheda di ripiego: e\' quella scelta')
+devices = [MIC, CARD, CARD2]; await devchange(); assert.equal(a.currentDeviceId, 'd', 'la scheda di prima torna: si resta su quella del Posto')
 //NEXT
 a.stop(); unmount()
 console.log('audio recovery ok')
