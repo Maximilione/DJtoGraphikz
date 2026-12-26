@@ -39,6 +39,7 @@
     "check:rateclock": "node scripts/check-rateclock.mjs",
     "check:intensity": "node scripts/check-intensity.mjs",
     "check:effectparams": "node scripts/check-effectparams.mjs",
+    "check:flash": "node scripts/check-flash.mjs",
     "check:enginestate": "node scripts/check-enginestate.mjs",
     "check:render": "node scripts/check-render.mjs",
     "check:presence": "node scripts/check-presence.mjs",
@@ -77,6 +78,7 @@
     "check:videodeck": "node scripts/check-videodeck.mjs",
     "check:trackchange": "node scripts/check-trackchange.mjs",
     "check:hap": "node scripts/check-hap.mjs",
+    "check:recmedia": "node scripts/check-recmedia.mjs",
     "check:media": "node scripts/check-media.mjs",
     "shader:preview": "python3 scripts/shader-preview.py"
   },
