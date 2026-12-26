@@ -399,6 +399,22 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.setCustomShader('#define luminance(c) dot(c, vec3(0.3))\\n' + HEAD + 'void main() { gl_FragColor = vec4(luminance(vec3(vUv, 0.0))); }', []), '#define luminance rifiutata: ' + eng.getLastShaderError())
     ok(eng.setCustomShader(HEAD + 'void main() { float l = luminance(vec3(vUv, 0.0)); gl_FragColor = vec4(l); }', []), 'la luminance() di three non si puo\\' piu\\' usare: ' + eng.getLastShaderError())
 
+    // --- same GLSL, new limits in the header: they reach the output window and come back with a look
+    const out3: any = new Engine(mk(), { remote: true })
+    const toOut = () => out3.applyRemoteState(structuredClone(eng.stateSnapshot()))
+    eng.setCustomShader(zoomA, def1('zoom', 0, 1, 0.5), [], true); toOut()
+    const narrow = eng.createPreset('stretto')
+    let builds = 0
+    const build3 = out3.setCustomShader
+    out3.setCustomShader = function (...a: any[]) { builds++; return build3.apply(this, a) }
+    toOut()
+    ok(builds === 0, 'uscita: stesso shader ricompilato a ogni stato')
+    eng.setCustomShader(zoomA, def1('zoom', 0, 5, 0.5), [], true)
+    eng.setParamValue('zoom', 4); toOut()
+    ok(uni(out3, 'zoom') === 4, 'uscita ferma sui limiti vecchi: ' + uni(out3, 'zoom'))
+    eng.applyPreset(narrow)
+    ok(eng.getParamDefs().find((p: any) => p.key === 'zoom').max === 1, 'il look non riporta i suoi limiti')
+
     // --- the beat clock follows the analyser's grid; a grid that stands still leaves it on the tempo alone
     const off2 = (eng.beatClock + 0.3) % 1
     let beats = 0

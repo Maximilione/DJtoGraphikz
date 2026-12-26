@@ -1974,6 +1974,15 @@ export class Engine {
   }
 
   /**
+   * Is this very shader already on air? The header counts too: MIN, MAX and
+   * DEFAULT are not in the GLSL, and two versions of a plugin can differ only there.
+   */
+  private hasCustomShader(source: string, params?: EffectParam[]): boolean {
+    return this.usingCustom && source === this.customShaderSource
+      && (!params || JSON.stringify(params) === JSON.stringify(this.customParamDefs))
+  }
+
+  /**
    * Load a custom GLSL fragment shader as the active effect. `fresh`: picked by
    * hand, so a different shader starts from its own defaults. Every custom one
    * shares the '__custom__' bucket; looks and snapshots fill it before calling.
@@ -2954,7 +2963,7 @@ export class Engine {
     if (state.customShader) {
       // Recompile only when the source actually changed — the shader now
       // rides every snapshot, and validation renders are not free
-      if (!this.usingCustom || state.customShader !== this.customShaderSource) {
+      if (!this.hasCustomShader(state.customShader, state.customParams)) {
         this.setCustomShader(state.customShader, state.customParams || [], state.customImageInputs || [])
       }
       if (state.customImages) {
@@ -3480,7 +3489,7 @@ export class Engine {
     if (preset.effectParams) this.paramState = sanitizeEffectParams(preset.effectParams)   // a fresh copy: the look keeps its own
 
     if (preset.customShader) {
-      if (!this.usingCustom || preset.customShader !== this.customShaderSource) {
+      if (!this.hasCustomShader(preset.customShader, preset.customParams)) {
         this.setCustomShader(preset.customShader, preset.customParams || [], preset.customImageInputs)
       }
       this.loadPresetImages(preset)
