@@ -15,6 +15,7 @@
  */
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
 
@@ -89,6 +90,12 @@ check('intensita\' dei post per scena: kaleido in trance e psy, displace morbido
   const hit = got.find(g => g.posts.includes('mirror'))
   assert.ok(hit, 'nessuna scena con mirror in 1000 cambi')
   assert.ok(hit.amounts?.mirror <= 0.2, `onPostChange senza intensita': ${JSON.stringify(hit.amounts)}`)
+})
+
+// the drop calls four callbacks in a row: without the batch the projector gets the cut in two pieces
+check('un cambio di scena esce in una sola emissione', () => {
+  const app = readFileSync(join(REPO, 'src/renderer/App.tsx'), 'utf8')
+  assert.deepEqual(app.match(/.*\bvj\.update\(/g)?.map(s => s.trim()), ['eng.batch(() => vj.update('])
 })
 
 // A1: the phase drives Intensity and the camera push-in; the hand wins in

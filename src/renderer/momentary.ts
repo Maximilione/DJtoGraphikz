@@ -86,5 +86,14 @@ export class Momentary {
   clear(which: (key: string) => boolean = () => true): void { for (const k of [...this.held.keys()]) if (which(k)) this.held.delete(k) }
 }
 
+/** The I key and the phone's MAX: full, or off if already full. The Auto VJ never leaves Intensity at 0. */
+export const intensityHit = (now: number): number => now >= 1 ? 0 : 1
+
+/**
+ * What letting go of a held hit leaves. A hit only writes 0 or 1: any other
+ * value came later (the Auto VJ on the drop, a fader) and stays.
+ */
+export const intensityRelease = (now: number, before: number): number => now === 0 || now === 1 ? before : now
+
 /** The shared instance. A press and its release must find the same map. */
 export const momentary = new Momentary()

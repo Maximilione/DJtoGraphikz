@@ -15,7 +15,7 @@ const out = await build({
   entryPoints: [join(REPO, 'src/renderer/momentary.ts')],
   bundle: true, format: 'esm', write: false, platform: 'neutral',
 })
-const { Momentary, HOLD_MS } =
+const { Momentary, HOLD_MS, intensityHit, intensityRelease } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
 let now = 0
@@ -166,6 +166,18 @@ check('releaseWhere rilascia solo il suo spazio dei nomi', () => {
   m.releaseWhere('pad:')
   assert.deepEqual(back.sort(), ['pad1', 'pad2'])
   assert.equal(m.isDown('midi:note:0:36'), true)
+})
+
+check('MAX porta al pieno anche con l\'Auto VJ acceso, e azzera solo dal pieno', () => {
+  for (const v of [0, 0.1, 0.45, 0.95]) assert.equal(intensityHit(v), 1)
+  assert.equal(intensityHit(1), 0)
+})
+
+check('Intensità mollata: torna com\'era, salvo un valore arrivato dopo (il drop)', () => {
+  assert.equal(intensityRelease(1, 0.45), 0.45)
+  assert.equal(intensityRelease(0, 1), 1)
+  assert.equal(intensityRelease(0, 0.45), 0.45)   // a second press whose release got lost
+  assert.equal(intensityRelease(0.9, 0.45), 0.9)
 })
 
 console.log(`\n${checks} controlli passati`)

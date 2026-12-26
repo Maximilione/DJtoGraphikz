@@ -212,7 +212,7 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   const mBundle = join(out, 'momentary.cjs')
   execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/momentary.ts'),
     '--bundle', '--format=cjs', '--platform=node', `--outfile=${mBundle}`], { cwd: REPO, stdio: 'pipe' })
-  const { momentary } = createRequire(import.meta.url)(mBundle)
+  const { momentary, intensityHit, intensityRelease } = createRequire(import.meta.url)(mBundle)
   const noop = () => {}
 
   /** App's dispatchCmd over a fake engine; anything it does not need is a no-op */
@@ -228,7 +228,7 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       createPreset: () => s.look, applyPreset: p => { s.look = p },
     }
     const known = {
-      engine, sanitizeCmd, remoteHoldKey, momentary, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
+      engine, sanitizeCmd, remoteHoldKey, momentary, intensityHit, intensityRelease, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
       blackoutRef: { current: false }, frozenRef: { current: false }, intensityRef: { current: 0.2 },
       vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
       toggleVJ: on => { s.vj = on; if (!on) s.held = false }, toggleVJHold: h => { s.held = h },
@@ -259,6 +259,14 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       assert.notEqual(r.snap(), before)
     })
   }
+  check('MAX nella salita alza al pieno; mollato dopo il drop resta l\'Intensita\' del picco', () => {
+    const r = rig()
+    r.dispatch({ type: 'intensityHit', hold: 'int' })
+    assert.equal(r.s.intensity, 1)
+    r.s.intensity = 0.9   // the drop: the Auto VJ writes its own while the thumb is still down
+    r.dispatch({ type: 'release', value: 'int', heldMs: 900 })
+    assert.equal(r.s.intensity, 0.9)
+  })
   check('look da un pad: dispatchCmd restituisce il ritorno dell\'Auto VJ, solo se era acceso', () => {
     const r = rig()
     const back = r.dispatch({ type: 'look', value: 1 })

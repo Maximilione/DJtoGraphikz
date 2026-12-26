@@ -49,12 +49,12 @@ import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
 import { audioErrorHelp, listAudioInputs, savedInput } from './audioDevices'
 import { isBuiltInLabel } from '../shared/audioInput'
 import { shouldIgnoreHotkey } from './hotkeys'
-import { momentary } from './momentary'
+import { momentary, intensityHit, intensityRelease } from './momentary'
 import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
 import { getLook, SAVE_LOOK_EVENT } from './looks'
-import { sessionImages, missingImages, parseResume, takeResume, saveResume, type PendingImages } from './sessionResume'
+import { sessionImages, sessionDrive, missingImages, parseResume, takeResume, saveResume, type PendingImages } from './sessionResume'
 import { readJson, writeJson, writeJsonText, writeString, readString } from './storage'
 import { midi } from './midi'
 import { gamepad } from './gamepad'
@@ -228,8 +228,13 @@ export function App() {
   const sceneSize = compositionSize(primaryOut)
   const [brightness, setBrightness] = useState(1)
   // Last master the room actually saw: Ripristina goes back there, not to 100%.
+  // Only once it has settled for a second: the steps of a pull down to zero are not a level to go back to.
   const lastMasterRef = useRef(1)
-  useEffect(() => { if (brightness >= 0.05) lastMasterRef.current = brightness }, [brightness])
+  useEffect(() => {
+    if (brightness < 0.05) return
+    const t = setTimeout(() => { lastMasterRef.current = brightness }, 1000)
+    return () => clearTimeout(t)
+  }, [brightness])
   const [blackout, setBlackout] = useState(false)
   const [frozen, setFrozen] = useState(false)
   // Mirrors for the hotkeys: they read and write these synchronously in the
@@ -427,7 +432,7 @@ export function App() {
       // with `energy` in it no two snapshots were ever the same string
       const { paramDefs, energy, beatPulse, bpm, transition, ...persist } = latest
       void paramDefs; void energy; void beatPulse; void bpm; void transition
-      const snap = JSON.stringify({ ...persist, ...sessionImages(latest, pendingImages) })
+      const snap = JSON.stringify({ ...persist, ...sessionDrive(latest, preDriveRef.current), ...sessionImages(latest, pendingImages) })
       latest = null
       lastWrite = performance.now()
       if (snap === lastSnap) return
@@ -639,7 +644,8 @@ export function App() {
       // renderFrame on every frame until the cause went away — frozen preview.
       try {
         if (energyRaw > 0) lastSoundRef.current = performance.now()
-        vj.update({ beat, energy, bass, barPhase, bassRaw, energyRaw, key })
+        // one emit for the whole cut: drive, palette, scene and posts sent apart reached the projector 33 ms from each other
+        eng.batch(() => vj.update({ beat, energy, bass, barPhase, bassRaw, energyRaw, key }))
         eng.notePhase(vj.getPhase())   // the track-change detector reads it after this listener
         // the release sweep sets effects itself and measures them: idle must not move the picture under it.
         // The watch is reset while it is not in charge: a silence from minutes ago
@@ -1148,7 +1154,9 @@ export function App() {
   // The genre is not saved: at every start the Auto VJ is on its default
   // (hard-tekno) and nobody chose it. The tempo search stays on its neutral
   // prior (126) until a genre is really picked, here or in the onboarding.
+  const genrePickedRef = useRef(false)
   const changeVJGenre = useCallback((g: Genre) => {
+    genrePickedRef.current = true
     vjRef.current.setGenre(g)
     // the genre is the best tempo hint we have — center the BPM search on it
     engineRef.current?.audioAnalyzer.setTempoPrior(GENRE_CONFIGS[g].preferredBpm)
@@ -1260,7 +1268,7 @@ export function App() {
         if (u.seq) seqNow.current.start(u.seq.list, u.seq.step)
         panicUndo.current = null   // spent: a later P must snapshot afresh
     }
-    pushToast(`PANIC · post, crossfade, intensità e beat-roll azzerati${u.vj ? ', Auto VJ spento' : ''}${u.seq ? ', scaletta fermata' : ''}`, 'panic-undo', {
+    pushToast(`PANIC · post, crossfade, intensità e beat-roll azzerati${u.brightness < 1 ? ', master al 100%' : ''}${u.vj ? ', Auto VJ spento' : ''}${u.seq ? ', scaletta fermata' : ''}`, 'panic-undo', {
       label: 'Annulla',
       fn: () => panicUndoFn.current(),
     })
@@ -1343,10 +1351,10 @@ export function App() {
         // same rule as everything else. A fader you have to find in the dark
         // is not a fader you will use.
         const prev = intensityRef.current
-        const next = prev > 0 ? 0 : 1
+        const next = intensityHit(prev)
         intensityRef.current = next
         engine.setIntensity(next); setIntensity(next)
-        momentary.press(k, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+        momentary.press(k, () => { const back = intensityRelease(engine.getIntensity(), prev); intensityRef.current = back; engine.setIntensity(back); setIntensity(back) })
       } else if (k === ',' || k === '.' || (!e.shiftKey && (k === '/' || e.code === 'Slash'))) {
         // Beat-roll: the clocks loop over a quarter, an eighth or a sixteenth
         // of a beat. Held it stutters while you hold; tapped it latches, and
@@ -1538,7 +1546,7 @@ export function App() {
         momentary.press(key, () => { frozenRef.current = prev; engine.setFreeze(prev); setFrozen(prev) })
       } else if (cmd.type === 'intensityHit') {
         const prev = engine.getIntensity()
-        momentary.press(key, () => { intensityRef.current = prev; engine.setIntensity(prev); setIntensity(prev) })
+        momentary.press(key, () => { const back = intensityRelease(engine.getIntensity(), prev); intensityRef.current = back; engine.setIntensity(back); setIntensity(back) })
       } else if (cmd.type === 'beatRoll') {
         const prev = engine.getBeatRoll() as 0 | 4 | 8 | 16
         momentary.press(key, () => { engine.setBeatRoll(prev); setBeatRollUi(engine.getBeatRoll()) })
@@ -1647,9 +1655,9 @@ export function App() {
           break
         }
         case 'tap': tapBpm(); break
-        // the I key, from the phone: full if it was off, off if it was on
+        // the I key, from the phone: full, or off if it was already full
         case 'intensityHit': {
-          const next = engine.getIntensity() > 0 ? 0 : 1
+          const next = intensityHit(engine.getIntensity())
           intensityRef.current = next; engine.setIntensity(next); setIntensity(next)
           break
         }
@@ -1690,7 +1698,7 @@ export function App() {
     resumeRaw = null
     if (r) {
       if (r.vj) {
-        if (r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
+        if (r.vj.picked || r.vj.genre !== vjRef.current.getGenre()) changeVJGenre(r.vj.genre as Genre)
         toggleVJ(true)
         if (r.vj.pre) preDriveRef.current = r.vj.pre
         if (r.vj.held) toggleVJHold(true)
@@ -1700,6 +1708,8 @@ export function App() {
       pushToast(`Console ripartita dopo un errore. Ripresi: ${back.join(', ')}`, 'resume', undefined, 'err')
       window.api?.logToFile?.('resume', `[Resume] ripresi: ${back.join(', ')}`)
     }
+    // main keeps the last status across a reload: with nothing resumed the phone would go on showing the Auto VJ on
+    try { window.api?.sendRemoteVj({ enabled: vjRef.current.isEnabled(), genre: vjRef.current.getGenre() }) } catch (_) {}
     const upSince = performance.now()
     let black = engine.isBlackout()
     const id = setInterval(() => {
@@ -1711,7 +1721,7 @@ export function App() {
       // saved from the editor while it plays: another object, the same name
       if (index < 0 && s.playing) index = s.sequences.findIndex(q => q.name === s.playingSeq?.name)
       saveResume({
-        vj: vj.isEnabled() ? { genre: vj.getGenre(), held: vj.isHeld(), pre: preDriveRef.current } : null,
+        vj: vj.isEnabled() ? { genre: vj.getGenre(), picked: genrePickedRef.current, held: vj.isHeld(), pre: preDriveRef.current } : null,
         seq: index >= 0 ? { index, name: s.sequences[index].name, step: s.stepIndex } : null,
         blackout: black,
       })
@@ -1853,7 +1863,7 @@ export function App() {
       <button
         className="btn btn-emg btn-panic"
         onClick={panic}
-        title="PANIC — azzera post, crossfade, motion blur, intensità, beat-roll, blackout e freeze, ferma scaletta e Auto VJ (P)"
+        title="PANIC — azzera post, crossfade, motion blur, intensità, beat-roll, blackout e freeze, porta il master al 100%, ferma scaletta e Auto VJ (P)"
       >
         PANIC<kbd className="emg-key" aria-hidden="true">P</kbd>
       </button>
@@ -2152,7 +2162,8 @@ export function App() {
               if (blackout) { setBlackout(false); engine?.setBlackout(false) }
               if (brightness < 0.05) {
                 // a ~0.4 s ramp to the last master: a dark room is never slammed to full
-                const from = brightness, to = lastMasterRef.current, t0 = performance.now()
+                // from the engine: React is still at 0 mid-ramp, and a second click went back to black
+                const from = engine?.getBrightness() ?? brightness, to = lastMasterRef.current, t0 = performance.now()
                 const step = (now: number) => {
                   const k = Math.min(1, (now - t0) / 400), v = from + (to - from) * k
                   // the engine ramps per frame; React hears only the end (was ~24 App renders)

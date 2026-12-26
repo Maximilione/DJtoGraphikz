@@ -37,6 +37,11 @@ export function missingImages(saved: Partial<ImageState>): PendingImages | null 
   return missing.length ? { shader: saved.customShader, paths: Object.fromEntries(missing) } : null
 }
 
+/** With the Auto VJ on, Intensity and push are its own: the snapshot keeps the user's (`pre`), as switching it off does */
+export function sessionDrive(state: Pick<EngineState, 'camera'>, pre: { intensity: number; push: number } | null): Partial<EngineState> {
+  return pre ? { intensity: pre.intensity, ...(state.camera && { camera: { ...state.camera, push: pre.push } }) } : {}
+}
+
 // ---- the console reloaded after a crash ----
 // The look comes back from the settings; who was driving the wall did not. The
 // record lives in sessionStorage, which survives a crash and its reload and is
@@ -44,8 +49,8 @@ export function missingImages(saved: Partial<ImageState>): PendingImages | null 
 const RESUME_KEY = 'djtographikz-resume'
 
 export interface Resume {
-  /** pre: the user's Intensity and camera push from before the Auto VJ took over */
-  vj: { genre: string; held: boolean; pre: { intensity: number; push: number } | null } | null
+  /** picked: the genre was chosen, so the tempo search follows it; pre: the user's Intensity and camera push from before the Auto VJ took over */
+  vj: { genre: string; picked: boolean; held: boolean; pre: { intensity: number; push: number } | null } | null
   /** the setlist in progress: its place in the list, its name as a check, its step */
   seq: { index: number; name: string; step: number } | null
   blackout: boolean
@@ -64,7 +69,7 @@ export function parseResume(raw: string | null, genres: ReadonlySet<string>, seq
   // never both: the setlist wins, as it does when it starts
   const pre = r.vj?.pre
   const vj = !seq && genres.has(r.vj?.genre) ? {
-    genre: r.vj.genre as string, held: r.vj.held === true,
+    genre: r.vj.genre as string, picked: r.vj.picked === true, held: r.vj.held === true,
     pre: Number.isFinite(pre?.intensity) && Number.isFinite(pre?.push) ? { intensity: pre.intensity, push: pre.push } : null,
   } : null
   const blackout = r.blackout === true
