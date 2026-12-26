@@ -162,6 +162,11 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       const b = eng.mainMaterial
       eng.setEffect('plasma')
       ok(eng.transitionOldMaterial === b && last.transition?.fromEffect === 'rings', 'transizione interrotta oltre la meta\\': deve uscire l\\'effetto entrato') }
+    // --- changes always closer than half the duration (a fast sequence): every effect still gets the wall in turn
+    eng.setTransitionDuration(0); eng.setEffect('tunnel'); eng.setTransitionDuration(3)
+    { const out = []
+      for (const id of ['plasma', 'rings', 'spiral', 'tunnel', 'plasma', 'rings', 'spiral']) { eng.setEffect(id); out.push(last.transition?.fromEffect); eng.transitionProgress = 0.47 }
+      ok(new Set(out).size === 4 && out[1] === out[0] && out.slice(2).every((e, i) => e !== out[i + 1]), 'cambi fitti: il muro resta fermo su ' + out.join(' ')) }
     eng.setTransitionDuration(0); eng.setEffect('tunnel')
     ok(!eng.transitionOldMaterial && eng.transitionProgress === -1, 'taglio secco a transizione in corso: resta l\\'effetto uscente')
 

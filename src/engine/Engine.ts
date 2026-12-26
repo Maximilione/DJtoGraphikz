@@ -950,6 +950,7 @@ export class Engine {
    */
   private transitionLive: { type: TransitionType; duration: number } = { type: 'crossfade', duration: 0 }
   private transitionOldMaterial: THREE.ShaderMaterial | null = null
+  private transitionHeld = false  // the outgoing side was already kept once since the last transition that ended
   private transitionOldScale = 1   // the outgoing effect's own reactivity (see audioScale)
   private rtTransition: THREE.WebGLRenderTarget
   private transitionMaterial: THREE.ShaderMaterial
@@ -1884,7 +1885,11 @@ export class Engine {
     // Start transition: keep old material, create new. Interrupting one that has
     // not reached half way, the wall still shows mostly the effect it was leaving:
     // that one stays the outgoing side, or the one just dropped flashed up whole.
-    if (this.transitionOldMaterial && this.transitionProgress < 0.5) {
+    // Once only until a transition ends: a sequence faster than half the duration
+    // would otherwise sit on its first effect for good.
+    if (!this.transitionOldMaterial) this.transitionHeld = false
+    if (this.transitionOldMaterial && this.transitionProgress < 0.5 && !this.transitionHeld) {
+      this.transitionHeld = true
       this.disposeEffectMaterial(this.mainMaterial)
     } else {
       this.disposeEffectMaterial(this.transitionOldMaterial)
