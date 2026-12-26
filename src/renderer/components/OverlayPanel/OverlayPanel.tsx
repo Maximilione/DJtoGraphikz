@@ -62,6 +62,10 @@ export interface LibraryItem { name: string; path: string }
  */
 const thumbUrl = (path: string) => `djg-media://f/?p=${encodeURIComponent(path)}`
 
+/** The overlay is up, but its copy in the library is not: tomorrow it will not be there */
+const notSaved = (name: string, err: Error) =>
+  pushToast(`${name} caricato ma non salvato nella libreria: ${err.message}`, undefined, undefined, 'err')
+
 /**
  * What a card shows. The engine edits an overlay in place, so comparing the
  * items missed a change made on the phone: the switch stayed on for a layer
@@ -121,7 +125,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
         // unhandled rejection and the user sees nothing happen
         try {
           await engine.addOverlay(asset.name, asset.data)
-          await window.api?.librarySave(asset.name, asset.data).catch(() => {})
+          await window.api?.librarySave(asset.name, asset.data).catch(err => notSaved(asset.name, err))
         } catch (err) {
           console.error('[Overlay] import immagine fallito:', err)
           pushToast(`Non riesco a caricare ${asset.name}`, undefined, undefined, 'err')
@@ -147,7 +151,7 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
         // rejects if the file moved or the drive was unplugged since the pick
         try {
           await engine.addVideoOverlay(f.name, { kind: 'video', path: f.path })
-          await window.api?.librarySaveCopy(f.name, f.path).catch(() => {})
+          await window.api?.librarySaveCopy(f.name, f.path).catch(err => notSaved(f.name, err))
         } catch (err) {
           console.error('[Overlay] import video fallito:', err)
           pushToast(`Non riesco a caricare ${f.name}`, undefined, undefined, 'err')
@@ -233,12 +237,18 @@ function OverlayPanelImpl({ engine, onManual }: OverlayPanelProps) {
     const used = n ? `, usato da ${n} ${n === 1 ? 'scaletta' : 'scalette'}` : ''
     if (dataUrl) {
       const saved = dataUrl
+      // the bytes live only in this closure: a failed restore offers another go
+      const restore = async () => {
+        try {
+          await window.api?.librarySave(item.name, saved)
+        } catch (err) {
+          pushToast(`Ripristino di ${item.name} non riuscito: ${(err as Error).message}`, `lib-del-${item.name}`, { label: 'Riprova', fn: restore }, 'err')
+        }
+        loadLibrary()
+      }
       pushToast(`"${item.name}" rimosso dalla libreria${used}`, `lib-del-${item.name}`, {
         label: 'Annulla',
-        fn: async () => {
-          await window.api?.librarySave(item.name, saved).catch(() => {})
-          loadLibrary()
-        },
+        fn: restore,
       })
     } else {
       pushToast(`"${item.name}" cancellato dal disco${used}`, `lib-del-${item.name}`, undefined, 'err')
