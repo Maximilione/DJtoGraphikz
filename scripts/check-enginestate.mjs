@@ -22,6 +22,7 @@ const T = mkdtempSync(join(tmpdir(), 'djg-engstate-'))
 
 writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
+import { captureThumb, getThumb } from ${JSON.stringify(join(REPO, 'src/renderer/fxThumbs'))}
 
 const mk = () => {
   const canvas = document.createElement('canvas')
@@ -209,6 +210,16 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
       late.applyRemoteState(st)
       ok(late.isFrozen(), 'uscita gia\\' avviata: FREEZE in ritardo')
       late.dispose() }
+
+    // --- a thumbnail is not taken off two blended effects
+    eng.setTransitionDuration(1); eng.setEffect('plasma')
+    await sleep(100)
+    await captureThumb(eng)
+    ok(!getThumb('plasma'), 'miniatura catturata a meta\\' dissolvenza')
+    await sleep(1200)
+    await captureThumb(eng)
+    ok(getThumb('plasma'), 'miniatura mai catturata a dissolvenza finita')
+    eng.setTransitionDuration(0); eng.setEffect('tunnel')
 
     // --- effect picked under blackout: the fade runs in the dark, the release shows the new effect
     eng.setBlackout(true); eng.setTransitionDuration(0.3)

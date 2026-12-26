@@ -2224,6 +2224,7 @@ export class Engine {
 
   setTransitionDuration(seconds: number) { this.transitionDuration = Math.max(0, seconds); this.emitState() }
   getTransitionDuration(): number { return this.transitionDuration }
+  isTransitioning(): boolean { return this.transitionProgress >= 0 }
 
   setTransitionBeatSync(enabled: boolean) { this.transitionBeatSync = enabled; this.emitState() }
   isTransitionBeatSync(): boolean { return this.transitionBeatSync }
