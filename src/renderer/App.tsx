@@ -1244,7 +1244,7 @@ export function App() {
           if (u.preDrive) preDriveRef.current = u.preDrive
           if (u.held) toggleVJHold(true)
         }
-        if (u.seq) seqNow.current.start(u.seq.list, u.seq.step)
+        if (u.seq) seqNow.current.start(u.seq.list, u.seq.step, true)   // its look is the one just put back
         panicUndo.current = null   // spent: a later P must snapshot afresh
     }
     pushToast(`PANIC · post, crossfade, intensità e beat-roll azzerati${u.vj ? ', Auto VJ spento' : ''}${u.seq ? ', scaletta fermata' : ''}`, 'panic-undo', {

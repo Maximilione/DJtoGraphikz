@@ -617,6 +617,13 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
     assert.equal(player.playing, false, 'eliminarla la ferma')
     assert.deepEqual(wall(), [])
   })
+  await group('ripresa dopo il PANIC', async () => {
+    await mount([seq('Uno', ['a', 'b'])])
+    await act(() => player.start(player.sequences[0], 1, true))
+    assert.deepEqual([engine.applied, wall()], [[], ['b.png']], 'le grafiche del passo, non il look')
+    await act(() => player.next())
+    assert.deepEqual(engine.applied, ['a'], 'dal passo dopo torna tutto')
+  })
   await group('avviso di audio fermo', async () => {
     const warns = async (mode, a) => {
       await mount([seq('Uno', ['a'], { mode })])

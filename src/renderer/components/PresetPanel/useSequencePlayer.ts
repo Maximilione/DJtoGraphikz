@@ -43,9 +43,10 @@ function loadSequences(): Sequence[] {
 export function useSequencePlayer(engine: Engine | null) {
   const [sequences, setSequences] = useState<Sequence[]>(loadSequences)
   const [playingSeq, setPlayingSeq] = useState<Sequence | null>(null)
-  // One object, so `held` ends with its step: the step on air as it was before
-  // Salva replaced the playlist
-  const [pos, setPos] = useState<{ index: number; held?: SequenceStep }>({ index: 0 })
+  // One object, so whatever goes with the step ends with it: `held` is the step
+  // on air as it was before Salva replaced the playlist, `keepLook` leaves the
+  // look already on the wall alone when the step comes in
+  const [pos, setPos] = useState<{ index: number; held?: SequenceStep; keepLook?: boolean }>({ index: 0 })
   const stepIndex = pos.index
   const [playing, setPlaying] = useState(false)
   const timerRef = useRef<number>(0)
@@ -84,7 +85,8 @@ export function useSequencePlayer(engine: Engine | null) {
     setPos(p => ({ index: manualStep(p.index, playingSeq?.steps.length ?? 0, true, 1) }))  // manual skip always wraps
   }, [playingSeq])
 
-  const start = useCallback((seq: Sequence, from = 0) => {
+  /** `keepLook`: the first step brings only its graphics, the look is already on the wall */
+  const start = useCallback((seq: Sequence, from = 0, keepLook = false) => {
     if (seq.steps.length === 0) return
     // Beat and Canzone wait for the signal: with the audio off the playlist
     // sat on step 1 for ever, shown as playing. Said once, start not blocked.
@@ -97,7 +99,7 @@ export function useSequencePlayer(engine: Engine | null) {
       pushToast("Audio fermo: la scaletta non avanzerà finché non riparte. Usa N per forzare", 'seq-noaudio', undefined, 'err')
     }
     setPlayingSeq(seq)
-    setPos({ index: from })
+    setPos({ index: from, keepLook })
     setPlaying(true)
   }, [engine])
 
@@ -155,8 +157,10 @@ export function useSequencePlayer(engine: Engine | null) {
     // a throw inside an effect unmounts the whole tree and disposes the
     // engine: a bad step skips its look, the sequence keeps walking
     try {
-      if (step.transition) engine.setTransitionType(step.transition)
-      engine.applyPreset(step.preset)
+      if (!pos.keepLook) {
+        if (step.transition) engine.setTransitionType(step.transition)
+        engine.applyPreset(step.preset)
+      }
     } catch (e) {
       console.error('[Sequence] passo non applicabile', step.name, e)
     }
