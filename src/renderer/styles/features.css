@@ -314,12 +314,17 @@
 
 /* Top bar: i gruppi vanno a capo; il gruppo di destra si allinea a destra
    e raccoglie le sue voci su piu' righe invece di uscire dalla finestra. */
-/* Una riga sola: invece di andare a capo i pezzi si stringono (fader,
-   nome dell'uscita) e i testi secondari spariscono per primi. */
+/* Una riga sola finche' ci sta: i pezzi si stringono (fader, nome dell'uscita)
+   e i testi secondari spariscono per primi. */
 .top-bar, .top-bar .tb-group { flex-wrap: nowrap; }
 .top-bar .tb-group { flex-shrink: 0; }
-.top-bar .tb-faders { flex-shrink: 1; min-width: 0; }
+.top-bar .tb-faders { min-width: 0; }
 .top-bar .tb-right { gap: var(--s4); flex: 0 1 auto; min-width: 0; margin-left: auto; justify-content: flex-end; }
+/* Simple e Pro: con scaletta e REC insieme va a capo il gruppo di destra. Senza,
+   i fader arrivavano a zero e il cursore Master finiva sotto BLACK. */
+.mode-pro .top-bar, .mode-simple .top-bar { flex-wrap: wrap; }
+.top-bar .tb-faders { flex: 1 1 290px; max-width: max-content; }
+@media (max-width: 1299px) { .top-bar .tb-faders { flex-basis: 180px; } }
 .top-bar .btn { white-space: nowrap; flex-shrink: 0; }
 /* il chip dell'uscita si stringe per primo e il nome sparisce quando non
    ci sta, invece di ridursi a "O…" (container sul chip: la sua larghezza la
@@ -345,12 +350,13 @@
   .top-bar .tb-eye { display: none; }
   .top-bar .mode-switch button { padding-inline: var(--s4); }
   .top-bar { flex-wrap: wrap; }
-  .top-bar .tb-faders { order: 10; flex: 1 1 100%; justify-content: flex-start; }
+  .top-bar .tb-faders { order: 10; flex: 1 1 100%; max-width: none; justify-content: flex-start; }
   .tb-faders .fader .tb-master { flex-basis: 160px; }
   .top-bar .tb-faders .deck-label { display: inline; }
 }
-/* il gruppo di destra non trabocca mai sopra le emergenze: si stringono i fader */
-.top-bar .tb-right { flex-shrink: 0; }
+/* il gruppo di destra non trabocca mai sopra le emergenze: si stringono i fader. Cresce, perche' il chip dell'uscita (container: il testo
+   non conta nella sua misura) prenda lo spazio libero e mostri il nome */
+.top-bar .tb-right { flex-grow: 1; flex-shrink: 0; }
 .top-bar .tb-safety { flex-shrink: 0; }
 /* bottone solo icona: tondo, quadrato quanto e' alto */
 .btn-icon { width: var(--h-ctl); min-width: var(--h-ctl); padding: 0; border-radius: var(--r-full); }
