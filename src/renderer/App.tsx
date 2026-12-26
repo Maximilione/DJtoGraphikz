@@ -737,9 +737,12 @@ export function App() {
     return window.api?.onDisplaysChanged?.(read)
   }, [])
 
-  // Update check: main pings GitHub, we show a toast with a download link
+  // Update check: main pings GitHub, we show a toast with a download link.
+  // The toast lasts 5 s and comes once: the version stays in Strumenti.
+  const [newVersion, setNewVersion] = useState('')
   useEffect(() => {
     return window.api?.onUpdateAvailable?.(({ version }) => {
+      setNewVersion(version)
       pushToast(`Nuova versione ${version} disponibile`, 'update', {
         label: 'Scarica',
         fn: () => window.api?.openReleasesPage?.(),
@@ -2019,6 +2022,12 @@ export function App() {
                 <button className="btn btn-sm" onClick={() => { setShowSoundcheck(true); setToolsOpen(false) }} title="Soundcheck: ingresso, proiettore, fps, DMX, telefono e disco in pochi secondi">
                   Soundcheck
                 </button>
+                {newVersion && (
+                  <button className="btn btn-sm" onClick={() => { window.api?.openReleasesPage?.(); setToolsOpen(false) }}
+                    title="Apre la pagina di download nel browser">
+                    Nuova versione {newVersion}: scarica
+                  </button>
+                )}
                 {displays.length > 1 && (
                   <label>Output su
                     <select
