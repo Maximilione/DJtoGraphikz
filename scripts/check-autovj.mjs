@@ -50,7 +50,8 @@ check('ogni scena nomina effetto, parametri e post-FX veri', () => {
       const keys = new Set(defs.map(d => d.key))
       for (const [key, sp] of Object.entries(sc.params ?? {})) {
         assert.ok(keys.has(key) || COMMON.has(key), `${genre}/${sc.effect}: parametro '${key}' inesistente`)
-        const def = defs.find(d => d.key === key)
+        const def = defs.find(d => d.key === key) ?? COMMON_PARAMS.find(d => d.key === key)
+        if (def && sp.source && sp.depth > 0) assert.ok(sp.value < def.max, `${genre}/${sc.phase}/${sc.effect}.${key}: gia' al massimo, '${sp.source}' non lo muove`)
         if (def && typeof sp.value === 'number') {
           assert.ok(sp.value >= def.min && sp.value <= def.max,
             `${genre}/${sc.effect}.${key}=${sp.value} fuori da [${def.min}, ${def.max}]`)
