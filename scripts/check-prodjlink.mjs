@@ -125,6 +125,7 @@ check('il nostro keep-alive e\' lungo 54 byte e si rilegge come lettore virtuale
   assert.equal(pkt[0x24], 7, 'numero device a 0x24')
   assert.equal(pkt.subarray(0x26, 0x2c).toString('hex'), 'aabbccddeeff', 'MAC a 0x26')
   assert.deepEqual(parseKeepAlive(pkt), { device: 7, name: 'DJtoGraphikz', ip: '192.168.1.50' })
+  assert.equal(pkt.subarray(0x34).toString('hex'), '0164', 'finale compatibile con i CDJ-3000')
   const long = buildKeepAlive({ device: 8, name: 'x'.repeat(40), mac: [0, 0, 0, 0, 0, 0], ip: [10, 0, 0, 1] })
   assert.equal(long.length, 0x36, 'un nome lungo non sfonda il pacchetto')
   assert.equal(long[0x20], 0x01, 'il nome e\' troncato a 20 byte')

@@ -138,7 +138,9 @@ export function parseStatus(b: Buffer): LinkStatus | null {
  * Our own keep-alive, so the decks unicast us their status. Layout as parsed
  * above plus the constants Beat Link's `VirtualCdj` sends: 0x20 = 0x01,
  * 0x21 = 0x02, length 0x0036 at 0x22, device type 0x01 (player) at 0x25 and
- * 0x34, 0x01 at 0x30.
+ * 0x34, 0x01 at 0x30, 0x64 at 0x35. That last one is what a CDJ-3000 sends:
+ * with another value there, CDJ-3000s set to player 5 or 6 can repeatedly kick
+ * themselves off the network (dysentery, "Startup with CDJ-3000s").
  */
 export function buildKeepAlive(opts: { device: number; name: string; mac: number[]; ip: number[] }): Buffer {
   const b = Buffer.alloc(0x36)
@@ -154,5 +156,6 @@ export function buildKeepAlive(opts: { device: number; name: string; mac: number
   Buffer.from(opts.ip).copy(b, 0x2c, 0, 4)
   b[0x30] = 0x01
   b[0x34] = 0x01
+  b[0x35] = 0x64
   return b
 }
