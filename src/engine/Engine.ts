@@ -8,7 +8,7 @@ import { FlashGate } from './flashLimit'
 import { IMPACT_DEFAULT, IMPACT_NEUTRAL, impactActive, newImpactRuntime, sanitizeImpact, stepImpact, type ImpactOut, type ImpactState } from './impact'
 import { TrackChangeDetector, type TrackChangeEvent } from './audio/TrackChange'
 import type { Phase } from './AutoVJ'
-import { COMMON_PARAMS, EFFECT_PARAMS, NO_SPEED, type EffectParam, type ParamState, type AudioSource, sanitizeEffectParams, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
+import { COMMON_PARAMS, EFFECT_PARAMS, NO_SPEED, type EffectParam, type ParamState, type AudioSource, sanitizeEffectParams, intensityValue, intensityWet, clockUniform, stepRateClock, holdParam, holdSplit, type Held } from './EffectParams'
 import { recommendedFor } from './recommendedMappings'
 import { GifDecoder, GifFrame } from './GifDecoder'
 import { splitCustomPasses } from './customPasses'
@@ -550,11 +550,17 @@ const staysOnBlack = (o: OverlayItem) => !!o.clean && !!o.overBlack
 /** With the stack: the log file gets console arguments as text, and an Error is only its message there */
 const errorText = (e: unknown) => e instanceof Error ? e.stack ?? e.message : String(e)
 
+/** A first draw past this, ms, is a hitch the room can see: one line in the log */
+const SLOW_FIRST_DRAW = 50
+
 /** Longest stall the clocks run through, seconds; past it they lose the rest */
 const MAX_CLOCK_DT = 2
 
-/** A rate param of one material: `acc` is its `<key>Clock` uniform, `rate` its plain `<key>` one */
-interface RateClock { def: EffectParam; acc: THREE.IUniform; rate: THREE.IUniform }
+/** A rate param of one material: `acc` is its `<key>Clock` uniform, `rate` its plain `<key>` one, `held` the value a `hold` param keeps until the next beat */
+interface RateClock { def: EffectParam; acc: THREE.IUniform; rate: THREE.IUniform; held?: Held }
+
+/** Rate clocks of one deck as the control sends them. `h`: the held values, in the same order; missing from an older control, null over SSE */
+interface RateClockSnapshot { fx: string; v: number[]; h?: (Held | null | undefined)[] }
 
 /** Simulation buffers of one effect instance, ping-ponged once per frame */
 interface PassChain {
@@ -567,7 +573,12 @@ interface PassChain {
   frames: number
   /** imported ISF: may count FRAMEINDEX and not be a simulation, so always one step a frame */
   isf?: boolean
+  /** some pass reads a texel by its address: the buffer is a memory, not a picture, and cannot be resampled */
+  fixedPixels: boolean
 }
+
+// shortcut: a pass that reads its fixed texel through texture2D is not recognised, declare it in the source if one turns up
+const readsFixedPixel = (frag: string) => /\btexelFetch\w*\s*\(|\bIMG_PIXEL\s*\(/.test(frag.replace(/^#define IMG_PIXEL\(.*$/m, ''))
 
 interface SimBuffer { read: THREE.WebGLRenderTarget; write: THREE.WebGLRenderTarget; scale: number; rows: number; cols: number }
 
@@ -1000,6 +1011,7 @@ export class Engine {
   // Output resolution drives shader math even when the preview renders smaller
   private outputWidth = 1920
   private outputHeight = 1080
+  private composed = ''      // size of the whole composition at the last setRenderSize
   // Share of the composition this window shows (setSlice). The composition is
   // drawn at its own size, output / share, or the crop comes out stretched.
   private sliceW = 1
@@ -1097,6 +1109,7 @@ export class Engine {
   // is not drawn (deck B faded out, anything but deck A under blackout or
   // freeze) does not advance; deck A always does, like uTime.
   private rateClocks = new WeakMap<Record<string, THREE.IUniform>, RateClock[]>()
+  private heldFedAt = -Infinity   // output window: when the control last sent the held values
   private clockMark = { time: 0, timeB: 0, beat: 0, bass: 0 }   // effectTime / beatClock / bassTime at the last frame
   private dTime = 0   // their advance this frame: negative when a beat roll rewinds,
   private dBeat = 0   // and in the output window it includes the control's corrections
@@ -1448,6 +1461,8 @@ export class Engine {
     // perfScale kicks in when the GPU can't hold the frame rate.
     const cw = w / this.sliceW, ch = h / this.sliceH
     const scale = this.capScale(cw, ch) * this.perfScale
+    const stepOnly = this.composed === `${cw}x${ch}`
+    this.composed = `${cw}x${ch}`
     const bw = Math.max(2, Math.round(cw * scale))
     const bh = Math.max(2, Math.round(ch * scale))
     this.resolution.set(bw, bh)
@@ -1466,17 +1481,24 @@ export class Engine {
     for (const rt of this.rtDelay) rt.setSize(Math.max(2, bw >> 1), Math.max(2, bh >> 1))
     this.bloomResolution.set(bw >> 1, bh >> 1)
 
-    // Simulation buffers follow the render size. Resizing discards them, so a
-    // running simulation restarts — better than sampling a stale aspect ratio.
-    // This also runs at every perfScale step, not only on an output/display
-    // change: fixed grids (rows, cols) come through it intact, buffers sized by
-    // `scale` (imported multi-pass shaders) start over each time.
+    // Simulation buffers follow the render size; fixed grids (rows, cols) mostly
+    // come through intact. When the output changes a running simulation restarts,
+    // better than sampling a stale aspect ratio. At a perfScale step the picture
+    // is the same, only coarser or finer: buffers sized by `scale` (imported
+    // multi-pass shaders) are resampled and go on, unless a pass uses single
+    // texels as memory.
+    const target = this.renderer.getRenderTarget()
     for (const chain of this.chains.values()) {
       let changed = false
       for (const buf of chain.buffers.values()) {
         const [sw, sh] = this.simSize(buf.scale, buf.rows, buf.cols)
         if (sw === buf.read.width && sh === buf.read.height) continue
-        buf.read.setSize(sw, sh)
+        if (stepOnly && !chain.fixedPixels) {
+          const old = buf.read
+          buf.read = this.createSimTarget(buf.scale, buf.rows, buf.cols, old.texture.magFilter === THREE.NearestFilter, old.texture.wrapS)
+          this.blit(old.texture, buf.read)
+          old.dispose()
+        } else buf.read.setSize(sw, sh)
         buf.write.setSize(sw, sh)
         changed = true
       }
@@ -1485,8 +1507,9 @@ export class Engine {
         const b = chain.buffers.get(chain.defs[i].buffer)!
         chain.sizes[i].set(b.read.width, b.read.height)
       }
-      chain.frames = 0
+      if (!stepOnly || chain.fixedPixels) chain.frames = 0
     }
+    this.renderer.setRenderTarget(target)
   }
 
   /** The history targets are empty: the "fed last frame?" checks must say no, even to the frame being drawn now */
@@ -1604,6 +1627,7 @@ export class Engine {
         uniforms,
       })
     }
+    if (!this.drawnOnce.has(id)) this.neverDrawn.set(mat, id)
     if (passes.length) {
       this.chains.set(mat, this.createPassChain(passes, (b, size) => this.effectUniforms(id, b, size)))
     }
@@ -1616,7 +1640,7 @@ export class Engine {
     makeUniforms: (buffers: string[], size: THREE.Vector2) => Record<string, THREE.IUniform>,
   ): PassChain {
     const bufNames = defs.map(p => p.buffer)
-    const chain: PassChain = { defs, materials: [], sizes: [], buffers: new Map(), bufList: [], frames: 0 }
+    const chain: PassChain = { defs, materials: [], sizes: [], buffers: new Map(), bufList: [], frames: 0, fixedPixels: defs.some(d => readsFixedPixel(d.frag)) }
 
     for (const pass of defs) {
       if (chain.buffers.has(pass.buffer)) continue
@@ -1734,6 +1758,7 @@ export class Engine {
   /** Dispose an effect material together with the simulation buffers it owns */
   private disposeEffectMaterial(mat: THREE.ShaderMaterial | null) {
     if (!mat) return
+    this.neverDrawn.delete(mat)
     const chain = this.chains.get(mat)
     if (chain) {
       for (const m of chain.materials) m.dispose()
@@ -2175,8 +2200,11 @@ export class Engine {
         m.defines = Object.fromEntries(own.map(n => [n, 'djg_' + n]))
         m.fragmentShader = own.map(n => `#undef ${n}\n`).join('') + m.fragmentShader
       }
+      const t0 = performance.now()
       this.lastShaderError = this.validateMaterial(mat)
         || (chain ? chain.materials.map(m => this.validateMaterial(m)).find(e => e) ?? null : null)
+      const ms = performance.now() - t0
+      if (ms > SLOW_FIRST_DRAW && !this.drawnOnce.has(fragSource)) { this.drawnOnce.add(fragSource); this.logFirstDraw('custom', ms) }
       if (this.lastShaderError) {
         console.error('[Engine] Custom shader rejected:', this.lastShaderError)
         mat.dispose()
@@ -3158,7 +3186,7 @@ export class Engine {
   // ---- Remote (output window) API ----
 
   /** Feed audio received over IPC. Beats are latched so each one is consumed exactly once. */
-  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; effectTimeB?: number; bassTime?: number; highTime?: number; rateClocks?: { fx: string; v: number[] }; rateClocksB?: { fx: string; v: number[] }; spectrum?: Uint8Array; roll?: boolean }) {
+  setAudioData(data: { phase?: Phase; bass: number; mid: number; high: number; energy: number; beatPulse: number; bpm: number; beatDetected: boolean; beatPhase?: number; barPhase?: number; sub?: number; presence?: number; bassHit?: number; midHit?: number; highHit?: number; beatClock?: number; effectTime?: number; effectTimeB?: number; bassTime?: number; highTime?: number; rateClocks?: RateClockSnapshot; rateClocksB?: RateClockSnapshot; spectrum?: Uint8Array; roll?: boolean }) {
     this.smoothBass = data.bass || 0
     this.smoothMid = data.mid || 0
     this.smoothHigh = data.high || 0
@@ -3209,12 +3237,17 @@ export class Engine {
     if (data.beatDetected) this.pendingBeat = true
   }
 
-  private applyRateClockSnapshot(rc: { fx: string; v: number[] } | undefined, mat: THREE.ShaderMaterial | null, fx: string, dT: number) {
+  private applyRateClockSnapshot(rc: RateClockSnapshot | undefined, mat: THREE.ShaderMaterial | null, fx: string, dT: number) {
     const list = rc && mat && rc.fx === fx && this.rateClocks.get(mat.uniforms)
     if (!rc || !list || list.length !== rc.v.length) return
     const dB = this.clockDelta(this.beatClock, this.clockMark.beat)
     const dS = this.clockDelta(this.bassTime, this.clockMark.bass)
-    for (let i = 0; i < list.length; i++) list[i].acc.value = stepRateClock(rc.v[i], list[i].def, list[i].rate.value, -dT, -dB, -dS)
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i], h = rc.h?.[i]
+      // the held value first: the clock below is brought back to this window's frame at that slope
+      if (c.def.hold && h) { c.held = h; c.rate.value = h.v; this.heldFedAt = performance.now() }
+      c.acc.value = stepRateClock(rc.v[i], c.def, c.rate.value, -dT, -dB, -dS)
+    }
   }
 
   /** Apply engine state received over IPC (output window) */
@@ -4054,6 +4087,11 @@ export class Engine {
   get displayHz(): number { return 1000 / this.framePeriodMs }
 
   private lastFrameAt = 0
+  // Which effects this window has drawn (a slow imported shader: its source), the materials
+  // still to be drawn, and the first draws being timed. Empty but for the first set once the show runs.
+  private drawnOnce = new Set<string>()
+  private neverDrawn = new Map<THREE.ShaderMaterial, string>()
+  private firstDraws: { id: string; ms: number; gap: number; at: number; frame: number }[] = []
   private lastRafAt = 0
   private lastDrawnTs = 0
   private watchdogId = 0
@@ -4171,6 +4209,7 @@ export class Engine {
   private renderFrame() {
     this.frameCounter++
     this.lastFrameAt = performance.now()
+    if (this.firstDraws.length) this.watchFirstDraws()
     if (this.remote) { this.ensureRemoteSize(); this.followFreeze() }
     // blackout and freeze skip the pipeline: their empty frames read as headroom
     // and the scale climbed for a load that is not there. Clearing perfLastNow
@@ -4326,7 +4365,6 @@ export class Engine {
     }
     this.effectSpeed = speed
     this.deckBSpeed = this.ownParams(this.deckBEffect).find(d => d.key === 'speed')?.default ?? 1
-    this.applyParams(this.mainMaterial)
     if (this.rollDivision > 0) {
       // division 4 = a quarter of a beat (a sixteenth note), 8 an eighth, 16 a sixteenth
       const loopSec = (60 / (bpm || 128)) / this.rollDivision
@@ -4352,6 +4390,8 @@ export class Engine {
     this.clockMark.timeB = this.deckB.effectTime
     this.clockMark.beat = this.beatClock
     this.clockMark.bass = this.bassTime
+    // On the final beat clock: a held value must change on the very frame that draws the new stomp
+    this.applyParams(this.mainMaterial)
 
     // Update main effect uniforms
     this.applyEffectUniforms(this.mainMaterial, time)
@@ -4673,8 +4713,20 @@ export class Engine {
       // the slider and jump on every move, so it keeps seeing the default
       // (1 for a default of 0, which would hold the shader still for good).
       const u = mat.uniforms[def.key]
-      if (u) u.value = def.key === 'speed' && !def.clock ? def.default || 1 : this.effParamValue(def)
+      if (u) u.value = def.key === 'speed' && !def.clock ? def.default || 1 : def.hold ? this.heldValue(mat, def) : this.effParamValue(def)
     }
+  }
+
+  /** A `hold` param's value on this material. An output fed by the control takes none of its own: it crosses the beat on another frame and would read another value. */
+  private heldValue(mat: THREE.ShaderMaterial, def: EffectParam): number {
+    const live = this.effParamValue(def)
+    const c = this.rateClocks.get(mat.uniforms)?.find(c => c.def.key === def.key)
+    if (!c || !def.hold) return live
+    if (c.held && performance.now() - this.heldFedAt < 1000) return c.held.v
+    const prev = c.held
+    c.held = holdParam(prev, this.beatClock, def.hold, live)
+    if (prev) c.acc.value += holdSplit(prev, c.held, this.beatClock, this.dBeat, def.hold)
+    return c.held.v
   }
 
   /** Run `fn` on deck B's clock and audio scale instead of deck A's (and its own pipe count, latched per screen) */
@@ -4742,6 +4794,43 @@ export class Engine {
    * effect during a transition.
    */
   private renderEffect(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget) {
+    const first = this.neverDrawn.size > 0 ? this.neverDrawn.get(mat) : undefined
+    if (first === undefined) return this.drawEffect(mat, target)
+    this.neverDrawn.delete(mat)
+    const t0 = performance.now()
+    this.drawEffect(mat, target)
+    if (this.drawnOnce.has(first)) return   // the other deck drew it before
+    this.drawnOnce.add(first)
+    if (this.drawIsTimed()) this.firstDraws.push({ id: first, ms: performance.now() - t0, gap: 0, at: this.lastFrameAt, frame: this.frameCounter })
+  }
+
+  /** Only a window on screen, on its own rAF and with a live context says anything about the GPU */
+  private drawIsTimed(): boolean { return this.rafDriven && !document.hidden && !this.isContextLost() }
+
+  /**
+   * Start of a frame: the two after a first draw tell what the GPU did after the
+   * JS returned (no gl.finish here: the measure must not cost what it measures).
+   */
+  private watchFirstDraws() {
+    const timed = this.drawIsTimed()
+    this.firstDraws = this.firstDraws.filter(d => {
+      if (!timed) return false
+      d.gap = Math.max(d.gap, this.lastFrameAt - d.at)
+      d.at = this.lastFrameAt
+      if (this.frameCounter - d.frame < 2) return true
+      if (Math.max(d.ms, d.gap) > SLOW_FIRST_DRAW) this.logFirstDraw(d.id, d.ms, d.gap)
+      return false
+    })
+  }
+
+  private logFirstDraw(id: string, ms: number, gap?: number) {
+    try {
+      window.api?.logToFile?.(this.remote ? 'output/firstdraw' : 'firstdraw',
+        `[FirstDraw] ${id} ${Math.round(ms)} ms${gap === undefined ? '' : `, fotogramma più lungo ${Math.round(gap)} ms`}, ${this.remote ? 'uscita' : 'console'}`)
+    } catch { /* no bridge */ }
+  }
+
+  private drawEffect(mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget) {
     this.runChain(mat)
     const geo = this.geometries.get(mat)
     this.renderer.setRenderTarget(target)
@@ -5154,9 +5243,12 @@ export class Engine {
     } catch (_) {}
   }
 
-  private rateClockSnapshot(mat: THREE.ShaderMaterial | null, fx: string): { fx: string; v: number[] } | undefined {
+  private rateClockSnapshot(mat: THREE.ShaderMaterial | null, fx: string): RateClockSnapshot | undefined {
     const list = mat && this.rateClocks.get(mat.uniforms)
-    return list ? { fx, v: list.map(c => c.acc.value) } : undefined
+    if (!list) return undefined
+    const rc: RateClockSnapshot = { fx, v: list.map(c => c.acc.value) }
+    if (list.some(c => c.held)) rc.h = list.map(c => c.held)
+    return rc
   }
 
   dispose() {

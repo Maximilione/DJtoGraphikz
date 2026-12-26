@@ -362,6 +362,46 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.rgbDelayLastFrame > 0 && eng.feedbackLastFrame > 0, 'stessa misura: la storia andava tenuta')
     eng.setActivePosts(['rgb-delay']); eng.setMotionBlur(0)
 
+    // --- an imported shader with a trail goes on through a step of the render scale, and starts over with a new output size
+    { const acc = (read: string) => '//!DJG_BUFFER A\\nprecision highp float; varying vec2 vUv; uniform sampler2D tBufferA; uniform vec2 uResolution; uniform float uFrame;\\n'
+        + '#define IMG_PIXEL(i,c) texture2D(i,(c)/uResolution)\\n'
+        + 'void main() { gl_FragColor = vec4((uFrame < 0.5 ? 0.0 : ' + read + '.r) + 0.01 * (1.0 + vUv.x), 0.0, 0.0, 1.0); }'
+      const size = eng.outputWidth
+      const chainOf = () => eng.chains.get(eng.mainMaterial)
+      const mid = () => { const b = chainOf().buffers.get('A').read, px = new Uint16Array(4)
+        eng.renderer.readRenderTargetPixels(b, b.width >> 1, b.height >> 1, 1, 1, px)
+        const h = px[0]; return (1 + (h & 1023) / 1024) * 2 ** ((h >> 10) - 15) }   // half float, positive and normal here
+      ok(eng.setCustomShader(acc('texture2D(tBufferA, vUv)'), []), 'shader con scia rifiutato: ' + eng.getLastShaderError())
+      rescale(1)
+      for (let i = 0; i < 30; i++) eng.renderFrame()
+      const before = mid(), f0 = chainOf().frames, w0 = chainOf().buffers.get('A').read.width
+      const seen = eng.renderer.getRenderTarget()
+      rescale(0.7)
+      const after = mid(), b = chainOf().buffers.get('A')
+      ok(eng.renderer.getRenderTarget() === seen, 'passo di scala: il render target non torna quello di prima')
+      ok(before > 0.4 && Math.abs(after / before - 1) < 0.01, 'passo di scala: la scia passa da ' + before + ' a ' + after)
+      ok(b.read.width < w0 && b.read.width === b.write.width && b.read.texture.type === b.write.texture.type && chainOf().sizes[0].x === b.read.width, 'passo di scala: buffer ' + w0 + ' -> ' + b.read.width + '/' + b.write.width)
+      ok(chainOf().frames === f0 && f0 >= 30, 'passo di scala: uFrame da ' + f0 + ' a ' + chainOf().frames)
+      eng.renderFrame()
+      ok(mid() > after && chainOf().frames === f0 + 1, 'dopo il passo di scala la scia non continua: ' + mid())
+      const step = () => { for (const v of [0.5, 0.9]) { rescale(v); eng.renderFrame() } }
+      step()
+      const tex = eng.renderer.info.memory.textures
+      for (let i = 0; i < 10; i++) step()
+      ok(eng.renderer.info.memory.textures === tex, '20 passi di scala: texture da ' + tex + ' a ' + eng.renderer.info.memory.textures)
+      eng.setRenderSize(eng.outputWidth / 2, eng.outputHeight / 2)
+      ok(chainOf().frames === 0, 'uscita di altra misura: la simulazione non riparte')
+      eng.setRenderSize(size, size * 9 / 16)
+      eng.renderFrame()
+      eng.sliceW = 0.5; eng.setRenderSize(eng.outputWidth, eng.outputHeight)
+      ok(chainOf().frames === 0, 'altro taglio di scena: la simulazione non riparte')
+      eng.sliceW = 1; eng.setRenderSize(eng.outputWidth, eng.outputHeight)
+      // a texel at a fixed address is a memory: averaged with its neighbours it would be another number
+      ok(eng.setCustomShader(acc('IMG_PIXEL(tBufferA, vec2(0.5))'), []), 'shader con IMG_PIXEL rifiutato: ' + eng.getLastShaderError())
+      rescale(1); eng.renderFrame(); rescale(0.7)
+      ok(chainOf().frames === 0, 'IMG_PIXEL: la memoria va riscritta, non ricampionata')
+      rescale(1); eng.setEffect('plasma', { immediate: true }) }
+
     // --- a freeze after a freeze: the target must follow the scale that moved meanwhile
     rescale(0.4); eng.setFreeze(true); await sleep(150)
     rescale(1); eng.setFreeze(false); await sleep(100)
@@ -1012,6 +1052,45 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     const t1 = eng.effectTime, b1 = eng.beatClock
     skew += 1000; eng.renderFrame()
     ok(eng.effectTime - t1 > 0.99 && eng.beatClock - b1 > 1.9, 'console ferma 1 s: uTime avanza di ' + (eng.effectTime - t1).toFixed(2) + ' s, il beat di ' + (eng.beatClock - b1).toFixed(2))
+
+    // --- the first draw of an effect: one line in the log when it is slow, none when it is not. Clock by hand: it only moves where the test says
+    { const now = performance.now, api = window.api, lines: string[] = [], validate = eng.validateMaterial, drawFx = eng.drawEffect
+      let t = now(), cost = 0
+      performance.now = () => t
+      window.api = { ...api, logToFile: (tag: string, m: string) => lines.push(tag + ' ' + m) }
+      const said = () => lines.splice(0).join(' | ')
+      const run = (e: any, gaps: number[]) => { for (const g of gaps) { t += g; e.rafDriven = true; e.renderFrame() } }
+      eng.validateMaterial = function (m: any) { t += cost; return validate.call(this, m) }
+      eng.drawEffect = function (m: any, rt: any) { t += cost; cost = 0; return drawFx.call(this, m, rt) }
+      const src = (c: string) => '//!DJG_BUFFER A\\nvoid main() { gl_FragColor = vec4(' + c + '); }'
+      try {
+        eng.setActivePosts([]); eng.setCrossfade(0); run(eng, [16, 16, 16]); lines.length = 0
+        cost = 30   // two passes of 30 ms: over the threshold only together
+        eng.setCustomShader(src('0.1'), []); cost = 0; run(eng, [16, 16, 16])
+        let l = said()
+        ok(l === 'firstdraw [FirstDraw] custom 60 ms, console', 'shader importato pesante: ' + l)
+        cost = 30; eng.setCustomShader(src('0.1'), [])
+        cost = 10; eng.setCustomShader(src('0.2'), []); cost = 0; run(eng, [16, 16, 16])
+        l = said(); ok(!l, 'shader ricaricato o leggero: ' + l)
+        const show = (e: any, id: string, js: number, gaps: number[]) => {
+          e.drawnOnce.delete(id); e.setEffect(id, { immediate: true }); cost = js; run(e, gaps); return said() }
+        eng.setTransitionDuration(0)
+        l = show(eng, 'plasma', 5, [16, 16, 16, 200]); ok(!l, 'effetto leggero: ' + l)
+        l = show(eng, 'waves', 80, [16, 16, 16]); ok(l.startsWith('firstdraw [FirstDraw] waves 80 ms') && !l.includes('|'), 'primo disegno lento: ' + l)
+        l = show(eng, 'rings', 5, [16, 16, 120, 16]); ok(l === 'firstdraw [FirstDraw] rings 5 ms, fotogramma più lungo 120 ms, console', 'GPU in ritardo: ' + l)
+        eng.setEffect('plasma', { immediate: true }); eng.setEffect('rings', { immediate: true }); cost = 80; run(eng, [16, 200, 16])
+        l = said(); ok(!l, 'secondo disegno dello stesso effetto: ' + l)
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+        l = show(eng, 'moire', 80, [16, 200, 16]); ok(!l, 'finestra nascosta: ' + l)
+        delete (document as any).hidden
+        ok(!eng.firstDraws.length && !eng.neverDrawn.size, 'dopo il terzo fotogramma resta da misurare ' + eng.firstDraws.length + ', da disegnare ' + eng.neverDrawn.size)
+        out.drawEffect = eng.drawEffect
+        out.setBlackout(false); l = show(out, 'moire', 80, [16, 16, 16]); ok(l.startsWith('output/firstdraw ') && l.endsWith(', uscita'), 'uscita: ' + l)
+        delete out.drawEffect
+      } finally {
+        delete eng.validateMaterial; delete eng.drawEffect; window.api = api
+        skew = t - realNow(); performance.now = () => realNow() + skew
+      } }
 
     // --- 30 Hz display: what has a memory runs two steps a frame, so trails and simulations keep their 60 Hz speed
     const steps30 = (id: string, isf = false) => {

@@ -21,15 +21,21 @@ const load = async file => {
   const out = await build({
     entryPoints: [join(REPO, 'src/engine', file)],
     bundle: true, format: 'esm', write: false, platform: 'neutral',
+    mainFields: ['module', 'main'], loader: { '.frag': 'text', '.vert': 'text', '.png': 'empty' }, logLevel: 'error',
   })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
-const { stepRateClock, clockUniform, EFFECT_PARAMS, COMMON_PARAMS, NO_SPEED } = await load('EffectParams.ts')
+const { stepRateClock, clockUniform, holdParam, EFFECT_PARAMS, COMMON_PARAMS, NO_SPEED } = await load('EffectParams.ts')
 const { stepBeatClock, steerClock } = await load('beatClock.ts')
 const { BeatTracker } = await load('audio/BeatTracker.ts')
+const { Engine } = await load('Engine.ts')
 
 let checks = 0
-const check = (name, fn) => { fn(); checks++; console.log('  ok', name) }
+const check = (name, fn) => {
+  // the message alone: a stack through a bundle loaded as a data URL prints the whole bundle
+  try { fn() } catch (e) { console.error('  FAIL', name, '-', e.message); process.exit(1) }
+  checks++; console.log('  ok', name)
+}
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} != ${b}`)
 
 const time = { key: 'rotspeed', label: '', min: 0, max: 3, default: 1, clock: 'time' }
@@ -102,6 +108,7 @@ check('dichiarazioni e shader coincidono', () => {
     // with or without a precision qualifier: `uniform highp float xClock;` is the same uniform
     const declared = new Set([...src.matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?float\s+(\w+)Clock\s*;/g)].map(m => m[1]).filter(k => k !== 'uBeat'))
     for (const d of defs) {
+      assert.ok(!d.hold || d.clock === 'beat', `${id}.${d.key}: hold senza clock 'beat'`)
       if (!d.clock) continue
       assert.ok(['time', 'beat', 'bass'].includes(d.clock), `${id}.${d.key}: clock '${d.clock}'`)
       // an own speed may carry `clock: 'time'` only to receive the plain value (its clock would be uTime);
@@ -295,6 +302,133 @@ check('orologio in uscita: passo regolare con refresh diversi e IPC irregolare',
     assert.ok(Math.abs(local - last) < 0.02, `${ctrl} -> ${hz} Hz: uscita sfasata di ${local - last} s`)
   }
   near(steerClock(3, 100, 0.01, 2), 99.98, 'salto grande: subito sul valore ricevuto')
+})
+
+// ---- `hold`: Kaiju Stomp's planted foot (N8), on the Engine's own methods with no WebGL context ----
+/** Where the shader puts the heel of stomp m on the road, in road units: constant = the foot is planted */
+const heelX = formula('kaijustomp', /float heel\(float m\) \{ return sn\((land\(m\) [^;]+)\) - sn\(gSc\); \}/)
+const PIXEL = 1 / 216   // one virtual pixel of the shader
+const pace = EFFECT_PARAMS.kaijustomp.find(d => d.key === 'pace')
+assert.equal(pace.hold, 4, 'kaijustomp.pace senza hold')
+/** An Engine with kaijustomp on deck A (and at its defaults on B), nothing else alive */
+const stomper = (remote, def = pace) => {
+  const e = Object.create(Engine.prototype), block = () => e.addRateClocks({ pace: { value: 1 }, uBeatClock: { value: 0 } }, [def])
+  Object.assign(e, {
+    remote, rateClocks: new WeakMap(), clockMark: { time: 0, timeB: 0, beat: 0, bass: 0 }, heldFedAt: -Infinity,
+    beatClock: 0, effectTime: 0, bassTime: 0, highTime: 0, dTime: 0, dBeat: 0, dBass: 0, smoothBass: 0, audioScale: 1, deckB: { effectTime: 0 },
+    currentEffect: 'kaijustomp', deckBEffect: 'kaijustomp', spectrumPixels: new Uint8Array(0), clock: { getElapsedTime: () => 0 }, lastFrameTime: 0,
+    getParamDefs: () => [def], effParamValue: () => e.live, getSpectrumTexture: () => null, live: 1,
+  })
+  e.mainMaterial = { uniforms: block() }; e.deckBMaterial = { uniforms: block() }
+  return e
+}
+/** The end of renderFrame: the clock is final, then params, then the rate clocks */
+const draw = (e, beat, live) => {
+  e.live = live; e.beatClock = beat
+  e.dBeat = e.clockDelta(e.beatClock, e.clockMark.beat); e.clockMark.beat = e.beatClock
+  e.applyParams(e.mainMaterial)
+  for (const m of [e.mainMaterial, e.deckBMaterial]) e.applyEffectUniforms(m, 0)
+}
+/** How far each foot slides on the road while it is in sight: planted up to 0.72 of its stomp, coming down from 0.78 */
+const slide = () => {
+  const seen = new Map()
+  let worst = 0
+  return e => {
+    const u = e.mainMaterial.uniforms, gSb = u.uBeatClock.value / 4, up = gSb - Math.floor(gSb)
+    if (up >= 0.72 && up <= 0.78) return worst
+    const m = Math.floor(gSb) + (up > 0.78 ? 1 : 0)
+    const x = heelX({ land: () => 0, m, gSb, gSc: u.paceClock.value * 0.2, gPc: u.pace.value })
+    if (!seen.has(m)) seen.set(m, x)
+    return worst = Math.max(worst, Math.abs(x - seen.get(m)))
+  }
+}
+const wobble = f => 1.65 + 1.35 * Math.sin(f / 7)   // pace on the bass, end to end of its range
+
+check('hold: il valore cambia sul colpo, entro 4 battiti, e un salto rilegge', () => {
+  let h = holdParam(undefined, 5.5, 4, 0.7)
+  assert.deepEqual(h, { n: 1, v: 0.7 }, 'effetto appena acceso: valore corrente')
+  assert.equal(holdParam(h, 7.999, 4, 3), h, 'dentro il colpo: lo stesso oggetto')
+  assert.equal(holdParam(h, 8, 4, 3).v, 3, 'sul colpo')
+  assert.equal(holdParam(h, 3.9, 4, 2).v, 2, 'indietro')
+  assert.equal(holdParam(h, 900, 4, 2).v, 2, 'avanti')
+})
+
+check('Kaiju Stomp: 32 battiti con Andatura che oscilla, il piede appoggiato non scivola', () => {
+  const run = def => {
+    const e = stomper(false, def), s = slide()
+    let worst = 0
+    for (let f = 0; f * DB < 32; f++) { draw(e, f * DB, wobble(f)); worst = s(e) }
+    return worst
+  }
+  const held = run(pace), free = run({ ...pace, hold: undefined })
+  assert.ok(held < PIXEL, `scivola di ${held}`)
+  assert.ok(free > 10 * PIXEL, `controprova senza hold: solo ${free}, la prova non vede il difetto`)
+})
+
+check('Kaiju Stomp: beat-roll sul colpo e salti del clock, nessun valore bloccato', () => {
+  const e = stomper(false), s = slide(), u = e.mainMaterial.uniforms
+  let worst = 0
+  for (let f = 0; f < 60; f++) draw(e, f * DB, 1)
+  for (let f = 0; f < 300; f++) { draw(e, 3.9 + (f * DB) % 0.25, wobble(f)); worst = s(e) }   // the loop straddles beat 4
+  assert.ok(worst < PIXEL, `beat-roll: scivola di ${worst}`)
+  for (const beat of [200.5, 1.5]) {   // first sync, clock restored
+    const before = u.paceClock.value
+    draw(e, beat, 2.5)
+    assert.equal(u.pace.value, 2.5, `salto a ${beat}: valore vecchio`)
+    near(u.paceClock.value, before + (Math.abs(e.dBeat) > 0 ? e.dBeat * 2.5 : 0), 'il salto entra nella strada')
+  }
+  let f = 0
+  while (u.pace.value !== 0.4) { draw(e, 1.5 + ++f * DB, 0.4); assert.ok(f * DB <= 4 + DB, 'valore nuovo oltre 4 battiti') }
+})
+
+/** Control and output on the same show, the output `late` frames behind, packets at 30 Hz as they go over IPC */
+const wall = (late, strip = x => x) => {
+  const c = stomper(false), o = stomper(true), s = slide(), sent = []
+  const real = globalThis.window
+  let packet = null, worst = 0
+  globalThis.window = { api: { sendAudioData: d => { packet = d } } }
+  try {
+    for (let f = 0; f * DB < 32 + 3 * DB; f++) {
+      draw(c, f * DB, wobble(f))
+      if (f % 2 === 0) { c.lastIpcTime = -Infinity; c.syncAudioToOutput(128, false); sent.push([f + late, structuredClone(strip(packet))]) }
+      // the bass reaches the output with the packet: it maps pace on another value
+      if (f < late) continue
+      if (sent[0]?.[0] <= f) o.setAudioData(sent.shift()[1])
+      draw(o, o.beatClock + DB, wobble(f - late - 1))
+      if (f > late + 4) worst = s(o)
+    }
+  } finally { globalThis.window = real }
+  return { worst, o }
+}
+check('Kaiju Stomp sul proiettore: 1, 2 e 3 fotogrammi di ritardo, il piede non scivola', () => {
+  for (const late of [1, 2, 3]) {
+    const { worst, o } = wall(late)
+    assert.ok(worst < PIXEL, `${late} fotogrammi: scivola di ${worst}`)
+    assert.ok(o.rateClocks.get(o.deckBMaterial.uniforms)[0].held === undefined, 'deck B sta ai valori di fabbrica: niente da trattenere')
+    // the control without the new field: accepted, and the proof that the field is what keeps the foot down
+    const old = wall(late, d => { const p = structuredClone(d); delete p.rateClocks.h; return p })
+    assert.ok(old.worst > PIXEL, `controprova senza il campo: solo ${old.worst}`)
+    assert.ok(Number.isFinite(old.o.mainMaterial.uniforms.paceClock.value), 'pacchetto vecchio')
+  }
+})
+
+check('valori trattenuti: deck B, effetto diverso, lunghezza diversa, null via SSE, console che tace', () => {
+  const o = stomper(true), uA = o.mainMaterial.uniforms, uB = o.deckBMaterial.uniforms
+  const send = (key, rc) => o.setAudioData({ beatClock: 0.5, effectTime: 0, effectTimeB: 0, bassTime: 0, highTime: 0, bpm: 128, [key]: rc })
+  draw(o, 0.5, 1)
+  send('rateClocksB', { fx: 'kaijustomp', v: [7], h: [{ n: 0, v: 2 }] })
+  assert.deepEqual([uB.pace.value, uB.paceClock.value, uA.pace.value], [2, 7, 1], 'deck B')
+  send('rateClocks', { fx: 'tunnel', v: [7], h: [{ n: 0, v: 2 }] })
+  send('rateClocks', { fx: 'kaijustomp', v: [7, 8], h: [{ n: 0, v: 2 }, null] })
+  assert.deepEqual([uA.pace.value, uA.paceClock.value], [1, 0.5], 'snapshot non suo')
+  send('rateClocks', { fx: 'kaijustomp', v: [7], h: [null] })
+  assert.deepEqual([uA.pace.value, uA.paceClock.value], [1, 7], 'null')
+  send('rateClocks', { fx: 'kaijustomp', v: [7], h: [{ n: 0, v: 2 }] })
+  draw(o, 4.1, 0.5)
+  assert.equal(uA.pace.value, 2, 'tra due pacchetti l`uscita non ne prende di propri')
+  o.heldFedAt -= 5000
+  draw(o, 4.2, 0.5)
+  assert.equal(uA.pace.value, 0.5, 'console che non manda piu`: bloccata sul valore vecchio')
 })
 
 console.log(`check-rateclock: ${checks} ok`)
