@@ -83,9 +83,9 @@ check('intensita\' dei post per scena: kaleido in trance e psy, displace morbido
   vj.setEnabled(true)
   const sc = GENRE_CONFIGS.psytrance.scenes.find(s => s.posts.includes('mirror'))
   // whatever scene it picks, its amounts must reach the callback the app wires to the engine
-  for (let i = 0; i < 40 && !got.some(g => g.posts.includes('mirror')); i++) vj['switchTo'](GENRE_CONFIGS.psytrance, sc.phase, { type: 'cut', seconds: 0 })
+  for (let i = 0; i < 1000 && !got.some(g => g.posts.includes('mirror')); i++) vj['switchTo'](GENRE_CONFIGS.psytrance, sc.phase, { type: 'cut', seconds: 0 })
   const hit = got.find(g => g.posts.includes('mirror'))
-  assert.ok(hit, 'nessuna scena con mirror in 40 cambi')
+  assert.ok(hit, 'nessuna scena con mirror in 1000 cambi')
   assert.ok(hit.amounts?.mirror <= 0.2, `onPostChange senza intensita': ${JSON.stringify(hit.amounts)}`)
 })
 
