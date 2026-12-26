@@ -196,7 +196,7 @@ export function ParamControls({ engine }: ParamControlsProps) {
                             <button
                               key={r}
                               className={`btn pm-rate${(st.lfoRate || 4) === r ? ' on' : ''}`}
-                              title={r < 1 ? `Un giro ogni ${1 / r}° di beat` : `Un giro ogni ${r} beat`}
+                              title={r < 1 ? `Un giro ogni 1/${1 / r} di beat` : `Un giro ogni ${r} beat`}
                               onClick={() => { engine.setParamMapping(def.key, st.source, st.depth, r); force() }}
                             >
                               {r < 1 ? `1/${1 / r}` : r}
