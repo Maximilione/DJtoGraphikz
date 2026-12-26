@@ -676,7 +676,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                         title="Nome del passo"
                         style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-xs)' }}
                       />
-                      <button className={`btn btn-ghost btn-sm${trialStep === i ? ' active' : ''}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? <IconStop size={12} /> : 'Prova'}</button>
+                      <button className={`btn btn-sm${trialStep === i ? ' is-armed' : ' btn-ghost'}`} title={trialStep === i ? 'Togli le grafiche della prova (il look resta)' : 'Prova: mostra look e grafica di questo passo in uscita, senza avviare la scaletta'} onClick={() => tryStep(i)} disabled={playing} aria-label="Prova questo passo">{trialStep === i ? <IconStop size={12} /> : 'Prova'}</button>
                       {/* riordino senza mouse: il drag era l'unico modo */}
                       <button className="btn btn-ghost btn-sm" title="Sposta su" aria-label="Sposta il passo su" disabled={i === 0}
                         onClick={() => setDraft(d => ({ ...d, steps: moveStep(d.steps, i, i - 1) }))}><IconArrowUp size={14} /></button>
@@ -734,7 +734,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
                         ))}
                         {!st.overlays?.length && <span className="u-hint">nessuna</span>}
                       </div>
-                      <button className={`btn btn-ghost btn-sm${pickerFor === i ? ' active' : ''}`} title="Aggiungi una grafica a questo passo" aria-label="Aggiungi una grafica a questo passo" onClick={() => openPicker(i)}>＋</button>
+                      <button className="btn btn-ghost btn-sm" aria-expanded={pickerFor === i} title="Aggiungi una grafica a questo passo" aria-label="Aggiungi una grafica a questo passo" onClick={() => openPicker(i)}>＋</button>
                     </div>
                     {pickerFor === i && (
                       <div className="u-col seq-picker">

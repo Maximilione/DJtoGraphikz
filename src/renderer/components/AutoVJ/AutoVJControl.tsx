@@ -50,7 +50,7 @@ export function AutoVJControl({ enabled, genre, status, onToggle, onGenre, held 
       </button>
       {enabled && onHold && (
         <button type="button" aria-pressed={held}
-          className={`btn btn-sm${held ? ' active' : ''}`}
+          className={`btn btn-sm${held ? ' is-armed' : ''}`}
           onClick={() => onHold(!held)}
           title="Tiene fermo il look attuale — fasi e palette continuano a seguire la musica sotto, pronte a ripartire"
         >
