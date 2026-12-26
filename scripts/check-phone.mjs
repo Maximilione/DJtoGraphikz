@@ -212,7 +212,7 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
   const mBundle = join(out, 'momentary.cjs')
   execFileSync('npx', ['esbuild', join(REPO, 'src/renderer/momentary.ts'),
     '--bundle', '--format=cjs', '--platform=node', `--outfile=${mBundle}`], { cwd: REPO, stdio: 'pipe' })
-  const { momentary } = createRequire(import.meta.url)(mBundle)
+  const { momentary, postUndo } = createRequire(import.meta.url)(mBundle)
   const noop = () => {}
 
   /** App's dispatchCmd over a fake engine; anything it does not need is a no-op */
@@ -225,10 +225,11 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       getIntensity: () => s.intensity, setIntensity: x => { s.intensity = x },
       getBeatRoll: () => s.roll, setBeatRoll: x => { s.roll = x },
       isPostActive: id => s.posts.has(id), togglePost: id => { s.posts.has(id) ? s.posts.delete(id) : s.posts.add(id) },
+      getPostChain: () => [...s.posts].map(id => ({ id, amount: 1 })), batch: f => f(),
       createPreset: () => s.look, applyPreset: p => { s.look = p },
     }
     const known = {
-      engine, sanitizeCmd, remoteHoldKey, momentary, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
+      engine, sanitizeCmd, remoteHoldKey, momentary, postUndo, KNOWN: K, remoteHolds: new Map(), REMOTE_HOLD_MAX_MS: 60_000,
       blackoutRef: { current: false }, frozenRef: { current: false }, intensityRef: { current: 0.2 },
       vjRef: { current: { isEnabled: () => s.vj, isHeld: () => s.held } },
       toggleVJ: on => { s.vj = on; if (!on) s.held = false }, toggleVJHold: h => { s.held = h },

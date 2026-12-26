@@ -47,7 +47,7 @@ import { loadUserScenes, saveUserScenes, sceneFromLook, userScenesByGenre, getOn
 import { useAudioRestore, loadAudioSettings } from './useAudioRestore'
 import { isBuiltInLabel } from '../shared/audioInput'
 import { shouldIgnoreHotkey } from './hotkeys'
-import { momentary } from './momentary'
+import { momentary, postUndo } from './momentary'
 import { IdleWatch, loadIdleSettings, onIdleSettings } from './idle'
 import { runSweep } from './sweep'
 import { ReelBuffer, cropRect, reelFileName, loadReelSettings, onReelSettings, CHUNK_MS, DROP_DELAY_MS, REEL_FPS, type ReelLap, type ReelSettings } from './reel'
@@ -1383,9 +1383,9 @@ export function App() {
         }
       } else if (k in HOTKEY_POSTS) {
         const id = HOTKEY_POSTS[k]
-        const was = engine.isPostActive(id)
+        const undo = postUndo(engine, id)
         engine.togglePost(id)
-        momentary.press(k, () => { if (engine.isPostActive(id) !== was) engine.togglePost(id) }, `post:${id}`)
+        momentary.press(k, undo, `post:${id}`)
       } else if (k === ' ') {
         e.preventDefault()
         tapBpm()
@@ -1518,10 +1518,7 @@ export function App() {
         }, 'scene')
       } else if (cmd.type === 'post') {
         const id = v as PostId
-        const was = engine.isPostActive(id)
-        momentary.press(key, () => {
-          if (engine.isPostActive(id) !== was) engine.togglePost(id)
-        }, `post:${id}`)
+        momentary.press(key, postUndo(engine, id), `post:${id}`)
       } else if (cmd.type === 'blackout') {
         // the same undo as the B key: back to what was on before the press
         const prev = blackoutRef.current

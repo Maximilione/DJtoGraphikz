@@ -16,7 +16,7 @@ const out = await build({
   entryPoints: [join(REPO, 'src/renderer/momentary.ts')],
   bundle: true, format: 'esm', write: false, platform: 'neutral',
 })
-const { Momentary, HOLD_MS } =
+const { Momentary, HOLD_MS, postUndo } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
 let now = 0
@@ -237,7 +237,7 @@ const rig = (scope = {}) => {
     getCamera: () => ({ push: s.push }), setCamera: c => { s.push = c.push },
   }
   const known = {
-    engine, engineRef: { current: engine }, momentary: m, downAs: new Map(), useCallback: f => f,
+    engine, engineRef: { current: engine }, momentary: m, postUndo, downAs: new Map(), useCallback: f => f,
     preDriveRef: { current: null }, idleBeforeRef: { current: null }, vjRef: { current: { isEnabled: () => false, isHeld: () => false, setEnabled() {}, setHeld() {}, getGenre() {}, getPhase() {} } },
     HOTKEY_EFFECTS: ['a', 'b', 'tunnel'], HOTKEY_POSTS: { q: 'bloom', w: 'feedback' }, pickEffect: (e, id) => e.setEffect(id), window: {}, ...scope,
   }
@@ -259,6 +259,24 @@ check('1-0 tenuto sopra uno shader: torna lo shader, e restano post e colori cam
   assert.equal(r.s.customShader, 'isf')
   assert.deepEqual(r.s.params, { tunnel: { b: 2 }, __custom__: { a: 1 } })
   assert.deepEqual([r.s.colors, r.s.chain], ['blu', [{ id: 'mirror', amount: 1 }]])
+})
+
+check('un post acceso, tenuto e mollato, torna alla sua quantita\' e al suo posto', () => {
+  const chain = [{ id: 'bloom', amount: 0.5 }, { id: 'feedback', amount: 0.6 }, { id: 'mirror', amount: 0.35 }]
+  for (const [press, release] of [['q', 'q'], ['w', 'w'], ['qw', 'qw'], ['qw', 'wq'], ['wq', 'qw']]) {
+    const r = rig()
+    r.s.chain = structuredClone(chain)
+    for (const k of press) r.down(k)
+    assert.equal(r.s.chain.length, 3 - press.length)
+    for (const k of release) r.up(k)
+    assert.deepEqual(r.s.chain, chain, `${press} poi ${release}`)
+  }
+})
+check('un post spento, tenuto e mollato, si spegne e lascia gli altri com\'erano', () => {
+  const r = rig()
+  r.s.chain = [{ id: 'mirror', amount: 0.35 }]
+  r.down('q'); r.up('q')
+  assert.deepEqual(r.s.chain, [{ id: 'mirror', amount: 0.35 }])
 })
 
 // The real hook, with a React that runs every effect once on given states

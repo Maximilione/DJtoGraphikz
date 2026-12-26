@@ -15,6 +15,8 @@
  * screen, which is not the same thing as recalling another one.
  */
 
+import type { Engine, PostId } from '@engine/Engine'
+
 /**
  * Longer than a deliberate tap, shorter than a musical gesture. 250 ms is
  * about four tenths of a beat at 128 BPM: you cannot hold one accidentally,
@@ -107,6 +109,31 @@ export class Momentary {
    * The filter exists because only keyboard keys can miss their keyup on blur.
    */
   clear(which: (key: string) => boolean = () => true): void { for (const k of [...this.held.keys()]) if (which(k)) this.held.delete(k) }
+}
+
+/**
+ * Call it before the toggle: the way back for a held post. togglePost brings a
+ * post back at 100% and last in the chain, so its amount and its place are put
+ * back here — before the neighbour it had, not at an index: another post may
+ * be held off too.
+ * shortcut: two neighbours held off, the lower one first, and let go in that
+ * order come back swapped if a third post follows them; remember the full
+ * chain across presses if that ever shows.
+ */
+export function postUndo(engine: Engine, id: PostId): () => void {
+  const chain = engine.getPostChain()
+  const i = chain.findIndex(p => p.id === id)
+  return () => {
+    if (engine.isPostActive(id) === i >= 0) return
+    engine.batch(() => {
+      engine.togglePost(id)
+      if (i < 0) return
+      engine.setPostAmount(id, chain[i].amount)
+      const now = engine.getPostChain().map(p => p.id)
+      const next = chain.slice(i + 1).find(p => now.includes(p.id))
+      if (next) engine.movePost(id, now.indexOf(next.id) - (now.length - 1))
+    })
+  }
 }
 
 /** The shared instance. A press and its release must find the same map. */
