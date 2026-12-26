@@ -466,6 +466,13 @@ reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
 const taps = []; for (let i = 0; i < 8; i++) { clock += i === 4 ? 1500 : 400; taps.push(a.tap()) }
 assert.deepEqual(taps, [0, 150, 150, 150, 0, 150, 150, 150]); assert.equal(a.getManualBpm(), 150)
 clock += 5000; a.tap(); clock += 1000; assert.equal(a.tap(), 60, 'il minimo, 60 BPM, si batte ancora')
+// from the phone, with the finger's own time: the last packet 80 ms late no longer makes 128 a 121,
+// a hit overtaken by the next is dropped, and another clock (Space, a second phone) starts a new count
+reset(); a = new AudioAnalyzer(); a.setBpmMode('tap')
+const at = [0, 1, 2, 3].map(i => 9e6 + i * 468.75)
+for (const t of at) { clock += t === at[3] ? 548 : 468; a.tap(t) }
+assert.equal(a.getManualBpm(), 128); assert.equal(a.tap(at[2]), 0); assert.equal(a.getManualBpm(), 128)
+assert.equal(a.tap(), 0); clock += 400; assert.equal(a.tap(), 150)
 
 // 25. the card drops with Auto locked on 150.4: the tempo survives the automatic restart (it used
 // to fall on the manual 128 for the 5.5 s the estimate takes), and only that one

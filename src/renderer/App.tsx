@@ -1285,12 +1285,12 @@ export function App() {
   useAudioRestore(engine, panelEpoch)
 
   // Tap tempo from Space, the phone and MIDI: leaving auto detection is said once
-  const tapBpm = useCallback(() => {
+  const tapBpm = useCallback((at?: number) => {
     const a = engine?.audioAnalyzer
     if (!a) return
     if (a.getBpmMode() === 'auto') pushToast('Tap: rilevamento automatico disattivato', 'bpm-manual')
     a.setBpmMode('tap')
-    a.tap()
+    a.tap(at)
   }, [engine])
 
   // Live performance hotkeys:
@@ -1638,7 +1638,7 @@ export function App() {
           window.dispatchEvent(new Event(USER_SCENES_EVENT))
           break
         }
-        case 'tap': tapBpm(); break
+        case 'tap': tapBpm(v); break
         // the I key, from the phone: full if it was off, off if it was on
         case 'intensityHit': {
           const next = engine.getIntensity() > 0 ? 0 : 1

@@ -63,6 +63,10 @@ check('id sconosciuti (effetto, post, deck B, genere, blend, transizione) scarta
   assert.equal(S('postMove', { id: 'nope', delta: 1 }), null)
   assert.equal(val('effect', 'plasma'), 'plasma')
 })
+check('tap: passa sempre, l\'orario del telefono solo se numero finito', () => {
+  assert.deepEqual(S('tap', 1234.5), { type: 'tap', value: 1234.5 })
+  for (const v of [undefined, NaN, Infinity, '12', null, {}]) assert.deepEqual(S('tap', v), { type: 'tap' })
+})
 check('post: amount clampato, delta ridotto a +-1', () => {
   assert.deepEqual(val('postAmount', { id: 'bloom', value: 9 }), { id: 'bloom', value: 1 })
   assert.equal(val('postMove', { id: 'bloom', delta: -40 }).delta, -1)
