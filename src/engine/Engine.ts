@@ -554,7 +554,12 @@ interface PassChain {
   frames: number
   /** imported ISF: may count FRAMEINDEX and not be a simulation, so always one step a frame */
   isf?: boolean
+  /** some pass reads a texel by its address: the buffer is a memory, not a picture, and cannot be resampled */
+  fixedPixels: boolean
 }
+
+// shortcut: a pass that reads its fixed texel through texture2D is not recognised, declare it in the source if one turns up
+const readsFixedPixel = (frag: string) => /\btexelFetch\w*\s*\(|\bIMG_PIXEL\s*\(/.test(frag.replace(/^#define IMG_PIXEL\(.*$/m, ''))
 
 interface SimBuffer { read: THREE.WebGLRenderTarget; write: THREE.WebGLRenderTarget; scale: number; rows: number; cols: number }
 
@@ -987,6 +992,7 @@ export class Engine {
   // Output resolution drives shader math even when the preview renders smaller
   private outputWidth = 1920
   private outputHeight = 1080
+  private composed = ''      // size of the whole composition at the last setRenderSize
   // Share of the composition this window shows (setSlice). The composition is
   // drawn at its own size, output / share, or the crop comes out stretched.
   private sliceW = 1
@@ -1435,6 +1441,8 @@ export class Engine {
     // perfScale kicks in when the GPU can't hold the frame rate.
     const cw = w / this.sliceW, ch = h / this.sliceH
     const scale = this.capScale(cw, ch) * this.perfScale
+    const stepOnly = this.composed === `${cw}x${ch}`
+    this.composed = `${cw}x${ch}`
     const bw = Math.max(2, Math.round(cw * scale))
     const bh = Math.max(2, Math.round(ch * scale))
     this.resolution.set(bw, bh)
@@ -1453,17 +1461,24 @@ export class Engine {
     for (const rt of this.rtDelay) rt.setSize(Math.max(2, bw >> 1), Math.max(2, bh >> 1))
     this.bloomResolution.set(bw >> 1, bh >> 1)
 
-    // Simulation buffers follow the render size. Resizing discards them, so a
-    // running simulation restarts — better than sampling a stale aspect ratio.
-    // This also runs at every perfScale step, not only on an output/display
-    // change: fixed grids (rows, cols) come through it intact, buffers sized by
-    // `scale` (imported multi-pass shaders) start over each time.
+    // Simulation buffers follow the render size; fixed grids (rows, cols) mostly
+    // come through intact. When the output changes a running simulation restarts,
+    // better than sampling a stale aspect ratio. At a perfScale step the picture
+    // is the same, only coarser or finer: buffers sized by `scale` (imported
+    // multi-pass shaders) are resampled and go on, unless a pass uses single
+    // texels as memory.
+    const target = this.renderer.getRenderTarget()
     for (const chain of this.chains.values()) {
       let changed = false
       for (const buf of chain.buffers.values()) {
         const [sw, sh] = this.simSize(buf.scale, buf.rows, buf.cols)
         if (sw === buf.read.width && sh === buf.read.height) continue
-        buf.read.setSize(sw, sh)
+        if (stepOnly && !chain.fixedPixels) {
+          const old = buf.read
+          buf.read = this.createSimTarget(buf.scale, buf.rows, buf.cols, old.texture.magFilter === THREE.NearestFilter, old.texture.wrapS)
+          this.blit(old.texture, buf.read)
+          old.dispose()
+        } else buf.read.setSize(sw, sh)
         buf.write.setSize(sw, sh)
         changed = true
       }
@@ -1472,8 +1487,9 @@ export class Engine {
         const b = chain.buffers.get(chain.defs[i].buffer)!
         chain.sizes[i].set(b.read.width, b.read.height)
       }
-      chain.frames = 0
+      if (!stepOnly || chain.fixedPixels) chain.frames = 0
     }
+    this.renderer.setRenderTarget(target)
   }
 
   /** The history targets are empty: the "fed last frame?" checks must say no, even to the frame being drawn now */
@@ -1603,7 +1619,7 @@ export class Engine {
     makeUniforms: (buffers: string[], size: THREE.Vector2) => Record<string, THREE.IUniform>,
   ): PassChain {
     const bufNames = defs.map(p => p.buffer)
-    const chain: PassChain = { defs, materials: [], sizes: [], buffers: new Map(), bufList: [], frames: 0 }
+    const chain: PassChain = { defs, materials: [], sizes: [], buffers: new Map(), bufList: [], frames: 0, fixedPixels: defs.some(d => readsFixedPixel(d.frag)) }
 
     for (const pass of defs) {
       if (chain.buffers.has(pass.buffer)) continue

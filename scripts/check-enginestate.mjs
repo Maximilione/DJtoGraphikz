@@ -362,6 +362,46 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     ok(eng.rgbDelayLastFrame > 0 && eng.feedbackLastFrame > 0, 'stessa misura: la storia andava tenuta')
     eng.setActivePosts(['rgb-delay']); eng.setMotionBlur(0)
 
+    // --- an imported shader with a trail goes on through a step of the render scale, and starts over with a new output size
+    { const acc = (read: string) => '//!DJG_BUFFER A\\nprecision highp float; varying vec2 vUv; uniform sampler2D tBufferA; uniform vec2 uResolution; uniform float uFrame;\\n'
+        + '#define IMG_PIXEL(i,c) texture2D(i,(c)/uResolution)\\n'
+        + 'void main() { gl_FragColor = vec4((uFrame < 0.5 ? 0.0 : ' + read + '.r) + 0.01 * (1.0 + vUv.x), 0.0, 0.0, 1.0); }'
+      const size = eng.outputWidth
+      const chainOf = () => eng.chains.get(eng.mainMaterial)
+      const mid = () => { const b = chainOf().buffers.get('A').read, px = new Uint16Array(4)
+        eng.renderer.readRenderTargetPixels(b, b.width >> 1, b.height >> 1, 1, 1, px)
+        const h = px[0]; return (1 + (h & 1023) / 1024) * 2 ** ((h >> 10) - 15) }   // half float, positive and normal here
+      ok(eng.setCustomShader(acc('texture2D(tBufferA, vUv)'), []), 'shader con scia rifiutato: ' + eng.getLastShaderError())
+      rescale(1)
+      for (let i = 0; i < 30; i++) eng.renderFrame()
+      const before = mid(), f0 = chainOf().frames, w0 = chainOf().buffers.get('A').read.width
+      const seen = eng.renderer.getRenderTarget()
+      rescale(0.7)
+      const after = mid(), b = chainOf().buffers.get('A')
+      ok(eng.renderer.getRenderTarget() === seen, 'passo di scala: il render target non torna quello di prima')
+      ok(before > 0.4 && Math.abs(after / before - 1) < 0.01, 'passo di scala: la scia passa da ' + before + ' a ' + after)
+      ok(b.read.width < w0 && b.read.width === b.write.width && b.read.texture.type === b.write.texture.type && chainOf().sizes[0].x === b.read.width, 'passo di scala: buffer ' + w0 + ' -> ' + b.read.width + '/' + b.write.width)
+      ok(chainOf().frames === f0 && f0 >= 30, 'passo di scala: uFrame da ' + f0 + ' a ' + chainOf().frames)
+      eng.renderFrame()
+      ok(mid() > after && chainOf().frames === f0 + 1, 'dopo il passo di scala la scia non continua: ' + mid())
+      const step = () => { for (const v of [0.5, 0.9]) { rescale(v); eng.renderFrame() } }
+      step()
+      const tex = eng.renderer.info.memory.textures
+      for (let i = 0; i < 10; i++) step()
+      ok(eng.renderer.info.memory.textures === tex, '20 passi di scala: texture da ' + tex + ' a ' + eng.renderer.info.memory.textures)
+      eng.setRenderSize(eng.outputWidth / 2, eng.outputHeight / 2)
+      ok(chainOf().frames === 0, 'uscita di altra misura: la simulazione non riparte')
+      eng.setRenderSize(size, size * 9 / 16)
+      eng.renderFrame()
+      eng.sliceW = 0.5; eng.setRenderSize(eng.outputWidth, eng.outputHeight)
+      ok(chainOf().frames === 0, 'altro taglio di scena: la simulazione non riparte')
+      eng.sliceW = 1; eng.setRenderSize(eng.outputWidth, eng.outputHeight)
+      // a texel at a fixed address is a memory: averaged with its neighbours it would be another number
+      ok(eng.setCustomShader(acc('IMG_PIXEL(tBufferA, vec2(0.5))'), []), 'shader con IMG_PIXEL rifiutato: ' + eng.getLastShaderError())
+      rescale(1); eng.renderFrame(); rescale(0.7)
+      ok(chainOf().frames === 0, 'IMG_PIXEL: la memoria va riscritta, non ricampionata')
+      rescale(1); eng.setEffect('plasma', { immediate: true }) }
+
     // --- a freeze after a freeze: the target must follow the scale that moved meanwhile
     rescale(0.4); eng.setFreeze(true); await sleep(150)
     rescale(1); eng.setFreeze(false); await sleep(100)
