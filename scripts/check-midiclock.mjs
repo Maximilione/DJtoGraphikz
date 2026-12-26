@@ -227,6 +227,24 @@ check('timestamp al millisecondo: il tempo resta entro mezzo BPM e non salta', (
   }
 })
 
+// Software that emits the ticks with its audio buffer: 11.6 or 23.2 ms apart, or
+// several at once. It read 215 for 150, 174 and 200, and 108 for everything.
+check('tick a blocchi audio: il tempo resta quello vero entro il 4 %', () => {
+  for (const [buf, rate] of [[256, 44100], [512, 44100], [512, 48000], [1024, 44100], [1024, 48000]]) {
+    for (const bpm of [100, 128, 140, 150, 174, 200]) {
+      const c = new MidiClock(), block = buf / rate * 1000
+      c.onByte(MIDI_START, 0)
+      for (let i = 1; i < 24 * 40; i++) {
+        const t = Math.ceil(i * 60000 / (bpm * 24) / block) * block
+        c.onByte(MIDI_CLOCK, t)
+        if (i < 96) continue
+        const s = c.read(t)
+        assert.ok(s.running && Math.abs(s.bpm / bpm - 1) < 0.04, `${buf}@${rate}, ${bpm}: letto ${s.bpm.toFixed(1)}`)
+      }
+    }
+  }
+})
+
 check('un tick perso non piega il tempo', () => {
   const c = new MidiClock()
   const tick = 60000 / (128 * 24)
