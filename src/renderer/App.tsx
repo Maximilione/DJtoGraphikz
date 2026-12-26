@@ -1387,8 +1387,7 @@ export function App() {
   // restarted in Live sat silent with default settings
   useAudioRestore(engine, panelEpoch)
 
-  // The console knows about full screen on output 1 only: with more than one wall set up, assume a show
-  const show = { vjOn: vjEnabled, seqPlaying: seqPlayer.playing, projecting: !!outputInfo?.fullscreen || outputs.length > 1 }
+  const show = { vjOn: vjEnabled, seqPlaying: seqPlayer.playing, projecting: !!outputInfo?.anyFullscreen }
   const canDemo = demoOffered({ heardInput, ...show })
   const demo = useDemoTrack(engine, {
     // already asked for: only a show may stop it now, not what the microphone hears meanwhile
