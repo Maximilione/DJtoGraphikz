@@ -6,13 +6,14 @@
  * the app: no Dock icon, no focus, no audio device) with the palette set to
  * pure red / green / blue, so each channel of the frame IS one palette colour.
  * Grey and white are stripped (each pixel minus its smallest channel), audio is
- * a synthetic 128 BPM, 8 frames over ~20 s per effect. The sprite sheets are
+ * a synthetic 128 BPM, 16 frames over ~40 s of a clock of its own per effect:
+ * the same frames at every run, on a machine at rest or under load. The sprite sheets are
  * bundled as data URLs and an effect is measured only once its own are loaded.
  *
  * It fails when an effect shows fewer colours than EFFECT_PALETTE_USE in the
  * catalog says (an effect gone monochrome), and when a flagged one now shows
  * all three (the flag is stale). Frames that are almost all black cannot be
- * judged and are only listed. ~10 min with 4 windows in parallel.
+ * judged and are only listed. ~15 min with 4 windows in parallel.
  *
  *     yarn check:palette-use                 # all effects
  *     ONLY=waves,storm yarn check:palette-use
@@ -32,32 +33,47 @@ writeFileSync(join(T, 'harness.ts'), `
 import { Engine } from ${JSON.stringify(join(REPO, 'src/engine/Engine'))}
 import { ALL_EFFECTS, EFFECT_PALETTE_USE } from ${JSON.stringify(join(REPO, 'src/renderer/catalog'))}
 
-const canvas = document.createElement('canvas')
-canvas.width = 320; canvas.height = 180
-canvas.style.width = '320px'; canvas.style.height = '180px'
-document.body.appendChild(canvas)
-const eng: any = new Engine(canvas)
-const t0 = performance.now(), beatMs = 60000 / 128
-let lastBeat = -1
-const d = eng.audioAnalyzer.update()
-eng.audioAnalyzer.update = () => {
-  const t = performance.now() - t0, b = Math.floor(t / beatMs), ph = (t % beatMs) / beatMs
-  const kick = Math.exp(-ph * 6)
-  Object.assign(d, { sub: 0.5 * kick, bass: 0.3 + 0.6 * kick, mid: 0.5, high: 0.4 + 0.2 * Math.sin(t / 300), presence: 0.4,
-    energy: 0.55 + 0.3 * kick, bassRaw: 0.5, energyRaw: 0.5, bassHit: kick, midHit: 0.3 * kick, highHit: 0.2, bpm: 128,
-    beatDetected: b !== lastBeat, beatPhase: ph, barPhase: ((b % 4) + ph) / 4 })
-  lastBeat = b
-  return d
+// The page's clock is ours: frame after frame at 60 fps, whatever the machine is doing. On the real one a
+// loaded machine drew fewer frames at other instants, and effects near the threshold passed or failed by chance.
+// 16 frames over ~40 s, 147 frames apart (the one of grab included): 5.23 beats, so they fall all over the beat
+const SAMPLES = 16, EVERY = 146
+const beatMs = 60000 / 128, FRAME = 1000 / 60
+let now = 0
+performance.now = () => now
+/** A new engine per effect: what is measured does not depend on the effects before it */
+function mount() {
+  now = 1000
+  const canvas = document.createElement('canvas')
+  canvas.width = 320; canvas.height = 180
+  canvas.style.width = '320px'; canvas.style.height = '180px'
+  document.body.replaceChildren(canvas)
+  const eng: any = new Engine(canvas)
+  let lastBeat = -1
+  const d = eng.audioAnalyzer.update()
+  eng.audioAnalyzer.update = () => {
+    const t = now - 1000, b = Math.floor(t / beatMs), ph = (t % beatMs) / beatMs
+    const kick = Math.exp(-ph * 6)
+    Object.assign(d, { sub: 0.5 * kick, bass: 0.3 + 0.6 * kick, mid: 0.5, high: 0.4 + 0.2 * Math.sin(t / 300), presence: 0.4,
+      energy: 0.55 + 0.3 * kick, bassRaw: 0.5, energyRaw: 0.5, bassHit: kick, midHit: 0.3 * kick, highHit: 0.2, bpm: 128,
+      beatDetected: b !== lastBeat, beatPhase: ph, barPhase: ((b % 4) + ph) / 4 })
+    lastBeat = b
+    return d
+  }
+  eng.setFlashLimit(false)   // its measures come back from the GPU when they can
+  eng.setTransitionDuration(0)
+  eng.setColorTransitionSpeed(0)
+  eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0 })
+  eng.setColors('#ff0000', '#00ff00', '#0000ff')
+  eng.clock.start()   // and no start(): the frames are drawn by run()
+  return eng
 }
-eng.setTransitionDuration(0)
-eng.setColorTransitionSpeed(0)
-eng.setGrade({ contrast: 1, saturation: 1, vignette: 0, lift: 0 })
-eng.setColors('#ff0000', '#00ff00', '#0000ff')
-eng.start()
+const run = (eng: any, frames: number) => { for (let i = 0; i < frames; i++) { now += FRAME; eng.renderFrame() } }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-async function grab() {
-  const bmp = await createImageBitmap(await eng.screenshot())
+async function grab(eng: any) {
+  const shot = eng.screenshot()
+  run(eng, 1)
+  const bmp = await createImageBitmap(await shot)
   const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d')!
   x.drawImage(bmp, 0, 0)
   const px = x.getImageData(0, 0, bmp.width, bmp.height).data
@@ -75,17 +91,19 @@ async function grab() {
   const out: any[] = []
   for (const fx of ALL_EFFECTS) {
     if (!only.includes(fx.id)) continue
+    const eng = mount()
     // Impact splits white into R/G/B fringes on the kick: Xerox prints in white, and would show three colours
     eng.setImpact({ on: fx.id !== 'halftone' })
     eng.setEffect(fx.id)
-    await sleep(1500)
+    run(eng, 90)
     // an effect measured before its sheets are up is measured without its sprites
     const missing = () => [...eng.spriteSheets.values()].some((t: any) => !(t.image?.width > 0))
-    for (let k = 0; k < 50 && missing(); k++) await sleep(100)
-    if (missing()) { out.push({ id: fx.id, error: 'foglio sprite non caricato' }); eng.spriteSheets.clear(); continue }
+    for (let k = 0; k < 50 && missing(); k++) { await sleep(100); run(eng, 1) }
+    if (missing()) { out.push({ id: fx.id, error: 'foglio sprite non caricato' }); eng.dispose(); continue }
     const samples = []
-    for (let k = 0; k < 8; k++) { samples.push(await grab()); await sleep(2500) }
+    for (let k = 0; k < SAMPLES; k++) { samples.push(await grab(eng)); run(eng, EVERY) }
     out.push({ id: fx.id, label: fx.label, declared: (EFFECT_PALETTE_USE as any)[fx.id] ?? 3, samples })
+    eng.dispose()
   }
   ;(window as any).__done = out
   console.log('PROBE_DONE')
