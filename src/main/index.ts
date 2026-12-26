@@ -28,7 +28,7 @@ import { setupUpdateCheck } from './update-check'
 import { setupArtnet } from './artnet'
 import { setupDebugLog, logWindow, logDisplayState, logLine } from './debug-log'
 import { VIDEO_RE, SEQ_RE, IMAGE_RE } from '../shared/mediaFormats'
-import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, adoptsPlugged, hangVerdict, lostVerdict, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
+import { DEFAULT_OUTPUT as DEFAULT_CFG, HANG_GRACE_MS, LOST_KILL_FORGET_MS, LOST_PINGS, adoptsPlugged, hangVerdict, lostVerdict, movesTogether, pickDisplay, sanitizeOutputs, type OutputCfg } from '../shared/outputs'
 import { stat } from 'fs/promises'
 import { mediaResponse } from './mediaRange'
 
@@ -83,6 +83,8 @@ interface Output {
   displayId: number | null
   /** Projector screen unplugged mid-projection: put the projection back when it returns */
   lostDisplayId?: number
+  /** The screen the list says while the window sits on the one it was moved to by hand */
+  draggedFrom?: number | null
   /** Chromium reported the renderer unresponsive and it has not come back */
   hung?: boolean
   /** When the liveness ping still waiting for its answer was sent */
@@ -163,11 +165,11 @@ function pickOutputDisplay(id: number, wantedIds: (number | null)[]): Electron.D
   return screen.getAllDisplays().find(d => d.id === picked)
 }
 
-function projectorAdopts(added: number): boolean {
-  const o = primaryOutput()
-  return !!o && adoptsPlugged(added, flatDisplays(),
+/** The projector, or a second wall on "Automatico": one with a screen of its own waits for that */
+function adopts(o: Output, added: number): boolean {
+  return (o.id === PRIMARY || o.cfg.displayId === null) && adoptsPlugged(added, flatDisplays(),
     { displayId: o.displayId, lostDisplayId: o.lostDisplayId, fullscreen: o.win.isAlwaysOnTop() },
-    ownedByOthers(PRIMARY), avoidFor(PRIMARY))
+    ownedByOthers(o.id), avoidFor(o.id))
 }
 
 /** A returning screen may come back after another one: its own output gets it first */
@@ -191,7 +193,10 @@ function targetDisplay(o: Output) {
  */
 function setOutputFullscreen(o: Output, on: boolean) {
   const win = o.win
-  const own = targetDisplay(o)
+  // On "Automatico" the display it was on counts as configured: once that is
+  // gone for good, full screen means any free one. Not when leaving projection:
+  // the small window would go and take a screen.
+  const own = targetDisplay(o) ?? (on && o.cfg.displayId === null ? pickOutputDisplay(o.id, [null]) : undefined)
   // A second wall with nowhere of its own stays a window: full screen on the
   // display it happens to sit on is full screen over another output.
   if (!own && on && o.id !== PRIMARY) {
@@ -267,6 +272,7 @@ function keepOutputOnItsDisplay() {
       if (o.lostDisplayId === undefined && current !== controlDisplayId() &&
           !liveOutputs().some(x => x !== o && x.displayId === current)) {
         logLine('output', `uscita ${o.id} in finestra spostata sul display ${current}`)
+        o.draggedFrom = o.cfg.displayId   // or the next trim tick would take it back there
         o.displayId = current
         notifyOutputChanged()
       }
@@ -499,10 +505,11 @@ function createControlWindow(): BrowserWindow {
   return win
 }
 
-function createOutputWindow(id: number, cfg: OutputCfg): Output | null {
+/** `was`: the crashed output this one replaces, to come back on the display it was on */
+function createOutputWindow(id: number, cfg: OutputCfg, was?: Output): Output | null {
   // The configured display wins; otherwise an external screen nobody else is
   // on, so a first run still finds the projector on its own.
-  const externalDisplay = pickOutputDisplay(id, [cfg.displayId])
+  const externalDisplay = pickOutputDisplay(id, [was?.displayId ?? null, cfg.displayId])
   // Only the projector opens without a display (as a window, for dev): any
   // other output would be a second window over the first wall.
   if (!externalDisplay && id !== PRIMARY) {
@@ -542,7 +549,7 @@ function createOutputWindow(id: number, cfg: OutputCfg): Output | null {
   })
   ghost(win)
 
-  const out: Output = { id, win, cfg, displayId: externalDisplay?.id ?? null }
+  const out: Output = { id, win, cfg, displayId: externalDisplay?.id ?? null, draggedFrom: was?.draggedFrom }
   outputs.set(id, out)
 
   // macOS gives each display its own Space: a projector window that lands on a
@@ -632,7 +639,7 @@ function createOutputWindow(id: number, cfg: OutputCfg): Output | null {
     // on the display it was actually on.
     const recreate = () => {
       if (!quitting && controlWindow && !outputs.has(id)) {
-        createOutputWindow(id, { ...out.cfg, displayId: out.displayId ?? out.cfg.displayId })
+        createOutputWindow(id, out.cfg, out)
       }
     }
     if (delay === 0) recreate()
@@ -663,6 +670,7 @@ function createOutputWindow(id: number, cfg: OutputCfg): Output | null {
  * cannot leave a window nobody is tracking.
  */
 function reconcileOutputs(list: OutputCfg[]) {
+  const before = wantedCfgs
   const wanted = wantedCfgs = list.length ? list : [DEFAULT_CFG]
   for (const id of waiting) if (id > wanted.length) waiting.delete(id)
   // Close the extra ones first: the display one of them frees may be claimed
@@ -673,11 +681,31 @@ function reconcileOutputs(list: OutputCfg[]) {
       if (!o.win.isDestroyed()) o.win.destroy()
     }
   }
+  // Who goes where, decided and assigned for everyone before any window moves:
+  // a screen still marked as the neighbour's is refused.
+  const moved = new Map<number, boolean>()   // id -> full screen on arrival
+  const move = (o: Output, displayId: number, full: boolean) => { o.displayId = displayId; moved.set(o.id, full) }
+  const moveToChosen = () => {
+    const goes = movesTogether(flatDisplays(), wanted.map((cfg, i) => {
+      const o = outputs.get(i + 1)
+      return { id: i + 1, displayId: o?.displayId ?? null, wanted: cfg.displayId, draggedFrom: o?.draggedFrom }
+    }))
+    for (const [id, displayId] of goes) { const o = outputs.get(id); if (o) move(o, displayId, true) }
+  }
+  for (const o of liveOutputs()) if (before[o.id - 1]?.displayId !== wanted[o.id - 1].displayId) o.draggedFrom = undefined
+  moveToChosen()
+  // Placed on its own (at start, before the list said who goes where) on the
+  // screen another output is configured for: leave it, if there is a free one.
+  for (const o of liveOutputs()) {
+    if (wanted[o.id - 1].displayId !== null || !wanted.some((c, j) => j !== o.id - 1 && c.displayId !== null && c.displayId === o.displayId)) continue
+    const free = pickOutputDisplay(o.id, [null])
+    if (free) move(o, free.id, o.win.isAlwaysOnTop())
+  }
+  moveToChosen()   // onto the screens just left
   wanted.forEach((cfg, i) => {
     const id = i + 1
     const o = outputs.get(id)
     if (!o || o.win.isDestroyed()) { createOutputWindow(id, cfg); return }
-    const moved = cfg.displayId !== null && cfg.displayId !== o.displayId && pickOutputDisplay(id, [cfg.displayId])?.id === cfg.displayId
     const prev = o.cfg
     o.cfg = cfg
     o.win.webContents.send('output:slice', cfg)
@@ -686,14 +714,8 @@ function reconcileOutputs(list: OutputCfg[]) {
     if (!prev || prev.width !== cfg.width || prev.height !== cfg.height) {
       o.win.webContents.send('output:set-resolution', cfg.width, cfg.height)
     }
-    // without the assignment targetDisplay keeps resolving the old display and `moved` is true on every tick
-    if (moved) { o.displayId = cfg.displayId; setOutputFullscreen(o, true); return }
-    // Placed on its own (at start, before the list said who goes where) on the
-    // screen another output is configured for: leave it, if there is a free one.
-    if (cfg.displayId === null && wanted.some((c, j) => j !== i && c.displayId !== null && c.displayId === o.displayId)) {
-      const free = pickOutputDisplay(id, [null])
-      if (free) { o.displayId = free.id; setOutputFullscreen(o, o.win.isAlwaysOnTop()) }
-    }
+    const full = moved.get(id)
+    if (full !== undefined) setOutputFullscreen(o, full)
   })
   notifyOutputChanged()
 }
@@ -882,15 +904,16 @@ app.whenReady().then(async () => {
       o.displayId = added.id
       setOutputFullscreen(o, true)
     }
-    if (projectorAdopts(added.id)) {
+    if (liveOutputs().some(o => adopts(o, added.id))) {
       reserved.add(added.id)
       setTimeout(() => {
         reserved.delete(added.id)
         if (quitting || !controlWindow) return
-        const o = primaryOutput()
         // asked again: in the meantime the lost screen may be back, or the operator may have chosen
-        if (o && projectorAdopts(added.id)) {
+        const o = liveOutputs().sort((a, b) => a.id - b.id).find(o => adopts(o, added.id))
+        if (o) {
           logLine('output', `uscita ${o.id}: il suo schermo non c'e', passo a quello appena collegato (${added.id})`)
+          o.draggedFrom = undefined
           o.displayId = added.id   // the saved list is untouched: the chosen screen wins when it returns
           setOutputFullscreen(o, true)
         }
@@ -914,9 +937,16 @@ app.whenReady().then(async () => {
     notifyOutputChanged()
     notifyDisplaysChanged()
   })
-  screen.on('display-metrics-changed', () => {
+  screen.on('display-metrics-changed', (_e, d, changed) => {
     logDisplayState('display cambiato', controlWindow, primaryOutput()?.win ?? null)
     keepOutputOnItsDisplay()
+    // Same display, new size (projector renegotiating, scale changed): the
+    // window kept the old one. Not for the Dock alone (workArea), and not in the
+    // 4s guard: a size the system refuses would be asked for again for ever.
+    if (!changed.includes('bounds') && !changed.includes('scaleFactor')) return
+    for (const o of liveOutputs()) {
+      if (o.win.isAlwaysOnTop() && screen.getDisplayMatching(o.win.getBounds()).id === d.id) setOutputFullscreen(o, true)
+    }
   })
   // periodic guard: nothing else notices when macOS relocates the window
   setInterval(keepOutputOnItsDisplay, 4000)
