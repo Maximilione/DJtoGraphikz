@@ -23,6 +23,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSyn
 import { tmpdir } from 'node:os'
 import { deflateRawSync } from 'node:zlib'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 
 const SELF = fileURLToPath(import.meta.url)
 if (!process.env.DJG_CHECK_MEDIA_CHILD) {
@@ -62,12 +63,14 @@ const { planRange, mediaResponse, mediaMime } = await load('src/main/mediaRange.
 const { decodeHapFrame, HAP_MAX_DIMENSION } = await load('src/engine/hap.ts')
 const { probeHapTrack, HapPlayer, declaredSamples, MAX_SAMPLES } = await load('src/engine/hapContainer.ts')
 const { gifFramesToDecode, GIF_MAX_NATIVE } = await load('src/engine/GifDecoder.ts')
-const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
+const { setupIpcHandlers, unzipEntries, saveToLibrary, copyToLibrary, writeIsfFile, readCapped, UNZIP_MAX_ENTRIES, UNZIP_MAX_TOTAL } = await load('src/main/ipc-handlers.ts')
 const { isNewer } = await load('src/main/update-check.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
 const { parseGIF } = await import('gifuct-js')
 
+// the bundles read these modules at call time: a stand-in put here is the one they use
+const require = createRequire(import.meta.url)
 let checks = 0
 const check = async (name, fn) => { await fn(); checks++; console.log('  ok', name) }
 const quiet = async fn => {
@@ -392,6 +395,20 @@ await check('library:save-copy: un file omonimo non viene sovrascritto', async (
   await assert.rejects(copyToLibrary(L, 'x.html', join(A, 'intro.mp4')), /non ammesso/)
   await assert.rejects(copyToLibrary(L, 'x.mp4', join(A, 'manca.mp4')))
   await assert.rejects(copyToLibrary(L, 'x.mp4', A + '.mp4'))
+})
+
+await check('disco pieno: né la libreria né gli shader lasciano un file mozzo con il nome buono', async () => {
+  const dir = mkdtempSync(join(TMP, 'pieno-'))
+  const fsp = require('fs/promises'), real = fsp.writeFile
+  fsp.writeFile = async (file, data, opts) => {
+    await real(file, data.slice(0, 2), opts)
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  }
+  try {
+    await assert.rejects(saveToLibrary(dir, 'logo.png', 'data:image/png;base64,AAAAAAAA'), /ENOSPC/)
+    await assert.rejects(writeIsfFile(dir, 'plasma', 'void main(){}'), /ENOSPC/)
+  } finally { fsp.writeFile = real }
+  assert.deepEqual(readdirSync(dir), [])
 })
 
 await check('avvio: una cartella dati non creabile (link a un disco staccato) non ferma gli altri canali', async () => {

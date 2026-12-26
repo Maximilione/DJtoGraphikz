@@ -138,6 +138,7 @@ export async function saveToLibrary(dir: string, rawName: unknown, dataUrl: unkn
       // wx: if the file appeared since readdir, fail instead of writing over it
       try { await writeFile(file, buf, { flag: 'wx' }) } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue
+        await rm(file, { force: true }).catch(() => {}) // disk full: half a file under the good name
         throw e
       }
       return { name: candidate, path: file, created: true }
@@ -287,7 +288,10 @@ export async function writeIsfFile(dir: string, name: string, source: string): P
     const candidate = n === 1 ? name : `${name}-${n}`
     const file = join(dir, candidate + '.fs')
     try { await writeFile(file, source, { flag: 'wx' }); return candidate } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+        await rm(file, { force: true }).catch(() => {}) // as in saveToLibrary
+        throw e
+      }
     }
     try { if (await readFile(file, 'utf-8') === source) return candidate } catch { /* unreadable: next name */ }
   }
