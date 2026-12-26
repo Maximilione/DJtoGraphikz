@@ -5,6 +5,8 @@ import { pushToast } from '../Toasts/Toasts'
 import { audioErrorHelp, listAudioInputs, pickInput, savedInput } from '../../audioDevices'
 import { findExternal, inputName, isBuiltInLabel } from '../../../shared/audioInput'
 import type { Engine } from '@engine/Engine'
+import { DEMO_NAME } from '../../demoTrack'
+import type { LoadFile } from '../../useDemoTrack'
 import type { BpmMode } from '@engine/audio/AudioAnalyzer'
 import type { Phase } from '@engine/AutoVJ'
 import { PHASE_LABEL } from '../AutoVJ/AutoVJControl'
@@ -25,6 +27,8 @@ interface AudioPanelProps {
   phase?: Phase | null
   /** 'simple': no outer Panel, one question and one button, the tuning folded */
   variant?: 'simple' | 'pro'
+  /** plays the demo track through this panel's loadFile; absent when it is not offered */
+  onDemo?: (load: LoadFile) => void
 }
 
 const BPM_MODES: { id: BpmMode; label: string; hint: string }[] = [
@@ -74,7 +78,7 @@ function themeTokens() {
 /** commit a number field on blur/Enter: typing "10" through a clamp at 3 used to snap on the "1" */
 const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') e.currentTarget.blur() }
 
-function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelProps) {
+function AudioPanelImpl({ engine, phase = null, variant = 'pro', onDemo }: AudioPanelProps) {
   const simple = variant === 'simple'
   const [idle, setIdle] = useState<IdleSettings>(loadIdleSettings)
   // pure updater; the write (and its listeners in App) run from an effect,
@@ -530,7 +534,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
                 {mmss(file.at)} / {mmss(file.len)}
               </span>
             </div>
-            <button
+            {file.name !== DEMO_NAME && <button
               type="button"
               aria-pressed={file.loop}
               className={`row-item${file.loop ? ' active' : ''}`}
@@ -539,7 +543,7 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
             >
               <div className={`toggle${file.loop ? ' active' : ''}`} />
               <span className="row-title">Ripeti</span>
-            </button>
+            </button>}
           </div>
   )
   const deviceSelect = (
@@ -597,6 +601,15 @@ function AudioPanelImpl({ engine, phase = null, variant = 'pro' }: AudioPanelPro
         >
           {simple ? 'Niente mixer? Prova con un brano…' : 'Prova a secco con un file…'}
         </button>
+        {onDemo && (
+          <button
+            className={simple ? 'btn btn-ghost' : 'btn btn-sm'}
+            onClick={() => onDemo(loadFile)}
+            title="Un brano di 48 secondi creato dall'app, con l'Auto VJ acceso: pausa, salita e drop. Poi l'app torna all'ingresso di prima"
+          >
+            Prova con un brano demo (suona dalle casse)
+          </button>
+        )}
         <div className="u-hint">Oppure trascina qui un brano.</div>
         <input
           ref={fileInputRef}

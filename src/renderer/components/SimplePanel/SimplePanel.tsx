@@ -20,6 +20,8 @@ interface SimplePanelProps {
   onVJExclude: (id: EffectId) => void
   /** does the app hear the music — from App, at most 2 Hz */
   flow: SimpleFlow
+  /** the demo track is playing: what the app hears says nothing about the input */
+  demo: boolean
   bpm: number
   /** the AudioPanel in its simple variant: mounted by App so its boundary key survives */
   audio: ReactNode
@@ -33,7 +35,7 @@ const PHASES: Phase[] = ['break', 'build', 'groove', 'peak']
  * next is dimmed but never disabled. A step closes once and never reopens
  * on its own — a break in the music must not make the column jump.
  */
-export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, onVJGenre, onVJHold, onVJNext, onVJExclude, flow, bpm, audio }: SimplePanelProps) {
+export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, onVJGenre, onVJHold, onVJNext, onVJExclude, flow, demo, bpm, audio }: SimplePanelProps) {
   const prefs = useVjPrefs()
   const last = proposedGenre(prefs)
   const notUsual = sessionPrefsLabel(prefs)
@@ -42,8 +44,14 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
   // once only: reopened with Cambia, a break in the music must not fold it again
   const autoClosed = useRef(false)
   useEffect(() => {
-    if (flow === 'sento' && !autoClosed.current) { autoClosed.current = true; setMusicDone(true) }
-  }, [flow])
+    if (flow === 'sento' && !demo && !autoClosed.current) { autoClosed.current = true; setMusicDone(true) }
+  }, [flow, demo])
+  // the demo is over: back to step 1, which the first real music closes
+  const wasDemo = useRef(false)
+  useEffect(() => {
+    if (wasDemo.current && !demo) { autoClosed.current = false; setMusicDone(false) }
+    wasDemo.current = demo
+  }, [demo])
   // once the Auto VJ is on, the style is chosen: the tiles fold
   useEffect(() => { if (vjEnabled) setStyleOpen(false) }, [vjEnabled])
 
@@ -62,14 +70,13 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
         <header className="sf-head">
           <span className="sf-num">1</span>
           <span className="sf-title">Musica</span>
-          {musicDone && (
-            <>
-              <span className="sf-sum">
-                {flow === 'sento' ? `Ti sento${bpm > 0 ? ` · ${bpm} BPM` : ''}` : flow === 'fermo' ? 'Audio fermo' : 'Silenzio'}
-              </span>
-              <button className="btn btn-ghost btn-sm" onClick={() => setMusicDone(false)}>Cambia</button>
-            </>
+          {(musicDone || demo) && (
+            <span className="sf-sum">
+              {demo ? 'Brano demo, ingresso non ancora provato'
+                : flow === 'sento' ? `Ti sento${bpm > 0 ? ` · ${bpm} BPM` : ''}` : flow === 'fermo' ? 'Audio fermo' : 'Silenzio'}
+            </span>
           )}
+          {musicDone && <button className="btn btn-ghost btn-sm" onClick={() => setMusicDone(false)}>Cambia</button>}
           {!musicDone && autoClosed.current && (
             <button className="btn btn-ghost btn-sm" onClick={() => setMusicDone(true)}>Fatto</button>
           )}
@@ -77,12 +84,12 @@ export function SimplePanel({ vjEnabled, vjGenre, vjStatus, vjHeld, onVJToggle, 
         {!musicDone && (
           <div className="sf-body">
             {audio}
-            {flow === 'silenzio' && (
+            {flow === 'silenzio' && !demo && (
               <div className="sf-warn" role="status">
                 Non arriva suono. Controlla cavo o volume, oppure scegli un altro ingresso. Musica molto bassa? Alza il Gain in Regolazioni audio.
               </div>
             )}
-            {flow === 'attesa' && <div className="u-hint">Metti un brano: appena lo sento passo al passo 2.</div>}
+            {flow === 'attesa' && !demo && <div className="u-hint">Metti un brano: appena lo sento passo al passo 2.</div>}
           </div>
         )}
       </section>
