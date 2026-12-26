@@ -104,6 +104,7 @@ export function loadISF(source: string, fileName = 'ISF'): IsfResult | { error: 
 }
 
 function parseISF(source: string, fileName: string): IsfResult | { error: string } {
+  source = source.replace(/\r\n?/g, '\n')   // `.` and `$` below stop at a \r
   // ISF metadata lives in the first /*{ ... }*/ comment block
   const match = source.match(/\/\*\s*(\{[\s\S]*?\})\s*\*\//)
   if (!match) return { error: 'Header JSON ISF non trovato (blocco /*{...}*/)' }
