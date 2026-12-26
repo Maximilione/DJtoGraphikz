@@ -7,6 +7,7 @@ import { listAudioInputs, savedInput } from './audioDevices'
 import { inputName } from '../shared/audioInput'
 // one source of truth: a venue profile rewrites this very store (P2)
 import { AUDIO_STORE_KEY } from './venues'
+import { DEMO_NAME } from './demoTrack'
 
 /** Written by the hook below; read by it at start, and by AudioPanel for its controls. */
 export interface SavedAudioSettings {
@@ -75,6 +76,29 @@ export async function openSaved(a: AudioAnalyzer, s: SavedAudioSettings, stale =
 }
 
 /**
+ * A venue profile loaded while a file plays: its input `s` opens when the file
+ * ends or is stopped. Called a few times a second, true = nothing more to wait for.
+ */
+function afterFile(a: AudioAnalyzer, s: SavedAudioSettings): () => boolean {
+  let demo = false
+  return () => {
+    if (a.getSourceKind() === 'file') {
+      demo = a.getFileName() === DEMO_NAME   // it opens the input itself: roomLoaded in useDemoTrack
+      if (demo || a.isLooping() || !(a.getDuration() > 0 && a.getCurrentTime() >= a.getDuration() - 0.05)) return false
+      a.stop()
+    } else if (demo || !a.isUserStopped()) return true   // another input chosen meanwhile
+    openSaved(a, s).catch(notOpened)
+    return true
+  }
+}
+
+function notOpened(err: unknown) {
+  console.warn('[Audio] ripristino ingresso fallito:', err)
+  // Live has no Audio panel: a grey dot was the only sign
+  pushToast('Ingresso audio non avviato: controlla la scheda o il permesso microfono', 'audio-restore', undefined, 'err')
+}
+
+/**
  * Restore last session's audio: sensitivity, gain, BPM mode and tempo into
  * the analyser, and if audio was running on a saved device, start it again.
  *
@@ -112,15 +136,16 @@ export function useAudioRestore(engine: Engine | null, epoch: number) {
     const watch = () => { if (!stale) timer = window.setInterval(saveChanges(a, s), 250) }
     const cleanup = () => { stale = true; clearInterval(timer) }
     // A file under analysis is not a room's sound card: switching to the
-    // profile's input there would yank the track being tested. (The demo track
-    // opens it when it ends: roomLoaded in useDemoTrack.)
-    if (!s.running || !s.deviceId || a.getSourceKind() === 'file') { watch(); return cleanup }
+    // profile's input there would yank the track being tested. It opens after it.
+    if (!s.running || !s.deviceId) { watch(); return cleanup }
+    if (a.getSourceKind() === 'file') {
+      watch()
+      const step = afterFile(a, s)
+      const wait = window.setInterval(() => { if (step()) clearInterval(wait) }, 250)
+      return () => { clearInterval(wait); cleanup() }
+    }
     // A newer run of this hook has the last word
-    openSaved(a, s, () => stale).then(started => { if (started) apply() }).catch((err: unknown) => {
-      console.warn('[Audio] ripristino ingresso fallito:', err)
-      // Live has no Audio panel: a grey dot was the only sign
-      pushToast('Ingresso audio non avviato: controlla la scheda o il permesso microfono', 'audio-restore', undefined, 'err')
-    }).finally(watch)
+    openSaved(a, s, () => stale).then(started => { if (started) apply() }).catch(notOpened).finally(watch)
     return cleanup
   }, [engine, epoch])
 }
