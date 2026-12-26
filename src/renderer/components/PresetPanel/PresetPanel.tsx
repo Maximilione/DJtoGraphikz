@@ -224,12 +224,19 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   // start one with trialStep still set, and its overlays are 'seq:' too.
   const playingRef = useRef(playing); playingRef.current = playing
   const trialRef = useRef(trialStep); trialRef.current = trialStep
+  // which trial is the current one: a GIF still decoding when its trial ends
+  // came up on the wall afterwards, with no ■ left to take it down
+  const trialGen = useRef(0)
   const endTrial = useCallback(() => {
+    trialGen.current++
     if (trialRef.current >= 0 && engine && !playingRef.current) clearStepOverlays(engine)
     setTrialStep(-1)
   }, [engine])
-  useEffect(() => { if (playing) setTrialStep(-1) }, [playing])
-  useEffect(() => () => { if (trialRef.current >= 0 && engine && !playingRef.current) clearStepOverlays(engine) }, [engine])
+  useEffect(() => { if (playing) { trialGen.current++; setTrialStep(-1) } }, [playing])
+  useEffect(() => () => {
+    trialGen.current++
+    if (trialRef.current >= 0 && engine && !playingRef.current) clearStepOverlays(engine)
+  }, [engine])
 
   // an export or import in progress: one at a time, and the buttons say so
   const [transfer, setTransfer] = useState<'' | 'export' | 'import'>('')
@@ -302,6 +309,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
   const tryStep = useCallback((i: number) => {
     const st = draft.steps[i]
     if (!engine || !st) return
+    const gen = ++trialGen.current
     if (trialStep === i) {
       clearStepOverlays(engine)
       setTrialStep(-1)
@@ -310,7 +318,7 @@ function PresetPanelImpl({ engine, player, onManual }: PresetPanelProps) {
     try {
       if (st.transition) engine.setTransitionType(st.transition)
       engine.applyPreset(st.preset)
-      enterStep(engine, st, readStepImage, undefined, reportMissingGraphic)
+      enterStep(engine, st, readStepImage, () => trialGen.current === gen, reportMissingGraphic)
     } catch (e) {
       pushToast(`Passo non applicabile: ${(e as Error).message}`, 'step-try', undefined, 'err')
       return

@@ -640,6 +640,16 @@ console.log('player: grafiche del passo con prefisso', SEQ_PREFIX, 'entrano/esco
     ]
     for (const [mode, a, want] of cases) assert.equal(await warns(mode, a), want, `${mode} ${JSON.stringify(a)}`)
   })
+  await group('prova di un passo con una GIF lenta', async () => {
+    const s = seq('Uno', ['a', 'b']); s.steps[0].overlays = gfx('lenta.gif')
+    await mount([s]); await click("Apri nell'editor")
+    await click('Prova questo passo'); await click('Prova questo passo'); await tick(50)
+    assert.deepEqual(wall(), [], 'prova tolta: la GIF non compare')
+    await click('Prova questo passo'); await click('Prova questo passo', 1); await tick(50)
+    assert.deepEqual(wall(), ['b.png'], 'provato un altro passo: resta solo la sua')
+    await click('Prova questo passo'); await act(() => root.render(ui.createElement(Host, { panel: false }))); await tick(50)
+    assert.deepEqual(wall(), [], 'pannello chiuso')
+  })
   root.unmount(); await tick()
   Date.now = now; globalThis.setTimeout = later
   assert.deepEqual(errors, [])
