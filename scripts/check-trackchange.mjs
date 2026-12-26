@@ -296,6 +296,20 @@ check('reset(): pausa, riferimenti e minuto dimenticati; l\'ultimo id Pro DJ Lin
   assert.equal(det.last.trackId, 7, 'il pannello tiene l\'ultimo evento')
 })
 
+check('resetTempo(): il tempo nuovo e\' un primo aggancio, pausa e tonalita\' restano', () => {
+  const det = new TrackChangeDetector()
+  const t0 = settle(det)
+  run(det, t0, 5, { bpm: 150 })           // a candidate is already waiting
+  det.resetTempo()
+  assert.equal(run(det, t0 + 5000, 60, { bpm: 150 }).length, 0, 'tempo corretto a mano o da un\'altra fonte')
+  assert.equal(run(det, t0 + 65000, 12, { bpm: 150, key: Fsm })[0]?.reason, 'tonalità Am → F#m')
+  const d2 = new TrackChangeDetector()
+  settle(d2)
+  run(d2, t0, 25, { phase: 'break' })
+  d2.resetTempo()
+  assert.equal(run(d2, t0 + 25000, 1, { bpm: 150, phase: 'peak' })[0]?.reason, 'drop dopo 25 s di pausa')
+})
+
 check('Pro DJ Link vivo: l\'audio non gira pagine, nemmeno al primo drop oltre i 30 s; torna 30 s dopo l\'ultimo pacchetto', () => {
   const det = new TrackChangeDetector()
   const t0 = settle(det)

@@ -922,6 +922,12 @@ export class AudioAnalyzer {
 
   getBpmMode(): BpmMode { return this.bpmMode }
 
+  /** Does the tempo come from the music or the cable, and not from the operator (manual, tap, or a clock mode with no clock yet)? */
+  tempoIsMeasured(): boolean {
+    if (this.bpmMode === 'auto') return true
+    return (this.externalClock()?.read(performance.now()).bpm ?? 0) > 0
+  }
+
   // Numbers from OSC, the phone and MIDI are not trusted: a NaN here would sit
   // in data.bpm and poison the PLL phase until the next reset.
   setManualBpm(bpm: number) {

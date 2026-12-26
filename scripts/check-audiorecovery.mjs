@@ -486,4 +486,10 @@ await locked(); a.setBpmMode('manual'); a.setManualBpm(100); a.update()
 streams.at(-1).t.onended(); await timers.shift()(); await tick()
 a.setBpmMode('auto'); a.setManualBpm(128); assert.equal(a.update().bpm, 128, 'il tempo manuale non passa per stimato')
 a.stop()
+
+// 26. whose tempo is it: the operator's number must not reach the track-change detector as a reading
+reset(); a = new AudioAnalyzer(); assert.equal(a.tempoIsMeasured(), true)
+for (const m of ['manual', 'tap', 'midi', 'prodjlink']) { a.setBpmMode(m); assert.equal(a.tempoIsMeasured(), false, `${m} senza clock`) }
+a.setBpmMode('midi'); for (let i = 0; i < 48; i++) { clock += 60000 / (140 * 24); a.midiClock.onByte(0xf8, clock) }
+assert.equal(a.tempoIsMeasured(), true, 'clock MIDI in arrivo')
 console.log('audio recovery ok')

@@ -128,6 +128,12 @@ export class TrackChangeDetector {
     this.held = null
   }
 
+  /** The tempo now comes from elsewhere (another mode, a clock that woke up): the next one is a first lock, not a change. */
+  resetTempo(): void {
+    this.refBpm = 0
+    this.candBpm = 0
+  }
+
   /** Call every frame. Returns the event the frame produced, or null. */
   update(f: TrackChangeFrame): TrackChangeEvent | null {
     const paused = f.phase === 'break' || f.phase === 'build'

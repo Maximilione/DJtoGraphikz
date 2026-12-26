@@ -85,6 +85,13 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.paramState.tunnel = { speed: { value: 1 }, reactivity: { value: 1, source: 3, depth: 1 } }
     ok(await frames() > 3, 'source non stringa nel bucket ferma i frame')
 
+    // --- a tempo set by hand is not a reading for the track-change detector
+    eng.trackChange.refBpm = 140; eng.trackChange.candBpm = 128
+    eng.audioAnalyzer.setBpmMode('manual')
+    await frames()
+    ok(eng.trackChange.refBpm === 0 && eng.trackChange.candBpm === 0, 'il BPM a mano e\\' entrato nel rilevatore del cambio canzone: ' + eng.trackChange.refBpm)
+    eng.audioAnalyzer.setBpmMode('auto')
+
     // --- effect ids off the table's prototype
     const before = eng.getCurrentEffect(), deckB = eng.getDeckBEffect()
     for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) { eng.setEffect(id); eng.setDeckBEffect(id) }
