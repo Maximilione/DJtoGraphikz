@@ -88,6 +88,8 @@ export const TRACK_CHANGE = {
   breakMaxMs: 120000,
   /** a tempo/key change held for the drop comes out after this long anyway */
   holdMaxMs: 45000,
+  /** this much music must have played first: the silence before the first track is no breakdown (its fake groove lasts ~3 s) */
+  musicMinMs: 10000,
   audioCooldownMs: 60000,
   prolinkQuietMs: 30000,
 }
@@ -105,6 +107,9 @@ export class TrackChangeDetector {
   private candKeySince = 0
   private lastPhase: Phase = 'groove'
   private pauseSince = -1
+  /** ms outside a break since the last reset */
+  private musicMs = 0
+  private lastT = 0
   private quietUntil = -Infinity
   /** a tempo/key change that matured inside a break, waiting for the break to end */
   private held: string | null = null
@@ -126,6 +131,7 @@ export class TrackChangeDetector {
     this.candKey = null
     this.lastPhase = 'groove'
     this.pauseSince = -1
+    this.musicMs = 0
     this.quietUntil = -Infinity
     this.held = null
   }
@@ -216,10 +222,12 @@ export class TrackChangeDetector {
     const paused = f.phase === 'break' || f.phase === 'build'
     const wasPaused = this.lastPhase === 'break' || this.lastPhase === 'build'
     this.lastPhase = f.phase
+    if (!paused) this.musicMs += Math.min(100, Math.max(0, f.t - this.lastT))   // capped: a stalled frame is not music
+    this.lastT = f.t
     if (paused && !wasPaused) { this.pauseSince = f.t; return null }
     if (paused || !wasPaused) return null
     const held = this.pauseSince >= 0 ? f.t - this.pauseSince : 0
     this.pauseSince = -1
-    return f.phase === 'peak' && held >= TRACK_CHANGE.breakMinMs ? `drop dopo ${Math.round(held / 1000)} s di pausa` : null
+    return f.phase === 'peak' && held >= TRACK_CHANGE.breakMinMs && this.musicMs >= TRACK_CHANGE.musicMinMs ? `drop dopo ${Math.round(held / 1000)} s di pausa` : null
   }
 }

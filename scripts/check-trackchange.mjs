@@ -284,6 +284,18 @@ check('silenzio: 10 minuti di pausa e poi musica al picco non sono un drop, e si
   assert.equal(run(d2, t0 + 115000, 1, { phase: 'peak' }).length, 1, 'pausa di 115 s')
 })
 
+check('silenzio prima della prima canzone: il suo attacco non e\' un drop, la pausa vera dopo si\'', () => {
+  for (const s of [15, 40, 90, 150]) {
+    const det = new TrackChangeDetector()
+    run(det, 0, 3, { bpm: 0, key: null })     // the Auto VJ takes ~3 s to call silence a break
+    run(det, 3000, s, { bpm: 0, key: null, phase: 'break' })
+    const t = 3000 + s * 1000
+    assert.equal(run(det, t, 60, { phase: 'peak' }).length, 0, `attacco dopo ${s} s di silenzio`)
+    run(det, t + 60000, 25, { phase: 'break' })
+    assert.equal(run(det, t + 85000, 1, { phase: 'peak' }).length, 1, `pausa vera, ${s} s`)
+  }
+})
+
 check('reset(): pausa, riferimenti e minuto dimenticati; l\'ultimo id Pro DJ Link resta', () => {
   const det = new TrackChangeDetector()
   const t0 = settle(det)
