@@ -24,7 +24,7 @@ const load = async file => {
   })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
-const { stepRateClock, clockUniform, EFFECT_PARAMS, COMMON_PARAMS } = await load('EffectParams.ts')
+const { stepRateClock, clockUniform, EFFECT_PARAMS, COMMON_PARAMS, NO_SPEED } = await load('EffectParams.ts')
 const { stepBeatClock, steerClock } = await load('beatClock.ts')
 const { BeatTracker } = await load('audio/BeatTracker.ts')
 
@@ -86,6 +86,14 @@ check('effetto nuovo: parte da zero, qualunque fosse il clock base', () => {
 const SHADERS = join(REPO, 'src/engine/shaders')
 const sources = id => readdirSync(SHADERS).filter(f => f.startsWith(id + '.')).map(f => readFileSync(join(SHADERS, f), 'utf8')).join('\n')
 const effects = Object.entries(EFFECT_PARAMS).filter(([id]) => existsSync(join(SHADERS, id + '.frag')))
+
+check('Velocita` manca solo dove non muoverebbe niente', () => {
+  const inert = effects.filter(([id, defs]) => {
+    const code = sources(id).replace(/\/\*[^]*?\*\//g, '').replace(/\/\/.*/g, '').replace(/uniform\s+(?:highp\s+)?float\s+uTime\s*;/g, '')
+    return !/\buTime\b/.test(code) && !defs.some(d => d.clock === 'time')
+  }).map(([id]) => id)
+  assert.deepEqual([...NO_SPEED].sort(), inert.sort())
+})
 
 check('dichiarazioni e shader coincidono', () => {
   assert.ok(!COMMON_PARAMS.some(d => d.clock), 'i parametri comuni non hanno uniform: niente clock')

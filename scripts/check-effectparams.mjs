@@ -9,6 +9,7 @@
  */
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import assert from 'node:assert/strict'
 
@@ -17,11 +18,27 @@ const out = await build({
   entryPoints: [join(REPO, 'src/engine/EffectParams.ts')],
   bundle: true, format: 'esm', write: false, platform: 'neutral',
 })
-const { sanitizeEffectParams, presetShapeOk, AUDIO_SOURCES } =
+const { sanitizeEffectParams, presetShapeOk, AUDIO_SOURCES, COMMON_PARAMS, EFFECT_PARAMS } =
   await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 
 let checks = 0
 const check = (name, fn) => { fn(); checks++; console.log('  ok', name) }
+
+// pulsar.sim.frag saturates at `flow * 2.857 = 1`; the slider ran on to 1.5
+check('Flusso di Pulsar: tutta la corsa muove, i mapping salvati non si toccano', () => {
+  const def = EFFECT_PARAMS.pulsar.find(d => d.key === 'flow')
+  const k = +readFileSync(join(REPO, 'src/engine/shaders/pulsar.sim.frag'), 'utf8').match(/min\(1\.0, flow \* ([\d.]+)\)/)[1]
+  assert.ok(def.max * k < 1.01, `da ${(1 / k).toFixed(2)} a ${def.max} il cursore non fa nulla`)
+  const own = { pulsar: { flow: { value: 0.05, source: 'energy', depth: 0.3 } } }
+  assert.deepEqual(sanitizeEffectParams(own), own)
+})
+
+check('nessun effetto mostra due cursori con lo stesso nome', () => {
+  for (const [id, own] of Object.entries(EFFECT_PARAMS)) {
+    const labels = [...COMMON_PARAMS.filter(c => !own.some(d => d.key === c.key)), ...own].map(d => d.label)
+    assert.equal(new Set(labels).size, labels.length, `${id}: ${labels}`)
+  }
+})
 
 check('uno stato buono passa intatto, ma e\' una copia', () => {
   const good = { tunnel: { speed: { value: 1.5, source: 'bass', depth: -0.4, lfoRate: 8 }, twist: { value: 0, source: 'none', depth: 0.5 } } }

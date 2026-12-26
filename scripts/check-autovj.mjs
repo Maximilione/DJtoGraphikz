@@ -24,7 +24,7 @@ const load = async (entry) => {
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 }
 const { AutoVJ, GENRE_CONFIGS, FAMILY, BREAK_CUT, DROP_CUT, PHASE_DRIVE } = await load('src/engine/AutoVJ.ts')
-const { EFFECT_PARAMS, COMMON_PARAMS } = await load('src/engine/EffectParams.ts')
+const { EFFECT_PARAMS, COMMON_PARAMS, NO_SPEED } = await load('src/engine/EffectParams.ts')
 
 // keep in sync with PostId in src/engine/Engine.ts — this list is a literal
 // copy (the type itself is erased at runtime) and had drifted silently: it
@@ -48,9 +48,11 @@ check('ogni scena nomina effetto, parametri e post-FX veri', () => {
       assert.ok(defs, `${genre}: effetto sconosciuto '${sc.effect}'`)
       assert.ok(FAMILY[sc.effect], `${genre}: '${sc.effect}' senza famiglia`)
       const keys = new Set(defs.map(d => d.key))
+      assert.ok(!(sc.params?.speed && NO_SPEED.has(sc.effect)), `${genre}/${sc.phase}/${sc.effect}: 'speed' non muove questo effetto`)
       for (const [key, sp] of Object.entries(sc.params ?? {})) {
         assert.ok(keys.has(key) || COMMON.has(key), `${genre}/${sc.effect}: parametro '${key}' inesistente`)
-        const def = defs.find(d => d.key === key)
+        const def = defs.find(d => d.key === key) ?? COMMON_PARAMS.find(d => d.key === key)
+        if (def && sp.source && sp.depth > 0) assert.ok(sp.value < def.max, `${genre}/${sc.phase}/${sc.effect}.${key}: gia' al massimo, '${sp.source}' non lo muove`)
         if (def && typeof sp.value === 'number') {
           assert.ok(sp.value >= def.min && sp.value <= def.max,
             `${genre}/${sc.effect}.${key}=${sp.value} fuori da [${def.min}, ${def.max}]`)
@@ -83,9 +85,9 @@ check('intensita\' dei post per scena: kaleido in trance e psy, displace morbido
   vj.setEnabled(true)
   const sc = GENRE_CONFIGS.psytrance.scenes.find(s => s.posts.includes('mirror'))
   // whatever scene it picks, its amounts must reach the callback the app wires to the engine
-  for (let i = 0; i < 40 && !got.some(g => g.posts.includes('mirror')); i++) vj['switchTo'](GENRE_CONFIGS.psytrance, sc.phase, { type: 'cut', seconds: 0 })
+  for (let i = 0; i < 1000 && !got.some(g => g.posts.includes('mirror')); i++) vj['switchTo'](GENRE_CONFIGS.psytrance, sc.phase, { type: 'cut', seconds: 0 })
   const hit = got.find(g => g.posts.includes('mirror'))
-  assert.ok(hit, 'nessuna scena con mirror in 40 cambi')
+  assert.ok(hit, 'nessuna scena con mirror in 1000 cambi')
   assert.ok(hit.amounts?.mirror <= 0.2, `onPostChange senza intensita': ${JSON.stringify(hit.amounts)}`)
 })
 
@@ -101,7 +103,8 @@ check('la fase guida intensita\' e spinta della camera (A1)', () => {
   vj.onDriveChange = (d) => got.push(d)
   vj['setPhase']('peak'); assert.equal(got.length, 0, 'spento: niente drive')
   vj.setGenre('trance'); vj.setEnabled(true)
-  assert.deepEqual(got.at(-1), PHASE_DRIVE.groove, 'accensione: groove')
+  assert.deepEqual(got.at(-1), PHASE_DRIVE.peak, 'accensione: la fase seguita da spento')
+  vj['setPhase']('groove'); assert.deepEqual(got.at(-1), PHASE_DRIVE.groove)
   vj['setPhase']('break'); assert.deepEqual(got.at(-1), PHASE_DRIVE.break)
   vj['setPhase']('peak'); assert.deepEqual(got.at(-1), PHASE_DRIVE.peak)
   assert.ok(PHASE_DRIVE.peak.intensity > PHASE_DRIVE.groove.intensity && PHASE_DRIVE.groove.intensity > PHASE_DRIVE.break.intensity, 'pausa < groove < picco')
@@ -203,9 +206,10 @@ function run(genre, script) {
   vj.onSceneChange = (scene, cut, phase) => events.push({ t: clock, scene, cut, phase, beat: beats })
   vj.onPaletteChange = (p) => events.push({ t: clock, palette: p })
   vj.onPhaseChange = (p) => events.push({ t: clock, to: p })
+  vj.onDriveChange = (d) => events.push({ t: clock, drive: d })
+  let clock = 0, beats = 0, nextBeat = 0
   vj.setGenre(genre)
   vj.setEnabled(true)
-  let clock = 0, beats = 0, nextBeat = 0
   const beatMs = 60000 / bpm
   // raw bass: a bassline floor plus, while the kick plays, a sharp spike on
   // every beat that decays over ~120 ms. A break keeps the floor and loses the
@@ -213,6 +217,7 @@ function run(genre, script) {
   for (const step of script) {
     const end = clock + step.ms
     if (step.enabled !== undefined) vj.setEnabled(step.enabled)
+    if (step.genre) vj.setGenre(step.genre)
     while (clock < end) {
       const beat = step.beats !== false && clock >= nextBeat
       if (beat) { nextBeat += beatMs; beats++ }
@@ -223,7 +228,7 @@ function run(genre, script) {
       const spike = step.beats === false ? 0
         : step.soft ? 0.15 * Math.sin(2 * Math.PI * clock / beatMs)   // a kick faded in: no sharp attack, so no drop
         : 0.28 * Math.exp(-sinceBeat / 120)
-      const bassRaw = step.silent ? 0 : 0.5 + spike
+      const bassRaw = step.silent ? 0 : (step.bassRaw ?? 0.5) + spike
       const energyRaw = step.silent ? 0 : (step.energyRaw ?? 0.2)
       vj.update({ beat, energy: step.energy, bass: step.bass, barPhase, bassRaw, energyRaw }, clock)
       clock += 1000 / 60
@@ -489,6 +494,90 @@ check('spento e riacceso in pausa: la scena di pausa arriva e il drop taglia sul
     // the held look is not the break's: two bars and the break scene is on, as after a fresh start
     if (before >= 5000) assert.ok(sc[0].phase === 'break' && sc[0].t - (dropAt - before) < 8 * beatMs + 50, `riacceso ${before} ms prima: nessuna scena di pausa entro due battute`)
   }
+})
+
+// An app opened in silence and a set with no kick (Ambient, a warm-up): the
+// break's level was fixed at the silence, so the phase stuck on the build, and
+// a break that is the whole set never changed the colours.
+check('silenzio e poi musica senza cassa: prevale la pausa, le scene girano e le palette arrivano', () => {
+  const { events } = run('ambient', [
+    { ms: 20000, energy: 0, bass: 0, beats: false, silent: true },
+    ...Array.from({ length: 40 }, (_, i) => ({ ms: 500, energy: 0.3, bass: 0.1, beats: false, bassRaw: 0.4 * (i + 1) / 40, energyRaw: 0.25 * (i + 1) / 40 })),
+    { ms: 1160000, energy: 0.3, bass: 0.1, beats: false, bassRaw: 0.4, energyRaw: 0.25 },
+  ])
+  const to = [...events.filter(e => e.to), { t: 1200000 }]
+  const inBreak = to.slice(0, -1).reduce((ms, e, i) => ms + (e.to === 'break' ? to[i + 1].t - e.t : 0), 0)
+  assert.ok(inBreak > 0.8 * 1200000, `in pausa solo ${(inBreak / 12000) | 0}% del tempo`)
+  const sc = scenes(events)
+  const kinds = new Set(sc.map(e => e.scene.effect)).size
+  assert.ok(kinds >= 8, `${kinds} effetti diversi su ${sc.length} cambi`)
+  const pal = events.filter(e => e.palette)
+  assert.ok(pal.length >= 2, `${pal.length} palette in venti minuti`)
+  assert.ok(pal[0].t > 120000, `palette a ${(pal[0].t / 1000) | 0} s: una pausa corta tiene i suoi colori`)
+})
+
+check('con la tonalita\' ferma girano piu\' di due palette', () => {
+  for (const [genre, cfg] of Object.entries(GENRE_CONFIGS)) {
+    const vj = new AutoVJ()
+    const seen = new Set()
+    vj.onPaletteChange = (p) => seen.add(String(p))
+    vj.setGenre(genre); vj.setEnabled(true)
+    vj['key'] = { tonic: 9, mode: 'minor', confidence: 1 }
+    for (let i = 0; i < 40; i++) vj['nextPalette'](cfg)
+    assert.ok(seen.size > 2, `${genre}: ${seen.size} palette su ${cfg.palettes.length}`)
+  }
+})
+
+// The family rule alone brought an effect with no siblings back every four
+// switches or so: 15.6% of the trance groove against a fair 5.9%.
+check('un effetto solo nella sua famiglia non torna molto piu\' degli altri', () => {
+  const cfg = GENRE_CONFIGS.trance
+  const vj = new AutoVJ()
+  const count = {}
+  vj.onSceneChange = (sc) => { count[sc.effect] = (count[sc.effect] ?? 0) + 1 }
+  vj.setGenre('trance'); vj.setEnabled(true)
+  for (let i = 0; i < 20000; i++) vj['switchTo'](cfg, 'groove', cfg.cut)
+  const n = new Set(cfg.scenes.filter(sc => sc.phase === 'groove').map(sc => sc.effect)).size
+  const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0]
+  assert.ok(top[1] / 20000 < 2.4 / n, `${top[0]}: ${(top[1] / 200).toFixed(1)}%, quota equa ${(100 / n).toFixed(1)}%`)
+})
+
+// A key or a look held for a moment turns the Auto VJ off and on again: "let go
+// and it is as it was" has to include the phase it was following.
+check('spento e riacceso nel picco: resta picco, con la sua Intensita\' e le sue scene', () => {
+  const peak = { energy: 0.9, bass: 0.95, energyRaw: 0.5 }
+  const { events, vj, beatMs } = run('hard-tekno', [
+    { ms: 60000, energy: 0.5, bass: 0.6, energyRaw: 0.4 },
+    { ms: 15000, energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.2 },
+    { ms: 5000, ...peak },
+    { ms: 400, ...peak, enabled: false },
+    { ms: 20000, ...peak, enabled: true },
+  ])
+  const after = events.filter(e => e.t > 80000)
+  assert.deepEqual(after.filter(e => e.to).map(e => e.to), [], 'la fase e\' cambiata')
+  assert.equal(events.filter(e => e.drive).at(-1).drive.intensity, vj.getDrive('peak').intensity)
+  const sc = scenes(after)
+  assert.ok(sc.length && sc.every(e => e.scene.phase === 'peak'), sc.map(e => e.scene.phase).join())
+  // the picture put back on release stays for its half phrase
+  assert.ok(sc[0].t - 80400 > (GENRE_CONFIGS['hard-tekno'].phraseBars * 2 - 4) * beatMs, `scena nuova dopo ${(sc[0].t - 80400) | 0} ms`)
+  // on when it is already on (OSC, the phone): nothing starts over
+  const beats = vj['beatsSinceSwitch']
+  assert.ok(beats > 0)
+  vj.setEnabled(true)
+  assert.equal(vj['beatsSinceSwitch'], beats, 'acceso due volte: la frase riparte')
+})
+
+check('cambio di genere in pausa: la scena del genere nuovo entro due battute', () => {
+  const quiet = { energy: 0.3, bass: 0.08, beats: false, energyRaw: 0.12 }
+  const { events } = run('hard-tekno', [
+    { ms: 64000, energy: 0.5, bass: 0.6 },
+    { ms: 8000, ...quiet },
+    { ms: 20000, ...quiet, genre: 'trance' },
+  ])
+  const first = scenes(events).find(e => e.t >= 72000)
+  const bars = 8 * 60000 / GENRE_CONFIGS.trance.preferredBpm
+  assert.ok(first && first.t - 72000 < bars + 50, `prima scena dopo ${first ? (first.t - 72000) | 0 : '20000+'} ms`)
+  assert.ok(GENRE_CONFIGS.trance.scenes.includes(first.scene) && first.scene.phase === 'break')
 })
 
 console.log(`\n${checks} controlli passati`)

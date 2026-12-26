@@ -99,12 +99,33 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     eng.resetTrackChange()
     ok(eng.trackChange.pauseSince === -1 && eng.trackChange.held === null, 'l\\'avvio della scaletta porta con se\\' la pausa di prima')
 
+    // --- Pulsar: a shorter Flusso slider, the same saved mapping, on the desk and on the wall
+    const flowOf = (e: any) => { e.smoothEnergy = 0.4; return e.effParamValue(e.getParamDefs().find((d: any) => d.key === 'flow')) }
+    const macro = eng.intensity
+    eng.setIntensity(0)
+    eng.setEffect('pulsar', { immediate: true })   // as an Auto VJ scene: setters, no sanitizer
+    eng.setParamValue('flow', 0.05)
+    eng.setParamMapping('flow', 'energy', 0.3)
+    out.applyRemoteState(structuredClone(last))
+    ok(Math.abs(flowOf(eng) - 0.23) < 1e-6, 'Flusso di Pulsar mappato: ' + flowOf(eng) + ', era 0.23')
+    ok(out.getParamState('flow').depth === 0.3 && flowOf(out) === flowOf(eng), 'Flusso di Pulsar diverso sul proiettore: ' + flowOf(out))
+    eng.setIntensity(macro)
+    eng.setEffect('tunnel', { immediate: true })
+
     // --- effect ids off the table's prototype
     const before = eng.getCurrentEffect(), deckB = eng.getDeckBEffect()
     for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) { eng.setEffect(id); eng.setDeckBEffect(id) }
     ok(eng.getCurrentEffect() === before && eng.getDeckBEffect() === deckB, 'un id del prototipo e\\' passato')
     eng.applyRecommendedMapping('constructor')
     ok(await frames() > 3, 'id del prototipo ferma i frame')
+
+    // --- Velocita\\' only where it moves something; a saved value there is ignored, not an error
+    const keys = () => eng.getParamDefs().map((d: any) => d.key)
+    eng.applyPreset(look({ effect: 'spiral', effectParams: { spiral: { speed: { value: 2, source: 'energy', depth: 0.5 } } } }))
+    ok(eng.getCurrentEffect() === 'spiral' && !keys().includes('speed') && keys().includes('reactivity'), 'spiral mostra Velocita\\': ' + keys())
+    ok(await frames() > 3, 'speed salvata su spiral ferma i frame')
+    eng.setEffect('tunnel', { immediate: true })
+    ok(keys().includes('speed'), 'tunnel senza Velocita\\': ' + keys())
 
     // --- beat sync: queued by hand, immediate for the Auto VJ / idle
     eng.setEffect('tunnel', { immediate: true })

@@ -7,7 +7,7 @@ import { PRESENCE_DEFAULT, sanitizePresence } from './presence'
 import { IMPACT_DEFAULT, IMPACT_NEUTRAL, impactActive, newImpactRuntime, sanitizeImpact, stepImpact, type ImpactOut, type ImpactState } from './impact'
 import { TrackChangeDetector, type TrackChangeEvent } from './audio/TrackChange'
 import type { Phase } from './AutoVJ'
-import { COMMON_PARAMS, EFFECT_PARAMS, type EffectParam, type ParamState, type AudioSource, sanitizeEffectParams, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
+import { COMMON_PARAMS, EFFECT_PARAMS, NO_SPEED, type EffectParam, type ParamState, type AudioSource, sanitizeEffectParams, intensityValue, intensityWet, clockUniform, stepRateClock } from './EffectParams'
 import { recommendedFor } from './recommendedMappings'
 import { GifDecoder, GifFrame } from './GifDecoder'
 import { splitCustomPasses } from './customPasses'
@@ -2442,7 +2442,7 @@ export class Engine {
       this.paramDefsKey = key
       const own = this.usingCustom ? this.customParamDefs : this.ownParams(this.currentEffect)
       // an effect may redefine a common key (e.g. speed with its own range): its def wins, no duplicate row
-      this.paramDefsCache = [...COMMON_PARAMS.filter(c => !own.some(d => d.key === c.key)), ...own]
+      this.paramDefsCache = [...COMMON_PARAMS.filter(c => !own.some(d => d.key === c.key) && !(c.key === 'speed' && NO_SPEED.has(key))), ...own]
     }
     return this.paramDefsCache
   }
@@ -2555,7 +2555,7 @@ export class Engine {
           : st.source === 'beat' ? this.beatPulse
           : 0
     }
-    const v = base + mod * st.depth * (def.max - def.min)
+    const v = base + mod * st.depth * (def.depthSpan ?? def.max - def.min)
     return Math.max(def.min, Math.min(def.max, v))
   }
 
