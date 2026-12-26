@@ -54,6 +54,7 @@ async function load(file) {
   await build({
     entryPoints: [join(REPO, file)], bundle: true, format: 'cjs', platform: 'node', outfile, logLevel: 'silent',
     alias: { electron: join(TMP, 'electron.cjs') },
+    loader: { '.frag': 'text', '.vert': 'text' },
   })
   return import('file://' + outfile)
 }
@@ -66,6 +67,7 @@ const { setupIpcHandlers, unzipEntries, copyToLibrary, writeIsfFile, readCapped,
 const { isNewer } = await load('src/main/update-check.ts')
 const { loadISF } = await load('src/engine/IsfLoader.ts')
 const { loadShadertoy } = await load('src/engine/ShadertoyLoader.ts')
+const { parseModel, MESH_MAX_VERTS } = await load('src/engine/meshModel.ts')
 const { parseGIF } = await import('gifuct-js')
 
 let checks = 0
@@ -485,6 +487,54 @@ await check('loader ISF/Shadertoy: input malformato → { error }, mai un\'eccez
   }
   for (const src of [undefined, null, 5]) assert.ok(loadShadertoy(src).error, String(src))
   assert.ok(loadShadertoy('void mainImage(out vec4 c, in vec2 p){ c = vec4(1.0); }').fragment)
+})
+
+// ---------------------------------------------------------------- 3D models
+await check('modello 3D: un vertice NaN costa quel punto o quel triangolo, non il modello', () => quiet(async () => {
+  const ply = (verts, faces = []) => new TextEncoder().encode(['ply', 'format ascii 1.0', `element vertex ${verts.length}`,
+    'property float x', 'property float y', 'property float z', ...(faces.length ? [`element face ${faces.length}`, 'property list uchar int vertex_indices'] : []),
+    'end_header', ...verts, ...faces, ''].join('\n')).buffer
+  const dots = Array.from({ length: 100 }, (_, i) => i === 40 ? 'nan nan nan' : `${i % 10} ${Math.floor(i / 10)} 0`)
+  const cloud = (await parseModel(ply(dots), 'x.ply')).geometry.getAttribute('position').array
+  assert.equal(cloud.length, 297)
+  assert.ok(cloud.every(Number.isFinite))
+  const mesh = (await parseModel(ply(['0 0 0', '1 0 0', '0 1 0', '1 1 0', 'nan nan nan'], ['3 0 1 2', '3 1 3 2', '3 1 4 2']), 'x.ply')).geometry
+  assert.equal(mesh.getIndex().count, 6)
+  assert.ok(mesh.getAttribute('position').array.every(Number.isFinite))
+  await assert.rejects(parseModel(ply(['nan nan nan', 'nan nan nan', 'nan nan nan'], ['3 0 1 2']), 'x.ply'), /modello vuoto/)
+}))
+
+await check('modello 3D: facce doppie, normali tutte dallo stesso lato e retro ancora disegnato', async () => {
+  const N = 20, v = [], one = [], both = []
+  for (let y = 0; y <= N; y++) for (let x = 0; x <= N; x++) v.push(`v ${x} ${y} 0`)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const a = y * (N + 1) + x + 1, b = a + 1, c = a + N + 1, d = c + 1
+    for (const [i, j, k] of [[a, b, d], [a, d, c]]) { one.push(`f ${i} ${j} ${k}`); both.push(`f ${i} ${j} ${k}`, `f ${j} ${i} ${k}`) }
+  }
+  const obj = f => parseModel(new TextEncoder().encode([...v, ...f, ''].join('\n')).buffer, 'x.obj')
+  const m = await obj(both), n = m.geometry.getAttribute('normal')
+  assert.equal(Array.from({ length: n.count }, (_, i) => n.getZ(i)).filter(z => z > 0.99).length, 441)
+  assert.equal(m.geometry.getIndex().count, both.length * 3)
+  assert.equal(m.twoSided, true)
+  assert.equal((await obj(one)).twoSided, false)
+})
+
+await check('modello 3D denso: decimato sotto il tetto senza una passata ogni 0,8', async () => {
+  const S = 700, stl = new DataView(new ArrayBuffer(84 + S * S * 2 * 50))   // 980.000 triangles
+  stl.setUint32(80, S * S * 2, true)
+  const at = (i, j) => { const x = i / S * 9, y = j / S * 9; return [x, y, Math.sin(x * 3) * Math.cos(y * 2) * 0.3] }
+  let o = 84
+  for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) for (const t of [[at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1), at(i, j + 1)]]) {
+    t.flat().forEach((f, k) => stl.setFloat32(o + 12 + k * 4, f, true)); o += 50
+  }
+  const map = globalThis.Map
+  let passes = 0
+  globalThis.Map = class extends map { constructor(...a) { super(...a); passes++ } }
+  try {
+    const verts = (await parseModel(stl.buffer, 'x.stl')).geometry.getAttribute('position').count
+    assert.ok(verts <= MESH_MAX_VERTS && verts > MESH_MAX_VERTS / 3, `${verts} vertici`)
+    assert.ok(passes <= 6, `${passes} passate`)
+  } finally { globalThis.Map = map }
 })
 
 console.log(`[check-media] ${checks} check passati`)
