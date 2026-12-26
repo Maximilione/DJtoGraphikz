@@ -50,7 +50,8 @@ function splitTopLevel(s: string): string[] {
 
 function hoistGlobalInits(rawBody: string): { body: string; inits: string[] } {
   // block comments blanked (newlines kept) so braces inside them don't skew depth
-  const body = rawBody.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+  // line comments matched first: a `/*` after `//` opens nothing
+  const body = rawBody.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, m => m[1] === '/' ? m : m.replace(/[^\n]/g, ' '))
   const inits: string[] = []
   let depth = 0
   const lines = body.split('\n').map(line => {
