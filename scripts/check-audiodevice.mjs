@@ -1,9 +1,8 @@
 // pickInput / findExternal / restartPlan: la scheda esterna batte il microfono di sistema (src/shared/audioInput.ts)
 import { build } from 'esbuild'
-import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
-await build({ entryPoints: ['src/shared/audioInput.ts'], bundle: true, format: 'esm', outfile: '/tmp/djg-ad.mjs', logLevel: 'error' })
-const { pickInput, findExternal, findWanted, inputName, isBuiltInLabel, isBluetoothLabel, isVirtualCallLabel, isNotACardLabel, restartPlan } = await import(pathToFileURL('/tmp/djg-ad.mjs').href)
+const out = await build({ entryPoints: ['src/shared/audioInput.ts'], bundle: true, format: 'esm', write: false, logLevel: 'error' })
+const { pickInput, findExternal, findWanted, inputName, isBuiltInLabel, isBluetoothLabel, isVirtualCallLabel, isNotACardLabel, restartPlan } = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))
 const d = (deviceId, label) => ({ deviceId, label, kind: 'audioinput' })
 const mac = [d('default', 'Default - MacBook Pro Microphone'), d('a1', 'MacBook Pro Microphone'), d('b2', 'Behringer UMC202HD (1397:0507)')]
 const win = [d('default', 'Predefinito - Microphone (Realtek)'), d('communications', 'Communications - Microphone (Realtek)'), d('c3', 'Microphone (Focusrite USB Audio)')]

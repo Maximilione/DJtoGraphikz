@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "cross-env NODE_OPTIONS= electron-vite dev",
     "build": "cross-env NODE_OPTIONS= electron-vite build && node scripts/obfuscate.mjs",
-    "preview": "cross-env NODE_OPTIONS= electron-vite preview",
+    "preview": "cross-env NODE_OPTIONS= electron-vite preview --skipBuild",
     "typecheck": "tsc -p tsconfig.web.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc-web.tsbuildinfo && tsc -p tsconfig.node.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc-node.tsbuildinfo",
     "package": "electron-builder",
     "package:mac": "electron-builder --mac",
@@ -99,6 +99,12 @@
       "category": "public.app-category.entertainment",
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
+      "extraResources": [
+        {
+          "from": "node_modules/electron/dist/LICENSES.chromium.html",
+          "to": "LICENSES.chromium.html"
+        }
+      ],
       "extendInfo": {
         "NSMicrophoneUsageDescription": "DJtoGraphikz usa l'ingresso audio per far reagire i visual alla musica.",
         "NSCameraUsageDescription": "DJtoGraphikz usa la webcam come layer video reattivo."

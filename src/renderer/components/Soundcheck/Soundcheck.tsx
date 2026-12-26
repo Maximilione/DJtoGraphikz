@@ -99,9 +99,9 @@ export function Soundcheck({ engine, outputRes, onClose }: SoundcheckProps) {
         <h2>Soundcheck</h2>
         <p className="onboarding-hint">
           {overall === null ? `Ascolto l'ingresso per ${INPUT_WINDOW_S} secondi e interrogo proiettore, rete e disco…`
-            : overall === 'ok' ? 'Tutto verde: si puo\' partire.'
+            : overall === 'ok' ? 'Tutto verde: si può partire.'
             : overall === 'warn' ? 'Si parte, ma guarda le righe gialle.'
-            : 'C\'e\' qualcosa da sistemare prima di partire.'}
+            : 'C\'è qualcosa da sistemare prima di partire.'}
         </p>
         <ul className="sc-list">
           {ORDER.map(id => {

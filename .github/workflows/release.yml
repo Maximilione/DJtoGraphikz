@@ -77,18 +77,6 @@ jobs:
           node-version: 20
           cache: yarn
 
-      # il binario di Electron e i tool di electron-builder (30-90 s per job)
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/electron
-            ~/.cache/electron-builder
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-            ~\AppData\Local\electron\Cache
-            ~\AppData\Local\electron-builder\Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
-
       - run: yarn install --frozen-lockfile
 
       - run: yarn build
@@ -99,3 +87,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # senza, rilanciare un job oltre 2 ore dopo la release salta il
+          # caricamento e resta verde. Solo sui tag: a mano da un branch non
+          # si riscrivono gli installer di una release vecchia
+          EP_GH_IGNORE_TIME: ${{ startsWith(github.ref, 'refs/tags/') }}

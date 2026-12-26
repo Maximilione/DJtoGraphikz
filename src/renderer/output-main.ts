@@ -102,7 +102,7 @@ window.api?.onOutputProbe?.(async (id: number) => {
       bmp.close()
     } catch (err) { console.error('[Soundcheck] frame illeggibile:', err) }
   }
-  window.api?.sendOutputProbe?.(id, { ...stats, fps, hz: engine.displayHz, canvas: `${canvas.width}x${canvas.height}` })
+  window.api?.sendOutputProbe?.(id, { ...stats, fps, hz: engine.displayHz, canvas: `${canvas.width}x${canvas.height}`, effect: engine.getCurrentEffect(), posts: engine.getActivePosts() })
 })
 
 // Tell main we are actually painting, so it can enter fullscreen safely

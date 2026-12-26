@@ -28,7 +28,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
   /**
    * Every way out of the wizard seeds the factory looks. Only the final
    * "INIZIA" used to, so pressing "Salta" left the Look Bank empty forever
-   * while the quick guide kept promising "8 look di fabbrica" — the wizard
+   * while the quick guide kept promising "9 look di fabbrica" — the wizard
    * never comes back, so the promise could never be kept.
    * seedFactoryLooks() is a no-op when the bank already holds anything.
    */
@@ -128,7 +128,7 @@ export function Onboarding({ onDone }: OnboardingProps) {
               Il Look Bank ha 16 slot: click su uno vuoto salva quello che vedi, click su uno pieno
               lo richiama, <b>Shift+click</b> lo sovrascrive. <b>Shift+1-0</b> richiama i primi dieci.
               <br /><br />
-              Trovi già <b>8 look di fabbrica</b> pronti negli slot 1-8: parti da lì e sovrascrivili quando vuoi.
+              Trovi già <b>9 look di fabbrica</b> pronti negli slot 1-9: parti da lì e sovrascrivili quando vuoi.
             </p>
           </>
         )}

@@ -34,6 +34,9 @@ export interface OutputProbe extends FrameStats {
   /** refresh rate of its display, 24-60 */
   hz: number
   canvas: string
+  /** what the output's own Engine has on: read by the sweep */
+  effect?: string
+  posts?: string[]
 }
 
 /** Refresh rate behind a run of requestAnimationFrame timestamps (median interval); 60 when there are too few. */
@@ -75,7 +78,7 @@ export function judgeOutput(open: boolean, probe: OutputProbe | null): Row {
   if (!open) return row('err', 'chiusa: riaprila dalla barra in alto')
   if (!probe) return row('err', 'aperta ma non risponde')
   if (probe.fps <= 0) return row('err', `immagine ferma (${probe.canvas})`)
-  if (probe.mean < FRAME_BLACK) return row('err', 'immagine nera: blackout o luminosita\' a zero?')
+  if (probe.mean < FRAME_BLACK) return row('err', 'immagine nera: blackout o luminosità a zero?')
   if (probe.std < FRAME_FLAT) return row('err', 'immagine uniforme, nessun contenuto')
   return row('ok', `disegna a ${probe.canvas} · luce ${(probe.mean * 100).toFixed(0)}% · pixel accesi ${(probe.bright * 100).toFixed(0)}%`)
 }

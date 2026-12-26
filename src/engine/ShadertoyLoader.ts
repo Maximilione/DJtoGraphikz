@@ -133,14 +133,14 @@ function parseShadertoy(source: string, fileName: string): ShadertoyResult | { e
   const common = renderpass.filter(p => p.type === 'common').map(p => p.code || '').join('\n')
   const buffers = renderpass.filter(p => p.type === 'buffer')
   const image = renderpass.find(p => p.type === 'image')
-  if (!image) return { error: 'Nessun pass "image": non c\'e\' niente da mostrare' }
+  if (!image) return { error: 'Nessun pass "image": non c\'è niente da mostrare' }
   for (const p of renderpass) {
     if (p.type !== 'common' && p.type !== 'buffer' && p.type !== 'image') {
       warnings.push(`pass "${p.type}" ignorato`)
     }
   }
   if (buffers.length > BUFFER_LETTERS.length) {
-    return { error: `${buffers.length} buffer: il massimo e' ${BUFFER_LETTERS.length}` }
+    return { error: `${buffers.length} buffer: il massimo è ${BUFFER_LETTERS.length}` }
   }
 
   // output id → buffer letter, so a pass reading another pass finds it

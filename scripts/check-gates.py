@@ -5,8 +5,11 @@ lines to the judges of check-output.py and check-sweep.py; launches nothing.
     python3 scripts/check-gates.py
 """
 import importlib.util
+import os
 import pathlib
 import sys
+import tempfile
+import time
 import types
 
 # the gates import numpy and PIL for the pixels; no pixels here, and the CI
@@ -44,22 +47,38 @@ check("output: lo shader richiesto e' in onda", hit("plasma(custom)", custom=Tru
 check("output: lo shader richiesto non e' in onda", hit("plasma", custom=True), 1)
 check("output: contesto GPU perso", hit("plasma", "true"), 1)
 
+check("output: solo i battiti della prima uscita", out.projector_beats(f"{beat}\n{beat} uscita=2\n[output/warn] x"), [beat])
+
 sweep = load("sweep")
+
+# the user's app, open since before the gate, writes last in the same folder
+with tempfile.TemporaryDirectory() as tmp:
+    now = time.time()
+    for ago, mtime in ((3 * 3600, now + 1), (0, now)):
+        p = pathlib.Path(tmp) / time.strftime("%Y%m%d-%H%M%S.log", time.localtime(now - ago))
+        p.touch()
+        os.utime(p, (mtime, mtime))
+    for name, gate in (("output", out), ("sweep", sweep), ("dryrun", load("dryrun"))):
+        gate.LOG_DIR = pathlib.Path(tmp)
+        check(f"{name}: legge la sessione del gate, non quella aperta prima", gate.newest_log(now - 1), p)
 
 
 def judge(ident: str, tail: str, kind: str = "effect") -> str:
     rows = sweep.ROW.findall(f"[Sweep] kind={kind} id={ident} mean=0.300 std=0.200 bright=0.500 {tail}")
-    k, i, mean, std, _, fps, now = rows[0]
-    return sweep.verdict(k, i, float(mean), float(std), int(fps), now)
+    _, _, mean, std, _, fps, want, now = rows[0]
+    return sweep.verdict(float(mean), float(std), int(fps), want, now)
 
 
-check("sweep: l'effetto chiesto e' in onda", judge("tunnel", "fps=60 avg=0.300 now=tunnel/-"), "")
-check("sweep: in onda c'e' un altro effetto", judge("tunnel", "fps=60 avg=0.300 now=plasma/bloom+mirror"), "ALTRO")
-check("sweep: un nome che comincia uguale non basta", judge("x", "fps=60 avg=0.300 now=x2/-"), "ALTRO")
-check("sweep: per un post now= e' l'effetto sotto", judge("bloom@1", "fps=60 avg=0.300 now=plasma/bloom", "post"), "")
-check("sweep: 0 fps", judge("bloom@1", "fps=0 avg=0.300 now=plasma/bloom", "post"), "FERMO")
-check("sweep: pochi fps avvisano e basta", judge("tunnel", "fps=1 avg=0.300 now=tunnel/-"), "")
-check("sweep: una riga senza now= resta una misura", judge("tunnel", "fps=60"), "")
+check("sweep: l'effetto chiesto e' in onda", judge("tunnel", "fps=60 avg=0.300 want=tunnel/- now=tunnel/-"), "")
+check("sweep: in onda c'e' un altro effetto", judge("tunnel", "fps=60 avg=0.300 want=tunnel/- now=plasma/bloom+mirror"), "ALTRO")
+check("sweep: un nome che comincia uguale non basta", judge("x", "fps=60 avg=0.300 want=x/- now=x2/-"), "ALTRO")
+check("sweep: il post chiesto e' in onda", judge("bloom@1", "fps=60 avg=0.300 want=plasma/bloom now=plasma/bloom", "post"), "")
+check("sweep: il post chiesto non e' arrivato all'uscita", judge("bloom@1", "fps=60 avg=0.300 want=plasma/bloom now=plasma/-", "post"), "ALTRO")
+check("sweep: la catena si confronta come insieme", judge("plasma:P1", "fps=60 avg=0.300 want=plasma/bloom+chromatic now=plasma/chromatic+bloom", "live"), "")
+check("sweep: l'uscita e' rimasta sulla catena prima", judge("plasma:P1", "fps=60 avg=0.300 want=plasma/bloom+chromatic now=plasma/bloom", "live"), "ALTRO")
+check("sweep: 0 fps", judge("bloom@1", "fps=0 avg=0.300 want=plasma/bloom now=plasma/bloom", "post"), "FERMO")
+check("sweep: pochi fps avvisano e basta", judge("tunnel", "fps=1 avg=0.300 want=tunnel/- now=tunnel/-"), "")
+check("sweep: una riga senza want= e now= resta una misura", judge("tunnel", "fps=60"), "")
 
 print("check-gates:", f"{failed} FALLITI" if failed else "tutto ok")
 sys.exit(1 if failed else 0)
