@@ -1636,6 +1636,8 @@ export function App() {
           break
         }
         case 'saveScene': {
+          // as in the Auto VJ panel: a scene cannot carry a shader
+          if (engine.isUsingCustomShader()) { pushToast('Uno shader importato non può diventare una scena: salvalo come look', 'save-scene', undefined, 'err'); return }
           const vj = vjRef.current
           const list = [...loadUserScenes(), sceneFromLook(engine, vj.getGenre(), vj.getPhase())]
           if (!saveUserScenes(list)) {

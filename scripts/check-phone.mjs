@@ -284,6 +284,22 @@ check('parita col desktop (T4/T5): valori buoni passano, cattivi no', () => {
       assert.equal(manual, good ? 1 : 0, `griglia, shader ${good ? 'buono' : 'rifiutato'}`)
     }
   })
+  check('scena dal telefono o dal pannello: con uno shader importato in onda si rifiuta e lo si dice', () => {
+    const panel = readFileSync(join(REPO, 'src/renderer/components/AutoVJPanel/AutoVJPanel.tsx'), 'utf8')
+    const a = panel.indexOf('const addCurrent = '), b = panel.indexOf('const remove = ', a)
+    assert.ok(a > 0 && b > a, 'addCurrent non trovata in AutoVJPanel.tsx')
+    const src = transformSync(panel.slice(a, b), { loader: 'ts' }).code
+    for (const custom of [true, false]) {
+      const saved = [], said = []
+      const deps = { loadUserScenes: () => [], sceneFromLook: () => ({}), saveUserScenes: l => { saved.push(l); return true }, pushToast: (m, k) => { if (k === 'save-scene') said.push(m) } }
+      const r = rig({ ...deps, vjRef: { current: { getGenre: noop, getPhase: noop, setUserScenes: noop } }, window: { dispatchEvent: noop }, Event: class {} })
+      r.engine.isUsingCustomShader = () => custom
+      r.dispatch({ type: 'saveScene' })
+      const p = { ...deps, engine: r.engine, savePhase: 'peak', vjStatus: {}, vjGenre: 'techno', setMine: noop }
+      new Function(...Object.keys(p), `${src}; addCurrent()`)(...Object.values(p))
+      assert.deepEqual([saved.length, said.length], custom ? [0, 2] : [2, 0], `shader importato: ${custom}`)
+    }
+  })
   check('il rilascio di sicurezza (telefono spento a meta\') trova la stessa chiave', () => {
     const now = performance.now.bind(performance)
     for (const [type, value, hold] of HOLDS) {
