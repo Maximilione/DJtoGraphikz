@@ -516,6 +516,8 @@ interface PassChain {
   /** the same buffers with their uniform names resolved once — runChain binds them every pass, every frame */
   bufList: { tKey: string; sKey: string; buf: SimBuffer }[]
   frames: number
+  /** imported ISF: may count FRAMEINDEX and not be a simulation, so always one step a frame */
+  isf?: boolean
 }
 
 interface SimBuffer { read: THREE.WebGLRenderTarget; write: THREE.WebGLRenderTarget; scale: number; rows: number; cols: number }
@@ -788,6 +790,7 @@ export class Engine {
   private perfScale = 1
   private perfEmaMs = 16.7
   private framePeriodMs = 1000 / 60
+  private simSteps = 1   // 60 Hz steps per frame of whatever has a memory: simulations, feedback, motion blur, rgb-delay
   private perfLastNow = 0
   private perfCooldown = 300 // ~5s warmup: boot + output-window spawn jank must not downscale
   private perfSpikeLast = false
@@ -1168,7 +1171,7 @@ export class Engine {
     this.motionBlurMaterial = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: motionblurFrag,
-      uniforms: { tDiffuse: { value: null }, tPrev: { value: null }, uAmount: { value: 0 } }
+      uniforms: { tDiffuse: { value: null }, tPrev: { value: null }, uAmount: { value: 0 }, uStep: { value: 1 } }
     })
 
     // Bloom: threshold prefilter + separable blur at half resolution
@@ -1548,13 +1551,12 @@ export class Engine {
     const chain = this.chains.get(mat)
     if (!chain) return
 
-    for (let i = 0; i < chain.defs.length; i++) {
+    const n = chain.defs.length
+    const steps = chain.isf || chain.defs.every(p => p.stateless) ? 1 : this.simSteps
+    for (let j = 0; j < n * steps; j++) {
+      const i = j % n
       const pm = chain.materials[i]
-      // params first: applyEffectUniforms integrates the rate clocks from them.
-      // A pass's rate clocks are not synced to the output and stall under freeze/blackout while deck A's advance: no stock sim pass reads one today.
-      if (mat === this.mainMaterial) this.applyParams(pm)   // params are keyed on deck A: deck B and the outgoing effect keep their own
-      else for (const k in pm.uniforms) if (k in mat.uniforms && !k.endsWith('Clock') && typeof mat.uniforms[k].value === 'number') pm.uniforms[k].value = mat.uniforms[k].value   // ...which their passes must see too (the per-frame ones are rewritten just below)
-      this.applyEffectUniforms(pm, 0)
+      if (j < n) this.feedPass(mat, pm)   // the clocks advance once a frame, however many steps
       pm.uniforms.uResolution.value = chain.sizes[i]   // the buffer's size, not the screen's
       pm.uniforms.uFrame.value = chain.frames
       this.bindChainBuffers(pm.uniforms, chain)
@@ -1564,10 +1566,19 @@ export class Engine {
       // target it is writing (undefined behaviour), and listing the same pass
       // twice then runs two real iterations instead of recomputing the first.
       const t = b.read; b.read = b.write; b.write = t
+      if (i === n - 1) chain.frames++
     }
-    chain.frames++
 
     this.bindChainBuffers(mat.uniforms, chain)
+  }
+
+  /** A pass's params and per-frame uniforms */
+  private feedPass(mat: THREE.ShaderMaterial, pm: THREE.ShaderMaterial) {
+    // params first: applyEffectUniforms integrates the rate clocks from them.
+    // A pass's rate clocks are not synced to the output and stall under freeze/blackout while deck A's advance: no stock sim pass reads one today.
+    if (mat === this.mainMaterial) this.applyParams(pm)   // params are keyed on deck A: deck B and the outgoing effect keep their own
+    else for (const k in pm.uniforms) if (k in mat.uniforms && !k.endsWith('Clock') && typeof mat.uniforms[k].value === 'number') pm.uniforms[k].value = mat.uniforms[k].value   // ...which their passes must see too (the per-frame ones are rewritten just below)
+    this.applyEffectUniforms(pm, 0)
   }
 
   /** Point a material's tBufferX / uBufferXSize uniforms at the chain's current read targets — no strings built per frame */
@@ -1649,6 +1660,7 @@ export class Engine {
         uBass: { value: 0 },
         uBeat: { value: 0 },
         uTime: { value: 0 },
+        uStep: { value: 1 },
       }
     }))
 
@@ -1994,6 +2006,7 @@ export class Engine {
       const chain = bufPasses.length
         ? this.createPassChain(bufPasses, (b, size) => this.customUniforms(defs, imgs, b, size))
         : null
+      if (chain) chain.isf = true
       this.lastShaderError = this.validateMaterial(mat)
         || (chain ? chain.materials.map(m => this.validateMaterial(m)).find(e => e) ?? null : null)
       if (this.lastShaderError) {
@@ -3704,7 +3717,12 @@ export class Engine {
   }
 
   /** Refresh rate of the display the output window sits on (main sends it) */
-  setDisplayHz(hz: number) { this.framePeriodMs = 1000 / Math.min(60, Math.max(24, hz || 60)) }
+  setDisplayHz(hz: number) {
+    this.framePeriodMs = 1000 / Math.min(60, Math.max(24, hz || 60))
+    // shortcut: the declared rate, not the measured one, which jitters and would double
+    // the simulations just when the GPU is late. OBS at 30 fps and overload stay at 1 step.
+    this.simSteps = this.framePeriodMs > 25 ? 2 : 1
+  }
 
   private lastFrameAt = 0
   private lastRafAt = 0
@@ -4214,6 +4232,7 @@ export class Engine {
         if (pu.uHighHit) pu.uHighHit.value = this.highHit
         if (pu.uLineBoost) pu.uLineBoost.value = this.lineBoost
         if (pu.uTime) pu.uTime.value = time
+        if (pu.uStep) pu.uStep.value = this.simSteps
         if (entry.id === 'rgb-delay') this.feedRgbDelay(read, wet)
         // Not fed last frame (just switched on, back from blackout/freeze): the
         // history is an old scene — start the trail from this frame instead.
@@ -4244,7 +4263,8 @@ export class Engine {
       const mu = this.motionBlurMaterial.uniforms
       mu.tDiffuse.value = finalTexture
       mu.tPrev.value = this.rtAccum.texture
-      mu.uAmount.value = this.motionBlur
+      mu.uAmount.value = Math.pow(this.motionBlur, this.simSteps)
+      mu.uStep.value = this.simSteps
       this.renderPass(this.motionBlurMaterial, this.rtAccum2)
       const tmp = this.rtAccum; this.rtAccum = this.rtAccum2; this.rtAccum2 = tmp
       finalTexture = this.rtAccum.texture
@@ -4378,8 +4398,9 @@ export class Engine {
     // whatever was on screen when it went off — prime all three with now.
     const stale = this.frameCounter - this.rgbDelayLastFrame > 1
     this.rgbDelayLastFrame = this.frameCounter
-    if (stale || ++this.rgbDelayTick >= stride) {
-      this.rgbDelayTick = 0
+    this.rgbDelayTick += this.simSteps
+    if (stale || this.rgbDelayTick >= stride) {
+      this.rgbDelayTick = stale ? 0 : this.rgbDelayTick % stride
       this.rgbDelayHead = (this.rgbDelayHead + 1) % 3
       for (const [i, rt] of this.rtDelay.entries()) {
         if (stale || i === this.rgbDelayHead) this.blit(read.texture, rt)

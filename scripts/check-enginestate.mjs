@@ -397,6 +397,39 @@ const look = (over: object = {}) => ({ name: 'x', effect: 'plasma', post: ['bloo
     skew += 1000; eng.renderFrame()
     ok(eng.effectTime - t1 > 0.99 && eng.beatClock - b1 > 1.9, 'console ferma 1 s: uTime avanza di ' + (eng.effectTime - t1).toFixed(2) + ' s, il beat di ' + (eng.beatClock - b1).toFixed(2))
 
+    // --- 30 Hz display: what has a memory runs two steps a frame, so trails and simulations keep their 60 Hz speed
+    const steps30 = (id: string, isf = false) => {
+      eng.setEffect(id, { immediate: true })
+      if (isf) eng.setCustomShader('//!DJG_BUFFER A\\nvoid main() { gl_FragColor = vec4(1.0); }', [])
+      eng.renderFrame()
+      const c = eng.chains.get(eng.mainMaterial), f0 = c?.frames
+      eng.renderFrame()
+      return c && c.frames - f0
+    }
+    const trailLeft = (post: boolean, frames: number) => {   // luma of a white field, some frames after it went black
+      eng.setActivePosts(post ? ['feedback'] : []); eng.setMotionBlur(post ? 0 : 0.9)
+      if (post) eng.setPostAmount('feedback', 0.5)
+      const flat = (v: string) => eng.setCustomShader('void main() { gl_FragColor = vec4(vec3(' + v + '), 1.0); }', [])
+      flat('1.0'); for (let i = 0; i < 3; i++) eng.renderFrame()
+      flat('0.0'); for (let i = 0; i < frames; i++) eng.renderFrame()
+      const px = new Uint8Array(4), rt = post ? eng.rtPrev : eng.rtAccum
+      eng.renderer.readRenderTargetPixels(rt, rt.width >> 1, rt.height >> 1, 1, 1, px)
+      return px[0]
+    }
+    for (const hz of [60, 30]) {
+      eng.setDisplayHz(hz)
+      const want = hz === 30 ? 2 : 1
+      for (const id of ['smoke', 'reaction', 'swarm']) ok(steps30(id) === want, id + ' a ' + hz + ' Hz: ' + steps30(id) + ' passi, attesi ' + want)
+      ok(steps30('particles') === 1, 'particles a ' + hz + ' Hz: il pass senza memoria va ripetuto una volta sola')
+      ok(steps30('plasma', true) === 1, 'ISF a ' + hz + ' Hz: deve restare a un passo per fotogramma, ' + steps30('plasma', true))
+    }
+    for (const post of [true, false]) {
+      eng.setDisplayHz(60); const at60 = trailLeft(post, 8)
+      eng.setDisplayHz(30); const at30 = trailLeft(post, 4)
+      ok(at60 > 60 && Math.abs(at60 - at30) <= 6, (post ? 'feedback' : 'motion blur') + ' dopo 133 ms: ' + at60 + ' a 60 Hz, ' + at30 + ' a 30 Hz')
+    }
+    eng.setDisplayHz(60); eng.setActivePosts([]); eng.setMotionBlur(0); eng.setEffect('tunnel', { immediate: true })
+
     // --- the loop itself, on a rAF driven by hand and a renderFrame that only counts
     const realRaf = window.requestAnimationFrame.bind(window)
     let raf: FrameRequestCallback | null = null, byRaf = 0, byTimer = 0
