@@ -99,6 +99,21 @@ try {
     const [a, b] = loadAllPlugins(fs, root)
     assert.equal(a.status, 'ok'); assert.equal(b.status, 'error'); assert.ok(b.errors[0].includes('duplicato'))
   })
+  check('una copia rotta non occupa l\'id della copia buona', () => {
+    const root = join(tmp, 'rotta')
+    for (const [d, over] of [['neon', {}], ['neon-2', { palettes: [{ id: 'p', name: 'P', colors: ['#000000', '#111111', '#222222'] }] }]]) {
+      mkdirSync(join(root, d), { recursive: true }); writeFileSync(join(root, d, 'plugin.json'), JSON.stringify(base(over)))
+    }
+    assert.deepEqual(loadAllPlugins(fs, root).map(p => p.status), ['error', 'ok'])
+  })
+  check('JSON con BOM e preset in lista (l\'export della scheda Preset)', () => {
+    const preset = { name: 'x', effect: 'tunnel', post: [], colors: ['#000000', '#111111', '#222222'] }
+    const x = make({ 'p.json': '\uFEFF' + JSON.stringify([preset]), 'v.json': '[]' },
+      '\uFEFF' + JSON.stringify(base({ presets: [{ id: 'p', file: 'p.json' }, { id: 'v', file: 'v.json' }] })))
+    const [p] = load(x)
+    assert.deepEqual(p.errors, ['plugin:demo/v: preset non valido'])
+    assert.deepEqual(p.presets.map(x => x.preset), [preset])
+  })
   check('file troppo grande rifiutato', () => {
     const x = make({ 'big.fs': 'x'.repeat(LIMITS.shader + 1) }, base({ effects: [{ id: 'a', name: 'A', file: 'big.fs' }] }))
     const [p] = load(x)

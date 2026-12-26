@@ -83,7 +83,7 @@ export function readPluginFile(fs: PluginFs, root: string, rel: unknown, exts: s
     if (!st.isFile) return { error: `non e' un file: ${s.path}` }
     if (!fs.isInside(fs.realpath(root), fs.realpath(full))) return { error: `fuori dalla cartella del plugin: ${s.path}` }
     if (st.size > max) return { error: `file troppo grande: ${s.path} (${st.size} > ${max} byte)` }
-    return { text: fs.readFile(full) }
+    return { text: fs.readFile(full).replace(/^\uFEFF/, '') }   // the BOM some Windows editors add: JSON.parse refuses it
   } catch {
     return { error: `file illeggibile: ${s.path}` }
   }
@@ -163,9 +163,11 @@ export function loadPlugin(fs: PluginFs, dir: string, takenIds: Set<string>): Lo
     each('presets', (it, id) => {
       const j = jsonFile(it, id)
       if (j === undefined) return
-      const e = validPreset(j)
+      // l'export dei preset scrive una lista: si prende il primo, come per le scalette
+      const s = Array.isArray(j) ? j[0] : j
+      const e = validPreset(s)
       if (e) return void p.errors.push(`${id}: ${e}`)
-      p.presets.push({ id, preset: j as Record<string, unknown> })
+      p.presets.push({ id, preset: s as Record<string, unknown> })
     })
     each('sequences', (it, id) => {
       const j = jsonFile(it, id)
@@ -215,7 +217,7 @@ export function loadAllPlugins(fs: PluginFs, root: string): LoadedPlugin[] {
       if (st.isSymlink) { const e = emptyPlugin(dir, n); e.errors.push('cartella symlink non ammessa'); out.push(e); continue }
       if (!st.isDirectory) continue
       const p = loadPlugin(fs, dir, taken)
-      if (p.id) taken.add(p.id)
+      if (p.status === 'ok') taken.add(p.id)   // a broken copy must not lock out the good one
       out.push(p)
     } catch { /* cartella illeggibile: ignorata */ }
   }
